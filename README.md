@@ -60,7 +60,7 @@ npm start
 
 A user also needs `api_keys:create` while making the key. Take it away afterwards. brozzle refuses an agent key that may start prints (`queue:start_unreviewed` or `queue:update_all`).
 
-The web app never asks for a key. brozzle has no login of its own, so keep it on a network you trust.
+The web app never asks for a key. brozzle has no login of its own, so keep it on a network you trust. Browsers need HTTPS for it, except on `localhost`.
 
 ## Settings
 

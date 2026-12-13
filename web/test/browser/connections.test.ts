@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
-import { type Browser, chromium, type Page } from "playwright";
+import { type Browser, type Page } from "playwright";
 import { close, open } from "./fake-server.ts";
+import { isWebkit, launch, reportPicker } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 let browser: Browser;
@@ -13,7 +14,7 @@ let url: string;
 before(async () => {
 	mkdirSync(SHOTS, { recursive: true });
 	url = await open();
-	browser = await chromium.launch();
+	browser = await launch();
 });
 after(async () => {
 	await browser?.close();
@@ -39,6 +40,7 @@ for (const [label, viewport, mobile] of [
 		beforeEach(async () => {
 			const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile, deviceScaleFactor: mobile ? 2 : 1 });
 			page = await context.newPage();
+			await reportPicker(page);
 			page.setDefaultTimeout(5_000);
 			crashes = [];
 			page.on("pageerror", ({ message }) => crashes.push(message));
@@ -96,7 +98,7 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.locator("main input, main textarea").count(), 0);
 		});
 
-		it("copies the code, over plain HTTP too", async () => {
+		it("copies the code, over plain HTTP too", { skip: isWebkit && "Playwright can't allow the clipboard there" }, async () => {
 			await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
 			await account({ signedIn: false, code: { url: "https://example.com/device", value: "ABCD-12345" } });
 			for (const isSecure of [true, false]) {

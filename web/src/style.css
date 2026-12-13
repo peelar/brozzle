@@ -499,9 +499,9 @@ code {
 	min-height: 0;
 }
 .log {
-	/* Holds the visually hidden labels, which would make the page itself scroll. */
-	position: relative;
-	height: 100%;
+	/* Not a height of 100%, which Safari lets grow with the conversation. It also holds the visually hidden labels. */
+	position: absolute;
+	inset: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	overflow-anchor: none;
@@ -2452,3 +2452,12 @@ code {
 .printers li + li { border-top: 1px solid var(--line); }
 .printers .sticker { margin-left: auto; }
 .sticker[data-state="ready"] { background: var(--secondary); color: var(--ink); }
+/* Safari gives its own select a fixed height. */
+select {
+	appearance: none;
+	padding-right: 40px;
+	background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+	background-position: right 20px center, right 14px center;
+	background-size: 6px 6px;
+	background-repeat: no-repeat;
+}

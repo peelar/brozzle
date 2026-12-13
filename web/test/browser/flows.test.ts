@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
-import { type Browser, chromium, type Locator, type Page } from "playwright";
+import { type Browser, type Locator, type Page } from "playwright";
 import { close, open } from "./fake-server.ts";
+import { launch, reportPicker } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 let browser: Browser;
@@ -13,7 +14,7 @@ let url: string;
 before(async () => {
 	mkdirSync(SHOTS, { recursive: true });
 	url = await open();
-	browser = await chromium.launch();
+	browser = await launch();
 });
 after(async () => {
 	await browser?.close();
@@ -42,6 +43,7 @@ for (const [label, viewport, mobile] of [
 				acceptDownloads: true,
 			});
 			page = await context.newPage();
+			await reportPicker(page);
 			page.setDefaultTimeout(5000);
 			crashes = [];
 			page.on("pageerror", ({ message }) => crashes.push(message));

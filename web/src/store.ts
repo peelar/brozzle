@@ -2,7 +2,8 @@
 import type { Design, DesignVersion } from "../../src/api.ts";
 import { type DesignSource, portable } from "../../src/portable.ts";
 
-type StoredVersion = Pick<DesignVersion, "number" | "note" | "createdAt" | "size"> & { source: DesignSource; stl: Uint8Array<ArrayBuffer>; picture: Blob | null };
+/** Bytes, because a private window in Safari stores no `Blob`. */
+type StoredVersion = Pick<DesignVersion, "number" | "note" | "createdAt" | "size"> & { source: DesignSource; stl: Uint8Array<ArrayBuffer>; picture: Uint8Array<ArrayBuffer> | null };
 type Stored = Pick<Design, "id" | "name" | "kind"> & { versions: StoredVersion[] };
 
 export const isLocal = (id: string) => id.startsWith("local-");
@@ -58,7 +59,7 @@ export async function localDesigns(): Promise<Design[]> {
 					const key = `${id}/${version.number}`;
 					return {
 						...version,
-						pictures: picture ? [address(`${key}.png`, () => picture)] : [],
+						pictures: picture ? [address(`${key}.png`, () => new Blob([picture], { type: "image/png" }))] : [],
 						stl: address(`${key}.stl`, () => new Blob([stl], { type: "model/stl" })),
 						source: address(`${key}.json`, () => new Blob([JSON.stringify(source)], { type: "application/json" })),
 						libraryFileId: null,
@@ -72,7 +73,9 @@ export async function localDesigns(): Promise<Design[]> {
 export type NewLocal = { design: string | null; base: number | null; anyway: boolean; name: string; kind: Design["kind"]; note: string; source: DesignSource; stl: Uint8Array<ArrayBuffer>; size: DesignVersion["size"]; picture: Blob | null };
 export class StaleLocal extends Error {}
 
-export function saveLocal({ design, base, anyway, name, kind, ...version }: NewLocal): Promise<{ design: string; version: number }> {
+export async function saveLocal({ design, base, anyway, name, kind, ...version }: NewLocal): Promise<{ design: string; version: number }> {
+	// Read before the transaction, which ends by itself while something else is awaited.
+	const picture = version.picture && new Uint8Array(await version.picture.arrayBuffer());
 	return transact("readwrite", async (store) => {
 		const known = design === null ? undefined : await done<Stored | undefined>(store.get(design));
 		const newest = known?.versions.at(-1)?.number ?? 0;
@@ -82,7 +85,7 @@ export function saveLocal({ design, base, anyway, name, kind, ...version }: NewL
 			id,
 			name,
 			kind,
-			versions: [...(known?.versions ?? []), { ...version, source: portable(version.source), number: newest + 1, createdAt: new Date().toISOString() }],
+			versions: [...(known?.versions ?? []), { ...version, picture, source: portable(version.source), number: newest + 1, createdAt: new Date().toISOString() }],
 		};
 		await done(store.put(stored));
 		return { design: id, version: newest + 1 };
