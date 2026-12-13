@@ -155,8 +155,12 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("region", { name: "Print headphone-hook_v3_PLA.gcode.3mf" }).getByRole("button", { name: "Not now" }).click();
 			await cards().getByText("Declined").waitFor();
 
+			// Reopening the event stream refreshes designs. Finish that request before leaving the document.
+			const refreshed = () => page.waitForEvent("requestfinished", (request) => request.url() === `${url}/api/designs`);
+			const firstRefresh = refreshed();
 			await page.locator(".notice", { hasText: "A print needs your OK" }).click();
 			await page.waitForURL(chat);
+			await firstRefresh;
 			await page.getByRole("region", { name: "Print cable-hook_v1.gcode.3mf" }).getByRole("button", { name: "Plate is clear, print it" }).waitFor();
 			assert.equal(await cards().count(), 1);
 			assert.equal(await box.inputValue(), "");
@@ -164,8 +168,11 @@ for (const [label, viewport, mobile] of [
 			await page.goto(`${chat}/draft`);
 			await model();
 			assert.equal(await span.inputValue(), "40");
-			await page.goBack();
+			await page.goBack({ waitUntil: "networkidle" });
+			const secondRefresh = refreshed();
 			await openChat("25 mm desk");
+			await page.getByText("Version 3 is ready").waitFor();
+			await secondRefresh;
 			assert.equal(await cards().count(), 0);
 			await page.goto(`${url}/chats/99/draft`);
 			await page.getByText("Chat missing").waitFor();
