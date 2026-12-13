@@ -1,17 +1,13 @@
 // Runs against a real Bambuddy whose printer does not exist, so nothing can print. test/bambuddy.ts prepares one.
 import assert from "node:assert/strict";
-import { type ChildProcess, fork } from "node:child_process";
-import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import { createStudio, until } from "./driver.ts";
 
 const BAMBUDDY = process.env.TEST_BAMBUDDY_URL;
 
 describe("a print needs one approval and starts once", { skip: !BAMBUDDY && "TEST_BAMBUDDY_URL is not set" }, () => {
-	let studio: ChildProcess;
-	let data: string;
+	let studio: ReturnType<typeof createStudio>;
 	let starts: number;
 	/** Called after Bambuddy has started the job and before the studio hears about it. */
 	let onStarted: (() => void) | undefined;
@@ -36,41 +32,9 @@ describe("a print needs one approval and starts once", { skip: !BAMBUDDY && "TES
 		response.writeHead(answer.status, { "Content-Type": answer.headers.get("content-type") ?? "" }).end(body);
 	});
 
-	async function open(env: Record<string, string> = {}): Promise<void> {
-		studio = fork(new URL("studio.ts", import.meta.url), {
-			env: { ...process.env, DATA_DIR: data, BAMBUDDY_URL: `http://127.0.0.1:${(proxy.address() as { port: number }).port}`, POLL_MS: "200", ...env },
-		});
-		await new Promise<void>((resolve, reject) => {
-			studio.once("message", () => resolve());
-			studio.once("exit", (code) => reject(new Error(`The studio exited with ${code}`)));
-		});
-	}
-	async function kill(): Promise<void> {
-		const gone = new Promise((resolve) => studio.once("exit", resolve));
-		studio.kill("SIGKILL");
-		await gone;
-	}
-	let calls = 0;
-	function ask<T>(name: string, args: object = {}): Promise<T> {
-		const id = ++calls;
-		return new Promise((resolve) => {
-			const listen = (message: { id: number; result: T }) => {
-				if (message.id !== id) return;
-				studio.off("message", listen);
-				resolve(message.result);
-			};
-			studio.on("message", listen);
-			studio.send({ id, name, args });
-		});
-	}
-	async function until<T>(what: string, read: () => Promise<T | undefined | false>): Promise<T> {
-		for (let n = 0; n < 100; n++) {
-			const value = await read();
-			if (value) return value;
-			await new Promise((resolve) => setTimeout(resolve, 100));
-		}
-		throw new Error(`Timed out waiting until ${what}`);
-	}
+	const open = (env: Record<string, string> = {}) => studio.open({ BAMBUDDY_URL: `http://127.0.0.1:${(proxy.address() as { port: number }).port}`, ...env });
+	const kill = () => studio.kill();
+	const ask = <T>(name: string, args?: object): Promise<T> => studio.ask<T>(name, args);
 	async function bambuddy(path: string, method = "GET", body?: object, key = process.env.BAMBUDDY_KEY!) {
 		const response = await fetch(`${BAMBUDDY}/api/v1${path}`, {
 			method,
@@ -103,13 +67,13 @@ describe("a print needs one approval and starts once", { skip: !BAMBUDDY && "TES
 	before(() => new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve)));
 	after(() => proxy.close());
 	beforeEach(async () => {
-		data = mkdtempSync(join(tmpdir(), "studio-"));
+		studio = createStudio();
 		starts = 0;
 		onStarted = undefined;
 		await open();
 	});
 	afterEach(async () => {
-		if (studio.exitCode === null && studio.signalCode === null) await kill();
+		await kill();
 		for (const { id } of (await bambuddy("/queue/")).body) await bambuddy(`/queue/${id}`, "DELETE");
 	});
 
