@@ -43,6 +43,7 @@ const facts = {
 let s: State;
 const clients = new Set<Connection>();
 let log: string[] = [];
+export let attachments: File[] = [];
 let fails: Record<string, boolean> = {};
 let timers: NodeJS.Timeout[] = [];
 const history = (): ChatEntry[] => [
@@ -264,6 +265,7 @@ function reset(empty = false) {
 	timers = [];
 	fails = {};
 	log = [];
+	attachments = [];
 	s = {
 		entries: empty ? [] : history(),
 		designs: empty ? [] : designs(),
@@ -422,6 +424,7 @@ const server = createServer(async (request, response) => {
 		if (form) {
 			const text = String(form.get("text"));
 			const files = form.getAll("files") as File[];
+			attachments = files;
 			s.entries.push({
 				id: id(),
 				type: "user",
