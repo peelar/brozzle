@@ -1905,3 +1905,472 @@ code {
 	.log-content, .composer { max-width: 880px; }
 	.prompt { padding: 10px; }
 }
+
+/* A model in 3D */
+.model-view {
+	position: relative;
+	height: 46dvh;
+	min-height: 240px;
+	border: 2px solid var(--ink);
+	border-radius: var(--radius);
+	background: var(--slab);
+	overflow: hidden;
+}
+.model-view canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+	touch-action: none;
+	cursor: grab;
+}
+.model-view canvas:active {
+	cursor: grabbing;
+}
+.model-view .spinner {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+}
+.model-tools {
+	position: absolute;
+	left: 4px;
+	bottom: 4px;
+}
+.model-view-failed {
+	display: none;
+	position: absolute;
+	inset: 0;
+	place-content: center;
+}
+.model-view canvas[data-failed] + .model-view-failed {
+	display: grid;
+}
+.picture-canvas {
+	position: fixed;
+	left: -2000px;
+	width: 800px;
+	height: 600px;
+	background: var(--slab);
+}
+.bench-work {
+	display: grid;
+	gap: 16px;
+}
+.bench-side {
+	display: grid;
+	align-content: start;
+	gap: 14px;
+	min-width: 0;
+}
+.parameter {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 4px 12px;
+	padding: 6px 0;
+	border-top: 1px solid color-mix(in srgb, var(--line) 25%, transparent);
+}
+.parameter:first-child {
+	border-top: 0;
+}
+.parameter label {
+	display: grid;
+}
+.parameter-name::first-letter {
+	text-transform: uppercase;
+}
+.parameter-name {
+	overflow-wrap: anywhere;
+	font-weight: 600;
+}
+.parameter .note-error {
+	grid-column: 1 / -1;
+}
+.parameter-value {
+	display: flex;
+	align-items: center;
+}
+.parameter input,
+.fields input,
+.field select {
+	min-height: 44px;
+	padding: 6px 10px;
+	border: 1.5px solid var(--line);
+	border-radius: 8px;
+	background: var(--slab);
+	color: inherit;
+	/* A smaller one makes an iPhone zoom in. */
+	font: 16px/1.3 Archivo, system-ui, sans-serif;
+}
+.parameter input {
+	width: 76px;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.parameter input[data-wide] {
+	width: 170px;
+	text-align: left;
+}
+.parameter input:read-only {
+	background: none;
+}
+.parameter .unit {
+	min-width: 34px;
+	padding-left: 6px;
+	color: var(--dust);
+}
+.next-steps {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
+}
+.next-steps:empty {
+	display: none;
+}
+.next-steps .button {
+	border-color: var(--line);
+	border-width: 1.5px;
+}
+
+/* The agent's design, with the message box under it */
+.draft-work {
+	flex: 1;
+	min-height: 0;
+	width: 100%;
+	max-width: 1120px;
+	margin: 0 auto;
+	padding: 16px var(--gutter);
+	overflow-y: auto;
+	align-content: start;
+}
+.draft-work .model-view {
+	height: 38dvh;
+}
+.draft-words {
+	display: flex;
+	align-items: start;
+	gap: 10px;
+	min-height: 44px;
+	padding: 10px 0;
+	text-decoration: none;
+}
+.draft-words span:last-child {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+.draft-words .rattle {
+	flex: none;
+}
+
+/* Leads to a design or a slicing */
+.job-link {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 6px 12px;
+	min-height: 56px;
+	padding: 8px 12px;
+	border: 1.5px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--slab);
+	text-decoration: none;
+}
+.job-link:hover {
+	background: var(--wall-dark);
+}
+.job-link-text {
+	display: grid;
+	min-width: 0;
+}
+.job-link-text strong {
+	overflow-wrap: anywhere;
+	line-height: 1.3;
+}
+.job-link .progress {
+	grid-column: 1 / -1;
+}
+.page > .job-link {
+	margin-bottom: 20px;
+}
+.call + .job-link {
+	margin-top: 8px;
+}
+
+/* Choices and forms */
+.choice {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: 1fr;
+	border: 1.5px solid var(--line);
+	border-radius: 8px;
+	background: var(--wall-dark);
+}
+.choice button {
+	min-height: 44px;
+	padding: 4px 8px;
+	border-radius: 6px;
+	font-weight: 600;
+}
+.choice [data-pressed] {
+	background: var(--accent);
+	color: var(--ink);
+	outline: 1.5px solid var(--line);
+}
+.fields {
+	display: grid;
+	gap: 14px;
+}
+.fields label,
+.field {
+	display: grid;
+	gap: 6px;
+	font-weight: 600;
+}
+.field .meta {
+	font-weight: 400;
+}
+.field select {
+	width: 100%;
+}
+.check {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 44px;
+	font-weight: 600;
+}
+.check input {
+	width: 22px;
+	height: 22px;
+	accent-color: var(--accent);
+}
+.popup {
+	position: relative;
+	max-height: calc(100dvh - 2 * var(--gutter));
+	overflow-y: auto;
+}
+.popup-close {
+	position: absolute;
+	top: 10px;
+	right: 10px;
+}
+.popup .link {
+	width: 100%;
+	padding: 8px;
+	border: 1.5px solid var(--line);
+	border-radius: 8px;
+	background: var(--wall);
+	font: 13px/1.4 var(--mono);
+	resize: none;
+}
+.open-drop {
+	display: grid;
+	justify-items: start;
+	gap: 16px;
+	padding: 24px;
+	border: 2px dashed var(--line);
+	border-radius: var(--radius);
+}
+.open-drop.over {
+	background: var(--slab);
+}
+.open-drop > .icon {
+	width: 40px;
+	height: 40px;
+}
+
+/* SolidCraft */
+.shell:has(.editor) {
+	height: 100dvh;
+}
+.page.editor {
+	display: flex;
+	flex-direction: column;
+	max-width: none;
+	min-height: 0;
+	padding: 0;
+}
+.page.editor .bar {
+	margin: 0;
+}
+.page .editor-frame {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	margin: 0;
+}
+.editor-frame iframe {
+	display: block;
+	width: 100%;
+	height: 100%;
+	border: 0;
+}
+.editor-frame .working {
+	position: absolute;
+	inset: 0;
+	justify-content: center;
+	background: var(--wall);
+}
+
+/* Slicing */
+.slice-form {
+	display: grid;
+	gap: 18px;
+	max-width: 520px;
+	margin-bottom: 28px;
+}
+.slice-detail {
+	display: grid;
+	gap: 14px;
+	margin-bottom: 28px;
+}
+.slice-detail h2 {
+	font-size: 18px;
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+}
+.slice-detail .actions {
+	justify-content: start;
+	margin: 0;
+}
+.figures {
+	display: flex;
+	gap: 28px;
+}
+.figures dt {
+	color: var(--dust);
+	font-size: 14px;
+}
+.figures dd {
+	margin: 0;
+	font-size: 22px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+.layers {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+}
+.layers-plate {
+	display: grid;
+	place-items: center;
+	height: 42dvh;
+	min-height: 240px;
+	border: 2px solid var(--ink);
+	border-radius: var(--radius);
+	background: var(--slab);
+}
+.layers canvas {
+	width: 100%;
+	height: 100%;
+}
+.layers input {
+	width: 100%;
+	height: 44px;
+	margin: 0;
+	accent-color: var(--accent);
+}
+.layers figcaption p {
+	display: flex;
+	gap: 10px;
+	align-items: baseline;
+	font-variant-numeric: tabular-nums;
+}
+.legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	margin-top: 6px;
+	font-size: 14px;
+}
+.legend li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.legend li[data-off] {
+	opacity: 0.4;
+}
+.legend li::before {
+	content: "";
+	width: 12px;
+	height: 12px;
+	border-radius: 3px;
+	background: var(--kind);
+}
+/* The same as in layers.ts. */
+[data-kind="0"] { --kind: #ff712f; }
+[data-kind="1"] { --kind: #f2b632; }
+[data-kind="2"] { --kind: #b5503c; }
+[data-kind="3"] { --kind: #4f86c6; }
+[data-kind="4"] { --kind: #39815f; }
+.credit {
+	color: var(--dust);
+	font-size: 14px;
+}
+.jobs a {
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 12px;
+	min-height: 52px;
+	padding: 8px 10px;
+	border-top: 1px solid color-mix(in srgb, var(--line) 25%, transparent);
+	text-decoration: none;
+}
+.jobs a:hover,
+.jobs [aria-current] {
+	background: var(--slab);
+}
+.jobs [aria-current] {
+	box-shadow: inset 4px 0 var(--accent);
+}
+.jobs-title {
+	overflow-wrap: anywhere;
+}
+
+@media (min-width: 900px) {
+	.bench-work {
+		grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+		gap: 28px;
+	}
+	.bench .model-view,
+	.draft-work .model-view {
+		height: min(68dvh, 720px);
+	}
+	.draft-work .model-view {
+		height: calc(100dvh - 260px);
+	}
+	.page.slicing {
+		display: grid;
+		grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+		align-content: start;
+		align-items: start;
+	}
+	.page.slicing .bar {
+		grid-column: 1 / -1;
+	}
+	.layers-plate {
+		height: min(56dvh, 620px);
+	}
+}
+
+.bar .sticker {
+	flex: none;
+	white-space: nowrap;
+}
+/* SolidCraft's window needs the room. Dimensions change without it. */
+@media (max-width: 699px) {
+	.roomy,
+	.bench .bar .sticker {
+		display: none;
+	}
+	.bench .bar h1 {
+		font-size: 17px;
+	}
+}

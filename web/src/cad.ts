@@ -1,0 +1,122 @@
+// Opens designs and changes their parameters, wherever a CAD program is at hand: on the studio's machine, or in a
+// worker of this page when there is no studio. Both build the same design into the same mesh.
+import type { Design, Parameter, RebuildRequest, Rebuilt } from "../../src/api.ts";
+import type { Setup } from "./studio.ts";
+import { type DesignSource, MAX_SOURCE, portable } from "../../src/portable.ts";
+
+export type Model = { source: DesignSource; stl: Uint8Array<ArrayBuffer>; parameters: Parameter[]; problems: string[] };
+export type ModelFile = { name: string; data: Uint8Array<ArrayBuffer> };
+export type Cad = {
+	/** Opens a design, or STEP, STL and 3MF as a design with one import. */
+	open(file: ModelFile): Promise<Model>;
+	/** Builds `source` with some expressions changed. */
+	rebuild(source: DesignSource, parameters: Record<string, string>): Promise<Model>;
+};
+
+export const MODEL_FILES = [".sc", ".json", ".step", ".stp", ".stl", ".3mf"];
+
+/** On the studio's machine. Quick, and nothing to download. */
+export const studioCad: Cad = {
+	open: async ({ name, data }) => ask({ file: { name, base64: await base64(data) }, parameters: {} }),
+	rebuild: (source, parameters) => ask({ source, parameters }),
+};
+
+async function ask(request: RebuildRequest): Promise<Model> {
+	const response = await fetch("/api/cad", { method: "POST", body: JSON.stringify(request), headers: { "Content-Type": "application/json" } }).catch(() => {
+		throw new Error("The studio can't be reached. Check the connection and try again.");
+	});
+	const answer = (await response.json().catch(() => ({}))) as Rebuilt & { error?: string };
+	if (!response.ok) throw new Error(answer.error ?? `The studio answered with an error (${response.status}).`);
+	return { ...answer, source: portable(answer.source), stl: Uint8Array.from(atob(answer.stl), (letter) => letter.charCodeAt(0)) };
+}
+
+const base64 = (data: Uint8Array<ArrayBuffer>) =>
+	new Promise<string>((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve((reader.result as string).split(",")[1] ?? "");
+		reader.onerror = () => reject(reader.error);
+		reader.readAsDataURL(new Blob([data]));
+	});
+
+export type WorkerRequest = { id: number; file: ModelFile } | { id: number; source: string; parameters: Record<string, string> };
+export type WorkerAnswer = { id: number } & ({ model: Omit<Model, "source"> & { source: string } } | { error: string; crashed: boolean });
+
+/** In this page, from /engines/cad. */
+export function browserCad(): Cad {
+	let worker: Worker | undefined;
+	let last = 0;
+	const waiting = new Map<number, { resolve: (model: Model) => void; reject: (error: Error) => void }>();
+	const stop = (message: string) => {
+		worker?.terminate();
+		worker = undefined;
+		for (const { reject } of waiting.values()) reject(new Error(message));
+		waiting.clear();
+	};
+	const send = (request: Omit<WorkerRequest, "id">) =>
+		new Promise<Model>((resolve, reject) => {
+			if (!worker) {
+				worker = new Worker(new URL("./cad-worker.ts", import.meta.url), { type: "module" });
+				worker.onerror = () => stop("The CAD engine didn't start. Reload the page.");
+				worker.onmessage = ({ data }: MessageEvent<WorkerAnswer>) => {
+					const asked = waiting.get(data.id);
+					waiting.delete(data.id);
+					if ("model" in data) asked?.resolve({ ...data.model, source: portable(JSON.parse(data.model.source)) });
+					else {
+						asked?.reject(new Error(data.error));
+						// After a crash its memory is in an unknown state. The next request starts a new one.
+						if (data.crashed) stop(data.error);
+					}
+				};
+			}
+			const id = ++last;
+			waiting.set(id, { resolve, reject });
+			worker.postMessage({ id, ...request });
+		});
+	return {
+		open: (file) => send({ file } as Omit<WorkerRequest, "id">),
+		rebuild: (source, parameters) => send({ source: JSON.stringify(source), parameters } as Omit<WorkerRequest, "id">),
+	};
+}
+
+let ownCad: Cad | undefined;
+/** Nothing when neither the studio nor this browser has a CAD program. */
+export const cadFor = ({ connected, engines }: Setup): Cad | undefined => (connected ? studioCad : engines.cad ? (ownCad ??= browserCad()) : undefined);
+
+/** The file a version was saved as. */
+export async function versionFile(design: Design, version: number): Promise<ModelFile> {
+	const { source } = design.versions.find(({ number }) => number === version)!;
+	const response = await fetch(source);
+	if (!response.ok) throw new Error("The design couldn't be loaded. Check the connection and try again.");
+	return { name: source.split("/").pop()!.includes(".") ? source : "model.json", data: new Uint8Array(await response.arrayBuffer()) };
+}
+export const readVersion = async (design: Design, version: number) => readSource(await versionFile(design, version));
+
+/** The design in a file. SolidCraft's own files are ZIP archives with the JSON in them. Nothing for exchange formats. */
+export async function readSource({ name, data }: ModelFile): Promise<unknown> {
+	if (/\.json$/i.test(name) || data[0] === 0x7b) return JSON.parse(new TextDecoder().decode(data));
+	if (!/\.sc$/i.test(name)) return undefined;
+	const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+	let end = data.length - 22;
+	while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+	if (end < 0) throw new Error("This file is damaged.");
+	let at = view.getUint32(end + 16, true);
+	for (let left = view.getUint16(end + 10, true); left > 0; left--) {
+		const [method, packed, size, nameLength, extra, comment, local] = [
+			view.getUint16(at + 10, true),
+			view.getUint32(at + 20, true),
+			view.getUint32(at + 24, true),
+			view.getUint16(at + 28, true),
+			view.getUint16(at + 30, true),
+			view.getUint16(at + 32, true),
+			view.getUint32(at + 42, true),
+		];
+		if (new TextDecoder().decode(data.subarray(at + 46, at + 46 + nameLength)) === "document.json") {
+			if (size > MAX_SOURCE) throw new Error("This design is larger than 16 MB.");
+			const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+			const body = new Blob([data.subarray(start, start + packed)]).stream();
+			return new Response(method === 0 ? body : body.pipeThrough(new DecompressionStream("deflate-raw"))).json();
+		}
+		at += 46 + nameLength + extra + comment;
+	}
+	throw new Error("This file holds no design.");
+}

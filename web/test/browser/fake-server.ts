@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import type { Board, ChatEntry, ChatUpdate, Design, DesignVersion, Events, Print } from "../../../src/api.ts";
+import type { Board, ChatEntry, ChatUpdate, Design, DesignVersion, Draft, Events, Parameter, Print, RebuildRequest, SaveRequest, Slice } from "../../../src/api.ts";
 import { serveWeb } from "../../../src/web.ts";
 
 type State = Omit<ChatUpdate, "entries" | "failure"> & {
@@ -13,7 +13,31 @@ type State = Omit<ChatUpdate, "entries" | "failure"> & {
 	designs: Design[];
 	board: Board;
 	prints: Record<string, Print>;
+	open: Draft;
+	slices: Slice[];
+	printer: boolean;
 };
+
+/** Stands in for the CAD program: a box as wide as the parameter `span`. */
+function box([x, y, z]: readonly number[]): Buffer {
+	const corner = (n: number) => [n & 1 ? x! : 0, n & 2 ? y! : 0, n & 4 ? z! : 0];
+	const faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+	const triangles = faces.flatMap(([a, b, c, d]) => [[a!, b!, c!], [a!, c!, d!]]);
+	const stl = Buffer.alloc(84 + triangles.length * 50);
+	stl.writeUInt32LE(triangles.length, 80);
+	triangles.forEach((triangle, index) => triangle.flatMap(corner).forEach((value, n) => stl.writeFloatLE(value, 84 + index * 50 + 12 + n * 4)));
+	return stl;
+}
+const parameter = (name: string, expression: string): Parameter => ({ name, expression, value: parseFloat(expression), unit: "mm", comment: "" });
+const width = (parameters: readonly Parameter[]) => parameters.find(({ name }) => name === "span")?.value ?? 30;
+const plate = () => readFile(join(import.meta.dirname, "../../verify/fixtures/plate.json"), "utf8").then((text) => JSON.parse(text) as { params: { name: string; expr: string }[] });
+const layers = () =>
+	Array.from({ length: 20 }, (_, n) => {
+		const edge = 10 - n / 4;
+		const square = [[edge, edge], [-edge, edge], [-edge, -edge], [edge, -edge]].map(([x, y]) => `G1 X${128 + x!} Y${128 + y!} E1`).join("\n");
+		return `; CHANGE_LAYER\n; Z_HEIGHT: ${((n + 1) * 0.2).toFixed(1)}\nG1 X${128 + edge} Y${128 - edge} F9000\n; FEATURE: Outer wall\n${square}\n; FEATURE: Sparse infill\nG1 X${128 - edge} Y${128 + edge} E1`;
+	}).join("\n");
+
 type Connection = { response: ServerResponse; sent: Set<string> };
 
 let n = 100;
@@ -36,6 +60,10 @@ let log: string[] = [];
 export let attachments: File[] = [];
 let fails: Record<string, boolean> = {};
 let timers: NodeJS.Timeout[] = [];
+/** Answers like a static host, with the page alone. */
+let isAlone = false;
+/** The sources of versions saved from the page. */
+const saved = new Map<string, object>();
 const history = (): ChatEntry[] => [
 	{
 		id: "h1",
@@ -52,12 +80,8 @@ const history = (): ChatEntry[] => [
 			{
 				type: "call",
 				id: "c1",
-				name: "save_design",
-				args: {
-					name: "Headphone hook",
-					script: "import cadquery as cq\n\ndesk = 25.0\nclearance = 0.3\n".repeat(4),
-					parameters: { desk_thickness_mm: 25, clearance_mm: 0.3, wall_mm: 4, hook_depth_mm: 42 },
-				},
+				name: "save_version",
+				args: { design_id: "headphone-hook", name: "Headphone hook", kind: "one-off", note: "Thicker lip and rounded edges where the headband sits." },
 			},
 		],
 	},
@@ -65,15 +89,7 @@ const history = (): ChatEntry[] => [
 		id: "h3",
 		type: "result",
 		callId: "c1",
-		text: JSON.stringify({
-			design: "headphone-hook",
-			version: 3,
-			volume_mm3: 31244.18,
-			watertight: true,
-			bounding_box_mm: [62, 40, 48],
-			library_file_id: 81,
-			warnings: [],
-		}),
+		text: JSON.stringify({ design_id: "headphone-hook", version: 3, library_file_id: 81, size_mm: [62, 40, 48] }),
 		isError: false,
 		pictures: [B, A],
 	},
@@ -94,8 +110,8 @@ const history = (): ChatEntry[] => [
 		id: "h8",
 		type: "assistant",
 		parts: [
-			{ type: "call", id: "c2", name: "slice_model", args: { file_id: 81, filament: "PLA Basic" } },
-			{ type: "call", id: "c3", name: "slice_model", args: { file_id: 81, filament: "Bambu PLA Basic @BBL P1S", process: "0.20mm Standard @BBL X1C" } },
+			{ type: "call", id: "c2", name: "slice_model", args: { file_id: 81, mode: "standard", filament_presets: ["PLA Basic"] } },
+			{ type: "call", id: "c3", name: "slice_model", args: { file_id: 81, mode: "standard", filament_presets: ["Bambu PLA Basic @BBL P1S 0.4 nozzle"] } },
 		],
 	},
 	{ id: "h9", type: "result", callId: "c2", text: 'No filament preset named "PLA Basic". Use find_presets first.', isError: true, pictures: [] },
@@ -106,9 +122,11 @@ const history = (): ChatEntry[] => [
 		text: JSON.stringify({
 			library_file_id: 82,
 			name: facts.file,
-			print_time_seconds: 8040,
-			filament_used_g: 38.4,
-			layers: Array.from({ length: 30 }, (_, i) => ({ z: +(i * 0.2).toFixed(1), seconds: 40 + i })),
+			print_time_minutes: 134,
+			filament_grams: 38.4,
+			process_preset: "0.20mm Standard @BBL X1C",
+			settings: { enable_support: false },
+			build_plate: "Textured PEI Plate",
 		}),
 		isError: false,
 		pictures: [],
@@ -130,7 +148,7 @@ const version = (number: number, note: string, d: number, size: DesignVersion["s
 	size,
 	pictures,
 	stl: `api/designs/${slug}/${number}/model.stl`,
-	source: `api/designs/${slug}/${number}/source.py`,
+	source: `api/designs/${slug}/${number}/model.json`,
 	libraryFileId: 60 + number,
 });
 const designs = (): Design[] => [
@@ -250,6 +268,23 @@ const board = (): Board => ({
 		},
 	],
 });
+const sliced = (change: Partial<Slice> = {}): Slice => ({
+	id: "c3",
+	file: "headphone-hook_v3.stl",
+	design: { id: "headphone-hook", version: 3 },
+	mode: "standard",
+	profile: "Bambu Lab P1S 0.4 nozzle",
+	filament: "Bambu PLA Basic @BBL P1S 0.4 nozzle",
+	status: "done",
+	stage: null,
+	progress: 100,
+	minutes: 134,
+	grams: 38.4,
+	libraryFileId: 82,
+	at: at(0.05),
+	...change,
+});
+const noDraft = (): Draft => ({ revision: Date.now(), name: "", base: null, bodies: 0, parameters: [], undo: 0, redo: 0, problems: [] });
 function reset(empty = false) {
 	for (const timer of timers) clearTimeout(timer);
 	timers = [];
@@ -266,7 +301,12 @@ function reset(empty = false) {
 		role: "operator",
 		failure: undefined,
 		queued: [],
+		open: noDraft(),
+		slices: empty ? [] : [sliced()],
+		printer: true,
 	};
+	isAlone = false;
+	saved.clear();
 	disconnect();
 }
 function disconnect() {
@@ -285,6 +325,14 @@ function update(client: Connection) {
 }
 const all = () => clients.forEach(update);
 const prints = () => clients.forEach((client) => emit(client, "prints", s.prints));
+const openDesign = (change: Partial<Draft>) => {
+	s.open = { ...s.open, ...change, revision: s.open.revision + 1 };
+	clients.forEach((client) => emit(client, "draft", s.open));
+};
+const slice = (change: Partial<Slice>) => {
+	s.slices = [{ ...s.slices[0]!, ...change }, ...s.slices.slice(1)];
+	clients.forEach((client) => emit(client, "slices", s.slices));
+};
 const later = (ms: number, f: () => void) => void timers.push(setTimeout(f, ms));
 function answer(text: string) {
 	s.busy = true;
@@ -333,6 +381,42 @@ function answer(text: string) {
 		all();
 	});
 }
+/** One message through every step: a design, its slicing and the card that asks to print it. */
+function job() {
+	s.busy = true;
+	s.role = "designer";
+	all();
+	const call = (name: string, args: object) => ({ type: "call" as const, id: id(), name, args });
+	const finish = (part: ReturnType<typeof call>, result: object) => {
+		s.entries.push({ id: id(), type: "assistant", parts: [part] }, { id: id(), type: "result", callId: part.id, text: JSON.stringify(result), isError: false, pictures: [] });
+		s.draft = [];
+		all();
+	};
+	const [save, cut] = [call("save_version", { name: "Cable hook" }), call("slice_model", { file_id: 90 })];
+	later(300, () => openDesign({ name: "Cable hook", bodies: 1, parameters: [parameter("span", "30 mm")], undo: 1 }));
+	later(1200, () => openDesign({ parameters: [parameter("span", "40 mm"), parameter("wall", "2.4 mm")], undo: 2 }));
+	later(2200, () => {
+		openDesign({ base: { id: "cable-hook", version: 1 } });
+		s.designs = [{ id: "cable-hook", name: "Cable hook", kind: "one-off", versions: [{ ...version(1, "First shape.", 0, [40, 20, 4], [A], "cable-hook"), libraryFileId: 90 }] }, ...s.designs];
+		clients.forEach((client) => emit(client, "designs", null));
+		finish(save, { design_id: "cable-hook", version: 1, library_file_id: 90, size_mm: [40, 20, 4] });
+		s.role = "operator";
+		s.draft = [cut];
+		s.slices = [sliced({ id: cut.id, file: "cable-hook_v1.stl", design: { id: "cable-hook", version: 1 }, status: "slicing", progress: null, minutes: null, grams: null, libraryFileId: null }), ...s.slices];
+		all();
+		slice({});
+	});
+	[20, 45, 70, 90].forEach((progress, i) => later(3000 + i * 900, () => slice({ stage: "Generating infill", progress })));
+	later(6800, () => {
+		slice({ status: "done", progress: 100, minutes: 24, grams: 6.2, libraryFileId: 91 });
+		finish(cut, { library_file_id: 91, print_time_minutes: 24, filament_grams: 6.2 });
+		s.prints[42] = { queueItemId: 22, facts: { ...facts, file: "cable-hook_v1.gcode.3mf", minutes: 24, grams: 6.2 }, status: "awaiting_approval", note: "Waiting for your approval", progress: null };
+		prints();
+		s.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: "It takes 24 minutes and 6.2 g. Press the button when the plate is clear." }] });
+		s.busy = false;
+		all();
+	});
+}
 const set = (job: string, change: Partial<Print>) => {
 	Object.assign(s.prints[job]!, change);
 	prints();
@@ -362,7 +446,17 @@ const server = createServer(async (request, response) => {
 		return fail;
 	};
 
+	if (isAlone && !pathname.startsWith("/fake/")) return serveWeb(pathname.startsWith("/api/") ? "/" : pathname, request, response);
 	switch (pathname) {
+		case "/fake/alone":
+			isAlone = true;
+			return json(200, {});
+		case "/fake/no-printer":
+			s.printer = false;
+			return json(200, {});
+		case "/fake/open":
+			openDesign({ name: "Wall plate", bodies: 1, base: { id: "headphone-hook", version: 3 }, parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")] });
+			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
 			return json(200, {});
@@ -389,10 +483,15 @@ const server = createServer(async (request, response) => {
 			emit(client, "account", { signedIn: true });
 			update(client);
 			emit(client, "prints", s.prints);
+			emit(client, "draft", s.open);
+			emit(client, "slices", s.slices);
 			return;
 		}
+		case "/api/health":
+			return json(200, { signedIn: true, printer: s.printer });
 		case "/api/designs":
-			return json(200, s.designs);
+			if (request.method === "GET") return json(200, s.designs);
+			break;
 		case "/api/board":
 			return fails.board ? json(500, { error: "No board" }) : json(200, s.board);
 	}
@@ -400,6 +499,14 @@ const server = createServer(async (request, response) => {
 		return void response
 			.writeHead(200, { "Content-Type": "image/jpeg" })
 			.end(await readFile(join(import.meta.dirname, "fixtures", `${pathname.endsWith("a") ? "a" : "b"}.jpg`)));
+	const binary = (name: string, data: Buffer | string) =>
+		void response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${name}"` }).end(data);
+	if (pathname.startsWith("/api/draft/")) {
+		return pathname === `/api/draft/${s.open.revision}/model.stl` ? binary("model.stl", box([width(s.open.parameters), 20, 4])) : json(404, { error: "Not found" });
+	}
+	if (pathname.startsWith("/api/gcode/")) return binary("headphone-hook_v3.gcode", layers());
+	if (/^\/api\/designs\/.*\.stl$/.test(pathname)) return binary("model.stl", box([30, 20, 4]));
+	if (/^\/api\/designs\/.*\.json$/.test(pathname)) return binary("model.json", JSON.stringify(saved.get(pathname) ?? (await plate())));
 	if (pathname.startsWith("/api/designs/"))
 		return void response
 			.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${pathname.split("/").pop()}"` })
@@ -422,7 +529,36 @@ const server = createServer(async (request, response) => {
 				files: files.map((file) => file.name),
 				pictures: files.some((file) => file.type.startsWith("image/")) ? [A] : [],
 			});
-			answer(text);
+			if (/^Design .* and print it/.test(text)) job();
+			else answer(text);
+		}
+		if (name === "cad") {
+			const { source, parameters } = data as RebuildRequest;
+			const design = (source ?? (await plate())) as Awaited<ReturnType<typeof plate>>;
+			const params = design.params.map((param) => ({ ...param, expr: parameters[param.name] ?? param.expr }));
+			if (params.some(({ expr }) => Number.isNaN(parseFloat(expr)))) return json(400, { error: "That isn't a number or an expression." });
+			const rows = params.map(({ name, expr }) => parameter(name, expr));
+			return later(120, () => json(200, { source: { ...design, params }, stl: box([width(rows), 20, 4]).toString("base64"), parameters: rows, problems: [] }));
+		}
+		if (name === "designs") {
+			const { design, name: title, kind, note, source, base, anyway } = data as SaveRequest;
+			const known = s.designs.find(({ id }) => id === design);
+			const newest = known?.versions[0]!.number ?? 0;
+			if (known && newest !== base && !anyway) return json(409, { error: `v${newest} was saved since you opened v${base}.` });
+			const slug = known?.id ?? title.toLowerCase().replaceAll(" ", "-");
+			const next = version(newest + 1, note, 0, [30, 20, 4], [A], slug);
+			saved.set(`/${next.source}`, source);
+			s.designs = [{ id: slug, name: title, kind, versions: [next, ...(known?.versions ?? [])] }, ...s.designs.filter((other) => other !== known)];
+			clients.forEach((client) => emit(client, "designs", null));
+			return json(200, { design: slug, version: newest + 1 });
+		}
+		if (name === "draft") {
+			if (data.revision !== s.open.revision) return json(400, { error: "The design has changed since. Look again." });
+			openDesign(
+				"step" in data
+					? { undo: s.open.undo + (data.step === "undo" ? -1 : 1), redo: s.open.redo + (data.step === "undo" ? 1 : -1) }
+					: { undo: s.open.undo + 1, redo: 0, parameters: s.open.parameters.map(({ name, expression }) => parameter(name, data.parameters[name] ?? expression)) },
+			);
 		}
 		if (name === "decisions") decide(data.job, data.allow);
 		if (name === "role") {

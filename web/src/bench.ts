@@ -1,0 +1,202 @@
+// A design in 3D with its dimensions, changed here and saved as a new version when the person says so.
+import { Effect, Schema } from "effect";
+import { Command, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import type { Design, Parameter } from "../../src/api.ts";
+import { cadFor, type Model, type ModelFile, MODEL_FILES, readSource, versionFile } from "./cad.ts";
+import { ModelView, Parameters, Problems } from "./model-view.ts";
+import { type Origin, SaveDialog, ShareDialog } from "./save.ts";
+import { readLink } from "./share.ts";
+import { readShare } from "../../src/portable.ts";
+import { isLocal } from "./store.ts";
+import { AppRoute, type Setup, wire } from "./studio.ts";
+import { Blank, Icon, IconButton, IconLink } from "./ui.ts";
+
+const NO_CAD = "This page has no CAD engine, so it can't change or save designs.";
+
+/** Where the design comes from. */
+export type From = { design: Design; version: number } | "link" | { file: File };
+type Expressions = Record<string, string>;
+/** The versions of the dimensions made here, and which of them is shown. */
+type Steps = { list: Expressions[]; at: number };
+type Shown = Model & { url: string };
+
+const BenchMessage = UiSchema.TaggedEnum({
+	Opened: { shown: wire<Shown>(), origin: wire<Origin>(), steps: Schema.NullOr(wire<Steps>()) },
+	FailedOpen: { reason: Schema.String },
+	Changed: { change: wire<Expressions>() },
+	Moved: { by: Schema.Number },
+	Rebuilt: { shown: wire<Shown>() },
+	FailedRebuild: { reason: Schema.String },
+	Saved: { design: Schema.String, version: Schema.Number },
+});
+
+const expressions = (parameters: readonly Parameter[]): Expressions => Object.fromEntries(parameters.map(({ name, expression }) => [name, expression]));
+const difference = (from: Expressions, to: Expressions) => Object.fromEntries(Object.entries(to).filter(([name, value]) => from[name] !== value));
+const show = (model: Model): Shown => ({ ...model, url: URL.createObjectURL(new Blob([model.stl])) });
+const keyOf = (from: From) => (typeof from === "object" && "design" in from ? `bench/${from.design.id}/${from.version}` : undefined);
+
+async function open(from: From, setup: Setup): Promise<{ model: Model; origin: Origin }> {
+	const cad = cadFor(setup);
+	if (!cad) throw new Error(NO_CAD);
+	if (from === "link") {
+		const { name, kind, note, design } = await readLink(location.hash);
+		return { model: await cad.rebuild(design, {}), origin: { id: null, version: null, name, kind, note } };
+	}
+	if ("file" in from) {
+		const { name } = from.file;
+		if (!MODEL_FILES.some((extension) => name.toLowerCase().endsWith(extension))) throw new Error(`Open one of ${MODEL_FILES.join(", ")}`);
+		const opened: ModelFile = { name, data: new Uint8Array(await from.file.arrayBuffer()) };
+		const source = await readSource(opened);
+		const title = name.replace(/(?:\.brozzle)?\.\w+$/, "");
+		if (source === undefined) return { model: await cad.open(opened), origin: { id: null, version: null, name: title, kind: "one-off", note: `From ${name}.` } };
+		const { design, ...share } = readShare(JSON.stringify(source));
+		const isShare = Object.hasOwn(source as object, "brozzle");
+		return { model: await cad.rebuild(design, {}), origin: { id: null, version: null, name: isShare ? share.name : title, kind: share.kind, note: share.note } };
+	}
+	const { id, name, kind, versions } = from.design;
+	const version = versions.find(({ number }) => number === from.version)!;
+	return { model: await cad.open(await versionFile(from.design, version.number)), origin: { id, version: version.number, name, kind, note: version.note } };
+}
+
+const Open = Command.make("Open", { args: { from: wire<From>(), setup: wire<Setup>() } }, ({ from, setup }) =>
+	Effect.tryPromise({
+		try: async () => {
+			const { model, origin } = await open(from, setup);
+			const key = keyOf(from);
+			const kept = key ? (JSON.parse(sessionStorage.getItem(key) ?? "null") as Steps | null) : null;
+			return { shown: show(model), origin, steps: kept };
+		},
+		catch: (error) => (error as Error).message,
+	}).pipe(Effect.match({ onSuccess: (opened) => BenchMessage.Opened(opened), onFailure: (reason) => BenchMessage.FailedOpen({ reason }) })),
+);
+
+const Rebuild = Command.make("Rebuild", { args: { shown: wire<Shown>(), target: wire<Expressions>(), setup: wire<Setup>() } }, ({ shown, target, setup }) =>
+	Effect.tryPromise({
+		try: async () => {
+			const next = show(await cadFor(setup)!.rebuild(shown.source, difference(expressions(shown.parameters), target)));
+			// The view has read the old one long ago.
+			setTimeout(() => URL.revokeObjectURL(shown.url), 10_000);
+			return next;
+		},
+		catch: (error) => (error as Error).message,
+	}).pipe(Effect.match({ onSuccess: (shown) => BenchMessage.Rebuilt({ shown }), onFailure: (reason) => BenchMessage.FailedRebuild({ reason }) })),
+);
+
+/** Looking at another tab must not cost the changes. */
+const Keep = Command.make("Keep", { args: { key: Schema.UndefinedOr(Schema.String), steps: Schema.NullOr(wire<Steps>()) } }, ({ key, steps }) =>
+	Effect.sync(() => {
+		if (key && steps) sessionStorage.setItem(key, JSON.stringify(steps));
+		else if (key) sessionStorage.removeItem(key);
+	}),
+);
+
+const BenchEvents = UiSchema.TaggedEnum({ Saved: { design: Schema.String, version: Schema.Number } });
+
+export const Bench = Html.component({
+	name: "Bench",
+	props: Schema.Struct({ from: wire<From>(), setup: wire<Setup>() }),
+	model: Schema.Struct({
+		shown: Schema.NullOr(wire<Shown>()),
+		origin: Schema.NullOr(wire<Origin>()),
+		steps: wire<Steps>(),
+		busy: Schema.Boolean,
+		error: Schema.NullOr(Schema.String),
+	}),
+	message: BenchMessage,
+	events: BenchEvents,
+	restore: false,
+}).make({
+	init: ($) => $.set({ shown: null, origin: null, steps: { list: [{}], at: 0 }, busy: true, error: null }).run(Open.make({ from: $.props.from, setup: $.props.setup })),
+	update: {
+		Opened: ($, { shown, origin, steps: kept }) => {
+			const steps = kept ?? { list: [expressions(shown.parameters)], at: 0 };
+			const target = steps.list[steps.at]!;
+			const isSame = Object.keys(difference(expressions(shown.parameters), target)).length === 0;
+			const next = $.evolve({ shown, origin, steps, busy: !isSame });
+			return isSame ? next : next.run(Rebuild.make({ shown, target, setup: $.props.setup }));
+		},
+		FailedOpen: ($, { reason }) => $.evolve({ busy: false, error: reason }),
+		Changed: ($, { change }) => {
+			const { steps, shown, busy } = $.model;
+			const target = { ...steps.list[steps.at]!, ...change };
+			const list = [...steps.list.slice(0, steps.at + 1), target];
+			const next = $.evolve({ steps: { list, at: list.length - 1 }, busy: true, error: null });
+			// One change at a time. The end of this one starts the next.
+			return busy || !shown ? next : next.run(Rebuild.make({ shown, target, setup: $.props.setup }));
+		},
+		Moved: ($, { by }) => {
+			const { steps, shown, busy } = $.model;
+			const at = steps.at + by;
+			const target = steps.list[at];
+			if (!target || !shown) return $.model;
+			const next = $.evolve({ steps: { ...steps, at }, busy: true, error: null });
+			return busy ? next : next.run(Rebuild.make({ shown, target, setup: $.props.setup }));
+		},
+		Rebuilt: ($, { shown }) => {
+			const { steps } = $.model;
+			const target = steps.list[steps.at]!;
+			const isSame = Object.keys(difference(expressions(shown.parameters), target)).length === 0;
+			const next = $.evolve({ shown, busy: !isSame });
+			return isSame ? next.run(Keep.make({ key: keyOf($.props.from), steps: steps.list.length > 1 ? steps : null }).pipe(Command.asNoop)) : next.run(Rebuild.make({ shown, target, setup: $.props.setup }));
+		},
+		// The shape on screen still stands, so the steps go back to it.
+		FailedRebuild: ($, { reason }) => {
+			const { shown, steps } = $.model;
+			const now = shown ? expressions(shown.parameters) : {};
+			const at = steps.list.findLastIndex((step, index) => index <= steps.at && Object.keys(difference(now, step)).length === 0);
+			return $.evolve({ busy: false, error: reason, steps: { list: steps.list.slice(0, Math.max(at, 0) + 1), at: Math.max(at, 0) } });
+		},
+		Saved: ($, saved) => $.run(Keep.make({ key: keyOf($.props.from), steps: null }).pipe(Command.asNoop)).emit(BenchEvents.Saved(saved)),
+	},
+	view: (h, { shown, origin, steps, busy, error }) => {
+		const { from, setup } = h.props;
+		const design = typeof from === "object" && "design" in from ? from : undefined;
+		const back = design ? AppRoute.Design.href({ params: { id: design.design.id }, search: { v: design.version } }) : AppRoute.Designs.href();
+		const current = async () => ({ source: shown!.source, stl: shown!.stl });
+		// From this browser to the studio.
+		const canMove = setup.connected && origin?.id != null && isLocal(origin.id);
+		return h.main.class("page bench").children(
+			h.header.class("bar").children(
+				IconLink(h, { icon: "back", label: "Back", href: back }),
+				h.h1.class("tag").children(origin?.name ?? design?.design.name ?? "Opening"),
+				design && h.span.class("sticker").children(`v${design.version}`),
+				h.span.class("gap"),
+				shown && origin && ShareDialog(h, { props: { origin, source: async () => shown.source } }),
+				shown &&
+					origin &&
+					SaveDialog(h, {
+						// A new design can be saved as it is. A version only once it differs.
+						props: { origin, current, studio: setup.connected, disabled: busy || (origin.id !== null && steps.at === 0 && !canMove) },
+						onEmit: { Saved: ({ saved }) => BenchMessage.Saved(saved) },
+					}),
+			),
+			!shown && error
+				? Blank(h, "Can't open it", error, [h.a.class("button").attr("href", back).children("Back")])
+				: h.div.class("bench-work").children(
+						ModelView(h, { stl: shown?.url ?? null, view: design?.design.id ?? "new", label: origin?.name ?? "The model", busy }, [
+							IconButton(h, { icon: "undo", label: "Undo", disabled: steps.at === 0, onPress: BenchMessage.Moved({ by: -1 }) }),
+							IconButton(h, { icon: "redo", label: "Redo", disabled: steps.at === steps.list.length - 1, onPress: BenchMessage.Moved({ by: 1 }) }),
+						]),
+						h.div.class("bench-side").children(
+							error && h.p.class("problem").attr("role", "alert").children(error),
+							shown && Problems(h, shown.problems),
+							// The dimensions asked for, not the ones last built, so that quick taps add up.
+							shown &&
+								Parameters(
+									h,
+									shown.parameters.map((parameter) => ({ ...parameter, expression: steps.list[steps.at]![parameter.name] ?? parameter.expression })),
+									{ disabled: false, onChange: (change) => BenchMessage.Changed({ change }) },
+								),
+							shown && shown.parameters.length === 0 && h.p("This design has no named dimensions."),
+							design &&
+								setup.engines.solidcraft &&
+								h.a
+									.class("button roomy")
+									.attr("href", AppRoute.Editor.href({ params: { id: design.design.id }, search: { v: design.version } }))
+									.children(Icon(h, "tool"), "Edit in SolidCraft"),
+						),
+					),
+		);
+	},
+});

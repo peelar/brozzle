@@ -1,7 +1,10 @@
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Account, Board, ChatEntry, ChatUpdate, DecisionRequest, Design, Events, Print } from "../../src/api.ts";
+import type { Account, Board, ChatEntry, ChatUpdate, DecisionRequest, Design, Draft, DraftRequest, Engines, Events, Health, Print, Slice } from "../../src/api.ts";
+import type { SliceSettings } from "./slicing/project.ts";
+import { slice } from "./slicing/slicer.ts";
+import { deleteLocal, localDesigns } from "./store.ts";
 
 /** The server is ours, so its JSON is typed by the contract and not checked again. */
 export const wire = <T>(): Schema.Codec<T> => Schema.Any;
@@ -10,6 +13,16 @@ export const AppRoute = Route.union({
 	Chat: Route.make("/"),
 	Designs: Route.make("/designs"),
 	Design: Route.make("/designs/:id", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
+	/** Parameters in 3D. */
+	Adjust: Route.make("/designs/:id/adjust", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
+	/** SolidCraft itself. */
+	Editor: Route.make("/designs/:id/editor", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
+	/** What the agent has open. */
+	Draft: Route.make("/draft"),
+	/** A design from a link, in the part after the #, or from a file. */
+	Open: Route.make("/open"),
+	/** `design` and `v` choose what to slice, `job` what to look at. */
+	Slicing: Route.make("/slicing", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int), job: Schema.optional(Schema.String) } }),
 	Prints: Route.make("/prints"),
 	NotFound: Route.make("/*"),
 });
@@ -17,6 +30,20 @@ export const Navigation = Router.navigable(AppRoute);
 
 export type Result = Extract<ChatEntry, { type: "result" }>;
 export type Column = "designing" | "planned" | "printing" | "done";
+
+/** A slicing in this browser. The agent's come from the server as `Slice`. */
+export type OwnSlice = {
+	id: string;
+	design: { id: string; version: number };
+	name: string;
+	stl: string;
+	settings: SliceSettings;
+	status: "slicing" | "done" | "failed";
+	stage: string;
+	progress: number;
+	result?: { minutes: number; grams: number; layers: number; gcode: string; warnings: string[] };
+	error?: string;
+};
 
 const Files = Schema.Array(Schema.instanceOf(File));
 
@@ -41,10 +68,20 @@ const StudioModel = Schema.Struct({
 	sendError: Schema.NullOr(Schema.String),
 	atBottom: Schema.Boolean,
 	confirmingTopic: Schema.Boolean,
+	/** Null until the first update, and without a studio. */
+	openDesign: Schema.NullOr(wire<Draft>()),
+	/** A change of the open design is on its way. */
+	changing: Schema.Boolean,
+	slices: wire<readonly Slice[]>(),
+	/** Newest first. Kept here, so that they go on while another tab is shown. */
+	ownSlices: wire<readonly OwnSlice[]>(),
+	sliceSettings: wire<SliceSettings>(),
 	/** The board column a phone shows, once picked. */
 	column: Schema.NullOr(wire<Column>()),
 });
 export type StudioModel = typeof StudioModel.Type;
+
+export type DraftChange = { parameters: Record<string, string> } | { step: "undo" | "redo" };
 
 export const Message = UiSchema.TaggedEnum({
 	ChangedRoute: { route: AppRoute },
@@ -53,6 +90,15 @@ export const Message = UiSchema.TaggedEnum({
 	ReceivedChat: { update: wire<ChatUpdate>() },
 	ReceivedPrints: { prints: wire<Record<string, Print>>() },
 	ReceivedDesigns: {},
+	ReceivedDraft: { draft: wire<Draft>() },
+	ReceivedSlices: { slices: wire<readonly Slice[]>() },
+	ChangedDraft: { change: wire<DraftChange>() },
+	SettledDraft: { error: Schema.NullOr(Schema.String) },
+	ChangedSliceSettings: { settings: wire<Partial<SliceSettings>>() },
+	SelectedSliceDesign: { design: Schema.String },
+	ClickedSlice: { id: Schema.String, design: Schema.String, version: Schema.Number, name: Schema.String, stl: Schema.String },
+	ProgressedSlice: { id: Schema.String, change: wire<Partial<OwnSlice>>() },
+	SavedDesign: { design: Schema.String, version: Schema.Number },
 	ReceivedAccount: { account: wire<Account>() },
 	ClickedSignIn: {},
 	UpdatedText: { text: Schema.String },
@@ -75,25 +121,27 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedNewDesign: {},
 	ClickedReload: {},
 	ToggledColumn: { column: wire<Column>() },
+	ClickedDelete: { design: Schema.String },
 });
 
 export const draft = (text: string, rest: Partial<StudioModel> = {}) => ({ text, messageId: null, sendError: null, ...rest });
 
+export class Conflict extends Error {}
+
+export async function post<T = object>(path: string, body: FormData | object, signal: AbortSignal | null = null): Promise<T> {
+	const response = await fetch(
+		`/api/${path}`,
+		body instanceof FormData
+			? { method: "POST", body, signal }
+			: { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" }, signal },
+	).catch(() => Promise.reject(new Error("The studio can't be reached. Check the connection and try again.")));
+	const answer = (await response.json().catch(() => ({}))) as T & { error?: string };
+	if (response.ok) return answer;
+	throw new (response.status === 409 ? Conflict : Error)(answer.error ?? `The studio answered with an error (${response.status}).`);
+}
+
 const request = (path: string, body: FormData | object) =>
-	Effect.tryPromise({
-		try: async (signal) => {
-			const response = await fetch(
-				`/api/${path}`,
-				body instanceof FormData
-					? { method: "POST", body, signal }
-					: { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" }, signal },
-			).catch(() => Promise.reject(new Error("The studio can't be reached. Check the connection and try again.")));
-			if (response.ok) return;
-			const { error } = (await response.json().catch(() => ({}))) as { error?: string };
-			throw new Error(error ?? `The studio answered with an error (${response.status}).`);
-		},
-		catch: (error) => (error as Error).message,
-	});
+	Effect.tryPromise({ try: (signal) => post(path, body, signal), catch: (error) => (error as Error).message }).pipe(Effect.asVoid);
 
 export const SendMessage = Command.make(
 	"SendMessage",
@@ -124,6 +172,37 @@ export const Post = Command.make(
 		),
 );
 
+export const ChangeDraft = Command.make("ChangeDraft", { args: { request: wire<DraftRequest>() } }, ({ request: body }) =>
+	request("draft", body).pipe(Effect.match({ onSuccess: () => Message.SettledDraft({ error: null }), onFailure: (error) => Message.SettledDraft({ error }) })),
+);
+
+/** What stands behind this page. Without a studio it keeps designs in the browser and leaves the agent and prints out. */
+export type Setup = { connected: boolean; printer: boolean; engines: Engines };
+
+const readJson = async <T>(path: string): Promise<T | undefined> => {
+	const response = await fetch(path);
+	if (response.status >= 500) throw new Error(String(response.status));
+	// A static host answers with its own page or a 404.
+	return response.ok && response.headers.get("content-type")?.includes("json") ? ((await response.json()) as T) : undefined;
+};
+
+let setup: Promise<Setup> | undefined;
+export const loadSetup = () =>
+	(setup ??= Promise.all([
+		readJson<Health>("/api/health").then((health) => ({ connected: typeof health?.printer === "boolean", printer: health?.printer ?? false })),
+		readJson<Engines>("/engines/index.json").catch(() => undefined),
+	])
+		.then(([health, engines = {}]) => ({ ...health, engines }))
+		.catch(() => {
+			// The studio is out of reach for now. The connection says so, and the next one looks again.
+			setup = undefined;
+			return { connected: true, printer: true, engines: {} };
+		}));
+
+export class Surroundings extends Query.Service<Surroundings>()("Surroundings", { success: wire<Setup>(), staleTime: Duration.infinity }) {
+	static readonly layer = this.toLayer(() => Effect.promise(loadSetup));
+}
+
 const load = <T>(path: string) =>
 	Effect.tryPromise({
 		try: async (signal) => {
@@ -139,7 +218,12 @@ export class Designs extends Query.Service<Designs>()("Designs", {
 	error: Schema.String,
 	staleTime: Duration.infinity,
 }) {
-	static readonly layer = this.toLayer(() => load<readonly Design[]>("designs"));
+	static readonly layer = this.toLayer(() =>
+		Effect.promise(loadSetup).pipe(
+			Effect.flatMap(({ connected }) => (connected ? load<readonly Design[]>("designs") : Effect.succeed([]))),
+			Effect.zipWith(Effect.promise(localDesigns), (studio, local) => [...local, ...studio].sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt))),
+		),
+	);
 }
 
 export class Prints extends Query.Service<Prints>()("Prints", {
@@ -151,7 +235,7 @@ export class Prints extends Query.Service<Prints>()("Prints", {
 	static readonly layer = this.toLayer(() => load<Board>("board"));
 }
 
-export class ReloadDesigns extends Command.Service<ReloadDesigns>()("ReloadDesigns", { invalidates: () => [Designs] }) {
+export class ReloadDesigns extends Command.Service<ReloadDesigns>()("ReloadDesigns", { invalidates: () => [Designs, Surroundings] }) {
 	static readonly layer = this.toLayer(() => Effect.void);
 }
 export class ReloadPrints extends Command.Service<ReloadPrints>()("ReloadPrints", { invalidates: () => [Prints] }) {
@@ -179,6 +263,8 @@ export const events = Subscription.make(
 					on("chat", (update) => Message.ReceivedChat({ update }));
 					on("prints", (prints) => Message.ReceivedPrints({ prints }));
 					on("designs", () => Message.ReceivedDesigns());
+					on("draft", (draft) => Message.ReceivedDraft({ draft }));
+					on("slices", (slices) => Message.ReceivedSlices({ slices }));
 					on("account", (account) => Message.ReceivedAccount({ account }));
 				};
 				const reopen = () => {
@@ -205,6 +291,29 @@ export const events = Subscription.make(
 	),
 );
 
+/** Slices in this browser, one at a time. A tab change doesn't end it, since the studio holds it and not the page. */
+export const slicing = ({ id, stl, settings }: OwnSlice) =>
+	Subscription.make("slice", [id, stl, settings.profile, settings.mode, settings.filament, settings.supports], () =>
+		Stream.callback<typeof Message.Type>((queue) =>
+			Effect.tryPromise({
+				try: async (signal) => {
+					const tell = (change: Partial<OwnSlice>) => void Queue.offerUnsafe(queue, Message.ProgressedSlice({ id, change }));
+					const response = await fetch(stl, { signal });
+					if (!response.ok) throw new Error("The design couldn't be loaded.");
+					const { gcode, ...result } = await slice(new Uint8Array(await response.arrayBuffer()), settings, (progress, stage) => tell({ progress, stage }), signal);
+					tell({ status: "done", progress: 100, result: { ...result, gcode: URL.createObjectURL(new Blob([gcode], { type: "text/plain" })) } });
+				},
+				catch: (error) => (error as Error).message,
+			}).pipe(Effect.catch((error) => Effect.sync(() => void Queue.offerUnsafe(queue, Message.ProgressedSlice({ id, change: { status: "failed", error } }))))),
+		),
+	);
+
+export const DeleteDesign = Command.make("DeleteDesign", { args: { design: Schema.String } }, ({ design }) =>
+	Effect.tryPromise({ try: () => deleteLocal(design), catch: (error) => (error as Error).message }).pipe(
+		Effect.match({ onSuccess: () => Message.ReceivedDesigns(), onFailure: (reason) => Message.FailedPost({ reason }) }),
+	),
+);
+
 export const isRunning = (prints: StudioModel["prints"]) =>
 	Object.values(prints).some(({ status }) => status === "starting" || status === "waiting" || status === "printing");
 
@@ -215,6 +324,7 @@ export const StudioDef = Html.component({
 	message: Message,
 	restore: false,
 	queries: {
+		setup: { query: Surroundings, args: () => ({}), restore: false },
 		designs: { query: Designs, args: () => ({}), restore: false },
 		board: {
 			query: Prints,

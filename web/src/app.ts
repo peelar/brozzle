@@ -1,15 +1,42 @@
 import { Layer, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { NavigationLinks, ToastProvider } from "effect/ui/kit";
+import { PRINTER } from "../../src/presets.ts";
 import { awaiting, chatView, LogEnd } from "./chat.ts";
 import { designsView, designView } from "./designs.ts";
+import { draftView } from "./draft.ts";
+import { OpenPage } from "./open.ts";
 import { printsView } from "./prints.ts";
-import { AppRoute, Decide, Designs, draft, events, Message, Navigation, Post, Prints, ReloadDesigns, ReloadPrints, type Result, SendMessage, StudioDef } from "./studio.ts";
-import { Blank, Icon } from "./ui.ts";
+import { running, slicingView } from "./slicing-page.ts";
+import {
+	AppRoute,
+	ChangeDraft,
+	Decide,
+	DeleteDesign,
+	Designs,
+	draft,
+	events,
+	Message,
+	Navigation,
+	Post,
+	Prints,
+	ReloadDesigns,
+	ReloadPrints,
+	type Result,
+	SendMessage,
+	slicing,
+	StudioDef,
+	Surroundings,
+} from "./studio.ts";
+import { Blank, Icon, type IconName } from "./ui.ts";
 
 export const complain = (title: string, description: string) =>
 	({ _tag: "RequestedAdd", toast: { id: title, title, description, type: "error", priority: "high", timeout: 10_000 } }) as const;
+
+/** How far one job is, or how many run at the same time. */
+const share = (jobs: readonly { progress: number | null }[]) => (jobs.length > 1 ? String(jobs.length) : jobs[0] !== undefined && `${Math.round(jobs[0].progress ?? 0)}%`);
 
 const StudioNoDeps = StudioDef.make({
 	init: ($) => ({
@@ -28,6 +55,11 @@ const StudioNoDeps = StudioDef.make({
 		atBottom: true,
 		confirmingTopic: false,
 		column: null,
+		openDesign: null,
+		changing: false,
+		slices: [],
+		ownSlices: [],
+		sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false },
 	}),
 	update: {
 		ChangedRoute: ($, { route }) => $.evolve({ route }),
@@ -48,6 +80,29 @@ const StudioNoDeps = StudioDef.make({
 		},
 		ReceivedPrints: ($, { prints }) => $.evolve({ prints }).run(ReloadPrints.make()),
 		ReceivedDesigns: ($) => $.run(ReloadDesigns.make()),
+		ReceivedDraft: ($, { draft }) => $.evolve({ openDesign: draft }),
+		ReceivedSlices: ($, { slices }) => $.evolve({ slices }),
+		ChangedDraft: ($, { change }) => {
+			const { openDesign, changing, live } = $.model;
+			if (!openDesign || changing || live.busy) return $.model;
+			return $.evolve({ changing: true }).run(ChangeDraft.make({ request: { revision: openDesign.revision, ...change } }));
+		},
+		SettledDraft: ($, { error }) => {
+			const next = $.evolve({ changing: false });
+			return error === null ? next : next.send(ToastProvider, complain("The design stays as it was", error));
+		},
+		SavedDesign: ($, { design, version }) =>
+			$.run(ReloadDesigns.make(), Navigation.Design.replace({ params: { id: design }, search: { v: version } }).pipe(Command.asNoop)),
+		ClickedDelete: ($, { design }) => $.run(DeleteDesign.make({ design }), Navigation.Designs.replace().pipe(Command.asNoop)),
+
+		ChangedSliceSettings: ($, { settings }) => $.evolve({ sliceSettings: (now) => ({ ...now, ...settings }) }),
+		SelectedSliceDesign: ($, { design }) => $.run(Navigation.Slicing.replace({ search: { design } }).pipe(Command.asNoop)),
+		ClickedSlice: ($, { id, design, version, name, stl }) =>
+			$.evolve({
+				ownSlices: (slices) => [{ id, design: { id: design, version }, name, stl, settings: $.model.sliceSettings, status: "slicing", stage: "Waiting", progress: 0 }, ...slices],
+			}).run(Navigation.Slicing.push({ search: { job: id } }).pipe(Command.asNoop)),
+		ProgressedSlice: ($, { id, change }) => $.evolve({ ownSlices: (slices) => slices.map((slice) => (slice.id === id ? { ...slice, ...change } : slice)) }),
+
 		ReceivedAccount: ($, { account }) => $.evolve({ account }),
 		ClickedSignIn: ($) => $.run(Post.make({ path: "sign-in", body: {} })),
 
@@ -95,15 +150,31 @@ const StudioNoDeps = StudioDef.make({
 		ClickedReload: ($) => $.run(ReloadDesigns.make(), ReloadPrints.make()),
 		ToggledColumn: ($, { column }) => $.evolve({ column }),
 	},
-	subscriptions: ({ model }) => [Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })), events],
+	subscriptions: ({ model, queries }) => {
+		const own = model.ownSlices.findLast(({ status }) => status === "slicing");
+		return [
+			Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),
+			// Asked for before the answer about the studio is here, which would only delay the chat.
+			AsyncResult.getOrElse(queries.setup, () => undefined)?.connected !== false && events,
+			own && slicing(own),
+		];
+	},
 	view: (h, model) => {
+		const setup = AsyncResult.getOrElse(h.queries.setup, () => undefined);
+		const isAlone = setup?.connected === false;
 		const waiting = awaiting(model);
-		const running = Object.values(model.prints).find(({ status }) => status === "printing");
-		const tabs = [
-			{ href: AppRoute.Chat.href(), icon: "chat", label: "Chat", active: model.route._tag === "Chat", badge: waiting > 0 && String(waiting), about: "waiting for your OK" },
-			{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: model.route._tag.startsWith("Design"), badge: false, about: "" },
-			{ href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: model.route._tag === "Prints", badge: typeof running?.progress === "number" && `${Math.round(running.progress)}%`, about: "printed" },
-		] as const;
+		const sliced = running(model);
+		const printing = Object.values(model.prints).filter(({ status }) => status === "printing");
+		const isDesigning = model.live.busy && model.live.role === "designer" && sliced.length === 0 && (model.openDesign?.bodies ?? 0) > 0;
+		const { _tag: here } = model.route;
+		const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && here === "Chat");
+		type Tab = { href: string; icon: IconName; label: string; active: boolean; badge: string | false; about: string };
+		const tabs: (Tab | false)[] = [
+			!isAlone && { href: AppRoute.Chat.href(), icon: "chat", label: "Chat", active: here === "Chat", badge: waiting > 0 && String(waiting), about: "waiting for your OK" },
+			{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
+			{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
+			setup?.printer !== false && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
+		];
 		return h.div.class("shell").children(
 			h.div.class("side").children(
 				h.p.class("wordmark tag").children(Icon(h, "nozzle"), "Brozzle"),
@@ -111,7 +182,7 @@ const StudioNoDeps = StudioDef.make({
 					view: (links) =>
 						links.root(h.nav.attr("aria-label", "Views")).children(
 							links.list(h.ul).children(
-								tabs.map(({ href, icon, label, active, badge, about }) =>
+								tabs.filter((tab) => tab !== false).map(({ href, icon, label, active, badge, about }) =>
 									links.item(h.li.key(label)).children(
 										links.link({ element: h.a.attr("href", href), active }).children(
 											Icon(h, icon),
@@ -132,9 +203,15 @@ const StudioNoDeps = StudioDef.make({
 					Icon(h, "next"),
 				),
 			AppRoute.match(model.route, {
-				Chat: () => chatView(h, model),
-				Designs: () => designsView(h),
-				Design: ({ params, search }) => designView(h, params.id, search.v),
+				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
+				Designs: () => designsView(h, model, setup),
+				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup),
+				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup),
+				Editor: ({ params, search }) => designView(h, "editor", params.id, search.v, setup),
+				Draft: () => draftView(h, model),
+				Open: () =>
+					setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true"),
+				Slicing: ({ search }) => (setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true")),
 				Prints: () => printsView(h, model),
 				NotFound: () => h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist.")),
 			}),
@@ -143,7 +220,7 @@ const StudioNoDeps = StudioDef.make({
 });
 
 export const Studio = StudioNoDeps.pipe(
-	Component.provide(Layer.mergeAll(Designs.layer, Prints.layer, ReloadDesigns.layer, ReloadPrints.layer)),
+	Component.provide(Layer.mergeAll(Surroundings.layer, Designs.layer, Prints.layer, ReloadDesigns.layer, ReloadPrints.layer)),
 );
 
 /** The toasts wrap the studio because a component can only send to a provider above it. */

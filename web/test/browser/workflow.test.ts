@@ -1,0 +1,291 @@
+// One job followed across the tabs, and designs changed, sliced and shared in the browser. Screenshots go to web/screenshots.
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import { type Browser, chromium, type Page } from "playwright";
+import { close, open } from "./fake-server.ts";
+
+const SHOTS = join(import.meta.dirname, "../../screenshots");
+const FIXTURES = join(import.meta.dirname, "../../verify/fixtures");
+/** The engines are installed with `npm run engines` and `npm run cad`. Without one its tests are skipped. */
+const without = (engine: string) => !existsSync(join(import.meta.dirname, "../../../engines", engine, "pin.json")) && `${engine} isn't installed`;
+let browser: Browser;
+let url: string;
+
+before(async () => {
+	mkdirSync(SHOTS, { recursive: true });
+	url = await open();
+	browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+});
+after(async () => {
+	await browser?.close();
+	close();
+});
+
+const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;
+const posts = async (path: string) => (await fake<string[]>("log")).filter((line) => line === `POST /api/${path}`).length;
+
+for (const [label, viewport, mobile] of [
+	["phone", { width: 390, height: 844 }, true],
+	["desktop", { width: 1440, height: 900 }, false],
+] as const) {
+	describe(label, () => {
+		let page: Page;
+		let crashes: string[];
+		beforeEach(async () => {
+			const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile, deviceScaleFactor: mobile ? 2 : 1, acceptDownloads: true });
+			page = await context.newPage();
+			page.setDefaultTimeout(10_000);
+			crashes = [];
+			page.on("pageerror", ({ message }) => crashes.push(message));
+			page.on("console", (message) => message.type() === "error" && /Content Security Policy/.test(message.text()) && crashes.push(message.text()));
+		});
+		afterEach(async () => {
+			await page.context().close();
+			assert.deepEqual(crashes, []);
+		});
+
+		async function start(path = "/", ...setup: string[]) {
+			await fake("reset");
+			for (const step of setup) await fake(step);
+			await page.goto(url + path);
+		}
+		const shot = async (name: string) => {
+			await page.waitForTimeout(250);
+			const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+			assert.ok(overflow <= 0, `the page is ${overflow} px too wide`);
+			await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) });
+		};
+		const tab = (name: string) => page.getByRole("navigation", { name: "Views" }).getByRole("link", { name });
+		const heading = (name: string) => page.getByRole("heading", { level: 1, name }).waitFor();
+		const model = (triangles = "12") => page.locator(`.model-view canvas[data-triangles="${triangles}"]`).waitFor();
+		const small = () =>
+			page.evaluate(() =>
+				[...document.querySelectorAll("button, input:not([type=checkbox]), select, main a:not(h2 a, .credit a)")]
+					.filter((element) => element.checkVisibility())
+					.map((element) => ({ element, box: element.getBoundingClientRect() }))
+					.filter(({ box }) => box.height < 43.5 || box.width < 43.5)
+					.map(({ element, box }) => `${element.className || element.textContent} ${Math.round(box.width)}x${Math.round(box.height)}`),
+			);
+
+		it("carries one message to the approval card, and shows the same job on every tab", async () => {
+			await start();
+			assert.deepEqual(await page.locator(".side .label").allTextContents(), ["Chat", "Designs", "Slicing", "Prints"]);
+			const box = page.getByLabel("Message", { exact: true });
+			await box.fill("Design a cable hook and print it");
+			await page.locator(".send").click();
+			await page.locator(".job-link", { hasText: "Live" }).waitFor();
+			await shot("job-designing");
+			await box.fill("and make it blue");
+
+			await tab("Designs").click();
+			await page.locator(".job-link", { hasText: "Cable hook" }).click();
+			await page.waitForURL("**/draft");
+			await model();
+			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "and make it blue");
+			await shot("job-draft");
+
+			await tab("Slicing").click();
+			await page.locator(".slice-detail", { hasText: "cable-hook_v1" }).getByText("Generating infill").waitFor();
+			await shot("job-slicing");
+			assert.match((await page.locator(".side .badge").allTextContents()).join(), /%/);
+			await page.getByText("24 min", { exact: true }).waitFor();
+			await page.getByText("Layer 11 of 20").waitFor();
+			await page.getByText("2 prints need your OK").click();
+
+			await page.waitForURL(`${url}/`);
+			await page.locator(".job-link", { hasText: "Saved v1" }).waitFor();
+			await page.locator(".job-link", { hasText: "24 min, 6.2 g" }).waitFor();
+			assert.equal(await box.inputValue(), "and make it blue");
+			await page.getByRole("region", { name: "Print cable-hook_v1.gcode.3mf" }).getByRole("button", { name: "Plate is clear, print it" }).waitFor();
+			await shot("job-approval");
+			// Looking around started nothing, stopped nothing and approved nothing.
+			assert.equal(await posts("messages"), 1);
+			assert.equal(await posts("stop"), 0);
+			assert.equal(await posts("decisions"), 0);
+			await page.locator(".job-link", { hasText: "24 min, 6.2 g" }).click();
+			await page.locator(".slice-detail", { hasText: "cable-hook_v1" }).waitFor();
+		});
+
+		it("changes the agent's open design, and not while it works", async () => {
+			await start("/draft", "open");
+			await model();
+			const canvas = await page.locator(".model-view canvas").elementHandle();
+			await page.getByRole("button", { name: "More span" }).click();
+			await page.waitForFunction(() => (document.querySelector('input[aria-label="span"]') as HTMLInputElement).value === "31");
+			await page.getByRole("button", { name: "Undo" }).click();
+			await page.getByRole("button", { name: "Redo" }).and(page.locator(":enabled")).waitFor();
+			assert.equal(await posts("draft"), 2);
+			assert.ok(await canvas!.evaluate((canvas) => canvas.isConnected), "the view starts over on a change");
+			assert.deepEqual(await small(), []);
+			await fake("busy");
+			await page.getByText("Checking the spool").waitFor();
+			assert.ok(await page.getByRole("button", { name: "More span" }).isDisabled());
+			assert.ok(await page.getByRole("button", { name: "Undo" }).isDisabled());
+			await shot("draft");
+		});
+
+		it("adjusts a design, keeps the changes across tabs and saves a version", async () => {
+			await start("/designs/headphone-hook");
+			await page.getByRole("link", { name: "Adjust" }).click();
+			await heading("Headphone hook");
+			await model();
+			assert.ok(await page.getByRole("button", { name: "Save" }).isDisabled());
+			for (let n = 0; n < 3; n++) await page.getByRole("button", { name: "More span" }).click();
+			const span = page.getByLabel("span", { exact: true });
+			assert.equal(await span.inputValue(), "33");
+			await page.getByRole("button", { name: "Undo" }).click();
+			await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).waitFor();
+			assert.equal(await span.inputValue(), "32");
+			await shot("adjust");
+			assert.deepEqual(await small(), []);
+
+			await tab("Prints").click();
+			await page.goBack();
+			await model();
+			assert.equal(await span.inputValue(), "32");
+			await span.fill("wide");
+			await span.press("Enter");
+			await page.getByText("That isn't a number").waitFor();
+			assert.equal(await span.inputValue(), "32");
+
+			await page.getByRole("button", { name: "Save" }).click();
+			await page.getByLabel("What changed").fill("Two wider");
+			await shot("save");
+			await page.locator(".popup").getByRole("button", { name: "Save" }).click();
+			await page.waitForURL("**/designs/headphone-hook?v=4");
+			await page.getByText("Two wider").first().waitFor();
+			assert.equal(await posts("designs"), 1);
+		});
+
+		it("doesn't save over a version that came in between", async () => {
+			await start("/designs/headphone-hook/adjust?v=2");
+			await model();
+			await page.getByRole("button", { name: "More span" }).click();
+			await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).click();
+			await page.locator(".popup").getByRole("button", { name: "Save" }).click();
+			await page.getByText("v3 was saved since you opened v2.").waitFor();
+			await page.getByRole("button", { name: "Save mine on top" }).click();
+			await page.waitForURL("**/designs/headphone-hook?v=4");
+		});
+
+		it("looks through the layers of a slicing and asks for a print in the chat only", async () => {
+			await start("/slicing");
+			await page.getByText("Layer 11 of 20").waitFor();
+			const lines = () => page.locator(".layers canvas").getAttribute("data-lines");
+			assert.ok(Number(await lines()) > 0);
+			await page.getByRole("slider", { name: "Layer" }).fill("0");
+			await page.getByText("Layer 1 of 20").waitFor();
+			await shot("slicing");
+			assert.deepEqual(await small(), []);
+			const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "G-code" }).click()]);
+			assert.equal(download.suggestedFilename(), "headphone-hook_v3.gcode");
+			await page.getByRole("button", { name: "Ask to print" }).click();
+			await page.waitForURL(`${url}/`);
+			assert.match(await page.getByLabel("Message", { exact: true }).inputValue(), /library file 82/);
+			assert.equal(await posts("messages"), 0);
+			assert.equal(await posts("decisions"), 0);
+		});
+
+		it("shares a design as a link that opens with its dimensions", async () => {
+			await start("/designs/headphone-hook");
+			await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void ((window as any).copied = text) } }));
+			await page.getByRole("button", { name: "Share" }).click();
+			await page.getByRole("button", { name: "Copy link" }).click();
+			await page.getByText("Copied").waitFor();
+			await shot("share");
+			const link = await page.evaluate(() => (window as any).copied as string);
+			assert.ok(link.startsWith(`${url}/open#`));
+			await page.goto("about:blank");
+			await page.goto(link);
+			await heading("Headphone hook");
+			await model();
+			assert.equal(await page.getByLabel("span", { exact: true }).inputValue(), "30");
+			await page.goto("about:blank");
+			await page.goto(link.slice(0, -40));
+			await page.getByText("This link is incomplete").waitFor();
+		});
+
+		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {
+			await start("/designs/headphone-hook?v=2");
+			await page.getByRole("link", { name: "Slice", exact: true }).click();
+			await page.getByRole("button", { name: "Prototype" }).click();
+			await page.getByRole("button", { name: "PETG" }).click();
+			await shot("slice-form");
+			assert.deepEqual(await small(), []);
+			await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice" }).click();
+			await page.waitForURL(/job=/);
+			await tab("Designs").click();
+			await heading("Designs");
+			await tab("Slicing").click();
+			const own = page.locator(".jobs a", { hasText: "Headphone hook v2" });
+			await own.filter({ hasText: " g" }).waitFor({ timeout: 60_000 });
+			await own.click();
+			await page.getByText(/Layer \d+ of \d+/).waitFor();
+			await page.getByText("AGPL-3.0-only").waitFor();
+			await shot("sliced-here");
+			assert.equal(await page.locator(".jobs a").count(), 2);
+		});
+
+		it("edits a design in SolidCraft and saves it", { skip: without("solidcraft") }, async () => {
+			page.setDefaultTimeout(60_000);
+			await start("/designs/headphone-hook/editor?v=3");
+			await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).waitFor();
+			const name = await page.evaluate(async () => {
+				const app = (document.querySelector("iframe")!.contentWindow as any).solidcraft;
+				await app.execute("parameters.change", { name: "span", expression: "44 mm" });
+				return (await app.request("document.export")).name as string;
+			});
+			assert.equal(name, "Headphone hook");
+			await page.waitForTimeout(2500);
+			await shot("solidcraft");
+			await tab("Prints").click();
+			await page.goBack();
+			await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).click();
+			await page.locator(".popup").getByRole("button", { name: "Save" }).click();
+			await page.waitForURL("**/designs/headphone-hook?v=4");
+			const source = (await (await fetch(`${url}/api/designs/headphone-hook/4/model.json`)).json()) as { params: { name: string; expr: string }[] };
+			assert.equal(source.params.find(({ name }) => name === "span")?.expr, "44 mm");
+		});
+
+		it("works without a studio: opens, adjusts, saves, slices and shares", { skip: without("cad") || without("slicer") }, async () => {
+			page.setDefaultTimeout(60_000);
+			await start("/", "alone");
+			await heading("Designs");
+			assert.deepEqual(await page.locator(".side .label").allTextContents(), ["Designs", "Slicing"]);
+			await shot("alone");
+			await page.getByRole("link", { name: "Open a file" }).first().click();
+			for (const format of ["plate.json", "block.sc", "block.step", "block.stl", "block.3mf"]) {
+				const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose a file" }).click()]);
+				await chooser.setFiles(join(FIXTURES, format));
+				await page.locator(".model-view canvas[data-triangles]").waitFor();
+				await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).waitFor();
+				if (format !== "plate.json") {
+					await page.goto(`${url}/open`);
+					continue;
+				}
+				await page.getByRole("button", { name: "More span" }).click();
+				await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).click();
+				await page.getByLabel("Name").fill("Wall plate");
+				await page.locator(".popup").getByRole("button", { name: "Save" }).click();
+				await page.waitForURL(/designs\/local-.*v=1/);
+				await page.getByRole("heading", { name: "Wall plate" }).waitFor();
+				await page.waitForFunction(() => (document.querySelector(".stage .picture") as HTMLImageElement)?.naturalWidth > 0);
+				await shot("alone-saved");
+				await page.reload();
+				await page.getByText("31 ×").waitFor();
+				await page.getByRole("link", { name: "Slice", exact: true }).click();
+				await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice" }).click();
+				await page.getByText("AGPL-3.0-only").waitFor();
+				assert.equal(await page.getByRole("button", { name: "Ask to print" }).count(), 0);
+				await page.goto(`${url}/open`);
+			}
+			await tab("Designs").click();
+			await page.getByText("Wall plate").click();
+			await page.getByRole("button", { name: "Delete" }).click();
+			await page.locator(".popup").getByRole("button", { name: "Delete" }).click();
+			await page.getByText("No designs yet").waitFor();
+		});
+	});
+}

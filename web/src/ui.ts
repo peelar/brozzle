@@ -16,6 +16,7 @@ const ICONS = {
 		stroke: "M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9zM4.2 7.5L12 12l7.8-4.5M12 12v9",
 		tint: "M12 3l7.8 4.5L12 12 4.2 7.5z",
 	},
+	slicing: { stroke: "M4 18.5h16M5.5 14.3h13M7 10.1h10M9 5.9h6", tint: "M7 10.1h10l3 8.4H4z" },
 	prints: {
 		stroke: "M4 7h3M17 7h3M7 4.5h10v5H7zM10 9.5l2 3.8 2-3.8M4.5 19.5h15M8.5 19.5v-2.5h7v2.5",
 		tint: "M7 4.5h10v5H7zM8.5 19.5v-2.5h7v2.5z",
@@ -45,6 +46,15 @@ const ICONS = {
 		tint: "M13.5 3.5l4.5 4.5h-4.5z",
 	},
 	clock: { stroke: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3.2 2" },
+	undo: { stroke: "M8.5 5L4 9.5 8.5 14M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3" },
+	redo: { stroke: "M15.5 5L20 9.5 15.5 14M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3" },
+	save: { stroke: "M5.5 4h10.8L20 7.7v10.8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4zM8 4v5h7V4M8 20v-6h8v6", tint: "M8 20v-6h8v6z" },
+	share: { stroke: "M12 14.5V4M7.5 8L12 3.5 16.5 8M6.5 11.5H5v9h14v-9h-1.5" },
+	adjust: { stroke: "M4 7h9M18.5 7H20M4 17h1.5M11 17h9M15.7 4.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM8.3 14.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z" },
+	open: { stroke: "M3.5 18.5v-13A1.5 1.5 0 0 1 5 4h4.5l2 2.5H18A1.5 1.5 0 0 1 19.5 8v2M3.5 18.5L6.5 10H22l-3 9a1 1 0 0 1-1 .7H4.7a1.2 1.2 0 0 1-1.2-1.2z" },
+	fit: { stroke: "M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" },
+	trash: { stroke: "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.500 7M10 11v5M14 11v5" },
+	minus: { stroke: "M5 12h14" },
 	reload: { stroke: "M19.5 5.5v5h-5M19 10.5a7.5 7.5 0 1 0 1 4.5" },
 } satisfies Record<string, Glyph>;
 export type IconName = keyof typeof ICONS;
@@ -69,6 +79,9 @@ export const IconButton = <M>(
 		.class("icon-button")
 		.attrs({ "aria-label": label, title: label })
 		.children(Icon(h, icon));
+
+export const IconLink = <M>(h: Html.H<M>, { icon, label, href }: { icon: IconName; label: string; href: string }) =>
+	h.a.class("icon-button").attrs({ href, "aria-label": label, title: label }).children(Icon(h, icon));
 
 export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, title: string, text: string, children?: C) =>
 	h.div.class("blank").children(h.p.class("tag").children(title), h.p(text), children);

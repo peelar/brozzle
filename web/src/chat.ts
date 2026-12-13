@@ -1,10 +1,10 @@
 import { Effect, Queue, Schema, Stream } from "effect";
-import { Component, Mount, UiSchema } from "effect/ui";
+import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { AlertDialog, Button, type ButtonElement, Collapsible, FileDrop, Progress, ToggleGroup, VirtualKeyboard } from "effect/ui/kit";
-import type { AssistantPart, ChatEntry, Print } from "../../src/api.ts";
-import { Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, duration, Icon, IconButton, weight } from "./ui.ts";
+import type { AssistantPart, ChatEntry, Print, Slice } from "../../src/api.ts";
+import { AppRoute, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { Blank, duration, Icon, IconButton, type IconName, size, weight } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -143,12 +143,57 @@ const ToolCall = Html.component({
 	},
 });
 
+/** Leads from the conversation to the same thing on its own tab. */
+const jobLink = (h: H, { icon, title, meta, href, progress }: { icon: IconName; title: string; meta: string; href: string; progress?: number | null }) =>
+	h.a.class("job-link").attr("href", href).children(
+		Icon(h, icon),
+		h.span.class("job-link-text").children(h.strong(title), h.span.class("meta").children(meta)),
+		Icon(h, "next"),
+		progress !== undefined &&
+			Progress(h, {
+				key: href,
+				props: { value: progress },
+				view: (bar) => bar.root(h.div.class("progress").attr("aria-label", title)).children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill")))),
+			}),
+	);
+
+/** What a finished tool call made, in place of its raw answer. */
+const outcome = (h: H, { id, name }: Call, result: Result | undefined) => {
+	if (!result || result.isError || (name !== "save_version" && name !== "slice_model")) return false;
+	let made: Record<string, unknown>;
+	try {
+		made = JSON.parse(result.text) as Record<string, unknown>;
+	} catch {
+		return false;
+	}
+	if (name === "save_version") {
+		const { design_id: design, version: v, size_mm: mm } = made;
+		if (typeof design !== "string" || typeof v !== "number" || !Array.isArray(mm)) return false;
+		return jobLink(h, { icon: "designs", title: `Saved v${v}`, meta: size(mm as number[]), href: AppRoute.Design.href({ params: { id: design }, search: { v } }) });
+	}
+	const { print_time_minutes: minutes, filament_grams: grams } = made;
+	if (typeof minutes !== "number" || typeof grams !== "number") return false;
+	return jobLink(h, { icon: "slicing", title: "Sliced", meta: `${duration(minutes)}, ${weight(grams)}`, href: AppRoute.Slicing.href({ search: { job: id } }) });
+};
+
+/** The work going on, while it goes on. */
+const working = (h: H, { slices, openDesign, live }: StudioModel) => {
+	const running = slices.filter(({ status }) => status === "slicing");
+	if (running.length > 0) return running.map((slice) => sliceLink(h, slice));
+	if (!live.busy || live.role !== "designer" || !openDesign?.bodies) return false;
+	const { name, parameters } = openDesign;
+	return jobLink(h, { icon: "designs", title: name || "New design", meta: parameters.length ? `Live, ${parameters.length} ${parameters.length === 1 ? "dimension" : "dimensions"}` : "Live", href: AppRoute.Draft.href() });
+};
+const sliceLink = (h: H, { id, file, stage, progress }: Slice) =>
+	jobLink(h, { icon: "slicing", title: `Slicing ${file}`, meta: [stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting", href: AppRoute.Slicing.href({ search: { job: id } }), progress }).key(id);
+
 const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioModel["results"]) =>
 	parts.map((part, index) => {
 		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
 		const result = results[part.id];
 		return h.div.key(part.id).children(
 			ToolCall(h, { key: part.id, props: { call: part, ...(result && { result }) } }),
+			outcome(h, part, result),
 			result && pictures(h, result.pictures),
 		);
 	});
@@ -296,6 +341,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 						assistantParts(h, draft, model.results),
 						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), `${role === "designer" ? "Designer" : "Operator"} at work`),
 					),
+				working(h, model),
 				queued.map((message, index) =>
 					h.div.key(`queued-${index}`).class("entry user queued").children(
 						userMessage(h, message.text, message.files, []),
@@ -407,19 +453,28 @@ const topicDialog = (h: H, open: boolean) =>
 			),
 	});
 
-export const chatView = StudioDef.fragment((h, model: StudioModel) =>
+/** A page with the message box under it. The text and files are the same on each. */
+export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H, model: StudioModel, content: C) =>
 	FileDrop(h, {
 		props: { accept: [".stl", ".step", ".stp", ".3mf", ...PHOTOS], multiple: true, disabled: model.sending },
 		onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
 		view: (drop) =>
 			drop.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop)))).children(
-				h.header.class("bar").children(
+				content,
+				composer(h, model, drop.trigger(h.button)),
+				drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
+			),
+	});
+
+export const chatView = StudioDef.fragment((h, model: StudioModel) =>
+	withComposer(h, model, [
+				h.header.key("bar").class("bar").children(
 					h.h1.class("tag").children("Chat"),
 					h.span.class("gap"),
 					roleSwitch(h, model.live.role),
 					topicDialog(h, model.confirmingTopic),
 				),
-				h.div.class("log-frame").children(
+				h.div.key("log").class("log-frame").children(
 					log(h, model),
 					model.entries !== null && !model.connected && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
 					!model.atBottom &&
@@ -427,10 +482,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) =>
 							.class("button latest", awaiting(model) > 0 && "primary")
 							.children(Icon(h, "down"), awaiting(model) > 0 ? "A print needs your OK" : "Latest"),
 				),
-				composer(h, model, drop.trigger(h.button)),
-				drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
-			),
-	}),
+	]),
 );
 
 export const awaiting = ({ prints, decided }: StudioModel) =>

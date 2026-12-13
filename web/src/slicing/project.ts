@@ -1,0 +1,145 @@
+// Packs a model as the project file Bambu Studio's engine slices. The engine looks the named presets up in its own
+// profiles, and takes the other settings from here.
+import { MODES, PRINTER } from "../../../src/presets.ts";
+import type { Mode } from "../../../src/api.ts";
+
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => {
+	for (let bit = 0; bit < 8; bit++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+	return n;
+});
+const crc32 = (data: Uint8Array) => {
+	let crc = -1;
+	for (const byte of data) crc = CRC[(crc ^ byte) & 255]! ^ (crc >>> 8);
+	return ~crc >>> 0;
+};
+
+/** A ZIP archive without compression. It only goes from the page to the engine. */
+export function zip(files: Record<string, string>): Uint8Array<ArrayBuffer> {
+	const entries = Object.entries(files).map(([name, text]) => {
+		const data = new TextEncoder().encode(text);
+		return { name: new TextEncoder().encode(name), data, crc: crc32(data) };
+	});
+	const size = entries.reduce((sum, { name, data }) => sum + 76 + 2 * name.length + data.length, 22);
+	const bytes = new Uint8Array(size);
+	const view = new DataView(bytes.buffer);
+	let at = 0;
+	const starts: number[] = [];
+	for (const { name, data, crc } of entries) {
+		starts.push(at);
+		view.setUint32(at, 0x04034b50, true);
+		view.setUint16(at + 4, 20, true);
+		view.setUint32(at + 14, crc, true);
+		view.setUint32(at + 18, data.length, true);
+		view.setUint32(at + 22, data.length, true);
+		view.setUint16(at + 26, name.length, true);
+		bytes.set(name, at + 30);
+		bytes.set(data, at + 30 + name.length);
+		at += 30 + name.length + data.length;
+	}
+	const directory = at;
+	entries.forEach(({ name, data, crc }, index) => {
+		view.setUint32(at, 0x02014b50, true);
+		view.setUint16(at + 4, 20, true);
+		view.setUint16(at + 6, 20, true);
+		view.setUint32(at + 16, crc, true);
+		view.setUint32(at + 20, data.length, true);
+		view.setUint32(at + 24, data.length, true);
+		view.setUint16(at + 28, name.length, true);
+		view.setUint32(at + 42, starts[index]!, true);
+		bytes.set(name, at + 46);
+		at += 46 + name.length;
+	});
+	view.setUint32(at, 0x06054b50, true);
+	view.setUint16(at + 8, entries.length, true);
+	view.setUint16(at + 10, entries.length, true);
+	view.setUint32(at + 12, at - directory, true);
+	view.setUint32(at + 16, directory, true);
+	return bytes;
+}
+
+/** The corners of a binary STL's triangles, nine numbers each. */
+export function stlCorners(stl: Uint8Array): Float32Array {
+	const view = new DataView(stl.buffer, stl.byteOffset, stl.byteLength);
+	const count = stl.byteLength >= 84 ? view.getUint32(80, true) : 0;
+	if (!count || stl.byteLength !== 84 + count * 50) throw new Error("The model has no triangles");
+	const corners = new Float32Array(count * 9);
+	for (let triangle = 0; triangle < count; triangle++) {
+		for (let n = 0; n < 9; n++) corners[triangle * 9 + n] = view.getFloat32(84 + triangle * 50 + 12 + n * 4, true);
+	}
+	return corners;
+}
+
+/** The mesh, in the middle of the plate and standing on it. */
+function mesh(corners: Float32Array, plate: number): string {
+	const low = [Infinity, Infinity, Infinity];
+	const high = [-Infinity, -Infinity, -Infinity];
+	corners.forEach((value, n) => {
+		low[n % 3] = Math.min(low[n % 3]!, value);
+		high[n % 3] = Math.max(high[n % 3]!, value);
+	});
+	const size = high.map((value, axis) => value - low[axis]!);
+	if (size.some((side) => side > plate)) throw new Error(`The model is larger than the ${plate} mm build space`);
+	const move = [plate / 2 - (low[0]! + high[0]!) / 2, plate / 2 - (low[1]! + high[1]!) / 2, -low[2]!];
+	const indexes = new Map<string, number>();
+	const vertices: string[] = [];
+	const triangles: string[] = [];
+	for (let at = 0; at < corners.length; at += 9) {
+		const [a, b, c] = [0, 3, 6].map((offset) => {
+			const [x, y, z] = [0, 1, 2].map((axis) => (corners[at + offset + axis]! + move[axis]!).toFixed(5));
+			const vertex = `<vertex x="${x}" y="${y}" z="${z}"/>`;
+			const known = indexes.get(vertex);
+			if (known !== undefined) return known;
+			indexes.set(vertex, vertices.length);
+			return vertices.push(vertex) - 1;
+		});
+		if (a !== b && b !== c && a !== c) triangles.push(`<triangle v1="${a}" v2="${b}" v3="${c}"/>`);
+	}
+	return `<mesh><vertices>${vertices.join("")}</vertices><triangles>${triangles.join("")}</triangles></mesh>`;
+}
+
+export const FILAMENT_NAMES = ["PLA", "PETG", "ABS", "TPU"] as const;
+export type Filament = (typeof FILAMENT_NAMES)[number];
+
+/** Printers the browser can slice for, by profile name: the edge of the plate in mm, and what the engine calls its presets. */
+const PROFILES: Record<string, { plate: number; process: string; filaments: Record<Filament, string> }> = {
+	[PRINTER]: {
+		plate: 256,
+		process: "@BBL X1C",
+		filaments: {
+			PLA: "Bambu PLA Basic @BBL P1S 0.4 nozzle",
+			PETG: "Bambu PETG Basic @BBL X1C",
+			ABS: "Bambu ABS @BBL P1S 0.4 nozzle",
+			TPU: "Bambu TPU 95A @BBL X1C",
+		},
+	},
+};
+
+/** Chosen for each slicing. */
+export type SliceSettings = { profile: string; mode: Mode; filament: Filament; supports: boolean };
+
+const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';
+
+export function project(stl: Uint8Array, { profile, mode, filament, supports }: SliceSettings): Uint8Array<ArrayBuffer> {
+	const printer = PROFILES[profile];
+	if (!printer) throw new Error(`The browser can't slice for ${profile}`);
+	const { process, settings } = MODES[mode];
+	const config = {
+		printer_model: profile.replace(/ [\d.]+ nozzle$/, ""),
+		printer_settings_id: profile,
+		print_settings_id: `${process} ${printer.process}`,
+		filament_settings_id: [printer.filaments[filament]],
+		filament_type: [filament],
+		filament_colour: ["#FF6A13"],
+		nozzle_diameter: ["0.4"],
+		curr_bed_type: "Textured PEI Plate",
+		enable_support: supports ? "1" : "0",
+		...Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, String(value)])),
+	};
+	return zip({
+		"[Content_Types].xml": `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="text/xml"/></Types>`,
+		"_rels/.rels": `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`,
+		"3D/3dmodel.model": `${XML}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.08.02.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources><object id="1" type="model">${mesh(stlCorners(stl), printer.plate)}</object><object id="2" type="model"><components><component objectid="1"/></components></object></resources><build><item objectid="2" printable="1"/></build></model>`,
+		"Metadata/model_settings.config": `${XML}<config><object id="2"><metadata key="name" value="Part"/><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"><metadata key="name" value="Part"/></part></object><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/><metadata key="locked" value="false"/><model_instance><metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/></model_instance></plate></config>`,
+		"Metadata/project_settings.config": JSON.stringify(config),
+	});
+}
