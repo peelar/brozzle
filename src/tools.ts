@@ -1,6 +1,7 @@
 import { arr, bool, int, map, obj, oneOf, opt, str, union, num } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
-import { api, BambuddyError, connectMcp, hasPrinter, type LibraryFile, picture } from "./bambuddy.ts";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { api, BambuddyError, type LibraryFile, picture } from "./bambuddy.ts";
 import { MODES, PLATES, PRINTER } from "./presets.ts";
 import type { Slice } from "./api.ts";
 import { designOf, libraryFile, listDesigns } from "./designs.ts";
@@ -19,10 +20,7 @@ const MCP_TOOLS = [
 	...["get_library_file_plates", "get_library_file_filament_requirements", "get_preset_values"],
 	...["resolve_url", "import_instance", "list_archives"],
 ];
-export async function bambuddyTools(): Promise<Tool[]> {
-	if (!hasPrinter) return [];
-	return mcpTools(await connectMcp(), MCP_TOOLS);
-}
+export const bambuddyTools = (client: Client): Promise<Tool[]> => mcpTools(client, MCP_TOOLS);
 
 type Kind = "printer" | "process" | "filament";
 type Preset = { id: string; name: string; source: string; filament_type: string | null; compatible_printers: string[] | null };
@@ -196,4 +194,4 @@ const designFile = defineTool({
 	},
 });
 
-export const customTools: Tool[] = hasPrinter ? [designFile, findPresets, sliceModel, cameraSnapshot] : [];
+export const customTools: Tool[] = [designFile, findPresets, sliceModel, cameraSnapshot];

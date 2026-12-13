@@ -1,16 +1,41 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { DATA_DIR } from "./auth.ts";
 
-const BASE = process.env.BAMBUDDY_URL ?? "http://127.0.0.1:8000";
+/** Where Bambuddy is and the two keys for it. */
+export type BambuddyAccess = { url: string; key: string; approverKey: string };
+/** Written by `npm run connect` on the studio's machine. The environment goes before it. */
+export const ACCESS_FILE = join(DATA_DIR, "bambuddy.json");
 
-const { BAMBUDDY_KEY: agentKey = "", BAMBUDDY_APPROVER_KEY: approverKey = "" } = process.env;
-if (!agentKey !== !approverKey) throw new Error("Set both BAMBUDDY_KEY and BAMBUDDY_APPROVER_KEY, or neither to run without a printer");
+function readAccess(): BambuddyAccess {
+	let stored: Partial<BambuddyAccess> = {};
+	try {
+		stored = JSON.parse(readFileSync(ACCESS_FILE, "utf8"));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${ACCESS_FILE} can't be read. Run npm run connect again.`);
+	}
+	const { BAMBUDDY_URL, BAMBUDDY_KEY, BAMBUDDY_APPROVER_KEY } = process.env;
+	return {
+		url: (BAMBUDDY_URL || stored.url || "http://127.0.0.1:8000").replace(/\/+$/, ""),
+		key: BAMBUDDY_KEY || stored.key || "",
+		approverKey: BAMBUDDY_APPROVER_KEY || stored.approverKey || "",
+	};
+}
 
-/** Without Bambuddy the studio designs, and everything that needs a printer or its library is left out. */
-export const hasPrinter = agentKey !== "";
-export const AGENT_KEY = agentKey;
-/** Can start queued jobs. Used only after a person approved one; never reachable from a tool. */
-export const APPROVER_KEY = approverKey;
+let access = readAccess();
+export const getAccess = () => access;
+/** Without an argument it looks again, after `npm run connect`. */
+export const useAccess = (next = readAccess()) => void (access = next);
+
+/**
+ * Without Bambuddy the studio designs, and everything that needs a printer or its library is left out. With one key for
+ * both, the agent could start prints, so that counts as none.
+ */
+export const hasPrinter = () => access.key !== "" && access.approverKey !== "" && access.key !== access.approverKey;
+/** Can start queued jobs. Used only after a person approved one, in print-job.ts; never reachable from a tool. */
+export const approverKey = () => access.approverKey;
 
 export class BambuddyError extends Error {
 	readonly status: number;
@@ -25,10 +50,10 @@ export class BambuddyError extends Error {
 
 type Options = { method?: string; body?: unknown; key?: string; signal?: AbortSignal | undefined };
 
-async function request(path: string, { method = "GET", body, key = AGENT_KEY, signal }: Options): Promise<Response> {
+async function request(path: string, { method = "GET", body, key = access.key, signal }: Options): Promise<Response> {
 	if (!key) throw new Error("No printer is set up");
 	const timeout = AbortSignal.timeout(120_000);
-	const response = await fetch(`${BASE}/api/v1${path}`, {
+	const response = await fetch(`${access.url}/api/v1${path}`, {
 		method,
 		headers: {
 			"X-API-Key": key,
@@ -68,6 +93,9 @@ export async function upload(file: File): Promise<LibraryFile> {
 	return api<LibraryFile>("/library/files", { method: "POST", body });
 }
 
+/** The owner of a key, with what the key may do. */
+export type BambuddyUser = { is_admin: boolean; permissions: string[] };
+
 export type LibraryFile = {
 	id: number;
 	filename: string;
@@ -104,6 +132,7 @@ export type QueueItem = {
 };
 
 export type PrinterStatus = {
+	connected?: boolean;
 	state: string | null;
 	progress: number | null;
 	remaining_time: number | null;
@@ -111,12 +140,13 @@ export type PrinterStatus = {
 	total_layers: number | null;
 };
 
-export async function connectMcp(): Promise<Client> {
+export async function connectMcp(timeout?: number): Promise<Client> {
 	const client = new Client({ name: "print-agent", version: "1.0.0" });
 	await client.connect(
-		new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
-			requestInit: { headers: { Authorization: `Bearer ${AGENT_KEY}` } },
+		new StreamableHTTPClientTransport(new URL(`${access.url}/mcp`), {
+			requestInit: { headers: { Authorization: `Bearer ${access.key}` } },
 		}),
+		timeout === undefined ? {} : { timeout },
 	);
 	return client;
 }

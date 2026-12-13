@@ -2,8 +2,9 @@ import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Progress, ToggleGroup } from "effect/ui/kit";
 import type { BoardItem, Design } from "../../src/api.ts";
+import { isBroken } from "./connections.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { date, duration, Failed, IconButton, Picture, weight } from "./ui.ts";
+import { Blank, date, duration, Failed, Icon, IconButton, Picture, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -71,7 +72,15 @@ const designItem = (h: H, design: Design) => {
 export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 	h.main.class("page wide").children(
 		h.header.class("bar").children(h.h1.class("tag").children("Prints")),
-		AsyncResult.match(h.queries.board, {
+		model.connection && isBroken(model.connection) &&
+			h.a.class("job-link").attr("href", AppRoute.Connections.href()).children(
+				Icon(h, "alert"),
+				h.span.class("job-link-text").children(h.strong("The printer isn't connected"), h.span.class("meta").children(model.connection.problem ?? "Bambuddy has no printer yet.")),
+				Icon(h, "next"),
+			),
+		model.connection?.step === "unconfigured" ? Blank(h, "No printer yet", "Prints show up here once one is connected.", [
+			h.a.class("button primary").attr("href", AppRoute.Connections.href()).children("Connect a printer"),
+		]) : AsyncResult.match(h.queries.board, {
 			onInitial: () => h.div.class("board").attrs({ "aria-busy": "true", "aria-label": "Loading prints" }),
 			onFailure: () => Failed(h, "The printer's queue couldn't be loaded.", Message.ClickedReload()),
 			onSuccess: ({ value: board }) => {

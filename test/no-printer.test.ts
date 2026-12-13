@@ -31,12 +31,6 @@ const save = (change: Partial<SaveRequest>): SaveRequest => ({
 	...change,
 });
 
-it("one Bambuddy key without the other stops the start", () => {
-	const { status, stderr } = spawnSync(process.execPath, [MAIN], { env: { ...env, BAMBUDDY_KEY: "x" }, encoding: "utf8" });
-	assert.notEqual(status, 0);
-	assert.match(stderr, /Set both BAMBUDDY_KEY and BAMBUDDY_APPROVER_KEY/);
-});
-
 describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not installed" }, () => {
 	let server: ChildProcess;
 	let data: string;
@@ -56,7 +50,7 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 	});
 
 	it("says so, and has an empty board and no operator", async () => {
-		assert.equal((await get<{ printer: boolean }>("health")).printer, false);
+		assert.deepEqual(await get("health"), { signedIn: false });
 		assert.deepEqual(await get("board"), { planned: [], printing: [], done: [] });
 		assert.equal((await post("role", { role: "operator" })).status, 400);
 	});

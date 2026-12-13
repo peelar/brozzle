@@ -27,7 +27,7 @@ const PageEvents = UiSchema.TaggedEnum({ Discussed: { text: Schema.String }, Del
 
 const DesignPage = Html.component({
 	name: "DesignPage",
-	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()) }),
+	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
 	model: Schema.Struct({ picture: Schema.Number, zoomed: Schema.Boolean, deleting: Schema.Boolean }),
 	message: PageMessage,
@@ -45,7 +45,7 @@ const DesignPage = Html.component({
 		ConfirmedDelete: ($) => $.evolve({ deleting: false }).emit(PageEvents.Deleted()),
 	},
 	view: (h, model) => {
-		const { design, setup } = h.props;
+		const { design, setup, printer } = h.props;
 		const isOwn = isLocal(design.id);
 		const found = design.versions.findIndex(({ number }) => number === h.props.version);
 		const at = Math.max(found, 0);
@@ -146,7 +146,7 @@ const DesignPage = Html.component({
 					setup && cadFor(setup) && h.a.class("button").attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } })).children(Icon(h, "adjust"), "Adjust"),
 					setup?.engines.slicer
 						? h.a.class("button").attr("href", AppRoute.Slicing.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "slicing"), "Slice")
-						: setup?.printer && !isOwn && Button(h, { onPress: PageMessage.Asked({ text: `Slice ${design.name} v${version.number} (${design.id}).` }) }).class("button").children(Icon(h, "slicing"), "Slice"),
+						: printer && !isOwn && Button(h, { onPress: PageMessage.Asked({ text: `Slice ${design.name} v${version.number} (${design.id}).` }) }).class("button").children(Icon(h, "slicing"), "Slice"),
 				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
@@ -208,7 +208,7 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 	),
 );
 
-export const designView = StudioDef.fragment((h, view: "show" | "adjust" | "editor", id: string, version: number | undefined, setup: Setup | undefined) =>
+export const designView = StudioDef.fragment((h, view: "show" | "adjust" | "editor", id: string, version: number | undefined, setup: Setup | undefined, printer: boolean) =>
 	AsyncResult.match(h.queries.designs, {
 		onInitial: () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }),
 		onFailure: () => h.main.class("page").children(Failed(h, "The design couldn't be loaded.", Message.ClickedReload())),
@@ -223,7 +223,7 @@ export const designView = StudioDef.fragment((h, view: "show" | "adjust" | "edit
 			return design
 				? DesignPage(h, {
 						key: id,
-						props: { design, setup, ...(version !== undefined && { version }) },
+						props: { design, setup, printer, ...(version !== undefined && { version }) },
 						onEmit: { Discussed: ({ text }) => Message.ClickedDiscuss({ text }), Deleted: () => Message.ClickedDelete({ design: id }) },
 					})
 				: h.main.class("page").children(

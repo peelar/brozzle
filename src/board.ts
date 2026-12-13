@@ -23,7 +23,7 @@ const minutes = (seconds: number | null | undefined) => (seconds ? Math.round(se
 const ENDED: Record<string, BoardItem["state"]> = { completed: "completed", failed: "failed", cancelled: "cancelled", stopped: "cancelled", aborted: "cancelled" };
 
 export async function board(designs: Design[]): Promise<Board> {
-	if (!hasPrinter) return { planned: [], printing: [], done: [] };
+	if (!hasPrinter()) return { planned: [], printing: [], done: [] };
 	const [queue, archives, printers] = await Promise.all([
 		api<QueueItem[]>("/queue/"),
 		api<Archive[]>("/archives/?limit=100"),

@@ -15,19 +15,31 @@ export type Events = {
 	/** What the agent sliced, newest first. Always the whole list. */
 	slices: Slice[];
 	account: Account;
+	connection: Connection;
 };
 
 /** `GET /api/health`. An address that answers anything else is the web app without a studio behind it. */
-export type Health = { signedIn: boolean; /** Whether Bambuddy is set up. Without it nothing can be printed. */ printer: boolean };
+export type Health = { signedIn: boolean };
 
 /** The ChatGPT sign-in. Without it the agent can't answer. */
 export type Account = {
 	signedIn: boolean;
 	/** Set while a sign-in waits for this code to be entered at the URL. */
 	code?: { url: string; value: string };
-	/** Why the last sign-in failed. */
-	error?: string;
+	/** Why the last sign-in failed. `free` is an account whose plan doesn't have the models used here. */
+	error?: "expired" | "failed" | "free";
 };
+
+/** The way to the printer, through Bambuddy. `step` is the first thing that has to be fixed. */
+export type Connection = {
+	step: "checking" | "unconfigured" | "unreachable" | "agent-key" | "approver-key" | "mcp" | "no-printer" | "ready";
+	/** What is wrong with that step, in a sentence to show. */
+	problem?: string;
+	printers: Printer[];
+	/** Whether Bambuddy can slice. Null when it isn't known. */
+	slicer: boolean | null;
+};
+export type Printer = { id: number; name: string; model: string | null; state: "ready" | "busy" | "offline" };
 
 export type ChatUpdate = {
 	/** Entries that are new on this connection, oldest first. The first update has the whole history. */
@@ -203,6 +215,7 @@ export type Engine = {
  * - `POST /api/role`: `{ role: Role }`.
  * - `POST /api/stop`: stops the answer being written. Prints go on.
  * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its code comes as an `account` event.
+ * - `POST /api/connection`: checks the way to the printer again. The answer comes as a `connection` event.
  * - `POST /api/new-topic`: clears the agent's memory, keeps the history.
  * - `POST /api/draft`: `DraftRequest`. Refused while the agent works, and when the draft has changed since.
  * - `POST /api/designs`: `SaveRequest`, answers `SavedVersion`.

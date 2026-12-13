@@ -1,0 +1,90 @@
+// What stands between the studio and the printer. Every check reads; none starts, queues, moves or clears anything.
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Connection, Printer } from "./api.ts";
+import { api, BambuddyError, type BambuddyUser, connectMcp, getAccess, hasPrinter, type PrinterStatus } from "./bambuddy.ts";
+import { approver } from "./print-job.ts";
+
+const TIMEOUT = 8_000;
+/** With one of these the agent could start a print, so its key is refused. */
+const STARTS_PRINTS = ["queue:start_unreviewed", "queue:update_all"];
+const AGENT_NEEDS = ["printers:read", "queue:read_all", "queue:create", "library:read_all", "library:upload", "settings:read"];
+const APPROVER_NEEDS = ["printers:read", "printers:clear_plate", "queue:read_all", "queue:update_all"];
+
+type Found = Omit<Connection, "printers" | "slicer"> & Partial<Connection>;
+const result = (found: Found): Connection => ({ printers: [], slicer: null, ...found });
+const missing = ({ permissions }: BambuddyUser, needs: string[]) => needs.filter((permission) => !permissions.includes(permission));
+
+/** Why a call failed, without the address or anything Bambuddy said, since the page shows it. */
+function reasonFor(error: unknown, step: "agent-key" | "approver-key" | "mcp"): Found {
+	if (!(error instanceof BambuddyError)) return { step: "unreachable", problem: "Bambuddy doesn't answer." };
+	if (error.status >= 500) return { step: "unreachable", problem: `Bambuddy answers with an error (${error.status}).` };
+	const name = step === "approver-key" ? "approval key" : "agent key";
+	return { step, problem: error.status === 401 ? `Bambuddy doesn't know the ${name}.` : `Bambuddy refuses the ${name} (${error.status}).` };
+}
+
+async function printers(): Promise<Printer[]> {
+	const found = await api<{ id: number; name: string; model: string | null; is_active: boolean }[]>("/printers/", { signal: AbortSignal.timeout(TIMEOUT) });
+	return Promise.all(
+		found
+			.filter(({ is_active }) => is_active)
+			.map(async ({ id, name, model }): Promise<Printer> => {
+				const status = await api<PrinterStatus>(`/printers/${id}/status`, { signal: AbortSignal.timeout(TIMEOUT) }).catch(() => undefined);
+				return { id, name, model, state: !status?.connected ? "offline" : ["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(status.state ?? "") ? "busy" : "ready" };
+			}),
+	);
+}
+
+/** Null when Bambuddy doesn't say. */
+async function slicer(): Promise<boolean | null> {
+	const signal = AbortSignal.timeout(TIMEOUT);
+	try {
+		const { use_slicer_api: isOn } = await api<{ use_slicer_api: boolean }>("/settings/ui-flags", { signal });
+		if (!isOn) return false;
+		const presets = await api<Record<string, { printer?: unknown[] } | string>>("/slicer/presets", { signal });
+		return Object.values(presets).some((tier) => typeof tier === "object" && (tier.printer?.length ?? 0) > 0);
+	} catch {
+		return null;
+	}
+}
+
+/** Stops at the first thing that has to be fixed. With `ready` and `no-printer` comes a client for the agent's tools. */
+export async function inspectConnection(): Promise<{ connection: Connection; client?: Client }> {
+	const { key, approverKey } = getAccess();
+	if (!key && !approverKey) return { connection: result({ step: "unconfigured" }) };
+	if (!key) return { connection: result({ step: "agent-key", problem: "The agent key is missing." }) };
+	if (!approverKey) return { connection: result({ step: "approver-key", problem: "The approval key is missing." }) };
+	if (!hasPrinter()) return { connection: result({ step: "approver-key", problem: "Both keys are the same one, so the agent could start prints. Make a second key." }) };
+
+	try {
+		const agent = await api<BambuddyUser>("/auth/me", { signal: AbortSignal.timeout(TIMEOUT) });
+		const starts = agent.is_admin || agent.permissions.some((permission) => STARTS_PRINTS.includes(permission));
+		if (starts) return { connection: result({ step: "agent-key", problem: "The agent key belongs to someone who may start prints. Use the key of a user who may not." }) };
+		const lacks = missing(agent, AGENT_NEEDS);
+		if (lacks.length) return { connection: result({ step: "agent-key", problem: `The agent key may not do enough. Missing: ${lacks.join(", ")}.` }) };
+	} catch (error) {
+		return { connection: result(reasonFor(error, "agent-key")) };
+	}
+	try {
+		const lacks = missing(await approver(AbortSignal.timeout(TIMEOUT)), APPROVER_NEEDS);
+		if (lacks.length) return { connection: result({ step: "approver-key", problem: `The approval key may not do enough. Missing: ${lacks.join(", ")}.` }) };
+	} catch (error) {
+		return { connection: result(reasonFor(error, "approver-key")) };
+	}
+
+	let client: Client;
+	try {
+		client = await connectMcp(TIMEOUT);
+	} catch (error) {
+		const status = (error as { code?: unknown }).code;
+		if (status === 404) return { connection: result({ step: "mcp", problem: "Bambuddy's MCP server is off." }) };
+		if (status === 401 || status === 403) return { connection: result({ step: "mcp", problem: "Bambuddy's MCP server refuses the agent key." }) };
+		return { connection: result({ step: "mcp", problem: "Bambuddy's MCP server doesn't answer." }) };
+	}
+	try {
+		const [found, canSlice] = await Promise.all([printers(), slicer()]);
+		return { connection: result({ step: found.length ? "ready" : "no-printer", printers: found, slicer: canSlice }), client };
+	} catch (error) {
+		await client.close();
+		return { connection: result(reasonFor(error, "agent-key")) };
+	}
+}

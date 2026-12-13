@@ -1,0 +1,204 @@
+// The first run and the connections, from nothing set up to a printer that comes back. Screenshots go to web/screenshots.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import { type Browser, chromium, type Page } from "playwright";
+import { close, open } from "./fake-server.ts";
+
+const SHOTS = join(import.meta.dirname, "../../screenshots");
+let browser: Browser;
+let url: string;
+
+before(async () => {
+	mkdirSync(SHOTS, { recursive: true });
+	url = await open();
+	browser = await chromium.launch();
+});
+after(async () => {
+	await browser?.close();
+	close();
+});
+
+const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;
+const account = (is: object) => fake(`account?is=${encodeURIComponent(JSON.stringify(is))}`);
+const connection = (is: object) => fake(`connection?is=${encodeURIComponent(JSON.stringify(is))}`);
+/** What the next look at the printer finds. */
+const willFind = (is: object) => fake(`connection?next&is=${encodeURIComponent(JSON.stringify(is))}`);
+const posts = async () => (await fake<string[]>("log")).filter((line) => line.startsWith("POST "));
+const WORKSHOP = { id: 1, name: "Workshop", model: "P1S", state: "ready" };
+const ready = { step: "ready", printers: [WORKSHOP], slicer: true };
+
+for (const [label, viewport, mobile] of [
+	["phone", { width: 390, height: 844 }, true],
+	["desktop", { width: 1440, height: 900 }, false],
+] as const) {
+	describe(label, () => {
+		let page: Page;
+		let crashes: string[];
+		beforeEach(async () => {
+			const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile, deviceScaleFactor: mobile ? 2 : 1 });
+			page = await context.newPage();
+			page.setDefaultTimeout(5_000);
+			crashes = [];
+			page.on("pageerror", ({ message }) => crashes.push(message));
+			await fake("reset?empty=1");
+		});
+		afterEach(async () => {
+			await page.context().close();
+			assert.deepEqual(crashes, []);
+		});
+		const shot = async (name: string) => {
+			await page.waitForTimeout(450);
+			// A phone zooms out to fit what is too wide, so the window says nothing.
+			const overflow = (await page.evaluate(() => document.documentElement.scrollWidth)) - page.viewportSize()!.width;
+			assert.ok(overflow <= 0, `the page is ${overflow} px too wide`);
+			await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) });
+		};
+		const button = (name: string) => page.getByRole("button", { name, exact: true });
+		const link = (name: string) => page.getByRole("link", { name, exact: true });
+		const message = () => page.getByLabel("Message", { exact: true });
+		const primaries = () => page.locator(".log .primary").allTextContents();
+
+		it("leads from nothing to the first prompt, one step at a time", async () => {
+			await account({ signedIn: false });
+			await connection({ step: "unconfigured" });
+			await page.goto(url);
+			await button("Sign in with ChatGPT").waitFor();
+			assert.deepEqual(await primaries(), ["Sign in with ChatGPT"]);
+			await message().fill("A hook for my headphones");
+			await shot("first-run");
+
+			await button("Sign in with ChatGPT").click();
+			await page.getByText("ABCD-12345").waitFor();
+			assert.equal(await link("Open ChatGPT").getAttribute("target"), "_blank");
+			await shot("first-run-code");
+			await page.reload();
+			await page.getByText("ABCD-12345").waitFor();
+			await message().fill("A hook for my headphones");
+
+			await account({ signedIn: true });
+			await page.getByRole("heading", { name: "Connect your printer" }).waitFor();
+			assert.deepEqual(await primaries(), ["Set it up"]);
+			assert.equal(await message().inputValue(), "A hook for my headphones");
+			await shot("first-run-printer");
+
+			await button("Do this later").click();
+			await page.locator(".starters .button").first().waitFor();
+			assert.equal(await page.getByText("What is the printer doing?").count(), 0);
+			await page.reload();
+			await page.locator(".starters .button").first().click();
+			assert.match(await message().inputValue(), /^Design /);
+
+			await link("Connections").click();
+			await page.getByText("npm run connect", { exact: true }).waitFor();
+			await shot("connections-unconfigured");
+			assert.equal(await page.locator("main input, main textarea").count(), 0);
+		});
+
+		it("copies the code, over plain HTTP too", async () => {
+			await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+			await account({ signedIn: false, code: { url: "https://example.com/device", value: "ABCD-12345" } });
+			for (const isSecure of [true, false]) {
+				if (!isSecure) await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+				await page.goto(url);
+				await button("Copy the code").click();
+				await button("Copied").waitFor();
+			}
+			await page.evaluate(() => document.querySelector("textarea")!.focus());
+			await page.keyboard.press("ControlOrMeta+V");
+			assert.equal(await message().inputValue(), "ABCD-12345");
+		});
+
+		it("says why a sign-in failed and starts another", async () => {
+			await connection(ready);
+			await account({ signedIn: false, error: "expired" });
+			await page.goto(url);
+			await page.getByText("The code ran out").waitFor();
+			await button("Get a new code").click();
+			await page.getByText("ABCD-12345").waitFor();
+			await account({ signedIn: false, error: "failed" });
+			await page.getByText("turn on device code sign-in").waitFor();
+			await shot("sign-in-failed");
+			await account({ signedIn: false, error: "free" });
+			await page.getByText("free plan").waitFor();
+			await account({ signedIn: true });
+			await page.getByText("What is the printer doing?").waitFor();
+		});
+
+		it("goes straight to the chat when everything is connected", async () => {
+			await page.goto(url);
+			await page.getByText("What is the printer doing?").waitFor();
+			assert.equal(await page.locator(".first-step").count(), 0);
+			await shot("first-run-ready");
+			await link("Connections").click();
+			await page.locator(".printers li", { hasText: "Workshop" }).getByText("Ready").waitFor();
+			await shot("connections-ready");
+			assert.deepEqual(await posts(), []);
+		});
+
+		it("keeps the page of a link while something is missing", async () => {
+			await account({ signedIn: false });
+			await connection({ step: "unconfigured" });
+			for (const [path, name] of [["designs", "Designs"], ["prints", "Prints"], ["connections", "Connections"]] as const) {
+				await page.goto(`${url}/${path}`);
+				await page.getByRole("heading", { level: 1, name }).waitFor();
+				assert.equal(new URL(page.url()).pathname, `/${path}`);
+			}
+			await page.goto(`${url}/prints`);
+			await link("Connect a printer").click();
+			await page.waitForURL("**/connections");
+		});
+
+		it("shows what is in the way of the printer, and that it came back", async () => {
+			await fake("reset");
+			await connection({ step: "unreachable", problem: "Bambuddy doesn't answer." });
+			await willFind({ step: "ready", printers: [{ ...WORKSHOP, state: "offline" }], slicer: false });
+			await page.goto(`${url}/prints`);
+			await page.locator(".job-link", { hasText: "Bambuddy doesn't answer." }).click();
+			await page.getByRole("status").getByText("Bambuddy doesn't answer.").waitFor();
+			await shot("connections-unreachable");
+			await button("Check again").click();
+			await page.getByRole("status", { name: "Checking" }).waitFor();
+			await page.locator(".printers li", { hasText: "Workshop" }).getByText("Offline").waitFor();
+			await page.getByText("Bambuddy's slicer is off").waitFor();
+			await button("Check again").waitFor();
+			assert.deepEqual(await posts(), ["POST /api/connection"]);
+			for (const [step, text] of [["agent-key", "Change the permissions"], ["approver-key", "Change the permissions"], ["mcp", "In Bambuddy, turn on"], ["no-printer", "Add your printer"]] as const) {
+				await connection({ step, problem: step === "no-printer" ? undefined : `Problem with ${step}` });
+				await page.getByText(text).first().waitFor();
+			}
+		});
+
+		it("lists several printers without asking for one", async () => {
+			await connection({ step: "ready", printers: [WORKSHOP, { id: 2, name: "Garage", model: "X1C", state: "busy" }, { id: 3, name: "Attic, with a rather long name", model: "A1 mini", state: "offline" }], slicer: true });
+			await page.goto(`${url}/connections`);
+			await page.locator(".printers li").nth(2).waitFor();
+			assert.equal(await page.locator("main select, main input").count(), 0);
+			await shot("connections-several");
+		});
+
+		it("offers no sign-in without a studio", async () => {
+			await fake("alone");
+			await page.goto(url);
+			await page.getByRole("heading", { level: 1, name: "Designs" }).waitFor();
+			assert.equal(await page.getByText("Sign in").count(), 0);
+			await page.goto(`${url}/connections`);
+			await page.getByText("Nothing to connect").waitFor();
+		});
+
+		it("fits a narrow phone", { skip: !mobile }, async () => {
+			await page.setViewportSize({ width: 320, height: 568 });
+			await account({ signedIn: false, code: { url: "https://example.com/device", value: "ABCD-12345" } });
+			await page.goto(url);
+			await page.getByText("ABCD-12345").waitFor();
+			await shot("narrow-code");
+			const bar = await page.locator(".chat .bar").evaluate((bar) => bar.scrollWidth - bar.clientWidth);
+			assert.ok(bar <= 0, `the bar is ${bar} px too wide`);
+			await connection({ step: "unconfigured" });
+			await page.goto(`${url}/connections`);
+			await page.getByText("npm run connect", { exact: true }).waitFor();
+			await shot("narrow-connections");
+		});
+	});
+}

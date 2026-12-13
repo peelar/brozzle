@@ -8,7 +8,7 @@ import type { ChatEntry, Print } from "../../src/api.ts";
 import { complain, Studio } from "../src/app.ts";
 import { AppRoute, Decide, Message, ReloadDesigns, ReloadPrints, SendMessage } from "../src/studio.ts";
 
-const start = () => Story.start(Studio, { route: AppRoute.Chat() }).loaded("setup", { connected: true, printer: true, engines: {} }).loaded("designs", []);
+const start = () => Story.start(Studio, { route: AppRoute.Chat() }).loaded("setup", { connected: true, engines: {} }).loaded("designs", []);
 
 const entry = (id: string): ChatEntry => ({ id, type: "event", text: id });
 const chat = (...ids: string[]) =>

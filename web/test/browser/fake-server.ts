@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import type { Board, ChatEntry, ChatUpdate, Design, DesignVersion, Draft, Events, Parameter, Print, RebuildRequest, SaveRequest, Slice } from "../../../src/api.ts";
+import type { Account, Board, ChatEntry, ChatUpdate, Connection, Design, DesignVersion, Draft, Events, Parameter, Print, RebuildRequest, SaveRequest, Slice } from "../../../src/api.ts";
 import { serveWeb } from "../../../src/web.ts";
 
 type State = Omit<ChatUpdate, "entries" | "failure"> & {
@@ -15,7 +15,8 @@ type State = Omit<ChatUpdate, "entries" | "failure"> & {
 	prints: Record<string, Print>;
 	open: Draft;
 	slices: Slice[];
-	printer: boolean;
+	account: Account;
+	connection: Connection;
 };
 
 /** Stands in for the CAD program: a box as wide as the parameter `span`. */
@@ -38,7 +39,7 @@ const layers = () =>
 		return `; CHANGE_LAYER\n; Z_HEIGHT: ${((n + 1) * 0.2).toFixed(1)}\nG1 X${128 + edge} Y${128 - edge} F9000\n; FEATURE: Outer wall\n${square}\n; FEATURE: Sparse infill\nG1 X${128 - edge} Y${128 + edge} E1`;
 	}).join("\n");
 
-type Connection = { response: ServerResponse; sent: Set<string> };
+type Client = { response: ServerResponse; sent: Set<string> };
 
 let n = 100;
 const id = () => `e${n++}`;
@@ -55,13 +56,15 @@ const facts = {
 	ignoresFilamentCheck: true,
 };
 let s: State;
-const clients = new Set<Connection>();
+const clients = new Set<Client>();
 let log: string[] = [];
 export let attachments: File[] = [];
 let fails: Record<string, boolean> = {};
 let timers: NodeJS.Timeout[] = [];
 /** Answers like a static host, with the page alone. */
 let isAlone = false;
+/** What the next look at the printer finds. */
+let found: Connection | undefined;
 /** The sources of versions saved from the page. */
 const saved = new Map<string, object>();
 const history = (): ChatEntry[] => [
@@ -303,9 +306,11 @@ function reset(empty = false) {
 		queued: [],
 		open: noDraft(),
 		slices: empty ? [] : [sliced()],
-		printer: true,
+		account: { signedIn: true },
+		connection: { step: "ready", printers: [{ id: 1, name: "Workshop", model: "P1S", state: "ready" }], slicer: true },
 	};
 	isAlone = false;
+	found = undefined;
 	saved.clear();
 	disconnect();
 }
@@ -315,9 +320,9 @@ function disconnect() {
 }
 reset();
 
-const emit = <K extends keyof Events>({ response }: Connection, type: K, data: Events[K]) =>
+const emit = <K extends keyof Events>({ response }: Client, type: K, data: Events[K]) =>
 	response.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
-function update(client: Connection) {
+function update(client: Client) {
 	const entries = s.entries.filter(({ id }) => !client.sent.has(id));
 	for (const { id } of entries) client.sent.add(id);
 	const { draft, busy, role, failure, queued } = s;
@@ -451,9 +456,19 @@ const server = createServer(async (request, response) => {
 		case "/fake/alone":
 			isAlone = true;
 			return json(200, {});
-		case "/fake/no-printer":
-			s.printer = false;
+		case "/fake/account":
+			s.account = JSON.parse(searchParams.get("is")!) as Account;
+			clients.forEach((client) => emit(client, "account", s.account));
 			return json(200, {});
+		case "/fake/connection": {
+			const is = { printers: [], slicer: null, ...JSON.parse(searchParams.get("is")!) } as Connection;
+			if (searchParams.has("next")) found = is;
+			else {
+				s.connection = is;
+				clients.forEach((client) => emit(client, "connection", is));
+			}
+			return json(200, {});
+		}
 		case "/fake/open":
 			openDesign({ name: "Wall plate", bodies: 1, base: { id: "headphone-hook", version: 3 }, parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")] });
 			return json(200, {});
@@ -480,7 +495,8 @@ const server = createServer(async (request, response) => {
 			const client = { response, sent: new Set<string>() };
 			clients.add(client);
 			request.on("close", () => clients.delete(client));
-			emit(client, "account", { signedIn: true });
+			emit(client, "account", s.account);
+			emit(client, "connection", s.connection);
 			update(client);
 			emit(client, "prints", s.prints);
 			emit(client, "draft", s.open);
@@ -488,7 +504,7 @@ const server = createServer(async (request, response) => {
 			return;
 		}
 		case "/api/health":
-			return json(200, { signedIn: true, printer: s.printer });
+			return json(200, { signedIn: s.account.signedIn });
 		case "/api/designs":
 			if (request.method === "GET") return json(200, s.designs);
 			break;
@@ -559,6 +575,15 @@ const server = createServer(async (request, response) => {
 					? { undo: s.open.undo + (data.step === "undo" ? -1 : 1), redo: s.open.redo + (data.step === "undo" ? 1 : -1) }
 					: { undo: s.open.undo + 1, redo: 0, parameters: s.open.parameters.map(({ name, expression }) => parameter(name, data.parameters[name] ?? expression)) },
 			);
+		}
+		if (name === "sign-in") {
+			s.account = { signedIn: s.account.signedIn, code: { url: "https://example.com/device", value: "ABCD-12345" } };
+			clients.forEach((client) => emit(client, "account", s.account));
+		}
+		if (name === "connection") {
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			s.connection = found ?? s.connection;
+			clients.forEach((client) => emit(client, "connection", s.connection));
 		}
 		if (name === "decisions") decide(data.job, data.allow);
 		if (name === "role") {

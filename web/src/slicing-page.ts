@@ -119,7 +119,7 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 	);
 };
 
-const detail = (h: H, job: Job, { printer, engines }: Setup) => {
+const detail = (h: H, job: Job, { engines }: Setup, printer: boolean) => {
 	const ask = job.libraryFileId !== null ? `Print ${job.file} (library file ${job.libraryFileId}).` : job.design && `Print ${job.title} (${job.design.id}), ${job.mode}, ${job.filament}.`;
 	return h.section.class("slice-detail").attrs({ "aria-label": job.title, "data-status": job.status }).children(
 		h.header.children(
@@ -152,7 +152,7 @@ const detail = (h: H, job: Job, { printer, engines }: Setup) => {
 	);
 };
 
-export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Setup, search: { design?: string | undefined; v?: number | undefined; job?: string | undefined }) => {
+export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Setup, printer: boolean, search: { design?: string | undefined; v?: number | undefined; job?: string | undefined }) => {
 	const all = jobs(model);
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 	const isAsking = search.design !== undefined && setup.engines.slicer !== undefined;
@@ -164,8 +164,8 @@ export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Set
 			setup.engines.slicer && designs[0] && IconLink(h, { icon: "plus", label: "Slice a design", href: AppRoute.Slicing.href({ search: { design: designs[0].id } }) }),
 		),
 		isAsking && (AsyncResult.isInitial(h.queries.designs) ? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" }) : form(h, designs, search.design!, search.v, model.sliceSettings)),
-		shown && detail(h, shown, setup),
-		!isAsking && all.length === 0 && Blank(h, "Nothing sliced yet", setup.printer ? "Ask for a print or an estimate in the chat." : setup.engines.slicer ? "Slice a design to see its time, weight and layers." : "This page has no slicer."),
+		shown && detail(h, shown, setup, printer),
+		!isAsking && all.length === 0 && Blank(h, "Nothing sliced yet", setup.connected && (printer || !setup.engines.slicer) ? "Ask for a print or an estimate in the chat." : setup.engines.slicer ? "Slice a design to see its time, weight and layers." : "This page has no slicer."),
 		all.length > 0 &&
 			h.ol.class("jobs").attr("aria-label", "Slicings").children(
 				all.map((job) =>

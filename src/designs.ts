@@ -107,7 +107,7 @@ export async function writeVersion(client: Client, { design, name, kind, note, r
 /** Puts a version's STL into Bambuddy's library if it isn't there yet. */
 export async function libraryFile(id: string, number: number): Promise<number | null> {
 	const version = await versionFile(id, number);
-	if (version.libraryFileId !== null || !hasPrinter) return version.libraryFileId;
+	if (version.libraryFileId !== null || !hasPrinter()) return version.libraryFileId;
 	const folder = folderOf(id, number);
 	const { id: libraryFileId } = await upload(new File([await readFile(join(folder, "model.stl"))], `${id}-v${number}.stl`));
 	const draft = join(folder, "version.json.tmp");

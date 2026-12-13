@@ -4,7 +4,8 @@ import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { AlertDialog, Button, type ButtonElement, Collapsible, FileDrop, Progress, ToggleGroup, VirtualKeyboard } from "effect/ui/kit";
 import type { AssistantPart, ChatEntry, Print, Slice } from "../../src/api.ts";
 import { AppRoute, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, duration, Icon, IconButton, type IconName, size, weight } from "./ui.ts";
+import { duration, Icon, IconButton, IconLink, type IconName, size, weight } from "./ui.ts";
+import { printerStep, signIn } from "./connections.ts";
 import { Specimen } from "./specimen.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -284,16 +285,6 @@ const openPrints = ({ prints, decided }: StudioModel) =>
 		.filter(([job, { status }]) => status !== "done" || decided.includes(job))
 		.sort(([a], [b]) => Number(a) - Number(b));
 
-const signIn = (h: H, { code, error }: StudioModel["account"]) =>
-	code
-		? Blank(h, "Sign in", "Enter this code at ChatGPT. Use the account with the paid plan.", [
-				h.p.class("code stencil").children(code.value),
-				h.a.class("button primary").attrs({ href: code.url, target: "_blank", rel: "noopener noreferrer" }).children("Open ChatGPT"),
-			])
-		: Blank(h, "Sign in", error ?? "The agent runs on your ChatGPT plan.", [
-				Button(h, { onPress: Message.ClickedSignIn() }).class("button primary").children("Sign in with ChatGPT"),
-			]);
-
 /** Named one by one, so that an iPhone hands over a JPEG. The agent can't read its HEIC photos. */
 const PHOTOS = ["image/jpeg", "image/png", "image/webp"];
 
@@ -302,6 +293,35 @@ const STARTERS = [
 	{ text: "Slice this file for PLA", icon: "palette" },
 	{ text: "What is the printer doing?", icon: "prints" },
 ] as const;
+const PRINTERLESS_STARTERS = [
+	{ text: "Design a wall hook for headphones", icon: "designs" },
+	{ text: "Design a box with a lid, 80 × 50 × 30 mm", icon: "designs" },
+	{ text: "Design a stand for a phone", icon: "designs" },
+] as const;
+
+/** The empty chat: what this is, and the one thing to do next. */
+const welcome = (h: H, { account, connection, printerLater, copied }: StudioModel) => {
+	const isReady = connection?.step === "ready";
+	const next = () => {
+		if (account?.signedIn === false) return h.div.class("first-step").children(!account.code && h.p("The agent runs on your ChatGPT plan."), signIn(h, account, copied));
+		if (connection === null || (connection.step === "checking" && !printerLater)) return h.div.class("starters").attr("aria-busy", "true");
+		if (!isReady && !printerLater) return printerStep(h, connection);
+		return h.div.class("starters").children(
+			(isReady ? STARTERS : PRINTERLESS_STARTERS).map(({ text, icon }) =>
+				Button(h, { onPress: Message.UpdatedText({ text }) }).key(text).class("button").children(Icon(h, icon), h.span(text), Icon(h, "next")),
+			),
+		);
+	};
+	return h.div.class("welcome").children(
+		h.div.class("intro").children(
+			h.p.class("eyebrow").children("Brozzle / Print studio"),
+			h.h2.class("tag").children("What are we ", h.span("making?")),
+			h.p("Describe a part or attach a model. Brozzle designs it, slices it and queues it. Only you start a print."),
+		),
+		h.lazy(Specimen),
+		next(),
+	);
+};
 
 /** A failed run also leaves its error in the answer, where it is shown already. */
 const lastError = (entries: readonly ChatEntry[]) => {
@@ -313,28 +333,15 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	const { draft, busy, role, failure, queued } = model.live;
 	const entries = model.entries ?? [];
 	const cards = openPrints(model);
-	const isSignedOut = !model.account.signedIn;
-	const isBlank = !isSignedOut && model.entries?.length === 0 && !busy && cards.length === 0 && queued.length === 0;
+	const isSignedOut = model.account?.signedIn === false;
+	const isBlank = model.account !== null && model.entries?.length === 0 && !busy && cards.length === 0 && queued.length === 0;
 	return h.div
 		.class("log")
 		.attrs({ role: "log", "aria-label": "Conversation", tabindex: "0" })
 		.onMount(FollowEnd({}).pipe(Mount.map((atBottom) => Message.ScrolledLog({ atBottom }))))
 		.children(
 			h.div.class("log-content").children(
-				isBlank &&
-					h.div.class("welcome").children(
-						h.div.class("intro").children(
-							h.p.class("eyebrow").children("Brozzle / Print studio"),
-							h.h2.class("tag").children("What are we ", h.span("making?")),
-							h.p("Describe a part, or attach a model."),
-						),
-						h.lazy(Specimen),
-						h.div.class("starters").children(
-							STARTERS.map(({ text, icon }) => Button(h, { onPress: Message.UpdatedText({ text }) }).key(text).class("button").children(
-								Icon(h, icon), h.span(text), Icon(h, "next"),
-							)),
-						),
-					),
+				isBlank && welcome(h, model),
 				h.ol.class("entries").children(entries.map((entry) => h.lazy(entryView, entry, model.results))),
 				busy &&
 					h.div.class("entry assistant").attr("aria-live", "off").children(
@@ -350,7 +357,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 				),
 				failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
 				cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
-				isSignedOut && signIn(h, model.account),
+				isSignedOut && !isBlank && model.account && h.section.class("first-step").attr("aria-label", "Sign in").children(h.h3("Sign in to go on"), !model.account.code && h.p("The agent runs on your ChatGPT plan."), signIn(h, model.account, model.copied)),
 				h.div.ref(LogEnd),
 			),
 		);
@@ -376,7 +383,7 @@ const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").match
 
 const composer = (h: H, model: StudioModel, attach: ButtonElement<typeof Message.Type>) => {
 	const submit = () => Message.SubmittedMessage({ id: crypto.randomUUID() });
-	const isSignedOut = !model.account.signedIn;
+	const isSignedOut = model.account?.signedIn === false;
 	const isEmpty = model.text.trim() === "" && model.files.length === 0;
 	return h.form
 		.class("composer")
@@ -473,6 +480,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) =>
 					h.span.class("gap"),
 					roleSwitch(h, model.live.role),
 					topicDialog(h, model.confirmingTopic),
+					IconLink(h, { icon: "plug", label: "Connections", href: AppRoute.Connections.href() }),
 				),
 				h.div.key("log").class("log-frame").children(
 					log(h, model),

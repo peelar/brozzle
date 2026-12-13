@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -8,11 +9,12 @@ import { type AgentChange, configure, createRegistry, defineExtension, defineToo
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { Role } from "./api.ts";
+import type { Connection, Role } from "./api.ts";
 import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
-import { hasPrinter } from "./bambuddy.ts";
+import { getAccess, hasPrinter, useAccess } from "./bambuddy.ts";
+import { inspectConnection } from "./connection.ts";
 import { designTools } from "./draft.ts";
-import { text } from "./mcp.ts";
+import { text, type Tool } from "./mcp.ts";
 import { PrintJob, PrintsDoc, requestPrint } from "./print-job.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
 
@@ -45,7 +47,7 @@ const OPERATOR = `You are now the operator.
    For a product, start with prototype and move up only when the user is happy with the fit. An explicit wish always wins.
    On small parts a prototype can take as long as standard. If the estimate shows no real gain, say so and offer standard.
 3. Check which filament is loaded and slice with the preset that matches it. Nothing loaded, or no printer connected: slice with "Generic PLA" for an estimate and say that you assumed it. Turn on supports when the shape needs them.
-4. Give time, grams and anything surprising. If they asked for a print, queue the sliced file for the printer and call request_print in the same turn. If they asked only for an estimate, stop there.
+4. Give time, grams and anything surprising. If they asked for a print, queue the sliced file for the printer (with more than one, the printer they named, or ask once which) and call request_print in the same turn. If they asked only for an estimate, stop there.
 
 Only the user starts a print, with the button on the approval card. A "yes" in chat is not an approval: call request_print so the card appears. Never claim that a print has started before a studio event or the printer's status says so. A queued job cannot be edited: delete it and queue a new one. Stop a running print only when the user asks.`;
 
@@ -68,7 +70,9 @@ First version: the simplest shape that answers the question, quickly. After each
 A design that is hard to change is no reason to stop: model it again with new_design, with parameters this time, and save it as the next version of the same design_id.
 Then show what you made in two or three sentences: key dimensions, orientation, the choice you are least sure about. If the user wants it printed or sliced, switch to the operator. Otherwise wait for their reaction.`;
 
-const NO_PRINTER = `No printer is connected to this studio, so there is no operator and nothing can be queued or printed here. The user can slice a saved version for an estimate on the Slicing tab, and download its STL or G-code.`;
+const NO_PRINTER = `No printer is connected to this studio, so there is no operator and nothing can be queued or printed here. The user can slice a saved version for an estimate on the Slicing tab, and download its STL or G-code. If they ask to print, say that the printer is connected under Connections, the plug above the chat.`;
+
+const UNREACHABLE = `The printer is set up but can't be reached right now, so its tools are missing or may fail. Say so when the user asks for something that needs it, and point to Connections, the plug above the chat. Designing works.`;
 
 export const context = BACKGROUND_CONTEXT;
 export const images = await createNodePiImages({ worker: false });
@@ -83,34 +87,82 @@ const switchRole = defineTool({
 	},
 });
 
-const shared = defineExtension({
-	name: "shared",
-	sections: [section("shared", () => SHARED, { tag: false }), ...(hasPrinter ? [] : [section("no-printer", () => NO_PRINTER)])],
-	tools: hasPrinter ? [switchRole] : [],
-	tasks: [PrintJob],
-});
+/** The same name each time: a role names its extensions, and their tools come and go with the printer. */
+const shared = () =>
+	defineExtension({
+		name: "shared",
+		sections: [
+			section("shared", () => SHARED, { tag: false }),
+			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
+		],
+		tools: hasPrinter() ? [switchRole] : [],
+		tasks: [PrintJob],
+	});
 const fitImages = createFitImagesExtension(images);
-const operator = defineExtension({
-	name: "operator",
-	sections: [section("role", () => OPERATOR)],
-	tools: hasPrinter ? [...(await bambuddyTools()), ...customTools, requestPrint] : [],
-});
+const operator = (tools: Tool[] = []) => defineExtension({ name: "operator", sections: [section("role", () => OPERATOR)], tools });
 const designer = defineExtension({
 	name: "designer",
 	sections: [section("role", () => DESIGNER)],
 	tools: await designTools(),
 });
 
+const registry = createRegistry();
+for (const extension of [shared(), operator(), designer, fitImages]) registry.install(extension);
+
+const RETRY = 30_000;
+const changes = new EventEmitter().setMaxListeners(0);
+let connection: Connection = { step: "checking", printers: [], slicer: null };
+export const getConnection = () => connection;
+export function onConnectionChanged(listener: () => void): () => void {
+	changes.on("change", listener);
+	return () => void changes.off("change", listener);
+}
+
+let isOperable = false;
+let checking: Promise<void> | undefined;
+let timer: NodeJS.Timeout | undefined;
+/** Looks for the printer and gives the agent its tools once it can be reached, without a restart. Tries again by itself. */
+export const checkConnection = () =>
+	(checking ??= (async () => {
+		clearTimeout(timer);
+		const before = JSON.stringify(getAccess());
+		let next = connection;
+		try {
+			useAccess();
+			const { connection: found, client } = await inspectConnection();
+			next = found;
+			const isChanged = JSON.stringify(getAccess()) !== before;
+			if (client && (!isOperable || isChanged)) {
+				registry.install(operator([...(await bambuddyTools(client)), ...customTools, requestPrint]));
+				isOperable = true;
+			} else if (client) {
+				await client.close();
+			} else if (isChanged) {
+				registry.install(operator());
+				isOperable = false;
+			}
+			registry.install(shared());
+		} catch (error) {
+			console.error("The printer connection couldn't be checked:", error);
+			next = { step: "mcp", problem: "This Bambuddy doesn't offer what the studio needs. Version 1.4.0 does.", printers: [], slicer: null };
+		}
+		if (JSON.stringify(next) !== JSON.stringify(connection)) {
+			connection = next;
+			changes.emit("change");
+		}
+		timer = setTimeout(checkConnection, connection.step === "ready" ? 10 * RETRY : RETRY).unref();
+	})().finally(() => (checking = undefined)));
+
 export const ROLES: Record<Role, AgentChange> = {
 	operator: {
 		model: { provider: CHATGPT, modelId: process.env.OPERATOR_MODEL ?? "gpt-6.1-terra" },
 		thinkingLevel: "low",
-		extensions: [shared, operator, fitImages],
+		extensions: [shared(), operator(), fitImages],
 	},
 	designer: {
 		model: { provider: CHATGPT, modelId: process.env.DESIGNER_MODEL ?? "gpt-6.3-astra" },
 		thinkingLevel: "medium",
-		extensions: [shared, designer, fitImages],
+		extensions: [shared(), designer, fitImages],
 	},
 };
 
@@ -123,15 +175,14 @@ export function roleOf(agent: unknown): Role {
 export async function openStudio(models = createModels({ credentials: new FileCredentialStore() })) {
 	mkdirSync(DATA_DIR, { recursive: true });
 	if (!models.getProvider(CHATGPT)) models.setProvider(openaiCodexProvider());
-	const registry = createRegistry();
-	for (const extension of [shared, operator, designer, fitImages]) registry.install(extension);
-
 	const harness = await Harness.open(await openNodeSqliteStorage(join(DATA_DIR, "studio.sqlite")), { models, registry }, context);
 	const root = await harness.root(context);
-	const role = hasPrinter && (await root.agent(context)).extensions.some(({ name }) => name === operator.name) ? "operator" : "designer";
+	const role = hasPrinter() && (await root.agent(context)).extensions.some(({ name }) => name === "operator") ? "operator" : "designer";
 	await root.configure({ ...ROLES[role], maxTurns: 60 }, context);
 	// Watching a document needs it to exist.
 	await root.commit(async (tx) => void (await tx.doc(PrintsDoc, root.id)), context);
+	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
+	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	harness.resume();
 	return { harness, root, models };
 }

@@ -9,7 +9,7 @@ import {
 	type TaskRuntime,
 } from "@earendil-works/pi-durable";
 import type { Print } from "./api.ts";
-import { api, APPROVER_KEY, BambuddyError, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
+import { api, approverKey, BambuddyError, type BambuddyUser, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
 
 const MINUTE = 60_000;
 const POLL = Number(process.env.POLL_MS ?? 30_000);
@@ -49,14 +49,17 @@ function approves(item: QueueItem): string {
 
 async function confirmPlateIsClear(printerId: number, signal: AbortSignal): Promise<void> {
 	try {
-		await api(`/printers/${printerId}/clear-plate`, { method: "POST", key: APPROVER_KEY, signal });
+		await api(`/printers/${printerId}/clear-plate`, { method: "POST", key: approverKey(), signal });
 	} catch (error) {
 		// 400: Bambuddy was not waiting for the plate.
 		if (!(error instanceof BambuddyError && error.status === 400)) throw error;
 	}
 }
 
-const getItem = (id: number, signal?: AbortSignal) => api<QueueItem>(`/queue/${id}`, { key: APPROVER_KEY, signal });
+/** Reads who the approval key belongs to, for checking the setup. Changes nothing. */
+export const approver = (signal: AbortSignal) => api<BambuddyUser>("/auth/me", { key: approverKey(), signal });
+
+const getItem = (id: number, signal?: AbortSignal) => api<QueueItem>(`/queue/${id}`, { key: approverKey(), signal });
 
 async function update(runtime: Runtime, change: Partial<Print>, context: Context): Promise<void> {
 	await runtime.commit(async (tx) => {
@@ -120,7 +123,7 @@ export const PrintJob = defineTask<Input, State, null>({
 					}
 					await confirmPlateIsClear(printerId, runtime.signal);
 					const query = ignoresFilamentCheck ? "?skip_filament_check=true" : "";
-					await api(`/queue/${queueItemId}/start${query}`, { method: "POST", key: APPROVER_KEY, signal: runtime.signal });
+					await api(`/queue/${queueItemId}/start${query}`, { method: "POST", key: approverKey(), signal: runtime.signal });
 				}
 			} catch (error) {
 				if (error instanceof BambuddyError && error.status < 500) {
@@ -177,7 +180,7 @@ export const PrintJob = defineTask<Input, State, null>({
 				await update(runtime, { status: "waiting", note: item.waiting_reason ?? "Sending to the printer" }, context);
 				if (runtime.now() > next.approvedAt + APPROVAL_VALID) {
 					try {
-						await api(`/queue/${queueItemId}`, { method: "PATCH", body: { manual_start: true }, key: APPROVER_KEY, signal: runtime.signal });
+						await api(`/queue/${queueItemId}`, { method: "PATCH", body: { manual_start: true }, key: approverKey(), signal: runtime.signal });
 					} catch (error) {
 						// Refused: the job is on its way to the printer. Otherwise Bambuddy is unreachable. Look again either way.
 						if (!(error instanceof BambuddyError) && runtime.signal.aborted) throw error;

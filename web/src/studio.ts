@@ -1,7 +1,7 @@
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Account, Board, ChatEntry, ChatUpdate, DecisionRequest, Design, Draft, DraftRequest, Engines, Events, Health, Print, Slice } from "../../src/api.ts";
+import type { Account, Board, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, Draft, DraftRequest, Engines, Events, Health, Print, Slice } from "../../src/api.ts";
 import type { SliceSettings } from "./slicing/project.ts";
 import { slice } from "./slicing/slicer.ts";
 import { deleteLocal, localDesigns } from "./store.ts";
@@ -24,6 +24,8 @@ export const AppRoute = Route.union({
 	/** `design` and `v` choose what to slice, `job` what to look at. */
 	Slicing: Route.make("/slicing", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int), job: Schema.optional(Schema.String) } }),
 	Prints: Route.make("/prints"),
+	/** ChatGPT and the printer. */
+	Connections: Route.make("/connections"),
 	NotFound: Route.make("/*"),
 });
 export const Navigation = Router.navigable(AppRoute);
@@ -56,7 +58,15 @@ const StudioModel = Schema.Struct({
 	entries: Schema.NullOr(wire<readonly ChatEntry[]>()),
 	results: wire<Readonly<Record<string, Result>>>(),
 	live: wire<Omit<ChatUpdate, "entries">>(),
-	account: wire<Account>(),
+	/** Null until the first update. */
+	account: Schema.NullOr(wire<Account>()),
+	/** Null until the first update. */
+	connection: Schema.NullOr(wire<Connection>()),
+	checkingConnection: Schema.Boolean,
+	/** The person wants to set up the printer later. */
+	printerLater: Schema.Boolean,
+	/** The text that was copied last. */
+	copied: Schema.NullOr(Schema.String),
 	prints: wire<Readonly<Record<string, Print>>>(),
 	/** Jobs answered on this page. The server's status lags behind the tap. */
 	decided: Schema.Array(Schema.String),
@@ -100,7 +110,13 @@ export const Message = UiSchema.TaggedEnum({
 	ProgressedSlice: { id: Schema.String, change: wire<Partial<OwnSlice>>() },
 	SavedDesign: { design: Schema.String, version: Schema.Number },
 	ReceivedAccount: { account: wire<Account>() },
+	ReceivedConnection: { connection: wire<Connection>() },
 	ClickedSignIn: {},
+	ClickedCopy: { text: Schema.String },
+	Copied: { text: Schema.NullOr(Schema.String) },
+	ClickedCheck: {},
+	SettledCheck: { error: Schema.NullOr(Schema.String) },
+	ClickedPrinterLater: {},
 	UpdatedText: { text: Schema.String },
 	AddedFiles: { files: Files },
 	RejectedFiles: {},
@@ -172,12 +188,38 @@ export const Post = Command.make(
 		),
 );
 
+export const Check = Command.make("Check", { args: {} }, () =>
+	request("connection", {}).pipe(Effect.match({ onSuccess: () => Message.SettledCheck({ error: null }), onFailure: (error) => Message.SettledCheck({ error }) })),
+);
+
+/** The clipboard API needs HTTPS, which a studio at home may not have. */
+async function copy(text: string): Promise<boolean> {
+	if (navigator.clipboard) return navigator.clipboard.writeText(text).then(() => true, () => false);
+	const field = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+	field.style.position = "fixed";
+	const focused = document.activeElement;
+	document.body.append(field);
+	field.select();
+	const isCopied = document.execCommand("copy");
+	field.remove();
+	if (focused instanceof HTMLElement) focused.focus();
+	return isCopied;
+}
+
+export const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ text }) =>
+	Effect.promise(async () => Message.Copied({ text: (await copy(text)) ? text : null })),
+);
+
+const LATER = "printer-later";
+export const wasPrinterPutOff = () => typeof localStorage !== "undefined" && localStorage.getItem(LATER) !== null;
+export const PutPrinterOff = Command.make("PutPrinterOff", { args: {} }, () => Effect.sync(() => localStorage.setItem(LATER, "")));
+
 export const ChangeDraft = Command.make("ChangeDraft", { args: { request: wire<DraftRequest>() } }, ({ request: body }) =>
 	request("draft", body).pipe(Effect.match({ onSuccess: () => Message.SettledDraft({ error: null }), onFailure: (error) => Message.SettledDraft({ error }) })),
 );
 
 /** What stands behind this page. Without a studio it keeps designs in the browser and leaves the agent and prints out. */
-export type Setup = { connected: boolean; printer: boolean; engines: Engines };
+export type Setup = { connected: boolean; engines: Engines };
 
 const readJson = async <T>(path: string): Promise<T | undefined> => {
 	const response = await fetch(path);
@@ -189,14 +231,14 @@ const readJson = async <T>(path: string): Promise<T | undefined> => {
 let setup: Promise<Setup> | undefined;
 export const loadSetup = () =>
 	(setup ??= Promise.all([
-		readJson<Health>("/api/health").then((health) => ({ connected: typeof health?.printer === "boolean", printer: health?.printer ?? false })),
+		readJson<Health>("/api/health").then((health) => typeof health?.signedIn === "boolean"),
 		readJson<Engines>("/engines/index.json").catch(() => undefined),
 	])
-		.then(([health, engines = {}]) => ({ ...health, engines }))
+		.then(([connected, engines = {}]) => ({ connected, engines }))
 		.catch(() => {
 			// The studio is out of reach for now. The connection says so, and the next one looks again.
 			setup = undefined;
-			return { connected: true, printer: true, engines: {} };
+			return { connected: true, engines: {} };
 		}));
 
 export class Surroundings extends Query.Service<Surroundings>()("Surroundings", { success: wire<Setup>(), staleTime: Duration.infinity }) {
@@ -265,6 +307,7 @@ export const events = Subscription.make(
 					on("designs", () => Message.ReceivedDesigns());
 					on("draft", (draft) => Message.ReceivedDraft({ draft }));
 					on("slices", (slices) => Message.ReceivedSlices({ slices }));
+					on("connection", (connection) => Message.ReceivedConnection({ connection }));
 					on("account", (account) => Message.ReceivedAccount({ account }));
 				};
 				const reopen = () => {

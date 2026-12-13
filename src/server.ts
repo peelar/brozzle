@@ -7,7 +7,7 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { createAccount } from "./account.ts";
-import { context, images, openStudio, ROLES, roleOf } from "./agent.ts";
+import { checkConnection, context, getConnection, images, onConnectionChanged, openStudio, ROLES, roleOf } from "./agent.ts";
 import type { AssistantPart, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, RebuildRequest, Role, SaveRequest } from "./api.ts";
 import { download, hasPrinter, picture, upload } from "./bambuddy.ts";
 import { board } from "./board.ts";
@@ -78,6 +78,7 @@ async function events(request: IncomingMessage, response: ServerResponse): Promi
 	const prints = (await harness.watchDoc(PrintsDoc, root.id, context))!;
 	const stopDesigns = onDesignsChanged(() => send("designs", null));
 	const stopAccount = account.onChange(() => send("account", account.get()));
+	const stopConnection = onConnectionChanged(() => send("connection", getConnection()));
 	const stopDraft = onDraftChanged(() => send("draft", getDraft()));
 	const stopSlices = onSlicesChanged(() => send("slices", getSlices()));
 	const ping = setInterval(() => response.write(":\n\n"), 20_000);
@@ -85,6 +86,7 @@ async function events(request: IncomingMessage, response: ServerResponse): Promi
 		clearInterval(ping);
 		stopDesigns();
 		stopAccount();
+		stopConnection();
 		stopDraft();
 		stopSlices();
 		void view.stop();
@@ -93,6 +95,7 @@ async function events(request: IncomingMessage, response: ServerResponse): Promi
 
 	await account.check();
 	send("account", account.get());
+	send("connection", getConnection());
 	send("draft", getDraft());
 	send("slices", getSlices());
 
@@ -149,7 +152,7 @@ async function message(form: FormData): Promise<void> {
 		const path = join(UPLOADS, `${randomUUID()}${extension}`);
 		await mkdir(UPLOADS, { recursive: true });
 		await writeFile(path, new Uint8Array(await file.arrayBuffer()));
-		const library = hasPrinter ? `library file ${(await upload(file)).id} for slicing, ` : "";
+		const library = hasPrinter() ? `library file ${(await upload(file)).id} for slicing, ` : "";
 		notes.push(`Attached model ${JSON.stringify(file.name)}: ${library}${path} for the designer.`);
 	}
 	const isEmpty = !text && !notes.length && !pictures.length;
@@ -194,7 +197,7 @@ async function get(pathname: string, request: IncomingMessage, response: ServerR
 	if (pathname === "/api/events") return events(request, response);
 	if (pathname === "/api/designs") return json(response, 200, await listDesigns());
 	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
-	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn, printer: hasPrinter } satisfies Health);
+	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn } satisfies Health);
 
 	const [, entry, index] = /^\/api\/images\/(\d+)\/(\d+)$/.exec(pathname) ?? [];
 	const [, source, id] = /^\/api\/thumbnails\/(library|archive)\/(\d+)$/.exec(pathname) ?? [];
@@ -230,7 +233,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		case "/api/role": {
 			const { role } = (await body.json()) as { role: Role };
 			if (!Object.hasOwn(ROLES, role)) throw new BadRequest("There is no such role");
-			if (role === "operator" && !hasPrinter) throw new BadRequest("There is no printer to operate");
+			if (role === "operator" && !hasPrinter()) throw new BadRequest("There is no printer to operate");
 			return root.configure(ROLES[role], context).then(() => undefined);
 		}
 		case "/api/draft":
@@ -244,6 +247,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return root.abort(context).then(() => undefined);
 		case "/api/sign-in":
 			return account.signIn();
+		case "/api/connection":
+			return checkConnection();
 		case "/api/new-topic":
 			return root.reset(undefined, context).then(() => undefined);
 		default:

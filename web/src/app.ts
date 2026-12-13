@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
 import { awaiting, chatView, LogEnd } from "./chat.ts";
+import { connectionsView } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { OpenPage } from "./open.ts";
@@ -13,6 +14,8 @@ import { running, slicingView } from "./slicing-page.ts";
 import {
 	AppRoute,
 	ChangeDraft,
+	Check,
+	Copy,
 	Decide,
 	DeleteDesign,
 	Designs,
@@ -22,6 +25,7 @@ import {
 	Navigation,
 	Post,
 	Prints,
+	PutPrinterOff,
 	ReloadDesigns,
 	ReloadPrints,
 	type Result,
@@ -29,6 +33,7 @@ import {
 	slicing,
 	StudioDef,
 	Surroundings,
+	wasPrinterPutOff,
 } from "./studio.ts";
 import { Blank, Icon, type IconName } from "./ui.ts";
 
@@ -46,7 +51,11 @@ const StudioNoDeps = StudioDef.make({
 		entries: null,
 		results: {},
 		live: { draft: [], busy: false, role: "operator", queued: [] },
-		account: { signedIn: true },
+		account: null,
+		connection: null,
+		checkingConnection: false,
+		printerLater: wasPrinterPutOff(),
+		copied: null,
 		prints: {},
 		decided: [],
 		...draft(""),
@@ -104,7 +113,16 @@ const StudioNoDeps = StudioDef.make({
 		ProgressedSlice: ($, { id, change }) => $.evolve({ ownSlices: (slices) => slices.map((slice) => (slice.id === id ? { ...slice, ...change } : slice)) }),
 
 		ReceivedAccount: ($, { account }) => $.evolve({ account }),
+		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),
 		ClickedSignIn: ($) => $.run(Post.make({ path: "sign-in", body: {} })),
+		ClickedCopy: ($, { text }) => $.run(Copy.make({ text })),
+		Copied: ($, { text }) => $.evolve({ copied: text }),
+		ClickedCheck: ($) => ($.model.checkingConnection ? $.model : $.evolve({ checkingConnection: true }).run(Check.make())),
+		SettledCheck: ($, { error }) => {
+			const next = $.evolve({ checkingConnection: false });
+			return error === null ? next : next.send(ToastProvider, complain("That didn't work", error));
+		},
+		ClickedPrinterLater: ($) => $.evolve({ printerLater: true }).run(PutPrinterOff.make().pipe(Command.asNoop)),
 
 		UpdatedText: ($, { text }) => $.evolve(draft(text)),
 		AddedFiles: ($, { files }) => $.evolve(draft($.model.text, { files: [...$.model.files, ...files] })),
@@ -112,7 +130,7 @@ const StudioNoDeps = StudioDef.make({
 		RemovedFile: ($, { index }) => $.evolve(draft($.model.text, { files: $.model.files.filter((_, i) => i !== index) })),
 		SubmittedMessage: ($, message) => {
 			const { text, files, sending, account } = $.model;
-			if (sending || !account.signedIn || (!text.trim() && files.length === 0)) return $.model;
+			if (sending || account?.signedIn === false || (!text.trim() && files.length === 0)) return $.model;
 			if (files.reduce((size, file) => size + file.size, 0) > 100 * 1024 * 1024) {
 				return $.evolve({ sendError: "The files are larger than 100 MB together." });
 			}
@@ -162,6 +180,7 @@ const StudioNoDeps = StudioDef.make({
 	view: (h, model) => {
 		const setup = AsyncResult.getOrElse(h.queries.setup, () => undefined);
 		const isAlone = setup?.connected === false;
+		const printer = model.connection !== null && model.connection.step !== "unconfigured";
 		const waiting = awaiting(model);
 		const sliced = running(model);
 		const printing = Object.values(model.prints).filter(({ status }) => status === "printing");
@@ -173,7 +192,7 @@ const StudioNoDeps = StudioDef.make({
 			!isAlone && { href: AppRoute.Chat.href(), icon: "chat", label: "Chat", active: here === "Chat", badge: waiting > 0 && String(waiting), about: "waiting for your OK" },
 			{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
 			{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
-			setup?.printer !== false && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
+			!isAlone && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
 		];
 		return h.div.class("shell").children(
 			h.div.class("side").children(
@@ -205,14 +224,15 @@ const StudioNoDeps = StudioDef.make({
 			AppRoute.match(model.route, {
 				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Designs: () => designsView(h, model, setup),
-				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup),
-				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup),
-				Editor: ({ params, search }) => designView(h, "editor", params.id, search.v, setup),
+				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),
+				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup, printer),
+				Editor: ({ params, search }) => designView(h, "editor", params.id, search.v, setup, printer),
 				Draft: () => draftView(h, model),
 				Open: () =>
 					setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true"),
-				Slicing: ({ search }) => (setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true")),
+				Slicing: ({ search }) => (setup ? slicingView(h, model, setup, printer, search) : h.main.class("page").attr("aria-busy", "true")),
 				Prints: () => printsView(h, model),
+				Connections: () => connectionsView(h, model, setup),
 				NotFound: () => h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist.")),
 			}),
 		);

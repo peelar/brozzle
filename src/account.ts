@@ -2,19 +2,22 @@ import { EventEmitter } from "node:events";
 import type { Models } from "@earendil-works/pi-ai";
 import type { Account } from "./api.ts";
 import { CHATGPT } from "./auth.ts";
+import { Refused } from "./portable.ts";
 
-/** What the access token says about the account. */
-function holder(token = ""): { email?: string; plan?: string } {
+/** The account's plan, as the access token says it. */
+function plan(token = ""): string | undefined {
 	try {
-		const claims = JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString());
-		return { email: claims["https://api.openai.com/profile"]?.email, plan: claims["https://api.openai.com/auth"]?.chatgpt_plan_type };
+		return JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString())["https://api.openai.com/auth"]?.chatgpt_plan_type;
 	} catch {
-		return {};
+		return undefined;
 	}
 }
 
+/** How long a code can be entered. */
+const VALID = 15 * 60_000;
+
 /** The ChatGPT sign-in. It runs here, so it finishes even if the page that asked for it is closed. */
-export function createAccount(models: Models) {
+export function createAccount(models: Pick<Models, "getAuth" | "login">, valid = VALID) {
 	const changes = new EventEmitter().setMaxListeners(0);
 	let state: Account = { signedIn: true };
 	let starting: Promise<void> | undefined;
@@ -25,25 +28,26 @@ export function createAccount(models: Models) {
 	};
 
 	/** Reads the stored sign-in again and renews it if it expired. */
-	const check = async () => {
+	const check = async (error?: Account["error"]) => {
 		const auth = await models.getAuth(CHATGPT).catch(() => undefined);
-		if (!auth) return set({ ...state, signedIn: false });
+		if (!auth) return set({ ...state, signedIn: false, ...(error && { error }) });
 		// OpenAI signs a free account in and then refuses the models used here.
-		const { email = "That account", plan } = holder(auth.auth.apiKey);
-		if (plan !== "free") return set({ signedIn: true });
-		set({ error: `${email} is on the free plan. Sign in with the account that has a paid one.`, ...state, signedIn: false });
+		if (plan(auth.auth.apiKey) === "free") return set({ error: "free", ...state, signedIn: false });
+		// A sign-in with another account may have failed while this one still works.
+		set({ ...state, signedIn: true, ...(error && { error }) });
 	};
 
 	/** Resolves when there is a code to enter. */
 	const signIn = () =>
 		(starting ??= new Promise<void>((resolve, reject) => {
+			const expiry = AbortSignal.timeout(valid);
 			const login = models.login(CHATGPT, "oauth", {
-				signal: AbortSignal.timeout(15 * 60_000),
+				signal: expiry,
 				// The only question is which sign-in to use.
 				prompt: async () => "device_code",
 				notify: (event) => {
 					if (event.type !== "device_code") return;
-					set({ signedIn: false, code: { url: event.verificationUri, value: event.userCode } });
+					set({ signedIn: state.signedIn, code: { url: event.verificationUri, value: event.userCode } });
 					resolve();
 				},
 			});
@@ -53,10 +57,13 @@ export function createAccount(models: Models) {
 						set({ signedIn: false });
 						await check();
 					},
-					(error) => {
-						console.error("The ChatGPT sign-in failed:", error);
-						set({ signedIn: false, error: "That sign-in didn't go through. Try again." });
-						reject(error);
+					async (error) => {
+						// The message may quote what OpenAI answered, codes included.
+						console.error(`The ChatGPT sign-in ${expiry.aborted ? "expired" : "failed"}: ${error instanceof Error ? error.name : "unknown error"}`);
+						set({ signedIn: state.signedIn });
+						await check(expiry.aborted ? "expired" : "failed");
+						// The page hears of it as an event. This ends a request that still waits for a code.
+						reject(new Refused("OpenAI gave no code. Try again in a minute."));
 					},
 				)
 				.finally(() => (starting = undefined));
