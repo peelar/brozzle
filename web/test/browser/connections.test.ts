@@ -146,7 +146,8 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: false });
 			await connection({ step: "unconfigured" });
 			for (const [path, name] of [["designs", "Designs"], ["prints", "Prints"], ["connections", "Connections"]] as const) {
-				await page.goto(`${url}/${path}`);
+				// Let the initial queries finish before navigating away from each deep link.
+				await page.goto(`${url}/${path}`, { waitUntil: "networkidle" });
 				await page.getByRole("heading", { level: 1, name }).waitFor();
 				assert.equal(new URL(page.url()).pathname, `/${path}`);
 			}
@@ -185,11 +186,16 @@ for (const [label, viewport, mobile] of [
 
 		it("offers no sign-in without a studio", async () => {
 			await fake("alone");
+			const streams: string[] = [];
+			page.on("request", (request) => {
+				if (new URL(request.url()).pathname === "/api/events") streams.push(request.url());
+			});
 			await page.goto(url);
 			await page.getByRole("heading", { level: 1, name: "Designs" }).waitFor();
 			assert.equal(await page.getByText("Sign in").count(), 0);
 			await page.goto(`${url}/connections`);
 			await page.getByText("Nothing to connect").waitFor();
+			assert.deepEqual(streams, []);
 		});
 
 		it("fits a narrow phone", { skip: !mobile }, async () => {

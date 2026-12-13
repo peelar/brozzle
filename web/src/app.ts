@@ -199,8 +199,8 @@ const StudioNoDeps = StudioDef.make({
 		const own = model.ownSlices.findLast(({ status }) => status === "slicing");
 		return [
 			Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),
-			// Asked for before the answer about the studio is here, which would only delay the chat.
-			AsyncResult.getOrElse(queries.setup, () => undefined)?.connected !== false && events(model.chat),
+			// A static host can answer the event stream request with HTML. Wait for the studio check.
+			AsyncResult.getOrElse(queries.setup, () => undefined)?.connected === true && events(model.chat),
 			own && slicing(own),
 		];
 	},
