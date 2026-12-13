@@ -2453,7 +2453,7 @@ code {
 .printers .sticker { margin-left: auto; }
 .sticker[data-state="ready"] { background: var(--secondary); color: var(--ink); }
 /* Safari gives its own select a fixed height. */
-select {
+.field select {
 	appearance: none;
 	padding-right: 40px;
 	background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
