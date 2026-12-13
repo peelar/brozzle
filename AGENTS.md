@@ -14,7 +14,7 @@ A push that passes CI is published as `ghcr.io/peelar/brozzle:main` and goes liv
 |---|---|---|
 | `npm run check` | root and `web/` | Types |
 | `npm test` | `web/` | The web app's state |
-| `npm run test:browser` | `web/` | The built web app, phone and desktop |
+| `npm run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `npm run engines` or `npm run cad` installed it |
 | `node --env-file=.env.test --test test/*.test.ts` | root | Approving and starting prints, also across crashes. `test/bambuddy.ts` says how to make `.env.test` |
 
 ## Rules
