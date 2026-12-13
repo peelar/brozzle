@@ -345,7 +345,7 @@ for (const [label, viewport, mobile] of [
 			await shot("discuss");
 			await page.goBack();
 			await page.getByRole("heading", { name: "Headphone hook" }).waitFor();
-			await page.goto(`${url}/designs/nope`);
+			await page.goto(`${url}/designs/nope`, { waitUntil: "networkidle" });
 			await page.getByText("Design missing").waitFor();
 			await page.goto(`${url}/zzz/y`);
 			await page.getByText("Dead end").waitFor();
