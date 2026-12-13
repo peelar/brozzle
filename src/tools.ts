@@ -26,9 +26,12 @@ type Presets = Record<string, Record<Kind, Preset[]>>;
 /** Presets of one kind that fit the printer profile, the user's own before the built-in ones. */
 async function presetsFor(kind: Kind, printer: string): Promise<Preset[]> {
 	const all = await api<Presets>("/slicer/presets");
-	return ["local", "cloud", "orca_cloud", "standard"]
-		.flatMap((tier) => all[tier]?.[kind] ?? [])
-		.filter((preset) => kind === "printer" || !preset.compatible_printers?.length || preset.compatible_printers.includes(printer));
+	const presets = (kind: Kind) => ["local", "cloud", "orca_cloud", "standard"].flatMap((tier) => all[tier]?.[kind] ?? []);
+	// The slicer also lists bare models, such as "Bambu Lab P1S" next to "Bambu Lab P1S 0.4 nozzle". No other preset fits those.
+	const printers = presets("printer").filter(({ name }, _, all) => !all.some((other) => other.name.startsWith(`${name} `) && other.name.endsWith(" nozzle")));
+	if (kind === "printer") return printers;
+	pick(printers, printer, "printer");
+	return presets(kind).filter((preset) => !preset.compatible_printers?.length || preset.compatible_printers.includes(printer));
 }
 
 function pick(presets: Preset[], name: string, kind: Kind): Preset {
@@ -37,7 +40,7 @@ function pick(presets: Preset[], name: string, kind: Kind): Preset {
 	const words = name.toLowerCase().split(/\s+/);
 	const score = (preset: Preset) => words.filter((word) => preset.name.toLowerCase().includes(word)).length;
 	const close = presets.toSorted((a, b) => score(b) - score(a)).slice(0, 10).map((preset) => preset.name);
-	throw new Error(`There is no ${kind} preset "${name}" for this printer. Closest: ${close.join("; ") || "none"}`);
+	throw new Error(`There is no ${kind} preset "${name}"${kind === "printer" ? "" : " for this printer"}. Closest: ${close.join("; ") || "none"}`);
 }
 
 const PRINTER = "Bambu Lab P1S 0.4 nozzle";
