@@ -15,6 +15,7 @@ node web/verify/run.mjs reference webkit
 For the worker, run `npm run cad` first. Both tests use the studio’s engine server. Redirect stdout to keep the machine-readable report.
 
 ```sh
+node --test web/verify/sharing.test.mjs
 node web/verify/run.mjs worker chromium
 node web/verify/run.mjs worker webkit
 ```

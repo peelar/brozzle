@@ -22,7 +22,7 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
         working-directory: web
       - run: npm run engines && npm run cad
-      - run: node --test web/verify/geometry.test.mjs
+      - run: node --test web/verify/*.test.mjs
       - name: Check geometry and time the worker
         run: |
           failed=0
