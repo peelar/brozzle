@@ -1616,14 +1616,18 @@ code {
 		border-top: 0;
 	}
 	.wordmark {
-		display: block;
-		padding: 88px 20px 22px;
-		font-size: 52px;
+		/* On one line with the heading of the page. */
+		display: flex;
+		align-items: center;
+		min-height: 76px;
+		margin-bottom: 66px;
+		padding: 16px 20px 8px;
+		font-size: 46px;
 	}
 	.wordmark .drips {
 		display: block;
 		position: absolute;
-		top: 0;
+		top: 100%;
 		left: 0;
 		width: 100%;
 		fill: var(--pink);
