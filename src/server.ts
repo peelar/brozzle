@@ -8,11 +8,14 @@ import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { createAccount } from "./account.ts";
 import { context, images, openStudio, ROLES, roleOf } from "./agent.ts";
-import type { AssistantPart, ChatEntry, ChatUpdate, DecisionRequest, Events, Role } from "./api.ts";
-import { picture, upload } from "./bambuddy.ts";
+import type { AssistantPart, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, RebuildRequest, Role, SaveRequest } from "./api.ts";
+import { download, hasPrinter, picture, upload } from "./bambuddy.ts";
 import { board } from "./board.ts";
-import { DESIGNS, listDesigns, onDesignsChanged, UPLOADS } from "./designs.ts";
+import { DESIGNS, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
+import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
+import { Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
+import { getSlices, onSlicesChanged } from "./slices.ts";
 import { FOREVER, sendFile, serveWeb } from "./web.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -28,6 +31,13 @@ harness.closed.then((end) => {
 	process.exit(end.kind === "failed" ? 1 : 0);
 });
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => void harness.close(context));
+
+const isRunning = (docs: object) => (docs as { "pi.live"?: { run?: unknown } })["pi.live"]?.run !== undefined;
+const latest = await root.watch(context, { min: 1, max: 1 });
+let isBusy = isRunning(latest.value.docs);
+latest.start(async (call) => {
+	if (call.kind === "value") isBusy = isRunning(call.value.docs);
+});
 
 type MessageData = { text: string; files: string[] };
 type Content = readonly { type: string; text?: string; id?: string; name?: string; arguments?: unknown }[];
@@ -68,17 +78,23 @@ async function events(request: IncomingMessage, response: ServerResponse): Promi
 	const prints = (await harness.watchDoc(PrintsDoc, root.id, context))!;
 	const stopDesigns = onDesignsChanged(() => send("designs", null));
 	const stopAccount = account.onChange(() => send("account", account.get()));
+	const stopDraft = onDraftChanged(() => send("draft", getDraft()));
+	const stopSlices = onSlicesChanged(() => send("slices", getSlices()));
 	const ping = setInterval(() => response.write(":\n\n"), 20_000);
 	request.on("close", () => {
 		clearInterval(ping);
 		stopDesigns();
 		stopAccount();
+		stopDraft();
+		stopSlices();
 		void view.stop();
 		void prints.stop();
 	});
 
 	await account.check();
 	send("account", account.get());
+	send("draft", getDraft());
+	send("slices", getSlices());
 
 	const sent = new Set<string>();
 	const sendChat = ({ entries, docs }: typeof view.value) => {
@@ -133,11 +149,13 @@ async function message(form: FormData): Promise<void> {
 		const path = join(UPLOADS, `${randomUUID()}${extension}`);
 		await mkdir(UPLOADS, { recursive: true });
 		await writeFile(path, new Uint8Array(await file.arrayBuffer()));
-		const { id } = await upload(file);
-		notes.push(`Attached model ${JSON.stringify(file.name)}: library file ${id} for slicing, ${path} for the designer.`);
+		const library = hasPrinter ? `library file ${(await upload(file)).id} for slicing, ` : "";
+		notes.push(`Attached model ${JSON.stringify(file.name)}: ${library}${path} for the designer.`);
 	}
-	const content = [text, ...notes].filter(Boolean).join("\n\n");
-	if (!content && !pictures.length) throw new BadRequest("Write something or attach a file");
+	const isEmpty = !text && !notes.length && !pictures.length;
+	const news = isEmpty ? undefined : await takeNews();
+	const content = [text, ...notes, news].filter(Boolean).join("\n\n");
+	if (isEmpty) throw new BadRequest("Write something or attach a file");
 	await root.submit(
 		{
 			type: "input",
@@ -164,6 +182,9 @@ async function chatPicture(entryId: number, index: number) {
 	return part?.type === "image" ? { data: Buffer.from(part.data, "base64"), mimeType: part.mimeType } : undefined;
 }
 
+/** The G-code in a sliced file. */
+const gcode = async (id: number) => Buffer.from(await download(`/library/files/${id}/gcode`));
+
 class BadRequest extends Error {}
 
 const json = (response: ServerResponse, status: number, body: unknown) =>
@@ -173,7 +194,7 @@ async function get(pathname: string, request: IncomingMessage, response: ServerR
 	if (pathname === "/api/events") return events(request, response);
 	if (pathname === "/api/designs") return json(response, 200, await listDesigns());
 	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
-	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn });
+	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn, printer: hasPrinter } satisfies Health);
 
 	const [, entry, index] = /^\/api\/images\/(\d+)\/(\d+)$/.exec(pathname) ?? [];
 	const [, source, id] = /^\/api\/thumbnails\/(library|archive)\/(\d+)$/.exec(pathname) ?? [];
@@ -185,13 +206,20 @@ async function get(pathname: string, request: IncomingMessage, response: ServerR
 	if (found) return void response.writeHead(200, { "Content-Type": found.mimeType, "Cache-Control": FOREVER }).end(found.data);
 
 	const [, design] = /^\/api\/designs\/([a-z0-9-]+\/v\d+\/(?:[a-z]+\.png|model\.(?:stl|sc)))$/.exec(pathname) ?? [];
+	const [, revision, draft] = /^\/api\/draft\/(\d+)\/(model\.(?:stl|json))$/.exec(pathname) ?? [];
+	const exported = draft && (await draftFile(Number(revision), draft));
+	if (exported) return sendFile(response, draft, exported, FOREVER);
+	const [, sliced] = /^\/api\/gcode\/(\d+)$/.exec(pathname) ?? [];
+	// Only what was sliced here, not the rest of the library.
+	if (sliced && getSlices().some(({ libraryFileId }) => libraryFileId === Number(sliced))) return sendFile(response, "plate.gcode", await gcode(Number(sliced)), FOREVER);
 	if (design) return sendFile(response, design, await readFile(join(DESIGNS, design)), FOREVER);
 	if (pathname.startsWith("/api/")) return json(response, 404, { error: "Not found" });
 
 	return serveWeb(pathname, request, response);
 }
 
-async function post(pathname: string, request: IncomingMessage): Promise<void> {
+/** Answers with what the browser gets back, if anything. */
+async function post(pathname: string, request: IncomingMessage): Promise<unknown> {
 	const body = new Response(Readable.toWeb(request) as ReadableStream, { headers: { "Content-Type": request.headers["content-type"] ?? "" } });
 	switch (pathname) {
 		case "/api/messages":
@@ -201,14 +229,22 @@ async function post(pathname: string, request: IncomingMessage): Promise<void> {
 		case "/api/role": {
 			const { role } = (await body.json()) as { role: Role };
 			if (!Object.hasOwn(ROLES, role)) throw new BadRequest("There is no such role");
-			return root.configure(ROLES[role], context);
+			if (role === "operator" && !hasPrinter) throw new BadRequest("There is no printer to operate");
+			return root.configure(ROLES[role], context).then(() => undefined);
 		}
+		case "/api/draft":
+			if (isBusy) throw new BadRequest("The agent is changing this design. Wait for it, or stop it.");
+			return changeDraft((await body.json()) as DraftRequest);
+		case "/api/designs":
+			return saveFromBrowser((await body.json()) as SaveRequest);
+		case "/api/cad":
+			return rebuild((await body.json()) as RebuildRequest);
 		case "/api/stop":
-			return root.abort(context);
+			return root.abort(context).then(() => undefined);
 		case "/api/sign-in":
 			return account.signIn();
 		case "/api/new-topic":
-			return root.reset(undefined, context);
+			return root.reset(undefined, context).then(() => undefined);
 		default:
 			throw new BadRequest("Not found");
 	}
@@ -220,14 +256,14 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== ORIGIN) return json(response, 403, { error: `Open the studio at ${ORIGIN}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
-	await post(pathname, request);
-	return json(response, 200, {});
+	return json(response, 200, (await post(pathname, request)) ?? {});
 }
 
 createServer((request, response) => {
 	handle(request, response).catch((error) => {
 		if (response.headersSent) return void response.end();
-		if (!(error instanceof BadRequest)) console.error(error);
-		json(response, error instanceof BadRequest ? 400 : 500, { error: error instanceof Error ? error.message : String(error) });
+		const status = error instanceof Stale ? 409 : error instanceof BadRequest || error instanceof Refused ? 400 : 500;
+		if (status === 500) console.error(error);
+		json(response, status, { error: error instanceof Error ? error.message : String(error) });
 	});
 }).listen(PORT, process.env.HOST ?? "127.0.0.1", () => console.log(`Listening on ${ORIGIN}`));

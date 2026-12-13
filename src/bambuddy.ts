@@ -3,15 +3,14 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 const BASE = process.env.BAMBUDDY_URL ?? "http://127.0.0.1:8000";
 
-function env(name: string): string {
-	const value = process.env[name];
-	if (!value) throw new Error(`${name} is not set`);
-	return value;
-}
+const { BAMBUDDY_KEY: agentKey = "", BAMBUDDY_APPROVER_KEY: approverKey = "" } = process.env;
+if (!agentKey !== !approverKey) throw new Error("Set both BAMBUDDY_KEY and BAMBUDDY_APPROVER_KEY, or neither to run without a printer");
 
-export const AGENT_KEY = env("BAMBUDDY_KEY");
+/** Without Bambuddy the studio designs, and everything that needs a printer or its library is left out. */
+export const hasPrinter = agentKey !== "";
+export const AGENT_KEY = agentKey;
 /** Can start queued jobs. Used only after a person approved one; never reachable from a tool. */
-export const APPROVER_KEY = env("BAMBUDDY_APPROVER_KEY");
+export const APPROVER_KEY = approverKey;
 
 export class BambuddyError extends Error {
 	readonly status: number;
@@ -27,6 +26,7 @@ export class BambuddyError extends Error {
 type Options = { method?: string; body?: unknown; key?: string; signal?: AbortSignal | undefined };
 
 async function request(path: string, { method = "GET", body, key = AGENT_KEY, signal }: Options): Promise<Response> {
+	if (!key) throw new Error("No printer is set up");
 	const timeout = AbortSignal.timeout(120_000);
 	const response = await fetch(`${BASE}/api/v1${path}`, {
 		method,
@@ -51,6 +51,8 @@ async function request(path: string, { method = "GET", body, key = AGENT_KEY, si
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
 	return (await (await request(path, options)).json()) as T;
 }
+
+export const download = async (path: string) => (await request(path, {})).arrayBuffer();
 
 export type Picture = { data: Buffer; mimeType: string };
 

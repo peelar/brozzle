@@ -1,22 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { defineTool } from "@earendil-works/pi-durable";
-import type { Design, DesignVersion } from "./api.ts";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Design, DesignVersion, RebuildRequest, Rebuilt, SavedVersion, SaveRequest } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
-import { upload } from "./bambuddy.ts";
-import { callMcp, mcpTools, text, type Output, type Tool } from "./mcp.ts";
+import { hasPrinter, upload } from "./bambuddy.ts";
+import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
+import { cleanText, portable, Refused } from "./portable.ts";
 
 // designs/<id>/design.json and designs/<id>/v<number>/{version.json, model.sc, model.stl, <view>.png}
 export const DESIGNS = resolve(DATA_DIR, "designs");
-/** What the person attached, where the CAD program can open it. */
-export const UPLOADS = resolve(DATA_DIR, "uploads");
-/** The open design, saved after every change, since the CAD program keeps it in memory only. */
-const DRAFT = resolve(DATA_DIR, "draft", "draft.sc");
 const VIEWS = ["iso", "front", "right", "top", "back", "bottom"];
 
 const changed = new Set<() => void>();
@@ -25,67 +18,32 @@ export function onDesignsChanged(listener: () => void): () => void {
 	return () => changed.delete(listener);
 }
 
-let connecting: Promise<Client> | undefined;
-
-function cad(): Promise<Client> {
-	connecting ??= (async () => {
-		for (const folder of [DESIGNS, UPLOADS, resolve(DRAFT, "..")]) await mkdir(folder, { recursive: true });
-		const client = new Client({ name: "print-agent", version: "1.0.0" });
-		client.onclose = () => (connecting = undefined);
-		// The transport passes on only harmless variables such as PATH, so no key reaches the CAD program.
-		await client.connect(
-			new StdioClientTransport({
-				command: process.env.SOLIDCRAFT ?? "solidcraft-cli",
-				args: ["mcp", "--headless", ...[DESIGNS, UPLOADS, resolve(DRAFT, "..")].flatMap((path) => ["--allow-path", path])],
-			}),
-		);
-		if (existsSync(DRAFT)) await run(client, "open", { path: DRAFT });
-		return client;
-	})().catch((error) => {
-		connecting = undefined;
-		throw error;
-	});
-	return connecting;
-}
-
-async function run(client: Client, name: string, args: unknown): Promise<Output> {
-	const result = await callMcp(client, name, args);
-	if (result.isError) throw new Error(`${name}: ${JSON.stringify(result.output)}`);
-	return result;
-}
-
-const CAD_TOOLS = ["find_commands", "call_command", "batch", "inspect_design", "measure", "body_topology", "screenshot", "skill_reference"];
-const CHANGING = new Set(["call_command", "batch"]);
-
-export async function designTools(): Promise<Tool[]> {
-	const tools = await mcpTools(await cad(), CAD_TOOLS, async (name, args, signal) => {
-		const client = await cad();
-		const result = await callMcp(client, name, args, signal);
-		if (CHANGING.has(name)) await run(client, "save", { path: DRAFT, overwrite: true });
-		return result;
-	});
-	return [...tools, newDesign, openDesign, saveVersion];
-}
-
-async function readJson<T>(path: string): Promise<T> {
+export async function readJson<T>(path: string): Promise<T> {
 	return JSON.parse(await readFile(path, "utf8")) as T;
 }
 
 type DesignFile = Pick<Design, "name" | "kind">;
-type VersionFile = Pick<DesignVersion, "number" | "note" | "createdAt" | "size" | "libraryFileId">;
+type VersionFile = Pick<DesignVersion, "number" | "note" | "createdAt" | "size" | "libraryFileId"> & {
+	/** The browser's save it came from, so that a retry isn't a second version. */
+	request?: string;
+};
 
-async function versionNumbers(id: string): Promise<number[]> {
+export async function versionNumbers(id: string): Promise<number[]> {
 	const names = await readdir(join(DESIGNS, id)).catch(() => []);
 	return names.flatMap((name) => (/^v\d+$/.test(name) ? [Number(name.slice(1))] : [])).sort((a, b) => b - a);
 }
 
+const isId = (id: string) => /^[a-z0-9][a-z0-9-]*$/.test(id);
+const folderOf = (id: string, version: number) => join(DESIGNS, id, `v${version}`);
+const versionFile = (id: string, version: number) => readJson<VersionFile>(join(folderOf(id, version), "version.json"));
+
 export async function listDesigns(): Promise<Design[]> {
 	const designs: Design[] = [];
-	for (const id of await readdir(DESIGNS).catch(() => [])) {
+	for (const id of (await readdir(DESIGNS).catch(() => [])).filter(isId)) {
 		const versions = await Promise.all(
 			(await versionNumbers(id)).map(async (number) => {
 				const url = `api/designs/${id}/v${number}`;
-				const version = await readJson<VersionFile>(join(DESIGNS, id, `v${number}`, "version.json"));
+				const { request: _request, ...version } = await versionFile(id, number);
 				return { ...version, pictures: VIEWS.map((view) => `${url}/${view}.png`), stl: `${url}/model.stl`, source: `${url}/model.sc` };
 			}),
 		);
@@ -94,110 +52,131 @@ export async function listDesigns(): Promise<Design[]> {
 	return designs.sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt));
 }
 
-/** The design a library file or print came from, by the name `saveVersion` gave it. */
+/** The design a library file or print came from, by the name `writeVersion` gave it. */
 export function designOf(filename: string | null | undefined, designs: Design[]): { id: string; version: number } | null {
-	const [, id, version] = /^(.+)-v(\d+)(?:\.|$)/.exec(filename ?? "") ?? [];
+	const [, id, version] = /^(.+)-v(\d+)(?:[._ ]|$)/.exec(filename ?? "") ?? [];
 	return designs.some((design) => design.id === id) ? { id: id!, version: Number(version) } : null;
-}
-
-const newDesign = defineTool({
-	name: "new_design",
-	description: "Start from an empty design. The open one is discarded; save_version keeps it.",
-	parameters: obj({ name: str() }),
-	execute: async ({ name }) => {
-		const client = await cad();
-		const result = await run(client, "new_design", { name });
-		await run(client, "save", { path: DRAFT, overwrite: true });
-		return result;
-	},
-});
-
-const openDesign = defineTool({
-	name: "open_design",
-	description:
-		"List the saved designs, or open one to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The design open now is discarded; save_version keeps it.",
-	parameters: obj({ attachment: opt(str({ description: "Path of an attached file, instead of design_id" })), design_id: opt(str({ description: "Omit to list the designs" })), version: opt(int({ description: "Default: the newest" })) }),
-	execute: async ({ attachment, design_id: id, version }) => {
-		if (attachment) return openFile(attachment);
-		const designs = await listDesigns();
-		const found = designs.find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
-		if (!found) {
-			const list = designs.map(({ id, name, kind, versions }) => ({ id, name, kind, versions: versions.map(({ number, note, size, libraryFileId }) => ({ number, note, size, libraryFileId })) }));
-			return text(id ? { error: "There is no such design or version", designs: list } : { designs: list }, id !== undefined);
-		}
-		return openFile(join(DESIGNS, id!, `v${found.number}`, "model.sc"));
-	},
-});
-
-async function openFile(path: string): Promise<Output> {
-	const client = await cad();
-	await run(client, "open", { path });
-	// Saved elsewhere at once, so that later changes never touch the file.
-	await run(client, "save", { path: DRAFT, overwrite: true });
-	return callMcp(client, "inspect_design", {});
 }
 
 const slug = (name: string) => name.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replaceAll("ł", "l").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 
-type Measured = { bodies: { name: string; closed: boolean; bbox: { min: number[]; max: number[] } }[] };
+let queue: Promise<unknown> = Promise.resolve();
+/** Versions are written one at a time, so that the agent and the browser can't take the same number. */
+export function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+	const next = queue.then(work, work);
+	queue = next.catch(() => undefined);
+	return next;
+}
 
-const saveVersion = defineTool({
-	name: "save_version",
-	description:
-		"Keep the open design as a version the user can browse: saves it, takes screenshots from six sides, and puts its STL into the print library. Do this whenever there is something worth showing or printing. Returns the library file id for slicing.",
-	parameters: obj({
-		design_id: opt(str({ description: "Existing design to add a version to. Omit for a new design." })),
-		name: str({ description: "Short name of the design, in the user's language" }),
-		kind: oneOf(["one-off", "product"]),
-		note: str({ description: "What this version is or what changed, in one short sentence" }),
-	}),
-	execute: async ({ design_id, name, kind, note }) => {
-		const client = await cad();
-		const { output } = await run(client, "measure", {});
-		const measured = output.find((part) => part.type === "text");
-		const { bodies } = JSON.parse(measured!.text) as Measured;
-		if (!bodies.length) throw new Error("The open design has no bodies");
-		const open = bodies.filter(({ closed }) => !closed).map((body) => body.name);
-		if (open.length) throw new Error(`These bodies are not closed solids and cannot be printed: ${open.join(", ")}`);
-		const size = [0, 1, 2].map((axis) =>
-			Number((Math.max(...bodies.map(({ bbox }) => bbox.max[axis]!)) - Math.min(...bodies.map(({ bbox }) => bbox.min[axis]!))).toFixed(1)),
-		) as DesignVersion["size"];
+type NewVersion = DesignFile & Pick<VersionFile, "note" | "request"> & { design: string | null };
+export type Written = SavedVersion & { size: DesignVersion["size"]; libraryFileId: number | null };
 
-		if (design_id && !(await versionNumbers(design_id)).length) throw new Error(`There is no design ${design_id}`);
-		const taken = new Set(await readdir(DESIGNS));
-		const base = slug(name) || "design";
-		let id = design_id ?? base;
-		for (let n = 2; !design_id && taken.has(id); n++) id = `${base}-${n}`;
-		const number = ((await versionNumbers(id))[0] ?? 0) + 1;
+/** Saves the design this CAD program has open as the next version. Call it inside `oneAtATime`. */
+export async function writeVersion(client: Client, { design, name, kind, note, request }: NewVersion): Promise<Written> {
+	const size = await measurePrintable(client);
+	if (design !== null && !(isId(design) && (await versionNumbers(design)).length)) throw new Refused(`There is no design ${design}`);
+	const taken = new Set(await readdir(DESIGNS));
+	const base = slug(name) || "design";
+	let id = design ?? base;
+	for (let n = 2; design === null && taken.has(id); n++) id = `${base}-${n}`;
+	const number = ((await versionNumbers(id))[0] ?? 0) + 1;
 
-		// Written aside first, so that a crash leaves no half version.
-		const folder = join(DESIGNS, `.${randomUUID()}`);
-		await mkdir(folder);
-		try {
-			await run(client, "save", { path: join(folder, "model.sc") });
-			await run(client, "export", { path: join(folder, "model.stl") });
-			for (const view of VIEWS) {
-				await run(client, "screenshot", { view, source: "model", grid: false, width: 1200, height: 900, path: join(folder, `${view}.png`) });
-			}
-			const stl = await readFile(join(folder, "model.stl"));
-			const { id: libraryFileId } = await upload(new File([stl], `${id}-v${number}.stl`));
-			const version: VersionFile = { number, note, createdAt: new Date().toISOString(), size, libraryFileId };
-			await writeFile(join(folder, "version.json"), JSON.stringify(version));
-			await mkdir(join(DESIGNS, id), { recursive: true });
-			await writeFile(join(DESIGNS, id, "design.json"), JSON.stringify({ name, kind } satisfies DesignFile));
-			await rename(folder, join(DESIGNS, id, `v${number}`));
-		} finally {
-			await rm(folder, { recursive: true, force: true });
-			await run(client, "save", { path: DRAFT, overwrite: true });
+	// Written aside first, so that a crash leaves no half version.
+	const folder = join(DESIGNS, `.${randomUUID()}`);
+	await mkdir(folder);
+	try {
+		await run(client, "save", { path: join(folder, "model.sc") });
+		await run(client, "export", { path: join(folder, "model.stl") });
+		for (const view of VIEWS) {
+			await run(client, "screenshot", { view, source: "model", grid: false, width: 1200, height: 900, path: join(folder, `${view}.png`) });
 		}
-		for (const listener of changed) listener();
-		const saved = join(DESIGNS, id, `v${number}`);
-		const { libraryFileId } = await readJson<VersionFile>(join(saved, "version.json"));
-		return {
-			output: [
-				{ type: "text" as const, text: JSON.stringify({ design_id: id, version: number, library_file_id: libraryFileId, size_mm: size }) },
-				{ type: "image" as const, data: await readFile(join(saved, "iso.png"), "base64"), mimeType: "image/png" },
-			],
-		};
-	},
-});
+		const version: VersionFile = { number, note, createdAt: new Date().toISOString(), size, libraryFileId: null, ...(request ? { request } : {}) };
+		await writeFile(join(folder, "version.json"), JSON.stringify(version));
+		await mkdir(join(DESIGNS, id), { recursive: true });
+		await writeFile(join(DESIGNS, id, "design.json"), JSON.stringify({ name, kind } satisfies DesignFile));
+		await rename(folder, folderOf(id, number));
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
+	// The version is safe by now. Bambuddy may be down.
+	const libraryFileId = await libraryFile(id, number).catch((error) => (console.error("The STL is not in Bambuddy's library yet:", error), null));
+	for (const listener of changed) listener();
+	return { design: id, version: number, size, libraryFileId };
+}
+
+/** Puts a version's STL into Bambuddy's library if it isn't there yet. */
+export async function libraryFile(id: string, number: number): Promise<number | null> {
+	const version = await versionFile(id, number);
+	if (version.libraryFileId !== null || !hasPrinter) return version.libraryFileId;
+	const folder = folderOf(id, number);
+	const { id: libraryFileId } = await upload(new File([await readFile(join(folder, "model.stl"))], `${id}-v${number}.stl`));
+	const draft = join(folder, "version.json.tmp");
+	await writeFile(draft, JSON.stringify({ ...version, libraryFileId } satisfies VersionFile));
+	await rename(draft, join(folder, "version.json"));
+	for (const listener of changed) listener();
+	return libraryFileId;
+}
+
+/** Runs the CAD program for one job that the browser sent, apart from the design the agent has open. */
+async function withCad<T>(work: (client: Client, folder: string) => Promise<T>): Promise<T> {
+	await mkdir(DESIGNS, { recursive: true });
+	const folder = join(DESIGNS, `.${randomUUID()}`);
+	await mkdir(folder);
+	let client: Client | undefined;
+	try {
+		client = await openCad([DESIGNS]);
+		return await work(client, folder);
+	} finally {
+		await client?.close();
+		await rm(folder, { recursive: true, force: true });
+	}
+}
+
+export class Stale extends Error {}
+
+/** Keeps a version made in the browser. The shape is built again here, so the STL and pictures always fit the source. */
+export function saveFromBrowser(save: SaveRequest): Promise<SavedVersion> {
+	const name = cleanText(save.name, 80);
+	const note = cleanText(save.note, 200);
+	if (!name) throw new Refused("Give the design a name");
+	if (!/^[\w-]{8,64}$/.test(save.request)) throw new Refused("The save has no id");
+	const source = portable(save.source);
+	return oneAtATime(async () => {
+		for (const { id, versions } of await listDesigns()) {
+			for (const { number } of versions) if ((await versionFile(id, number)).request === save.request) return { design: id, version: number };
+		}
+		const newest = save.design === null ? undefined : (await versionNumbers(save.design))[0];
+		if (newest !== undefined && newest !== save.base && !save.anyway) throw new Stale(`v${newest} was saved since you opened v${save.base}.`);
+		return withCad(async (client, folder) => {
+			await openSource(client, folder, source);
+			const { design, version } = await writeVersion(client, { design: save.design, name, kind: save.kind === "product" ? "product" : "one-off", note, request: save.request });
+			return { design, version };
+		});
+	});
+}
+
+async function openSource(client: Client, folder: string, source: object): Promise<void> {
+	const path = join(folder, "design.json");
+	await writeFile(path, JSON.stringify(source));
+	await run(client, "open", { path });
+}
+
+export async function rebuild({ source, file, parameters }: RebuildRequest): Promise<Rebuilt> {
+	return withCad(async (client, folder) => {
+		if (file) {
+			const [extension] = /\.(?:sc|json|stl|step|stp|3mf)$/i.exec(file.name) ?? [];
+			if (!extension) throw new Refused("Open a SolidCraft, STEP, STL or 3MF file");
+			const path = join(folder, `${slug(file.name.slice(0, -extension.length)) || "model"}${extension.toLowerCase()}`);
+			await writeFile(path, Buffer.from(file.base64, "base64"));
+			await run(client, "open", { path });
+		} else {
+			await openSource(client, folder, portable(source));
+		}
+		if (Object.keys(parameters).length) await command(client, "parameters.change", { changes: parameters });
+		const { parameters: rows, problems } = await inspect(client);
+		const [json, stl] = [join(folder, "out.json"), join(folder, "out.stl")];
+		await run(client, "export", { path: json });
+		await run(client, "export", { path: stl });
+		return { source: portable(await readJson(json)), stl: (await readFile(stl)).toString("base64"), parameters: rows, problems };
+	});
+}

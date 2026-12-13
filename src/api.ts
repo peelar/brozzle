@@ -10,8 +10,15 @@ export type Events = {
 	prints: Record<string, Print>;
 	/** The designs changed: load `GET /api/designs` again. */
 	designs: null;
+	/** The design the agent has open. */
+	draft: Draft;
+	/** What the agent sliced, newest first. Always the whole list. */
+	slices: Slice[];
 	account: Account;
 };
+
+/** `GET /api/health`. An address that answers anything else is the web app without a studio behind it. */
+export type Health = { signedIn: boolean; /** Whether Bambuddy is set up. Without it nothing can be printed. */ printer: boolean };
 
 /** The ChatGPT sign-in. Without it the agent can't answer. */
 export type Account = {
@@ -91,8 +98,56 @@ export type DesignVersion = {
 	/** Downloads. */
 	stl: string;
 	source: string;
-	/** The STL in Bambuddy's library. */
-	libraryFileId: number;
+	/** The STL in Bambuddy's library. Null when it isn't there, such as without a printer. */
+	libraryFileId: number | null;
+};
+
+/** A value a person may change without opening CAD. */
+export type Parameter = {
+	name: string;
+	/** What was typed, for example `2 * wall` or `40 mm`. */
+	expression: string;
+	/** In mm or degrees. Null when the expression is wrong. */
+	value: number | null;
+	unit: string;
+	comment: string;
+	error?: string;
+};
+
+export type Draft = {
+	/** Changes with the shape. `api/draft/<revision>/model.stl` and `model.json` are this one. */
+	revision: number;
+	name: string;
+	/** The version it was opened from or last saved as. */
+	base: { id: string; version: number } | null;
+	bodies: number;
+	parameters: Parameter[];
+	/** Steps that can be undone and redone. */
+	undo: number;
+	redo: number;
+	/** Steps that failed to build. */
+	problems: string[];
+};
+
+export type Mode = "prototype" | "standard" | "production";
+
+export type Slice = {
+	id: string;
+	/** The file being sliced, and the version it came from. */
+	file: string;
+	design: { id: string; version: number } | null;
+	mode: Mode;
+	filament: string;
+	status: "slicing" | "done" | "failed";
+	stage: string | null;
+	/** Percent. */
+	progress: number | null;
+	minutes: number | null;
+	grams: number | null;
+	/** The print-ready file. Its G-code is at `api/gcode/<id>`. */
+	libraryFileId: number | null;
+	error?: string;
+	at: string;
 };
 
 /** `GET /api/board`, from Bambuddy's queue and print history. Designs that never reached it come from `/api/designs`. */
@@ -138,7 +193,7 @@ export type Engine = {
 };
 
 /**
- * Posts answer 200, or an error status with `{ error: string }` to show the user.
+ * Posts answer 200 with `{}` unless said otherwise, or an error status with `{ error: string }` to show the user.
  *
  * - `POST /api/messages`: multipart form with `id` (a UUID made once per message, kept when retrying), `text` and any
  *   number of `files` (STL, STEP, 3MF or images, 100 MB in all).
@@ -147,5 +202,30 @@ export type Engine = {
  * - `POST /api/stop`: stops the answer being written. Prints go on.
  * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its code comes as an `account` event.
  * - `POST /api/new-topic`: clears the agent's memory, keeps the history.
+ * - `POST /api/draft`: `DraftRequest`. Refused while the agent works, and when the draft has changed since.
+ * - `POST /api/designs`: `SaveRequest`, answers `SavedVersion`.
+ * - `POST /api/cad`: `RebuildRequest`, answers `Rebuilt`. Changes nothing here.
  */
 export type DecisionRequest = { job: string; allow: boolean };
+export type DraftRequest = { revision: number } & ({ parameters: Record<string, string> } | { step: "undo" | "redo" });
+
+/** A version made in the browser. */
+export type SaveRequest = {
+	/** A UUID made once per save, kept when retrying. */
+	request: string;
+	/** The design to add a version to. Null makes a new one. */
+	design: string | null;
+	/** The version it was made from. 409 when there is a newer one, unless `anyway`. */
+	base: number | null;
+	anyway?: boolean;
+	name: string;
+	kind: Design["kind"];
+	note: string;
+	/** SolidCraft's design JSON. */
+	source: object;
+};
+export type SavedVersion = { design: string; version: number };
+
+/** Opens a design with the CAD program here, for a browser without one. Keep one of `source` and `file`. */
+export type RebuildRequest = { source?: object; file?: { name: string; base64: string }; parameters: Record<string, string> };
+export type Rebuilt = { source: object; stl: string; parameters: Parameter[]; problems: string[] };

@@ -1,7 +1,11 @@
 import { arr, bool, int, map, obj, oneOf, opt, str, union, num } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
-import { api, BambuddyError, connectMcp, picture } from "./bambuddy.ts";
+import { api, BambuddyError, connectMcp, hasPrinter, type LibraryFile, picture } from "./bambuddy.ts";
+import { MODES, PLATES, PRINTER } from "./presets.ts";
+import type { Slice } from "./api.ts";
+import { designOf, libraryFile, listDesigns } from "./designs.ts";
 import { mcpTools, text, type Tool } from "./mcp.ts";
+import { putSlice } from "./slices.ts";
 
 /**
  * The Bambuddy MCP tools the agent gets. Left out on purpose: everything that starts a print, edits a queued job (an
@@ -16,6 +20,7 @@ const MCP_TOOLS = [
 	...["resolve_url", "import_instance", "list_archives"],
 ];
 export async function bambuddyTools(): Promise<Tool[]> {
+	if (!hasPrinter) return [];
 	return mcpTools(await connectMcp(), MCP_TOOLS);
 }
 
@@ -43,7 +48,6 @@ function pick(presets: Preset[], name: string, kind: Kind): Preset {
 	throw new Error(`There is no ${kind} preset "${name}"${kind === "printer" ? "" : " for this printer"}. Closest: ${close.join("; ") || "none"}`);
 }
 
-const PRINTER = "Bambu Lab P1S 0.4 nozzle";
 const printerPreset = opt(str({ description: `Slicer printer profile. Default: ${PRINTER}` }));
 
 const findPresets = defineTool({
@@ -58,14 +62,8 @@ const findPresets = defineTool({
 	},
 });
 
-const MODES = {
-	prototype: { process: "0.28mm Extra Draft", settings: { wall_loops: 2, sparse_infill_density: "8%" } },
-	standard: { process: "0.20mm Standard", settings: {} },
-	production: { process: "0.08mm High Quality", settings: { wall_loops: 4, sparse_infill_density: "20%" } },
-};
 /** Real settings that a resolved preset leaves out while they have their default value. */
 const UNLISTED_SETTINGS = ["brim_type"];
-const PLATES = ["Textured PEI Plate", "High Temp Plate", "Engineering Plate", "Cool Plate", "Supertack Plate"] as const;
 
 type SliceJob = {
 	status: "pending" | "running" | "completed" | "failed";
@@ -90,58 +88,86 @@ const sliceModel = defineTool({
 		printer: printerPreset,
 	}),
 	replay: "safe",
-	execute: async (args, _tool, { abortSignal: signal }) => {
+	execute: async (args, tool, { abortSignal: signal }) => {
 		const { printer = PRINTER, mode } = args;
-		const printerRef = pick(await presetsFor("printer", printer), printer, "printer");
-		const processes = await presetsFor("process", printer);
-		const process = args.process_preset
-			? pick(processes, args.process_preset, "process")
-			: (processes.find(({ name }) => name.startsWith(MODES[mode].process)) ?? pick(processes, MODES[mode].process, "process"));
-		const filaments = await presetsFor("filament", printer);
-		const settings = { ...MODES[mode].settings, ...args.settings };
+		const { filename } = await api<LibraryFile>(`/library/files/${args.file_id}`, { signal });
+		let slice: Slice = {
+			id: tool.callId,
+			file: filename,
+			design: designOf(filename, await listDesigns()),
+			mode,
+			filament: args.filament_presets.join(", "),
+			status: "slicing",
+			stage: null,
+			progress: null,
+			minutes: null,
+			grams: null,
+			libraryFileId: null,
+			at: new Date().toISOString(),
+		};
+		const show = (change: Partial<Slice>) => putSlice((slice = { ...slice, ...change }));
+		let isStarted = false;
+		try {
+			const printerRef = pick(await presetsFor("printer", printer), printer, "printer");
+			const processes = await presetsFor("process", printer);
+			const process = args.process_preset
+				? pick(processes, args.process_preset, "process")
+				: (processes.find(({ name }) => name.startsWith(MODES[mode].process)) ?? pick(processes, MODES[mode].process, "process"));
+			const filaments = await presetsFor("filament", printer);
+			const settings = { ...MODES[mode].settings, ...args.settings };
 
-		// Bambuddy silently drops settings it does not know.
-		const query = new URLSearchParams({ source: process.source, id: process.id, slot: "process" });
-		const { values } = await api<{ values: Record<string, unknown> }>(`/slicer/preset-values?${query}`);
-		const unknown = Object.keys(settings).filter((key) => !(key in values) && !UNLISTED_SETTINGS.includes(key));
-		if (unknown.length) throw new Error(`Unknown process settings: ${unknown.join(", ")}. All settings: ${Object.keys(values).join(", ")}`);
+			// Bambuddy silently drops settings it does not know.
+			const query = new URLSearchParams({ source: process.source, id: process.id, slot: "process" });
+			const { values } = await api<{ values: Record<string, unknown> }>(`/slicer/preset-values?${query}`);
+			const unknown = Object.keys(settings).filter((key) => !(key in values) && !UNLISTED_SETTINGS.includes(key));
+			if (unknown.length) throw new Error(`Unknown process settings: ${unknown.join(", ")}. All settings: ${Object.keys(values).join(", ")}`);
 
-		const ref = ({ source, id }: Preset) => ({ source, id });
-		const plate = args.build_plate ?? "Textured PEI Plate";
-		const { job_id: jobId } = await api<{ job_id: number }>(`/library/files/${args.file_id}/slice`, {
-			method: "POST",
-			signal,
-			body: {
-				printer_preset: ref(printerRef),
-				process_preset: ref(process),
-				filament_presets: args.filament_presets.map((name) => ref(pick(filaments, name, "filament"))),
-				process_overrides: settings,
-				bed_type: plate,
-				auto_orient: args.auto_orient ?? false,
-				export_3mf: true,
-				...(args.plate === undefined ? {} : { plate: args.plate }),
-			},
-		});
-		for (;;) {
-			const job = await api<SliceJob>(`/slice-jobs/${jobId}`, { signal }).catch((error) => {
-				if (error instanceof BambuddyError && error.status === 404) throw new Error("Bambuddy restarted while slicing. Slice again.");
-				throw error;
+			const ref = ({ source, id }: Preset) => ({ source, id });
+			const plate = args.build_plate ?? "Textured PEI Plate";
+			const { job_id: jobId } = await api<{ job_id: number }>(`/library/files/${args.file_id}/slice`, {
+				method: "POST",
+				signal,
+				body: {
+					printer_preset: ref(printerRef),
+					process_preset: ref(process),
+					filament_presets: args.filament_presets.map((name) => ref(pick(filaments, name, "filament"))),
+					process_overrides: settings,
+					bed_type: plate,
+					auto_orient: args.auto_orient ?? false,
+					export_3mf: true,
+					...(args.plate === undefined ? {} : { plate: args.plate }),
+				},
 			});
-			if (job.status === "failed") throw new Error(`Slicing failed: ${job.error_detail ?? "no reason given"}`);
-			if (job.status === "completed") {
-				const { library_file_id, name, print_time_seconds, filament_used_g } = job.result!;
-				if (!filament_used_g) throw new Error(`The sliced file ${library_file_id} reports no filament use, so its filament preset is wrong. Don't print it.`);
-				return text({
-					library_file_id,
-					name,
-					print_time_minutes: Math.round(print_time_seconds / 60),
-					filament_grams: filament_used_g,
-					process_preset: process.name,
-					settings,
-					build_plate: plate,
+			isStarted = true;
+			show({});
+			for (;;) {
+				const job = await api<SliceJob>(`/slice-jobs/${jobId}`, { signal }).catch((error) => {
+					if (error instanceof BambuddyError && error.status === 404) throw new Error("Bambuddy restarted while slicing. Slice again.");
+					throw error;
 				});
+				if (job.status === "failed") throw new Error(`Slicing failed: ${job.error_detail ?? "no reason given"}`);
+				if (job.status === "completed") {
+					const { library_file_id, name, print_time_seconds, filament_used_g } = job.result!;
+					if (!filament_used_g) throw new Error(`The sliced file ${library_file_id} reports no filament use, so its filament preset is wrong. Don't print it.`);
+					show({ status: "done", progress: 100, minutes: Math.round(print_time_seconds / 60), grams: filament_used_g, libraryFileId: library_file_id });
+					return text({
+						library_file_id,
+						name,
+						print_time_minutes: Math.round(print_time_seconds / 60),
+						filament_grams: filament_used_g,
+						process_preset: process.name,
+						settings,
+						build_plate: plate,
+					});
+				}
+				const { stage = null, total_percent: progress = null } = job.progress ?? {};
+				if (stage !== slice.stage || progress !== slice.progress) show({ stage, progress });
+				await new Promise((resolve) => setTimeout(resolve, 1_000));
 			}
-			await new Promise((resolve) => setTimeout(resolve, 1_000));
+		} catch (error) {
+			// A wrong preset name is between the agent and Bambuddy. It tries again.
+			if (isStarted) show({ status: "failed", error: signal?.aborted ? "Stopped" : error instanceof Error ? error.message : String(error) });
+			throw error;
 		}
 	},
 });
@@ -157,4 +183,16 @@ const cameraSnapshot = defineTool({
 	},
 });
 
-export const customTools: Tool[] = [findPresets, sliceModel, cameraSnapshot];
+const designFile = defineTool({
+	name: "design_file",
+	description: "Get the library file id of a saved design's STL, for slice_model. The user also saves designs, so their newest version may be one you haven't seen.",
+	parameters: obj({ design_id: opt(str({ description: "Omit to list the designs" })), version: opt(int({ description: "Default: the newest" })) }),
+	execute: async ({ design_id: id, version }) => {
+		const designs = await listDesigns();
+		const found = designs.find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
+		if (found) return text({ design_id: id, version: found.number, note: found.note, size_mm: found.size, library_file_id: await libraryFile(id!, found.number) });
+		return text({ designs: designs.map(({ id, name, versions }) => ({ id, name, newest: versions[0]!.number })) }, id !== undefined);
+	},
+});
+
+export const customTools: Tool[] = hasPrinter ? [designFile, findPresets, sliceModel, cameraSnapshot] : [];

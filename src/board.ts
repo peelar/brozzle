@@ -1,5 +1,5 @@
 import type { Board, BoardItem, Design } from "./api.ts";
-import { api, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
+import { api, hasPrinter, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
 import { designOf } from "./designs.ts";
 
 type Archive = {
@@ -23,6 +23,7 @@ const minutes = (seconds: number | null | undefined) => (seconds ? Math.round(se
 const ENDED: Record<string, BoardItem["state"]> = { completed: "completed", failed: "failed", cancelled: "cancelled", stopped: "cancelled", aborted: "cancelled" };
 
 export async function board(designs: Design[]): Promise<Board> {
+	if (!hasPrinter) return { planned: [], printing: [], done: [] };
 	const [queue, archives, printers] = await Promise.all([
 		api<QueueItem[]>("/queue/"),
 		api<Archive[]>("/archives/?limit=100"),
