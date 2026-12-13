@@ -53,7 +53,7 @@ npm start
 | `ORIGIN` | `http://localhost:8080` | The address you open it at |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | |
 | `DATA_DIR` | `./data` | Chat, designs and the ChatGPT sign-in |
-| `OPERATOR_MODEL` | `gpt-6.1-terra` | Slices, queues and watches the printer |
+| `AGENT_MODEL` | `gpt-6.1-terra` | Talks to you, slices, queues and watches the printer |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | Models the part |
 
 ## License

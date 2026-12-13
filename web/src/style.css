@@ -1003,34 +1003,6 @@ code {
 .grow textarea:read-only {
 	opacity: 0.6;
 }
-.roles {
-	display: flex;
-	padding: 2px;
-	border: 1px solid rgb(241 238 228 / 0.13);
-	border-radius: 9px;
-	background: var(--wall-dark);
-	box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35);
-}
-.role {
-	min-height: 44px;
-	padding: 0 13px;
-	border-radius: 7px;
-	color: var(--dust);
-	font-size: 15px;
-	font-weight: 600;
-	transition:
-		background-color 150ms ease,
-		color 150ms ease,
-		transform 90ms ease-out;
-}
-.role:active {
-	transform: scale(0.96);
-}
-.role[data-pressed] {
-	background: var(--accent);
-	color: var(--ink);
-	box-shadow: 0 1px 0 rgb(0 0 0 / 0.35);
-}
 .icon-button.send {
 	background: var(--accent);
 	color: var(--ink);
@@ -1666,7 +1638,7 @@ code {
 :root :is(.blank .tag, .wordmark, .prose a, .gallery .stencil, .column h2 span, .column-picker [data-pressed] .stencil, .versions [aria-current] .stencil) {
 	color: var(--chalk);
 }
-:root :is(.prompt, .starters .button, .bubble, .approval, .picture, .roles, .button.primary, .column-picker, .popup) {
+:root :is(.prompt, .starters .button, .bubble, .approval, .picture, .button.primary, .column-picker, .popup) {
 	border: 2px solid var(--ink);
 	box-shadow: 3px 4px var(--ink);
 }
@@ -1703,18 +1675,14 @@ code {
 .chat .bar {
 	margin-bottom: 0;
 }
-.roles, .role, .prompt, .prompt .icon-button, .button, .approval, .picture, .column-picker {
+.prompt, .prompt .icon-button, .button, .approval, .picture, .column-picker {
 	border-radius: var(--radius);
 }
-.roles, .column-picker, .call, .column-blank, .stepper-nav, .item + .item, .column h2 {
+.column-picker, .call, .column-blank, .stepper-nav, .item + .item, .column h2 {
 	border-color: var(--line);
 }
 .call[data-state="failed"] { border-color: var(--red); }
 .call[data-state="running"] { border-color: var(--accent); }
-.role {
-	padding: 0 9px;
-	font-size: 14px;
-}
 .prompt {
 	padding: 6px;
 	background: var(--slab);
@@ -1855,7 +1823,6 @@ code {
 @media (max-width: 370px) {
 	.chat .bar { gap: 3px; padding-left: 8px; }
 	.chat .bar h1 { font-size: 16px; }
-	.role { padding-inline: 6px; }
 }
 @media (max-height: 700px) and (max-width: 699px) {
 	.specimen { display: none; }
@@ -1900,7 +1867,6 @@ code {
 	.side a { width: auto; }
 	.wordmark { font-size: 24px; }
 	.bar { padding-block: 12px; }
-	.role { padding-inline: 18px; }
 	.chat { padding-bottom: 24px; }
 	.log-content, .composer { max-width: 880px; }
 	.prompt { padding: 10px; }

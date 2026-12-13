@@ -64,7 +64,7 @@ export async function designTools(): Promise<Tool[]> {
 		if (CHANGING.has(name)) await run(client, "save", { path: DRAFT, overwrite: true });
 		return result;
 	});
-	return [...tools, newDesign, openDesign, saveVersion];
+	return [...tools, listDesignsTool, newDesign, openDesign, saveVersion];
 }
 
 async function readJson<T>(path: string): Promise<T> {
@@ -112,19 +112,31 @@ const newDesign = defineTool({
 	},
 });
 
+export const listDesignsTool = defineTool({
+	name: "list_designs",
+	description: "List the saved designs with their versions. Each version has a library file id for slicing.",
+	parameters: obj({}),
+	replay: "safe",
+	execute: async () =>
+		text(
+			(await listDesigns()).map(({ id, name, kind, versions }) => ({
+				design_id: id,
+				name,
+				kind,
+				versions: versions.map(({ number, note, size, libraryFileId }) => ({ number, note, size_mm: size, library_file_id: libraryFileId })),
+			})),
+		),
+});
+
 const openDesign = defineTool({
 	name: "open_design",
 	description:
-		"List the saved designs, or open one to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The design open now is discarded; save_version keeps it.",
-	parameters: obj({ attachment: opt(str({ description: "Path of an attached file, instead of design_id" })), design_id: opt(str({ description: "Omit to list the designs" })), version: opt(int({ description: "Default: the newest" })) }),
+		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The design open now is discarded; save_version keeps it.",
+	parameters: obj({ attachment: opt(str({ description: "Path of an attached file, instead of design_id" })), design_id: opt(str()), version: opt(int({ description: "Default: the newest" })) }),
 	execute: async ({ attachment, design_id: id, version }) => {
 		if (attachment) return openFile(attachment);
-		const designs = await listDesigns();
-		const found = designs.find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
-		if (!found) {
-			const list = designs.map(({ id, name, kind, versions }) => ({ id, name, kind, versions: versions.map(({ number, note, size, libraryFileId }) => ({ number, note, size, libraryFileId })) }));
-			return text(id ? { error: "There is no such design or version", designs: list } : { designs: list }, id !== undefined);
-		}
+		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
+		if (!found) throw new Error("There is no such design or version. list_designs names them.");
 		return openFile(join(DESIGNS, id!, `v${found.number}`, "model.sc"));
 	},
 });

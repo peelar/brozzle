@@ -18,7 +18,7 @@ const StudioNoDeps = StudioDef.make({
 		fresh: true,
 		entries: null,
 		results: {},
-		live: { draft: [], busy: false, role: "operator", queued: [] },
+		live: { draft: [], busy: false, queued: [] },
 		account: { signedIn: true },
 		prints: {},
 		decided: [],
@@ -77,7 +77,6 @@ const StudioNoDeps = StudioDef.make({
 		FailedDecide: ($, { job, reason }) =>
 			$.evolve({ decided: (jobs) => jobs.filter((other) => other !== job) }).send(ToastProvider, complain("Your answer didn't get through", reason)),
 
-		ToggledRole: ($, { role }) => $.run(Post.make({ path: "role", body: { role } })),
 		ClickedStop: ($) => $.run(Post.make({ path: "stop", body: {} })),
 		RequestedTopicDialog: ($, { open }) => $.evolve({ confirmingTopic: open }),
 		ConfirmedTopic: ($) => $.evolve({ confirmingTopic: false }).run(Post.make({ path: "new-topic", body: {} })),
@@ -88,10 +87,7 @@ const StudioNoDeps = StudioDef.make({
 
 		ClickedDiscuss: ($, { text }) =>
 			$.evolve(draft([$.model.text.trim(), text].filter(Boolean).join("\n\n"))).run(Navigation.Chat.push().pipe(Command.asNoop)),
-		ClickedNewDesign: ($) => {
-			const step = $.evolve(draft($.model.text || "Design ")).run(Navigation.Chat.push().pipe(Command.asNoop));
-			return $.model.live.role === "designer" ? step : step.run(Post.make({ path: "role", body: { role: "designer" } }));
-		},
+		ClickedNewDesign: ($) => $.evolve(draft($.model.text || "Design ")).run(Navigation.Chat.push().pipe(Command.asNoop)),
 		ClickedReload: ($) => $.run(ReloadDesigns.make(), ReloadPrints.make()),
 		ToggledColumn: ($, { column }) => $.evolve({ column }),
 	},

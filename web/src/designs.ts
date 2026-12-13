@@ -128,7 +128,7 @@ export const designsView = StudioDef.fragment((h) =>
 			onFailure: () => Failed(h, "The designs couldn't be loaded.", Message.ClickedReload()),
 			onSuccess: ({ value }) =>
 				value.length === 0
-					? Blank(h, "No designs yet", "Ask the designer for a part to start your collection.")
+					? Blank(h, "No designs yet", "Describe a part in the chat to start your collection.")
 					: h.ul.class("gallery").children(
 							value.map((design) =>
 								h.li.key(design.id).children(

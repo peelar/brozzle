@@ -64,7 +64,6 @@ export const Message = UiSchema.TaggedEnum({
 	FailedSend: { reason: Schema.String },
 	ClickedDecision: { job: Schema.String, allow: Schema.Boolean },
 	FailedDecide: { job: Schema.String, reason: Schema.String },
-	ToggledRole: { role: wire<ChatUpdate["role"]>() },
 	ClickedStop: {},
 	RequestedTopicDialog: { open: Schema.Boolean },
 	ConfirmedTopic: {},
@@ -117,7 +116,7 @@ export const Decide = Command.make("Decide", { args: { job: Schema.String, allow
 
 export const Post = Command.make(
 	"Post",
-	{ args: { path: Schema.Literals(["role", "stop", "new-topic", "sign-in"]), body: wire<object>() } },
+	{ args: { path: Schema.Literals(["stop", "new-topic", "sign-in"]), body: wire<object>() } },
 	({ path, body }) =>
 		request(path, body).pipe(
 			Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedPost({ reason }) }),

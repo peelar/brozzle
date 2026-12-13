@@ -12,7 +12,7 @@ const start = () => Story.start(Studio, { route: AppRoute.Chat() }).loaded("desi
 
 const entry = (id: string): ChatEntry => ({ id, type: "event", text: id });
 const chat = (...ids: string[]) =>
-	Message.ReceivedChat({ update: { entries: ids.map(entry), draft: [], busy: false, role: "operator", queued: [] } });
+	Message.ReceivedChat({ update: { entries: ids.map(entry), draft: [], busy: false, queued: [] } });
 
 /** Submits, and leaves only the message itself pending. */
 const submit = (story: ReturnType<typeof start>, id: string) =>

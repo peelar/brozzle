@@ -1,7 +1,5 @@
 // What the server sends the web app and gets back. Types only: both sides import this file.
 
-export type Role = "operator" | "designer";
-
 /** `GET /api/events` is a server-sent event stream with these events, each with a JSON body. */
 export type Events = {
 	/** Sent at once on connecting, then on every change. */
@@ -28,11 +26,20 @@ export type ChatUpdate = {
 	/** The answer being written now. Replaced by an entry when it is complete. */
 	draft: AssistantPart[];
 	busy: boolean;
-	role: Role;
+	/** What goes on inside the tool call that is running, when it takes long. */
+	progress?: Progress;
 	/** Why the last run ended without an answer. */
 	failure?: string;
 	/** Messages sent while the agent was busy, not read yet. */
 	queued: { text: string; files: string[] }[];
+};
+
+export type Progress = {
+	callId: string;
+	/** Name of the tool in use, or null while it thinks. */
+	step: string | null;
+	/** The newest picture of the part. */
+	picture: string | null;
 };
 
 /** Pictures are URLs relative to the page. */
@@ -129,7 +136,6 @@ export type BoardItem = {
  * - `POST /api/messages`: multipart form with `id` (a UUID made once per message, kept when retrying), `text` and any
  *   number of `files` (STL, STEP, 3MF or images, 100 MB in all).
  * - `POST /api/decisions`: `DecisionRequest`.
- * - `POST /api/role`: `{ role: Role }`.
  * - `POST /api/stop`: stops the answer being written. Prints go on.
  * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its code comes as an `account` event.
  * - `POST /api/new-topic`: clears the agent's memory, keeps the history.

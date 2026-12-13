@@ -1,8 +1,8 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
-import { AlertDialog, Button, type ButtonElement, Collapsible, FileDrop, Progress, ToggleGroup, VirtualKeyboard } from "effect/ui/kit";
-import type { AssistantPart, ChatEntry, Print } from "../../src/api.ts";
+import { AlertDialog, Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
+import type { AssistantPart, ChatEntry, Print, Progress as Step } from "../../src/api.ts";
 import { Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, duration, Icon, IconButton, weight } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
@@ -104,11 +104,27 @@ const pretty = (text: string) => {
 	}
 };
 
+/** What a design goes through, by the tool in use. */
+const STEPS: Record<string, string> = {
+	skill_reference: "Reading up",
+	find_commands: "Reading up",
+	list_designs: "Looking at your designs",
+	new_design: "Starting the model",
+	open_design: "Opening the model",
+	call_command: "Shaping",
+	batch: "Shaping",
+	inspect_design: "Checking the model",
+	measure: "Measuring",
+	body_topology: "Measuring",
+	screenshot: "Taking a look",
+	save_version: "Saving a version",
+};
+
 const ToolCallMessage = UiSchema.TaggedEnum({ Toggled: { open: Schema.Boolean } });
 
 const ToolCall = Html.component({
 	name: "ToolCall",
-	props: Schema.Struct({ call: wire<Call>(), result: Schema.optional(wire<Result>()) }),
+	props: Schema.Struct({ call: wire<Call>(), result: Schema.optional(wire<Result>()), step: Schema.optional(Schema.String) }),
 	model: Schema.Struct({ open: Schema.Boolean }),
 	message: ToolCallMessage,
 	restore: false,
@@ -116,7 +132,7 @@ const ToolCall = Html.component({
 	init: () => ({ open: false }),
 	update: { Toggled: (_, { open }) => ({ open }) },
 	view: (h, { open }) => {
-		const { call, result } = h.props;
+		const { call, result, step } = h.props;
 		const state = !result ? "running" : result.isError ? "failed" : "done";
 		return Collapsible(h, {
 			props: { open },
@@ -129,7 +145,7 @@ const ToolCall = Html.component({
 							h.span.class("hidden").children({ running: "Running", failed: "Failed", done: "Done" }[state]),
 						),
 						h.span.class("call-name").children(call.name.replaceAll("_", " ")),
-						h.span.class("call-summary").children(result?.text.slice(0, 160) ?? ""),
+						h.span.class("call-summary").children(result?.text.slice(0, 160) ?? step ?? ""),
 						Icon(h, "next"),
 					),
 					collapsible.panel(h.div.class("call-panel"))?.children(
@@ -143,13 +159,14 @@ const ToolCall = Html.component({
 	},
 });
 
-const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioModel["results"]) =>
+const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioModel["results"], progress?: Step) =>
 	parts.map((part, index) => {
 		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
 		const result = results[part.id];
+		const now = !result && progress?.callId === part.id ? progress : undefined;
 		return h.div.key(part.id).children(
-			ToolCall(h, { key: part.id, props: { call: part, ...(result && { result }) } }),
-			result && pictures(h, result.pictures),
+			ToolCall(h, { key: part.id, props: { call: part, ...(result && { result }), ...(now && { step: STEPS[now.step ?? ""] ?? "Thinking" }) } }),
+			result ? pictures(h, result.pictures) : now?.picture && pictures(h, [now.picture]),
 		);
 	});
 
@@ -160,13 +177,13 @@ const userMessage = (h: H, text: string, files: readonly string[], urls: readonl
 		pictures(h, urls),
 	);
 
-const entryView = (h: H, entry: ChatEntry, results: StudioModel["results"]) => {
+const entryView = (h: H, entry: ChatEntry, results: StudioModel["results"], progress?: Step) => {
 	const row = h.li.key(entry.id).class(`entry ${entry.type}`);
 	switch (entry.type) {
 		case "user":
 			return row.children(userMessage(h, entry.text, entry.files, entry.pictures));
 		case "assistant":
-			return row.children(assistantParts(h, entry.parts, results), entry.error && h.p.class("note-error").children(entry.error));
+			return row.children(assistantParts(h, entry.parts, results, progress), entry.error && h.p.class("note-error").children(entry.error));
 		case "event":
 			return row.children(Icon(h, "prints"), h.span(entry.text));
 		case "topic":
@@ -265,8 +282,9 @@ const lastError = (entries: readonly ChatEntry[]) => {
 };
 
 const log = StudioDef.fragment((h, model: StudioModel) => {
-	const { draft, busy, role, failure, queued } = model.live;
+	const { draft, busy, progress, failure, queued } = model.live;
 	const entries = model.entries ?? [];
+	const lastAnswer = entries.findLastIndex(({ type }) => type === "assistant");
 	const cards = openPrints(model);
 	const isSignedOut = !model.account.signedIn;
 	const isBlank = !isSignedOut && model.entries?.length === 0 && !busy && cards.length === 0 && queued.length === 0;
@@ -290,11 +308,14 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 							)),
 						),
 					),
-				h.ol.class("entries").children(entries.map((entry) => h.lazy(entryView, entry, model.results))),
+				h.ol.class("entries").children(
+					// Only the last answer can have a call that runs, so the others needn't be drawn again.
+					entries.map((entry, index) => h.lazy(entryView, entry, model.results, index === lastAnswer ? progress : undefined)),
+				),
 				busy &&
 					h.div.class("entry assistant").attr("aria-live", "off").children(
 						assistantParts(h, draft, model.results),
-						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), `${role === "designer" ? "Designer" : "Operator"} at work`),
+						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), "Brozzle at work"),
 					),
 				queued.map((message, index) =>
 					h.div.key(`queued-${index}`).class("entry user queued").children(
@@ -309,21 +330,6 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 			),
 		);
 });
-
-const ROLES = [
-	{ value: "operator", label: "Operator" },
-	{ value: "designer", label: "Designer" },
-] as const;
-
-const roleSwitch = (h: H, role: StudioModel["live"]["role"]) =>
-	ToggleGroup(h, {
-		props: { value: [role], items: ROLES.map(({ value }) => ({ value })) },
-		onEmit: ({ value: [value] }) => (value === "operator" || value === "designer" ? Message.ToggledRole({ role: value }) : undefined),
-		view: (group) =>
-			group.root(h.div.class("roles").attr("aria-label", "Who answers")).children(
-				ROLES.map(({ value, label }) => group.item({ element: h.button.key(value).class("role"), value }).children(label)),
-			),
-	});
 
 /** Touch keyboards have no Shift+Enter, so there Enter stays a new line. */
 const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -353,7 +359,7 @@ const composer = (h: H, model: StudioModel, attach: ButtonElement<typeof Message
 					h.textarea
 						.attrs({
 							"aria-label": "Message",
-							placeholder: model.live.role === "designer" ? "What are we making?" : "What are we printing?",
+							placeholder: "What are we making?",
 							rows: "1",
 							readonly: model.sending ? "" : undefined,
 							// The router focuses it when a view hands over a text to finish.
@@ -416,7 +422,6 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) =>
 				h.header.class("bar").children(
 					h.h1.class("tag").children("Chat"),
 					h.span.class("gap"),
-					roleSwitch(h, model.live.role),
 					topicDialog(h, model.confirmingTopic),
 				),
 				h.div.class("log-frame").children(

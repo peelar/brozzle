@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { Readable } from "node:stream";
-import type { Board, ChatEntry, ChatUpdate, Design, DesignVersion, Events, Print } from "../../../src/api.ts";
+import type { Board, ChatEntry, ChatUpdate, Design, DesignVersion, Events, Print, Progress } from "../../../src/api.ts";
 
 const DIST = join(import.meta.dirname, "../../dist");
 const CSP = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
@@ -17,9 +17,10 @@ const MIME: Record<string, string> = {
 	".json": "application/json",
 	".png": "image/png",
 };
-type State = Omit<ChatUpdate, "entries" | "failure"> & {
+type State = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 	entries: ChatEntry[];
 	failure: string | undefined;
+	progress: Progress | undefined;
 	designs: Design[];
 	board: Board;
 	prints: Record<string, Print>;
@@ -271,7 +272,7 @@ function reset(empty = false) {
 		prints: empty ? {} : { 41: { queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null } },
 		draft: [],
 		busy: false,
-		role: "operator",
+		progress: undefined,
 		failure: undefined,
 		queued: [],
 	};
@@ -288,8 +289,8 @@ const emit = <K extends keyof Events>({ response }: Connection, type: K, data: E
 function update(client: Connection) {
 	const entries = s.entries.filter(({ id }) => !client.sent.has(id));
 	for (const { id } of entries) client.sent.add(id);
-	const { draft, busy, role, failure, queued } = s;
-	emit(client, "chat", { entries, draft, busy, role, ...(failure && { failure }), queued });
+	const { draft, busy, progress, failure, queued } = s;
+	emit(client, "chat", { entries, draft, busy, ...(progress && { progress }), ...(failure && { failure }), queued });
 }
 const all = () => clients.forEach(update);
 const prints = () => clients.forEach((client) => emit(client, "prints", s.prints));
@@ -388,6 +389,27 @@ const server = createServer(async (request, response) => {
 			s.queued = [{ text: "And use the textured plate, please", files: [] }];
 			all();
 			return json(200, {});
+		/** `/fake/design?step=x&picture=a` shows a design at work, and `?done` ends it. */
+		case "/fake/design": {
+			if (!s.progress) {
+				s.busy = true;
+				s.progress = { callId: "d1", step: null, picture: null };
+				s.entries.push({
+					id: id(),
+					type: "assistant",
+					parts: [{ type: "call", id: "d1", name: "design", args: { task: "A hook for headphones, 25 mm desk edge, one-off.", follow_up: false } }],
+				});
+			}
+			const picture = searchParams.get("picture");
+			s.progress = { callId: "d1", step: searchParams.get("step"), picture: picture && `api/pictures/${picture}` };
+			if (searchParams.has("done")) {
+				s.progress = undefined;
+				s.busy = false;
+				s.entries.push({ id: id(), type: "result", callId: "d1", text: "The hook is 62 x 40 x 48 mm and prints on its side.", isError: false, pictures: [B] });
+			}
+			all();
+			return json(200, {});
+		}
 		case "/api/events": {
 			if (failsNow("events")) return void response.writeHead(502).end();
 			response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }).write("retry: 300\n\n");
@@ -432,10 +454,6 @@ const server = createServer(async (request, response) => {
 			answer(text);
 		}
 		if (name === "decisions") decide(data.job, data.allow);
-		if (name === "role") {
-			s.role = data.role;
-			all();
-		}
 		if (name === "stop") {
 			for (const timer of timers) clearTimeout(timer);
 			timers = [];
