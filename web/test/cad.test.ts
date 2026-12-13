@@ -25,3 +25,10 @@ test("a link carries the whole design, and a cut one is refused", async () => {
 	assert.deepEqual(await readLink(link.hash), share);
 	await assert.rejects(readLink(link.hash.slice(0, -30)), /incomplete/);
 });
+
+test("offers only the file when a compressible design exceeds the link reader's byte limit", async () => {
+	const plate = await readSource(await fixture("plate.json"));
+	const share = makeShare("Plate", "one-off", "", plate);
+	share.design.param_comments = { span: "宽".repeat(1_500_000) };
+	assert.equal(await shareLink(share, "/open"), undefined);
+});

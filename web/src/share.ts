@@ -18,7 +18,9 @@ const through = async (data: Uint8Array<ArrayBuffer>, stream: CompressionStream 
 
 /** Nothing when the design is too long for a link. */
 export async function shareLink(share: Share, page: string): Promise<string | undefined> {
-	const data = await through(new TextEncoder().encode(JSON.stringify(share)), new CompressionStream("deflate-raw"));
+	const encoded = new TextEncoder().encode(JSON.stringify(share));
+	if (encoded.byteLength > MAX_TEXT) return undefined;
+	const data = await through(encoded, new CompressionStream("deflate-raw"));
 	if (data.length * 1.4 > MAX_LINK) return undefined;
 	const text = btoa(Array.from(data, (byte) => String.fromCharCode(byte)).join(""));
 	return `${new URL(page, location.href).href}#${text.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
