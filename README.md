@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.svg" width="128" alt="brozzle logo: a printer nozzle in sunglasses">
+  <img src="docs/logo.svg" width="128" alt="brozzle logo: a printer nozzle drawing the letter B">
 </p>
 
 <h1 align="center">brozzle</h1>
