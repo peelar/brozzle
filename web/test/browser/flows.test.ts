@@ -1,0 +1,302 @@
+// Drives the built app in a real browser, on a phone and on a desktop. Screenshots go to web/screenshots.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import { type Browser, chromium, type Locator, type Page } from "playwright";
+import { close, open } from "./fake-server.ts";
+
+const SHOTS = join(import.meta.dirname, "../../screenshots");
+let browser: Browser;
+let url: string;
+
+before(async () => {
+	mkdirSync(SHOTS, { recursive: true });
+	url = await open();
+	browser = await chromium.launch();
+});
+after(async () => {
+	await browser?.close();
+	close();
+});
+
+const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;
+const log = () => fake<string[]>("log");
+
+for (const [label, viewport, mobile] of [
+	["phone", { width: 390, height: 844 }, true],
+	["desktop", { width: 1440, height: 900 }, false],
+] as const) {
+	describe(label, () => {
+		let page: Page;
+		let box: Locator;
+		let send: Locator;
+		let crashes: string[];
+
+		beforeEach(async () => {
+			const context = await browser.newContext({
+				viewport,
+				hasTouch: mobile,
+				isMobile: mobile,
+				deviceScaleFactor: mobile ? 2 : 1,
+				acceptDownloads: true,
+			});
+			page = await context.newPage();
+			page.setDefaultTimeout(5000);
+			crashes = [];
+			page.on("pageerror", ({ message }) => crashes.push(message));
+			box = page.getByLabel("Message", { exact: true });
+			send = page.locator(".send");
+		});
+		afterEach(async () => {
+			await page.context().close();
+			assert.deepEqual(crashes, []);
+		});
+
+		async function start(path = "/", reset = "reset") {
+			await fake(reset);
+			await page.goto(url + path);
+			await page.waitForTimeout(400);
+		}
+		async function shot(name: string) {
+			const overflow = await page.evaluate(() => (document.querySelector(".chat") ? document.documentElement.scrollHeight - innerHeight : 0));
+			assert.ok(overflow <= 0, `the page scrolls by ${overflow}`);
+			await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) });
+		}
+		/** How far the chat is from its end. */
+		const gap = () => page.locator(".log").evaluate((log) => Math.round(log.scrollHeight - log.scrollTop - log.clientHeight));
+		const dataTransfer = (name: string) =>
+			page.evaluateHandle((name) => {
+				const data = new DataTransfer();
+				data.items.add(new File(["x"], name));
+				return data;
+			}, name);
+
+		it("streams an answer and stays at the end", async () => {
+			await start("/", "reset?empty=1");
+			await box.fill("How is it going?");
+			await send.click();
+			await page.getByText("Operator at work").waitFor();
+			await shot("busy");
+			await page.waitForTimeout(2800);
+			assert.ok((await gap()) < 4);
+			await shot("streaming");
+			await page.getByText("Operator at work").waitFor({ state: "detached", timeout: 9000 });
+			assert.equal(await box.inputValue(), "");
+			assert.equal(await page.locator(".entry.user").count(), 1);
+		});
+
+		it("keeps the place of a reader who scrolled up", async () => {
+			await start();
+			await box.fill("more");
+			await send.click();
+			await page.waitForTimeout(1800);
+			await page.locator(".log").evaluate((log) => {
+				log.dispatchEvent(new Event("wheel"));
+				log.scrollTop = 100;
+			});
+			await page.waitForTimeout(1200);
+			assert.equal(await page.locator(".log").evaluate((log) => log.scrollTop), 100);
+			await page.locator(".latest").click();
+			await page.waitForTimeout(300);
+			assert.ok((await gap()) < 4);
+		});
+
+		it("doesn't scroll when a tool call is opened", async () => {
+			await start("/", "reset?empty=1");
+			await box.fill("hi");
+			await send.click();
+			await page.getByText("Operator at work").waitFor();
+			await page.getByText("Operator at work").waitFor({ state: "detached", timeout: 9000 });
+			await page.waitForTimeout(300);
+			const call = page.locator(".call-trigger").last();
+			const { y } = (await call.boundingBox())!;
+			await call.click();
+			await page.waitForTimeout(300);
+			assert.equal((await call.boundingBox())!.y, y);
+			await call.click();
+			await page.waitForTimeout(300);
+			assert.ok((await gap()) < 4);
+		});
+
+		it("keeps the draft, its files and its id when sending fails", async () => {
+			await start();
+			await fake("fail?path=messages");
+			await box.fill("Slice these");
+			const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("Attach files").click()]);
+			await chooser.setFiles([
+				{ name: "a-rather-long-bracket-file-name-final-final.stl", mimeType: "model/stl", buffer: Buffer.from("solid") },
+				{ name: "desk.jpg", mimeType: "image/jpeg", buffer: Buffer.from(await (await fetch(`${url}/api/pictures/a`)).arrayBuffer()) },
+			]);
+			await page.waitForTimeout(200);
+			await send.click();
+			await page.getByText("Bambuddy is restarting").waitFor();
+			await shot("send-failed");
+			assert.equal(await box.inputValue(), "Slice these");
+			assert.equal(await page.locator(".attachments li").count(), 2);
+			assert.ok(await page.locator(".attachments img").evaluate((image) => (image as HTMLImageElement).naturalWidth > 0));
+			await send.click();
+			await page.locator(".attachments").waitFor({ state: "detached" });
+			const ids = (await log()).filter((line) => line.startsWith("id "));
+			assert.equal(ids.length, 2);
+			assert.equal(ids[0], ids[1]);
+		});
+
+		it("sends one approval for two taps and follows the print", async () => {
+			await start();
+			await page.evaluate(() => {
+				const approve = document.querySelector<HTMLElement>(".approval .primary")!;
+				approve.click();
+				approve.click();
+			});
+			await page.waitForTimeout(50);
+			for (const button of await page.locator(".approval .button").all()) assert.ok(await button.isDisabled());
+			await shot("approval-tapped");
+			const height = () => page.locator(".approval").evaluate((card) => (card as HTMLElement).offsetHeight);
+			await page.getByText("Starting").first().waitFor();
+			const before = await height();
+			await page.getByText("Sending to the printer").waitFor();
+			await page.getByText("62%").first().waitFor();
+			await shot("approval-printing");
+			assert.ok((await log()).includes("GET /api/board"));
+			assert.equal(await height(), before);
+			await page.locator(".approval").getByText("Finished printing").waitFor();
+			await shot("approval-done");
+			assert.equal((await log()).filter((line) => line === "POST /api/decisions").length, 1);
+		});
+
+		it("lets a decision that failed be repeated", async () => {
+			await start();
+			await fake("fail?path=decisions");
+			await page.getByText("Not now").click();
+			await page.getByText("Your answer didn't get through").first().waitFor();
+			await shot("toast");
+			assert.ok(await page.getByText("Not now").isEnabled());
+			await page.getByText("Not now").click();
+			await page.locator(".approval").getByText("Declined").waitFor();
+		});
+
+		it("doesn't repeat the history after a reconnect", async () => {
+			await start();
+			const count = await page.locator(".entry").count();
+			await fake("drop");
+			await page.waitForTimeout(1000);
+			assert.equal(await page.locator(".entry").count(), count);
+			await fake("fail?path=events");
+			await fake("drop");
+			await page.waitForTimeout(4200);
+			assert.equal(await page.locator(".entry").count(), count);
+			assert.equal(await page.getByText("Reconnecting").count(), 0);
+		});
+
+		it("doesn't load the board from the chat when nothing prints", async () => {
+			await start();
+			await page.waitForTimeout(500);
+			assert.ok(!(await log()).includes("GET /api/board"));
+		});
+
+		it("switches the role, queues, stops, shows a failure and starts a new topic", async () => {
+			await start();
+			await page.getByRole("button", { name: "Designer" }).click();
+			await page.getByPlaceholder("What are we making?").waitFor();
+			await fake("busy");
+			await page.getByText("Next up").waitFor();
+			await shot("queued");
+			await page.getByLabel("Stop the answer").click();
+			await page.getByText("Designer at work").waitFor({ state: "detached" });
+			await box.fill("fail please");
+			await send.click();
+			await page.getByText("The model is overloaded").waitFor();
+			await shot("failure");
+			await page.getByRole("button", { name: "New topic" }).click();
+			await page.waitForTimeout(100);
+			await shot("topic-dialog");
+			await page.locator(".popup .primary").click();
+			await page.locator(".entry.topic").nth(1).waitFor();
+		});
+
+		it("shows a design's views and versions, downloads it and takes it to the chat", async () => {
+			await start("/designs");
+			await shot("designs");
+			await page.getByText("Headphone hook").click();
+			await page.waitForURL("**/designs/headphone-hook");
+			await page.locator(".thumb").nth(1).click();
+			await page.getByLabel("Older version").click();
+			await page.waitForURL(/v=2/);
+			assert.equal(await page.locator(".thumb").nth(1).getAttribute("aria-pressed"), "true");
+			const [download] = await Promise.all([page.waitForEvent("download"), page.getByLabel("Download STL").click()]);
+			assert.equal(download.suggestedFilename(), "model.stl");
+			await page.getByLabel("Enlarge the picture").click();
+			await page.waitForTimeout(150);
+			await shot("zoom");
+			await page.keyboard.press("Escape");
+			await page.locator(".zoom").waitFor({ state: "detached" });
+			await page.getByLabel("Discuss in chat").click();
+			await page.waitForURL(`${url}/`);
+			assert.equal(await box.inputValue(), "About Headphone hook v2 (headphone-hook): ");
+			assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
+			await shot("discuss");
+			await page.goBack();
+			await page.getByRole("heading", { name: "Headphone hook" }).waitFor();
+			await page.goto(`${url}/designs/nope`);
+			await page.getByText("Painted over").waitFor();
+			await page.goto(`${url}/zzz/y`);
+			await page.getByText("Dead end").waitFor();
+		});
+
+		it("takes a print to the chat and says when the board can't be loaded", async () => {
+			await start("/prints");
+			await shot("prints");
+			if (mobile) await page.locator(".column-picker button").nth(1).click();
+			await page
+				.locator(".item:visible")
+				.getByLabel("Discuss in chat")
+				.nth(mobile ? 1 : 2)
+				.click();
+			await page.waitForURL(`${url}/`);
+			assert.match(await box.inputValue(), /Drawer divider x4/);
+			await fake("fail?path=board");
+			await page.goto(`${url}/prints`);
+			await page.getByText("couldn't be loaded").waitFor();
+			await shot("board-error");
+		});
+
+		it("takes pasted and dropped files", async () => {
+			await start();
+			await box.evaluate((box) => {
+				const data = new DataTransfer();
+				data.items.add(new File(["x"], "pasted.stl"));
+				box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+			});
+			await page.getByText("pasted.stl").waitFor();
+			const model = await dataTransfer("dropped.3mf");
+			await page.dispatchEvent(".log", "dragenter", { dataTransfer: model });
+			await page.waitForTimeout(100);
+			await shot("drop");
+			await page.dispatchEvent(".log", "drop", { dataTransfer: model });
+			await page.getByText("dropped.3mf").waitFor();
+			await page.dispatchEvent(".log", "drop", { dataTransfer: await dataTransfer("notes.txt") });
+			await page.getByText("Only STL").waitFor();
+		});
+
+		it("has touch targets of at least 44 px", async () => {
+			const small: string[] = [];
+			for (const path of ["/", "/designs", "/designs/headphone-hook", "/prints"]) {
+				await start(path);
+				small.push(
+					...(await page.evaluate(() =>
+						[...document.querySelectorAll("button, main a:not(h3 a), .side a")]
+							.filter((element) => element.checkVisibility() && !element.closest(".prose"))
+							.map((element) => ({ element, box: element.getBoundingClientRect() }))
+							.filter(({ box }) => box.height < 43.5 || box.width < 43.5)
+							.map(
+								({ element, box }) =>
+									`${location.pathname} ${element.className || element.textContent} ${Math.round(box.width)}x${Math.round(box.height)}`,
+							),
+					)),
+				);
+			}
+			assert.deepEqual(small, []);
+		});
+	});
+}
