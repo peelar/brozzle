@@ -3,7 +3,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
-import { fileURLToPath } from "node:url";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
@@ -14,6 +13,7 @@ import { picture, upload } from "./bambuddy.ts";
 import { board } from "./board.ts";
 import { DESIGNS, listDesigns, onDesignsChanged, UPLOADS } from "./designs.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
+import { FOREVER, sendFile, serveWeb } from "./web.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
 /** Where the page is served. Nothing else may post here, since a post can start a print. */
@@ -169,31 +169,6 @@ class BadRequest extends Error {}
 const json = (response: ServerResponse, status: number, body: unknown) =>
 	void response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
 
-const WEB = fileURLToPath(new URL("../web/dist", import.meta.url));
-const TYPES: Record<string, string> = {
-	".html": "text/html; charset=utf-8",
-	".js": "text/javascript",
-	".css": "text/css",
-	".svg": "image/svg+xml",
-	".png": "image/png",
-	".json": "application/json",
-	".woff2": "font/woff2",
-	".woff": "font/woff",
-	".stl": "model/stl",
-};
-
-function file(response: ServerResponse, path: string, data: Buffer, caching: string): void {
-	response.writeHead(200, {
-		"Content-Type": TYPES[extname(path)] ?? "application/octet-stream",
-		"Cache-Control": caching,
-		"X-Content-Type-Options": "nosniff",
-		"Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
-	});
-	response.end(data);
-}
-
-const FOREVER = "private, max-age=31536000, immutable";
-
 async function get(pathname: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
 	if (pathname === "/api/events") return events(request, response);
 	if (pathname === "/api/designs") return json(response, 200, await listDesigns());
@@ -210,13 +185,10 @@ async function get(pathname: string, request: IncomingMessage, response: ServerR
 	if (found) return void response.writeHead(200, { "Content-Type": found.mimeType, "Cache-Control": FOREVER }).end(found.data);
 
 	const [, design] = /^\/api\/designs\/([a-z0-9-]+\/v\d+\/(?:[a-z]+\.png|model\.(?:stl|sc)))$/.exec(pathname) ?? [];
-	if (design) return file(response, design, await readFile(join(DESIGNS, design)), FOREVER);
+	if (design) return sendFile(response, design, await readFile(join(DESIGNS, design)), FOREVER);
 	if (pathname.startsWith("/api/")) return json(response, 404, { error: "Not found" });
 
-	const path = /^(\/[\w-][\w.-]*)+$/.test(pathname) ? pathname : "/index.html";
-	const data = await readFile(join(WEB, path)).catch(() => undefined);
-	if (data) return file(response, path, data, path.startsWith("/assets/") ? FOREVER : "no-cache");
-	return file(response, "index.html", await readFile(join(WEB, "index.html")), "no-cache");
+	return serveWeb(pathname, request, response);
 }
 
 async function post(pathname: string, request: IncomingMessage): Promise<void> {

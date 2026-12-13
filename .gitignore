@@ -3,3 +3,6 @@ data
 web/dist
 web/screenshots
 .env*
+/engines
+cad/.solidcraft
+cad/target

@@ -123,6 +123,20 @@ export type BoardItem = {
 	design: { id: string; version: number } | null;
 };
 
+/** `GET /engines/index.json`: the programs the browser can run, by id. Each is served from `/engines/<id>/`. */
+export type Engines = Partial<Record<"solidcraft" | "slicer" | "cad", Engine>>;
+
+export type Engine = {
+	name: string;
+	version: string;
+	/** An SPDX expression. */
+	license: string;
+	/** Where its source code is. */
+	source: string;
+	/** The file to load, in its folder. */
+	entry: string;
+};
+
 /**
  * Posts answer 200, or an error status with `{ error: string }` to show the user.
  *

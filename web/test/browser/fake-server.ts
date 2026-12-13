@@ -2,21 +2,11 @@
 import { createServer, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
-import { extname, join, normalize } from "node:path";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { Board, ChatEntry, ChatUpdate, Design, DesignVersion, Events, Print } from "../../../src/api.ts";
+import { serveWeb } from "../../../src/web.ts";
 
-const DIST = join(import.meta.dirname, "../../dist");
-const CSP = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
-const MIME: Record<string, string> = {
-	".html": "text/html; charset=utf-8",
-	".js": "text/javascript",
-	".css": "text/css",
-	".woff2": "font/woff2",
-	".svg": "image/svg+xml",
-	".json": "application/json",
-	".png": "image/png",
-};
 type State = Omit<ChatUpdate, "entries" | "failure"> & {
 	entries: ChatEntry[];
 	failure: string | undefined;
@@ -453,11 +443,7 @@ const server = createServer(async (request, response) => {
 		}
 		return json(200, {});
 	}
-	const file = normalize(join(DIST, pathname === "/" ? "index.html" : pathname));
-	const body = await readFile(file).catch(() => undefined);
-	response
-		.writeHead(200, { "Content-Type": MIME[body ? extname(file) : ".html"] ?? "application/octet-stream", "Content-Security-Policy": CSP })
-		.end(body ?? (await readFile(join(DIST, "index.html"))));
+	return serveWeb(pathname, request, response);
 });
 
 /** Listens and answers with its address. */
