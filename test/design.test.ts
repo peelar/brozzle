@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import type { Design, Draft } from "../src/api.ts";
 import { createStudio, until } from "./driver.ts";
 
 const BAMBUDDY = process.env.TEST_BAMBUDDY_URL;
@@ -57,16 +58,61 @@ for (const [where, env, skip] of [
 		assert.equal(await studio.ask("say", { text: "design a clip" }), "done");
 	});
 
-	it("remembers the last task only when told to, and only within a topic", async () => {
+	it("remembers the last task only when told to, and only within a chat", async () => {
 		const tasks = async () => (await studio.ask<Result[]>("results")).map(({ text }) => /Task (\d)/.exec(text)?.[1]);
 		await studio.ask("say", { text: "design a hook" });
 		await studio.ask("say", { text: "more: design a wider hook" });
 		await studio.ask("say", { text: "design a clip" });
-		await studio.ask("topic");
+		await studio.ask("reset");
 		await studio.ask("say", { text: "more: design a box" });
 		assert.deepEqual(await tasks(), ["1", "2", "1", "1"]);
 		const { text } = (await studio.ask<Result[]>("results"))[1]!;
 		assert.match(text, /wider hook/);
 		assert.doesNotMatch(text, /design a hook/);
+	});
+
+	it("knows nothing of the designs in another chat", async () => {
+		await studio.ask("say", { text: "design a hook" });
+		await studio.ask("say", { chat: "second", text: "more: design a clip" });
+		const [result] = await studio.ask<Result[]>("results", { chat: "second" });
+		assert.match(result!.text, /Task 1 is done/);
+		assert.doesNotMatch(result!.text, /hook/);
+	});
+
+	it("keeps the design of a chat open, for the next designer of that chat only", async () => {
+		const draft = (chat = "first") => studio.ask<Draft | null>("draft", { chat });
+		assert.equal(await draft(), null);
+		await studio.ask("say", { text: "design box 20" });
+		const first = (await draft())!;
+		assert.equal(first.bodies, 1);
+		assert.deepEqual(first.base, { id: "box", version: 1 });
+		assert.equal(await draft("second"), null);
+		assert.match(await studio.ask("change", { change: { revision: first.revision - 1, step: "undo" } }), /changed since/);
+		assert.match(await studio.ask("change", { chat: "second", change: { revision: first.revision, step: "undo" } }), /changed since/);
+		await studio.kill();
+		await open();
+		assert.equal((await draft())!.revision, first.revision);
+
+		await studio.ask("say", { chat: "second", text: "design copy" });
+		await studio.ask("say", { text: "design copy" });
+		const copies = (await studio.ask<Design[]>("saved")).filter(({ name }) => name === "Copy");
+		assert.deepEqual(copies.map(({ versions }) => versions.map(({ size }) => size)), [[[20, 20, 5]]]);
+		assert.deepEqual((await draft())!.base, { id: "copy", version: 1 });
+	});
+
+	it("keeps designs apart that two chats have made at once, also across a crash", async () => {
+		const busy = async () => (await studio.ask<{ busy: boolean }[]>("chats")).filter((chat) => chat.busy).length;
+		const sizes = async () => (await studio.ask<Design[]>("saved")).flatMap(({ versions }) => versions.map(({ size }) => size.join(" x ")));
+		await studio.ask("begin", { text: "design box 20" });
+		await studio.ask("begin", { chat: "second", text: "design box 30" });
+		assert.equal(await busy(), 2);
+		// Each has its model open by now, and none has saved it.
+		await new Promise((resolve) => setTimeout(resolve, 900));
+		assert.deepEqual(await sizes(), []);
+		await studio.kill();
+		await open();
+		// Saving takes pictures from six sides.
+		await until("both are done", async () => (await busy()) === 0, 90);
+		assert.deepEqual((await sizes()).sort(), ["20 x 20 x 5", "30 x 30 x 5"]);
 	});
 });

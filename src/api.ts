@@ -1,16 +1,21 @@
 // What the server sends the web app and gets back. Types only: both sides import this file.
 
-/** `GET /api/events` is a server-sent event stream with these events, each with a JSON body. */
+/**
+ * `GET /api/events?chat=<id>` is a server-sent event stream with these events, each with a JSON body. Without a chat
+ * it has everything but `chat` and `draft`.
+ */
 export type Events = {
-	/** Sent at once on connecting, then on every change. */
-	chat: ChatUpdate;
+	/** The chat the connection asked for, or null when there is no such chat. Sent at once, then on every change. */
+	chat: ChatUpdate | null;
+	/** Every chat, the one written to last first. Always the whole list. */
+	chats: Chat[];
 	/** Every print that was put up for approval, by job id. Always the whole record. */
 	prints: Record<string, Print>;
 	/** The designs changed: load `GET /api/designs` again. */
 	designs: null;
-	/** The design the agent has open. */
-	draft: Draft;
-	/** What the agent sliced, newest first. Always the whole list. */
+	/** The design that is open in that chat. Null when nothing was designed there. */
+	draft: Draft | null;
+	/** What the agent sliced in all chats, newest first. Always the whole list. */
 	slices: Slice[];
 	account: Account;
 	connection: Connection;
@@ -38,6 +43,15 @@ export type Connection = {
 	slicer: boolean | null;
 };
 export type Printer = { id: number; name: string; model: string | null; state: "ready" | "busy" | "offline" };
+export type Chat = {
+	id: string;
+	/** How its first message begins. */
+	title: string;
+	/** When the last message was sent, in epoch milliseconds. */
+	at: number;
+	/** The agent works on an answer. */
+	busy: boolean;
+};
 
 export type ChatUpdate = {
 	/** Entries that are new on this connection, oldest first. The first update has the whole history. */
@@ -69,7 +83,7 @@ export type ChatEntry =
 	| { id: string; type: "result"; callId: string; text: string; isError: boolean; pictures: string[]; saved?: SavedVersion & { size: number[] } }
 	/** Something that happened without a message, such as a finished print. */
 	| { id: string; type: "event"; text: string }
-	/** The agent starts with a clean memory from here. */
+	/** The agent started with a clean memory from here. Only in chats from before there could be several. */
 	| { id: string; type: "topic" };
 
 export type AssistantPart =
@@ -77,6 +91,8 @@ export type AssistantPart =
 	| { type: "call"; id: string; name: string; args: unknown };
 
 export type Print = {
+	/** The chat that asked for it. */
+	chat: string;
 	queueItemId: number;
 	/** Read from Bambuddy, never from the model. */
 	facts: {
@@ -134,7 +150,7 @@ export type Parameter = {
 };
 
 export type Draft = {
-	/** Changes with the shape. `api/draft/<revision>/model.stl` and `model.json` are this one. */
+	/** Changes with the shape. `api/draft/<chat>/<revision>/model.stl` and `model.json` are this one. */
 	revision: number;
 	name: string;
 	/** The version it was opened from or last saved as. */
@@ -152,6 +168,8 @@ export type Mode = "prototype" | "standard" | "production";
 
 export type Slice = {
 	id: string;
+	/** The chat it was sliced in. */
+	chat: string;
 	/** The file being sliced, and the version it came from. */
 	file: string;
 	design: { id: string; version: number } | null;
@@ -216,19 +234,21 @@ export type Engine = {
 /**
  * Posts answer 200 with `{}` unless said otherwise, or an error status with `{ error: string }` to show the user.
  *
- * - `POST /api/messages`: multipart form with `id` (a UUID made once per message, kept when retrying), `text` and any
- *   number of `files` (STL, STEP, 3MF or images, 100 MB in all).
+ * - `POST /api/messages`: multipart form with `id` (a UUID made once per message, kept when retrying), `text`, any
+ *   number of `files` (STL, STEP, 3MF or images, 100 MB in all) and `chat`. Without a chat it starts one. Answers
+ *   `MessageAnswer`.
  * - `POST /api/decisions`: `DecisionRequest`.
- * - `POST /api/stop`: stops the answer being written. Prints go on.
+ * - `POST /api/stop`: `StopRequest`. Stops the answer being written in a chat. Prints go on.
  * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its code comes as an `account` event.
  * - `POST /api/connection`: checks the way to the printer again. The answer comes as a `connection` event.
- * - `POST /api/new-topic`: clears the agent's memory, keeps the history.
- * - `POST /api/draft`: `DraftRequest`. Refused while the agent works, and when the draft has changed since.
+ * - `POST /api/draft`: `DraftRequest`. Refused while the agent works in that chat, and when the draft has changed since.
  * - `POST /api/designs`: `SaveRequest`, answers `SavedVersion`.
  * - `POST /api/cad`: `RebuildRequest`, answers `Rebuilt`. Changes nothing here.
  */
 export type DecisionRequest = { job: string; allow: boolean };
-export type DraftRequest = { revision: number } & ({ parameters: Record<string, string> } | { step: "undo" | "redo" });
+export type StopRequest = { chat: string };
+export type MessageAnswer = { chat: string };
+export type DraftRequest = { chat: string; revision: number } & ({ parameters: Record<string, string> } | { step: "undo" | "redo" });
 
 /** A version made in the browser. */
 export type SaveRequest = {

@@ -2,7 +2,7 @@ import { bool, obj, str } from "@earendil-works/pi-schema";
 import { configure, type ConversationId, defineExtension, defineTool, type EntryRecord, ResetEntry, section, type Tx } from "@earendil-works/pi-durable";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { CHATGPT } from "./auth.ts";
-import { designTools, type SaveDetails } from "./draft.ts";
+import { designTools, openDraft, restDraft, type SaveDetails } from "./draft.ts";
 import { fitImages } from "./images.ts";
 
 const PROMPT = `You design parts for 3D printing on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). You get a task from an agent that talks to the user, and what the user wrote. You model in SolidCraft, through its tools. Read skill_reference {"skill":"solidcraft-modeling"} before your first build in a conversation, and "solidcraft-editing" before changing an existing design.
@@ -22,7 +22,7 @@ Nothing checks printability for you, so check it yourself, with measure and body
 - Drive every dimension the user may want to change by a named parameter, from the first version on.
 
 # Work in versions
-The CAD program still holds the last model, which may be another part. Begin with new_design, or with open_design to change a saved one. Only when the user changed the open design by hand and your task is about that design, go on from it as it is: inspect it, and don't open it again, which would lose their changes.
+The CAD program holds the last model of this chat, which may be another part, or nothing. Begin with new_design, or with open_design to change a saved one. Only when the user changed the open design by hand and your task is about that design, go on from it as it is: inspect it, and don't open it again, which would lose their changes.
 First version: the simplest shape that answers the question, quickly. After each stage compare measured numbers with the ones you expected, then look at a screenshot. Call save_version whenever there is something worth showing or printing; the user browses these, and may save versions too. It never overwrites, so save freely after real changes, not after every step. Only saved versions leave your hands.
 A design that is hard to change is no reason to stop: model it again with new_design, with parameters this time, and save it as the next version of the same design_id.
 End with two or three sentences: key dimensions, print orientation, whether it needs supports, the choice you are least sure about.`;
@@ -35,8 +35,8 @@ export const designer = defineExtension({
 
 const MAX_MESSAGES = 10;
 
-/** The topic's newest entries, newest first. */
-async function topic(tx: Tx, conversationId: ConversationId): Promise<EntryRecord[]> {
+/** The newest entries the agent still knows, newest first. Chats from before there could be several have resets. */
+async function known(tx: Tx, conversationId: ConversationId): Promise<EntryRecord[]> {
 	const { items } = await tx.scanEntries({ conversationId }, 300);
 	const end = items.findIndex((entry) => ResetEntry.is(entry));
 	return end < 0 ? [...items] : items.slice(0, end);
@@ -58,17 +58,17 @@ export const design = defineTool({
 		"Have a part modelled, or a saved design changed. Takes minutes, and saves versions. The designer also gets the user's own messages with their pictures and files, so don't repeat those.",
 	parameters: obj({
 		task: str({ description: "What to make or change: the purpose, the dimensions that decide the fit, one-off or product, and the design_id when it changes a saved design" }),
-		follow_up: bool({ description: "True to go on from the last call in this topic, with what the designer learned there. False for another part." }),
+		follow_up: bool({ description: "True to go on from the last call in this chat, with what the designer learned there. False for another part." }),
 	}),
 	replay: "safe",
-	// There is one CAD program with one open design.
+	// A follow-up needs the call before it to be done.
 	executionMode: "sequential",
 	execute: async ({ task, follow_up }, tool, context) => {
 		const { id, messages } = await tool.commit(async (tx) => {
-			const entries = await topic(tx, tool.conversationId);
+			const entries = await known(tx, tool.conversationId);
 			const calls = (await tx.scanConversations({ ownerConversationId: tool.conversationId, order: "descending" }, 2)).items;
 			const own = calls.find(({ owner }) => owner?.taskId === tool.taskId);
-			// Ids ascend over all conversations, so this one began in this topic when it is newer than the topic's first entry.
+			// Ids ascend over all conversations, so the agent knows of this one when it is newer than the first entry.
 			const last = calls.find((call) => call !== own && call.id > (entries.at(-1)?.id ?? Infinity));
 			const from = follow_up ? last : undefined;
 			const messages = entries
@@ -89,6 +89,7 @@ export const design = defineTool({
 			});
 			return { id, messages };
 		}, context);
+		await openDraft(String(tool.conversationId), id);
 		await tool.details({ conversationId: id } satisfies DesignDetails, context);
 
 		const conversation = (await tool.conversation(id, context))!;
@@ -100,7 +101,7 @@ export const design = defineTool({
 			},
 			context,
 		);
-		const settled = await submission.wait(context);
+		const settled = await submission.wait(context).finally(() => restDraft(id));
 
 		return tool.commit(async (tx) => {
 			const { items } = await tx.scanEntries({ conversationId: id, minEntryId: id as never }, 300);

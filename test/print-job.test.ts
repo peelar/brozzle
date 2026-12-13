@@ -148,6 +148,29 @@ describe("a print needs one approval and starts once", { skip: !BAMBUDDY && "TES
 		assert.equal(await request(item), job);
 	});
 
+	it("shows one card for a job that is put up in two chats", async () => {
+		const item = await queue();
+		const job = await request(item);
+		await ask("say", { chat: "second", text: `print ${item}` });
+		const prints = await ask<Record<string, { chat: string }>>("prints");
+		assert.deepEqual(Object.keys(prints), [job]);
+		assert.equal(prints[job]!.chat, await ask("chat"));
+		await ask("decide", { job, allow: true });
+		await status(item, "waiting");
+		assert.equal(starts, 1);
+	});
+
+	it("tells only the chat that asked how a job ended", async () => {
+		const [item, other] = [await queue(), await queue()];
+		await request(item);
+		await ask("say", { chat: "second", text: `print ${other}` });
+		await ask("decide", { job: (await card(other)).job, allow: false });
+		await status(other, "done");
+		assert.equal((await card(item)).status, "awaiting_approval");
+		assert.match((await ask<string[]>("events", { chat: "second" })).join(), /declined/);
+		assert.deepEqual(await ask("events"), []);
+	});
+
 	it("leaves a declined job in the queue and tells the agent", async () => {
 		const item = await queue();
 		await ask("decide", { job: await request(item), allow: false });

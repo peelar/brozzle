@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
-import { createRegistry, defineExtension, Harness, section } from "@earendil-works/pi-durable";
+import { type AgentChange, createRegistry, defineExtension, Harness, section } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Connection } from "./api.ts";
@@ -12,11 +12,14 @@ import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { useAccess } from "./bambuddy.ts";
 import { inspectConnection } from "./connection.ts";
 import { design, designer } from "./designer.ts";
+import { ChatsDoc, createChats } from "./chats.ts";
 import { listDesignsTool } from "./designs.ts";
+import { loadDrafts } from "./draft.ts";
 import { fitImages } from "./images.ts";
 import type { Tool } from "./mcp.ts";
 import { hasPrinter, PrintJob, PrintsDoc, requestPrint, useApprover } from "./print-job.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
+import { upgrade } from "./upgrade.ts";
 
 const PROMPT = `You are Brozzle, the studio of one person who designs and 3D-prints things on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). They talk to you instead of opening CAD software, Bambu Studio or Bambuddy.
 
@@ -59,7 +62,7 @@ const UNREACHABLE = `The printer is set up but can't be reached right now, so it
 const SILENCE_MS = Number(process.env.SILENCE_MS ?? 180_000);
 export const context = BACKGROUND_CONTEXT;
 
-/** The same name each time, since the conversation names its extensions. The printer's tools come and go with the printer. */
+/** The same name each time, since the chats name their extensions. The printer's tools come and go with the printer. */
 const studio = (printerTools: Tool[] = []) =>
 	defineExtension({
 		name: "studio",
@@ -128,6 +131,14 @@ export const checkConnection = () =>
 		timer = setTimeout(checkConnection, connection.step === "ready" ? 10 * RETRY : RETRY).unref();
 	})().finally(() => (checking = undefined)));
 
+/** What every chat runs with. Only the names of the extensions are stored, so all chats gain and lose the printer's tools at once. */
+export const AGENT = {
+	model: { provider: CHATGPT, modelId: process.env.AGENT_MODEL ?? "gpt-6.1-terra" },
+	thinkingLevel: "low",
+	extensions: [studio(), fitImages],
+	maxTurns: 60,
+} satisfies AgentChange;
+
 export async function openStudio(models = createModels({ credentials: new FileCredentialStore() })) {
 	mkdirSync(DATA_DIR, { recursive: true });
 	if (!models.getProvider(CHATGPT)) models.setProvider(openaiCodexProvider());
@@ -137,20 +148,14 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 		{ models, registry, settings: { stream: { timeoutMs: SILENCE_MS } } },
 		context,
 	);
-	const root = await harness.root(context);
-	await root.configure(
-		{
-			model: { provider: CHATGPT, modelId: process.env.AGENT_MODEL ?? "gpt-6.1-terra" },
-			thinkingLevel: "low",
-			extensions: [studio(), fitImages],
-			maxTurns: 60,
-		},
-		context,
-	);
 	// Watching a document needs it to exist.
-	await root.commit(async (tx) => void (await tx.doc(PrintsDoc, root.id)), context);
+	await harness.commit(async (tx) => void (await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc)])), context);
+	await upgrade(harness);
+	const chats = createChats(harness, AGENT);
+	await chats.configure();
+	await loadDrafts();
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	harness.resume();
-	return { harness, root, models };
+	return { harness, chats, models };
 }

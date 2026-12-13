@@ -4,7 +4,8 @@ import { Command, Component, Router } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
-import { awaiting, chatView, LogEnd } from "./chat.ts";
+import { chatView, LogEnd } from "./chat.ts";
+import { awaiting, chatList, chatsView } from "./chats.ts";
 import { connectionsView } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
@@ -13,27 +14,31 @@ import { printsView } from "./prints.ts";
 import { running, slicingView } from "./slicing-page.ts";
 import {
 	AppRoute,
+	CHANGED,
 	ChangeDraft,
 	Check,
 	Copy,
 	Decide,
 	DeleteDesign,
 	Designs,
-	draft,
+	draftOf,
 	events,
 	Message,
 	Navigation,
-	Post,
 	Prints,
 	PutPrinterOff,
 	ReloadDesigns,
 	ReloadPrints,
 	type Result,
 	SendMessage,
+	SignIn,
 	slicing,
+	Stop,
 	StudioDef,
 	Surroundings,
 	wasPrinterPutOff,
+	withDraft,
+	withoutDraft,
 } from "./studio.ts";
 import { Blank, Icon, type IconName } from "./ui.ts";
 
@@ -42,15 +47,27 @@ export const complain = (title: string, description: string) =>
 
 /** How far one job is, or how many run at the same time. */
 const share = (jobs: readonly { progress: number | null }[]) => (jobs.length > 1 ? String(jobs.length) : jobs[0] !== undefined && `${Math.round(jobs[0].progress ?? 0)}%`);
+/** A chat before anything of it has come in. A new one has nothing to wait for. */
+const openChat = (chat: string | null) => ({
+	chat,
+	missing: false,
+	fresh: true,
+	entries: chat === null ? [] : null,
+	results: {},
+	live: { draft: [], busy: false, queued: [] },
+	openDesign: null,
+	changing: false,
+	atBottom: true,
+});
+/** The chat a route shows. Undefined for the other views, which leave it open. */
+const chatOf = (route: typeof AppRoute.Type) => (route._tag === "Chat" || route._tag === "Draft" ? route.params.id : route._tag === "NewChat" ? null : undefined);
 
 const StudioNoDeps = StudioDef.make({
 	init: ($) => ({
 		route: $.props.route,
-		connected: false,
-		fresh: true,
-		entries: null,
-		results: {},
-		live: { draft: [], busy: false, queued: [] },
+		...openChat(chatOf($.props.route) ?? null),
+		chats: null,
+		lost: false,
 		account: null,
 		connection: null,
 		checkingConnection: false,
@@ -58,23 +75,23 @@ const StudioNoDeps = StudioDef.make({
 		copied: null,
 		prints: {},
 		decided: [],
-		...draft(""),
-		files: [],
-		sending: false,
-		atBottom: true,
-		confirmingTopic: false,
+		drafts: {},
 		column: null,
-		openDesign: null,
-		changing: false,
 		slices: [],
 		ownSlices: [],
 		sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false },
 	}),
 	update: {
-		ChangedRoute: ($, { route }) => $.evolve({ route }),
-		OpenedEvents: ($) => $.evolve({ connected: true, fresh: true }).run(ReloadDesigns.make()),
-		LostEvents: ($) => $.evolve({ connected: false }),
-		ReceivedChat: ($, { update: { entries, ...live } }) => {
+		ChangedRoute: ($, { route }) => {
+			const chat = chatOf(route);
+			return $.evolve({ route, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
+		},
+		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make()),
+		LostEvents: ($) => $.evolve({ lost: true }),
+		ReceivedChat: ($, { chat, update }) => {
+			if (chat !== $.model.chat) return $.model;
+			if (update === null) return $.evolve({ missing: true });
+			const { entries, ...live } = update;
 			const before = $.model.fresh ? [] : ($.model.entries ?? []);
 			const results = entries.filter((entry): entry is Result => entry.type === "result");
 			return $.evolve({
@@ -87,17 +104,18 @@ const StudioNoDeps = StudioDef.make({
 				},
 			});
 		},
+		ReceivedChats: ($, { chats }) => $.evolve({ chats }),
 		ReceivedPrints: ($, { prints }) => $.evolve({ prints }).run(ReloadPrints.make()),
 		ReceivedDesigns: ($) => $.run(ReloadDesigns.make()),
-		ReceivedDraft: ($, { draft }) => $.evolve({ openDesign: draft }),
+		ReceivedDraft: ($, { chat, draft }) => (chat === $.model.chat ? $.evolve({ openDesign: draft }) : $.model),
 		ReceivedSlices: ($, { slices }) => $.evolve({ slices }),
 		ChangedDraft: ($, { change }) => {
-			const { openDesign, changing, live } = $.model;
-			if (!openDesign || changing || live.busy) return $.model;
-			return $.evolve({ changing: true }).run(ChangeDraft.make({ request: { revision: openDesign.revision, ...change } }));
+			const { chat, openDesign, changing, live } = $.model;
+			if (chat === null || !openDesign || changing || live.busy) return $.model;
+			return $.evolve({ changing: true }).run(ChangeDraft.make({ request: { chat, revision: openDesign.revision, ...change } }));
 		},
-		SettledDraft: ($, { error }) => {
-			const next = $.evolve({ changing: false });
+		SettledDraft: ($, { chat, error }) => {
+			const next = chat === $.model.chat ? $.evolve({ changing: false }) : $;
 			return error === null ? next : next.send(ToastProvider, complain("The design stays as it was", error));
 		},
 		SavedDesign: ($, { design, version }) =>
@@ -114,7 +132,7 @@ const StudioNoDeps = StudioDef.make({
 
 		ReceivedAccount: ($, { account }) => $.evolve({ account }),
 		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),
-		ClickedSignIn: ($) => $.run(Post.make({ path: "sign-in", body: {} })),
+		ClickedSignIn: ($) => $.run(SignIn.make()),
 		ClickedCopy: ($, { text }) => $.run(Copy.make({ text })),
 		Copied: ($, { text }) => $.evolve({ copied: text }),
 		ClickedCheck: ($) => ($.model.checkingConnection ? $.model : $.evolve({ checkingConnection: true }).run(Check.make())),
@@ -124,43 +142,56 @@ const StudioNoDeps = StudioDef.make({
 		},
 		ClickedPrinterLater: ($) => $.evolve({ printerLater: true }).run(PutPrinterOff.make().pipe(Command.asNoop)),
 
-		UpdatedText: ($, { text }) => $.evolve(draft(text)),
-		AddedFiles: ($, { files }) => $.evolve(draft($.model.text, { files: [...$.model.files, ...files] })),
-		RejectedFiles: ($) => $.evolve({ sendError: "Only STL, STEP, 3MF and JPEG, PNG or WebP pictures fit here." }),
-		RemovedFile: ($, { index }) => $.evolve(draft($.model.text, { files: $.model.files.filter((_, i) => i !== index) })),
+		UpdatedText: ($, { text }) => $.evolve(withDraft($.model, $.model.chat, { ...CHANGED, text })),
+		AddedFiles: ($, { files }) =>
+			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: [...draftOf($.model, $.model.chat).files, ...files] })),
+		RejectedFiles: ($) => $.evolve(withDraft($.model, $.model.chat, { error: "Only STL, STEP, 3MF and JPEG, PNG or WebP pictures fit here." })),
+		RemovedFile: ($, { index }) =>
+			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: draftOf($.model, $.model.chat).files.filter((_, i) => i !== index) })),
 		SubmittedMessage: ($, message) => {
-			const { text, files, sending, account } = $.model;
-			if (sending || account?.signedIn === false || (!text.trim() && files.length === 0)) return $.model;
+			const { chat } = $.model;
+			const { text, files, sending, messageId } = draftOf($.model, chat);
+			if (sending || $.model.account?.signedIn === false || (!text.trim() && files.length === 0)) return $.model;
 			if (files.reduce((size, file) => size + file.size, 0) > 100 * 1024 * 1024) {
-				return $.evolve({ sendError: "The files are larger than 100 MB together." });
+				return $.evolve(withDraft($.model, chat, { error: "The files are larger than 100 MB together." }));
 			}
-			const id = $.model.messageId ?? message.id;
-			return $.evolve({ sending: true, messageId: id, sendError: null }).run(
-				SendMessage.make({ id, text: text.trim(), files }),
+			const id = messageId ?? message.id;
+			return $.evolve(withDraft($.model, chat, { sending: true, messageId: id, error: null })).run(
+				SendMessage.make({ chat, id, text: text.trim(), files }),
 				HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop),
 			);
 		},
-		// The cards of prints that ended leave with the next message.
-		SucceededSend: ($) =>
-			$.evolve({ ...draft(""), files: [], sending: false, decided: (jobs) => jobs.filter((job) => $.model.prints[job]?.status !== "done") }),
-		FailedSend: ($, { reason }) => $.evolve({ sending: false, sendError: reason }),
+		SucceededSend: ($, { from, to }) => {
+			const { model } = $;
+			// The new chat that was open is this one now.
+			const isStarted = from === null && model.chat === null;
+			const next = $.evolve({
+				...withoutDraft(model, from),
+				...(isStarted && openChat(to)),
+				// The cards of prints that ended leave with the next message.
+				decided: model.decided.filter((job) => model.prints[job]?.status !== "done" || model.prints[job].chat !== to),
+			});
+			return isStarted && model.route._tag === "NewChat" ? next.run(Navigation.Chat.replace({ params: { id: to } }).pipe(Command.asNoop)) : next;
+		},
+		FailedSend: ($, { from, reason }) => $.evolve(withDraft($.model, from, { sending: false, error: reason })),
 
 		ClickedDecision: ($, { job, allow }) =>
 			$.model.decided.includes(job) ? $.model : $.evolve({ decided: (jobs) => [...jobs, job] }).run(Decide.make({ job, allow })),
 		FailedDecide: ($, { job, reason }) =>
 			$.evolve({ decided: (jobs) => jobs.filter((other) => other !== job) }).send(ToastProvider, complain("Your answer didn't get through", reason)),
 
-		ClickedStop: ($) => $.run(Post.make({ path: "stop", body: {} })),
-		RequestedTopicDialog: ($, { open }) => $.evolve({ confirmingTopic: open }),
-		ConfirmedTopic: ($) => $.evolve({ confirmingTopic: false }).run(Post.make({ path: "new-topic", body: {} })),
+		ClickedStop: ($) => ($.model.chat === null ? $.model : $.run(Stop.make({ chat: $.model.chat }))),
 		FailedPost: ($, { reason }) => $.send(ToastProvider, complain("That didn't work", reason)),
 
 		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom }),
 		ClickedLatest: ($) => $.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
 
 		ClickedDiscuss: ($, { text }) =>
-			$.evolve(draft([$.model.text.trim(), text].filter(Boolean).join("\n\n"))).run(Navigation.Chat.push().pipe(Command.asNoop)),
-		ClickedNewDesign: ($) => $.evolve(draft($.model.text || "Design ")).run(Navigation.Chat.push().pipe(Command.asNoop)),
+			$.evolve(withDraft($.model, null, { ...CHANGED, text: [draftOf($.model, null).text.trim(), text].filter(Boolean).join("\n\n") })).run(
+				Navigation.NewChat.push().pipe(Command.asNoop),
+			),
+		ClickedNewDesign: ($) =>
+			$.evolve(withDraft($.model, null, { ...CHANGED, text: draftOf($.model, null).text || "Design " })).run(Navigation.NewChat.push().pipe(Command.asNoop)),
 		ClickedReload: ($) => $.run(ReloadDesigns.make(), ReloadPrints.make()),
 		ToggledColumn: ($, { column }) => $.evolve({ column }),
 	},
@@ -169,7 +200,7 @@ const StudioNoDeps = StudioDef.make({
 		return [
 			Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),
 			// Asked for before the answer about the studio is here, which would only delay the chat.
-			AsyncResult.getOrElse(queries.setup, () => undefined)?.connected !== false && events,
+			AsyncResult.getOrElse(queries.setup, () => undefined)?.connected !== false && events(model.chat),
 			own && slicing(own),
 		];
 	},
@@ -182,10 +213,24 @@ const StudioNoDeps = StudioDef.make({
 		const printing = Object.values(model.prints).filter(({ status }) => status === "printing");
 		const isDesigning = model.live.progress !== undefined && (model.openDesign?.bodies ?? 0) > 0;
 		const { _tag: here } = model.route;
-		const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && here === "Chat");
-		type Tab = { href: string; icon: IconName; label: string; active: boolean; badge: string | false; about: string };
+		const isChat = ["NewChat", "Chats", "Chat"].includes(here);
+		const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && isChat);
+		// The cards are in the chat itself, not on its other views. Those of the open chat go first.
+		const elsewhere = waiting.filter(({ chat }) => here !== "Chat" || chat !== model.chat);
+		const next = elsewhere.find(({ chat }) => chat === model.chat) ?? elsewhere[0];
+		type Tab = { href: string; icon: IconName; label: string; only?: string; active: boolean; badge?: string | false; about?: string };
 		const tabs: (Tab | false)[] = [
-			!isAlone && { href: AppRoute.Chat.href(), icon: "chat", label: "Chat", active: here === "Chat", badge: waiting > 0 && String(waiting), about: "waiting for your OK" },
+			// A phone goes back to the open chat. With more room the chats have a list of their own, so this starts one.
+			!isAlone && {
+				href: model.chat === null ? AppRoute.NewChat.href() : AppRoute.Chat.href({ params: { id: model.chat } }),
+				icon: "chat",
+				label: "Chat",
+				only: "only-narrow",
+				active: isChat,
+				badge: waiting.length > 0 && String(waiting.length),
+				about: "waiting for your OK",
+			},
+			!isAlone && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", only: "only-wide", active: here === "NewChat" },
 			{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
 			{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
 			!isAlone && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
@@ -197,8 +242,8 @@ const StudioNoDeps = StudioDef.make({
 					view: (links) =>
 						links.root(h.nav.attr("aria-label", "Views")).children(
 							links.list(h.ul).children(
-								tabs.filter((tab) => tab !== false).map(({ href, icon, label, active, badge, about }) =>
-									links.item(h.li.key(label)).children(
+								tabs.filter((tab) => tab !== false).map(({ href, icon, label, only, active, badge, about }) =>
+									links.item(h.li.key(label).class(only)).children(
 										links.link({ element: h.a.attr("href", href), active }).children(
 											Icon(h, icon),
 											h.span.class("label").children(label),
@@ -209,21 +254,26 @@ const StudioNoDeps = StudioDef.make({
 							),
 						),
 				}),
+				!isAlone &&
+					(model.chats?.length ?? 0) > 0 &&
+					h.nav.class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
 			),
-			waiting > 0 &&
-				model.route._tag !== "Chat" &&
-				h.a.class("notice").attr("href", AppRoute.Chat.href()).children(
+			next &&
+				here !== "Chats" &&
+				h.a.class("notice").attr("href", AppRoute.Chat.href({ params: { id: next.chat } })).children(
 					Icon(h, "prints"),
-					waiting === 1 ? "A print needs your OK" : `${waiting} prints need your OK`,
+					elsewhere.length === 1 ? "A print needs your OK" : `${elsewhere.length} prints need your OK`,
 					Icon(h, "next"),
 				),
 			AppRoute.match(model.route, {
+				NewChat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
+				Chats: () => (isAlone ? designsView(h, model, setup) : chatsView(h, model)),
 				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Designs: () => designsView(h, model, setup),
 				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),
 				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup, printer),
 				Editor: ({ params, search }) => designView(h, "editor", params.id, search.v, setup, printer),
-				Draft: () => draftView(h, model),
+				Draft: () => (isAlone ? designsView(h, model, setup) : draftView(h, model)),
 				Open: () =>
 					setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true"),
 				Slicing: ({ search }) => (setup ? slicingView(h, model, setup, printer, search) : h.main.class("page").attr("aria-busy", "true")),

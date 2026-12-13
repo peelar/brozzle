@@ -1,6 +1,6 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
+import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
 
 export type Tool = ReturnType<typeof defineTool<any>>;
 export type Output = { output: (TextContent | ImageContent)[]; isError: boolean };
@@ -30,7 +30,7 @@ export async function callMcp(client: Client, name: string, args: unknown, signa
 export async function mcpTools(
 	client: Client,
 	names: readonly string[],
-	call: (name: string, args: unknown, signal?: AbortSignal) => Promise<Output> = (name, args, signal) => callMcp(client, name, args, signal),
+	call: (name: string, args: unknown, signal: AbortSignal | undefined, conversation: ConversationId) => Promise<Output> = (name, args, signal) => callMcp(client, name, args, signal),
 ): Promise<Tool[]> {
 	const { tools } = await client.listTools();
 	return names.map((name) => {
@@ -41,7 +41,7 @@ export async function mcpTools(
 			description: tool.description ?? name,
 			parameters: tool.inputSchema as never,
 			replay: tool.annotations?.readOnlyHint ? "safe" : "unsafe",
-			execute: (args, _tool, { abortSignal }) => call(name, args, abortSignal),
+			execute: (args, { conversationId }, { abortSignal }) => call(name, args, abortSignal, conversationId),
 		});
 	});
 }

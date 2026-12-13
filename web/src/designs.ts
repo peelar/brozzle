@@ -166,11 +166,12 @@ const DesignPage = Html.component({
 	},
 });
 
-/** The agent's open design comes first while there is one. */
-const openCard = (h: Html.H<typeof Message.Type>, { openDesign: design, live }: StudioModel) =>
+/** What the open chat has open comes first. */
+const openCard = (h: Html.H<typeof Message.Type>, { chat, openDesign: design, live }: StudioModel) =>
+	chat !== null &&
 	design !== null &&
 	design.bodies > 0 &&
-	h.a.class("job-link").attr("href", AppRoute.Draft.href()).children(
+	h.a.class("job-link").attr("href", AppRoute.Draft.href({ params: { id: chat } })).children(
 		live.busy ? h.span.class("rattle").attr("aria-hidden", "true") : Icon(h, "designs"),
 		h.span.class("job-link-text").children(h.strong(design.name || "New design"), h.span.class("meta").children(design.base ? `Open, from v${design.base.version}` : "Open, not saved yet")),
 		Icon(h, "next"),

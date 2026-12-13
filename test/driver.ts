@@ -4,8 +4,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export async function until<T>(what: string, read: () => Promise<T | undefined | false>): Promise<T> {
-	for (let n = 0; n < 100; n++) {
+export async function until<T>(what: string, read: () => Promise<T | undefined | false>, seconds = 10): Promise<T> {
+	for (let n = 0; n < seconds * 10; n++) {
 		const value = await read();
 		if (value) return value;
 		await new Promise((resolve) => setTimeout(resolve, 100));

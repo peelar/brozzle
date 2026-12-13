@@ -1,11 +1,12 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
-import { AlertDialog, Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
+import { Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
 import type { AssistantPart, ChatEntry, Print, Progress as Step, Slice } from "../../src/api.ts";
-import { AppRoute, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { duration, Icon, IconButton, IconLink, type IconName, size, weight } from "./ui.ts";
+import { awaiting, NewChat } from "./chats.ts";
 import { printerStep, signIn } from "./connections.ts";
+import { AppRoute, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 
@@ -199,13 +200,13 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined) => {
 	return jobLink(h, { icon: "slicing", title: "Sliced", meta: `${duration(minutes)}, ${weight(grams)}`, href: AppRoute.Slicing.href({ search: { job: id } }) });
 };
 
-/** The work going on, while it goes on. */
-const working = (h: H, { slices, openDesign, live }: StudioModel) => {
-	const running = slices.filter(({ status }) => status === "slicing");
+/** The work going on in this chat, while it goes on. */
+const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
+	const running = slices.filter((slice) => slice.chat === chat && slice.status === "slicing");
 	if (running.length > 0) return running.map((slice) => sliceLink(h, slice));
-	if (!live.progress || !openDesign?.bodies) return false;
+	if (chat === null || !live.progress || !openDesign?.bodies) return false;
 	const { name, parameters } = openDesign;
-	return jobLink(h, { icon: "designs", title: name || "New design", meta: parameters.length ? `Live, ${parameters.length} ${parameters.length === 1 ? "dimension" : "dimensions"}` : "Live", href: AppRoute.Draft.href() });
+	return jobLink(h, { icon: "designs", title: name || "New design", meta: parameters.length ? `Live, ${parameters.length} ${parameters.length === 1 ? "dimension" : "dimensions"}` : "Live", href: AppRoute.Draft.href({ params: { id: chat } }) });
 };
 const sliceLink = (h: H, { id, file, stage, progress }: Slice) =>
 	jobLink(h, { icon: "slicing", title: `Slicing ${file}`, meta: [stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting", href: AppRoute.Slicing.href({ search: { job: id } }), progress }).key(id);
@@ -302,10 +303,10 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
 		);
 };
 
-/** Open prints, and those answered on this page until the next message. */
-const openPrints = ({ prints, decided }: StudioModel) =>
+/** Open prints of this chat, and those answered on this page until the next message. */
+const openPrints = ({ chat, prints, decided }: StudioModel) =>
 	Object.entries(prints)
-		.filter(([job, { status }]) => status !== "done" || decided.includes(job))
+		.filter(([job, print]) => print.chat === chat && (print.status !== "done" || decided.includes(job)))
 		.sort(([a], [b]) => Number(a) - Number(b));
 
 /** Named one by one, so that an iPhone hands over a JPEG. The agent can't read its HEIC photos. */
@@ -383,6 +384,8 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	const isSignedOut = model.account?.signedIn === false;
 	const isBlank = model.account !== null && model.entries?.length === 0 && !busy && cards.length === 0 && queued.length === 0;
 	return h.div
+		// Each chat begins at its end.
+		.key(model.chat ?? "new")
 		.class("log")
 		.attrs({ role: "log", "aria-label": "Conversation", tabindex: "0" })
 		.onMount(FollowEnd({}).pipe(Mount.map((atBottom) => Message.ScrolledLog({ atBottom }))))
@@ -416,40 +419,40 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 /** Touch keyboards have no Shift+Enter, so there Enter stays a new line. */
 const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
-const composer = (h: H, model: StudioModel, attach: ButtonElement<typeof Message.Type>) => {
+const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<typeof Message.Type>) => {
 	const submit = () => Message.SubmittedMessage({ id: newId() });
 	const isSignedOut = model.account?.signedIn === false;
-	const isEmpty = model.text.trim() === "" && model.files.length === 0;
+	const isEmpty = draft.text.trim() === "" && draft.files.length === 0;
 	return h.form
 		.class("composer")
 		.on("submit", submit)
 		.children(
-			model.sendError && h.p.class("note-error").attr("role", "alert").children(model.sendError),
-			model.files.length > 0 &&
+			draft.error && h.p.class("note-error").attr("role", "alert").children(draft.error),
+			draft.files.length > 0 &&
 				h.ul.class("attachments").children(
-					model.files.map((file, index) =>
+					draft.files.map((file, index) =>
 						h.li.key(`${file.name}-${file.lastModified}-${index}`).children(
 							file.type.startsWith("image/") ? h.img.attr("alt", "").onMount(ShowFile({ file })) : Icon(h, "file"),
 							h.span(file.name),
-							IconButton(h, { icon: "close", label: `Remove ${file.name}`, onPress: Message.RemovedFile({ index }), disabled: model.sending }),
+							IconButton(h, { icon: "close", label: `Remove ${file.name}`, onPress: Message.RemovedFile({ index }), disabled: draft.sending }),
 						),
 					),
 				),
 			h.div.class("prompt").children(
 				attach.class("icon-button").attrs({ "aria-label": "Attach files", title: "Attach files" }).children(Icon(h, "attach")),
-				h.div.class("grow").attr("data-text", model.text).children(
+				h.div.class("grow").attr("data-text", draft.text).children(
 					h.textarea
 						.attrs({
 							"aria-label": "Message",
 							placeholder: "What are we printing?",
 							rows: "1",
-							readonly: model.sending ? "" : undefined,
-							// The router focuses it when a view hands over a text to finish.
-							autofocus: model.text !== "" ? "" : undefined,
+							readonly: draft.sending ? "" : undefined,
+							// The router focuses it in a new chat, and when a view hands over a text to finish.
+							autofocus: draft.text !== "" || (model.chat === null && hasKeyboard()) ? "" : undefined,
 						})
-						.value(model.text)
+						.value(draft.text)
 						.on("input", ({ value }) => Message.UpdatedText({ text: value }))
-						.on("paste", ({ files }) => (files.length > 0 && !model.sending ? Message.AddedFiles({ files }) : undefined), { preventDefault: true })
+						.on("paste", ({ files }) => (files.length > 0 && !draft.sending ? Message.AddedFiles({ files }) : undefined), { preventDefault: true })
 						.on(
 							"keydown",
 							({ key, shift, composing }) => (key === "Enter" && !shift && !composing && hasKeyboard() ? submit() : undefined),
@@ -457,75 +460,66 @@ const composer = (h: H, model: StudioModel, attach: ButtonElement<typeof Message
 						),
 				),
 				// While the agent works, Stop stands in for Send until there is something to send.
-				model.live.busy && isEmpty && !model.sending
+				model.live.busy && isEmpty && !draft.sending
 					? IconButton(h, { icon: "stop", label: "Stop the answer", onPress: Message.ClickedStop() }).key("stop").class("stop")
-					: Button(h, { props: { type: "submit", disabled: model.sending || isSignedOut || isEmpty } })
+					: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty } })
 							.key("send")
 							.class("icon-button send")
-							.attrs({ "aria-label": model.sending ? "Sending" : "Send", title: "Send" })
-							.children(model.sending ? h.span.class("spinner") : Icon(h, "send")),
+							.attrs({ "aria-label": draft.sending ? "Sending" : "Send", title: "Send" })
+							.children(draft.sending ? h.span.class("spinner") : Icon(h, "send")),
 			),
 		);
 };
 
-const topicDialog = (h: H, open: boolean) =>
-	AlertDialog(h, {
-		props: { open },
-		onEmit: {
-			RequestedOpen: () => Message.RequestedTopicDialog({ open: true }),
-			RequestedClose: () => Message.RequestedTopicDialog({ open: false }),
-			Settled: () => undefined,
-		},
-		view: (dialog) =>
-			h.div.children(
-				dialog.trigger(h.button.class("icon-button").attrs({ "aria-label": "New topic", title: "New topic" })).children(Icon(h, "topic")),
-				dialog.portal(h.div)?.children(
-					dialog.backdrop(h.div.class("backdrop")),
-					dialog.viewport(h.div.class("viewport")).children(
-						dialog.popup(h.div.class("popup")).children(
-							dialog.title(h.h2.class("tag")).children("New topic?"),
-							dialog.description(h.p).children("The agent forgets this conversation. You keep the history and any prints."),
-							h.div.class("actions").children(
-								dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep going"),
-								Button(h, { onPress: Message.ConfirmedTopic() }).class("button primary").children("New topic"),
-							),
-						),
-					),
-				),
-			),
-	});
+/** Nothing when the open chat is there. */
+export const missingChat = (h: H, { missing }: StudioModel) =>
+	missing &&
+	h.main.class("page").children(
+		h.header.class("bar").children(h.h1.class("tag").children("Chat")),
+		Blank(h, "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.Chats.href()).children("All chats")]),
+	);
 
-/** A page with the message box under it. The text and files are the same on each. */
-export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H, model: StudioModel, content: C) =>
-	FileDrop(h, {
-		props: { accept: [".stl", ".step", ".stp", ".3mf", ...PHOTOS], multiple: true, disabled: model.sending },
+/** A page with the message box of the open chat under it. The text and files are the same on each. */
+export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H, model: StudioModel, content: C) => {
+	const draft = draftOf(model, model.chat);
+	return FileDrop(h, {
+		props: { accept: [".stl", ".step", ".stp", ".3mf", ...PHOTOS], multiple: true, disabled: draft.sending },
 		onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
 		view: (drop) =>
 			drop.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop)))).children(
 				content,
-				composer(h, model, drop.trigger(h.button)),
+				composer(h, model, draft, drop.trigger(h.button)),
 				drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
 			),
 	});
+};
 
-export const chatView = StudioDef.fragment((h, model: StudioModel) =>
-	withComposer(h, model, [
-				h.header.key("bar").class("bar").children(
-					h.h1.class("tag").children(h.span.class("chat-title").children("Chat"), h.span.class("wordmark").children("Brozzle")),
-					h.span.class("gap"),
-					topicDialog(h, model.confirmingTopic),
-					IconLink(h, { icon: "plug", label: "Connections", href: AppRoute.Connections.href() }),
+export const chatView = StudioDef.fragment((h, model: StudioModel) => {
+	const isNew = model.chat === null;
+	const title = isNew ? "New chat" : (model.chats?.find(({ id }) => id === model.chat)?.title ?? "");
+	const isAsking = awaiting(model).some(({ chat }) => chat === model.chat);
+	return (
+		missingChat(h, model) ||
+		withComposer(h, model, [
+			h.header.key("bar").class("bar").children(
+				h.h1.class("chat-title").attr("title", title).children(
+					isNew ? [h.span.class("only-wide").children(title), h.span.class("wordmark").children("Brozzle")] : title,
 				),
-				h.div.key("log").class("log-frame").children(
-					log(h, model),
-					model.entries !== null && !model.connected && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
-					!model.atBottom &&
-						Button(h, { onPress: Message.ClickedLatest() })
-							.class("button latest", awaiting(model) > 0 && "primary")
-							.children(Icon(h, "down"), awaiting(model) > 0 ? "A print needs your OK" : "Latest"),
+				h.span.class("gap"),
+				h.div.class("chat-actions only-narrow").children(
+					h.a.class("icon-button").attrs({ href: AppRoute.Chats.href(), "aria-label": "All chats", title: "All chats" }).children(Icon(h, "list")),
+					NewChat(h),
 				),
-	]),
-);
-
-export const awaiting = ({ prints, decided }: StudioModel) =>
-	Object.entries(prints).filter(([job, { status }]) => status === "awaiting_approval" && !decided.includes(job)).length;
+				IconLink(h, { icon: "plug", label: "Connections", href: AppRoute.Connections.href() }),
+			),
+			h.div.key("log").class("log-frame").children(
+				log(h, model),
+				model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
+				!model.atBottom &&
+					Button(h, { onPress: Message.ClickedLatest() })
+						.class("button latest", isAsking && "primary")
+						.children(Icon(h, "down"), isAsking ? "A print needs your OK" : "Latest"),
+			),
+		])
+	);
+});

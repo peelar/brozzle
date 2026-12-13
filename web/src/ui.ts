@@ -23,10 +23,11 @@ const ICONS = {
 	send: { stroke: "M12 19V5.5M6.5 11L12 5.5 17.5 11" },
 	stop: { stroke: "", fill: "M8.5 6.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z" },
 	attach: { stroke: "M19.5 11.2l-8.1 8.1a4.8 4.8 0 0 1-6.8-6.8l8.8-8.8a3.2 3.2 0 0 1 4.5 4.5l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l7.4-7.4" },
-	topic: {
+	compose: {
 		stroke: "M12.5 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h12a1.5 1.5 0 0 0 1.5-1.5v-6.5M18 3.8l2.2 2.2-8.2 8.2-3 .8.8-3z",
 		tint: "M18 3.8l2.2 2.2-8.2 8.2-3 .8.8-3z",
 	},
+	list: { stroke: "M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" },
 	plus: { stroke: "M12 5v14M5 12h14" },
 	close: { stroke: "M6.5 6.5l11 11M17.5 6.5l-11 11" },
 	down: { stroke: "M12 5v13.5M6.5 13L12 18.5 17.5 13" },
@@ -102,4 +103,4 @@ export const weight = (grams: number) => `${grams < 10 ? grams.toFixed(1) : Math
 export const size = (mm: readonly number[]) => `${mm.map((side) => +side.toFixed(1)).join(" × ")} mm`;
 
 const dates = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-export const date = (iso: string) => dates.format(new Date(iso));
+export const date = (at: string | number) => dates.format(new Date(at));

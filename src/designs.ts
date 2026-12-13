@@ -80,13 +80,17 @@ export const listDesignsTool = defineTool({
 
 const slug = (name: string) => name.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replaceAll("ł", "l").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 
-let queue: Promise<unknown> = Promise.resolve();
-/** Versions are written one at a time, so that the agent and the browser can't take the same number. */
-export function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
-	const next = queue.then(work, work);
-	queue = next.catch(() => undefined);
-	return next;
+/** Does one piece of work after the other. */
+export function createQueue() {
+	let last: Promise<unknown> = Promise.resolve();
+	return <T>(work: () => Promise<T>): Promise<T> => {
+		const next = last.then(work);
+		last = next.catch(() => undefined);
+		return next;
+	};
 }
+/** Versions are written one at a time, so that designers and the browser can't take the same number. */
+export const oneAtATime = createQueue();
 
 type NewVersion = DesignFile & Pick<VersionFile, "note" | "request"> & { design: string | null };
 export type Written = SavedVersion & { size: DesignVersion["size"]; libraryFileId: number | null };
@@ -137,7 +141,7 @@ export async function libraryFile(id: string, number: number): Promise<number | 
 	return libraryFileId;
 }
 
-/** Runs the CAD program for one job that the browser sent, apart from the design the agent has open. */
+/** Runs the CAD program for one job that the browser sent, apart from the designs that are open. */
 async function withCad<T>(work: (client: Client, folder: string) => Promise<T>): Promise<T> {
 	await mkdir(DESIGNS, { recursive: true });
 	const folder = join(DESIGNS, `.${randomUUID()}`);

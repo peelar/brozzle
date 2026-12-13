@@ -1,118 +1,245 @@
-// The design the agent has open, its tools, and what the page shows of it.
+// The designs that are open, the designer's tools for them, and what the page shows of them.
+//
+// Each designer has a CAD program of its own, so several chats can have something designed at once. A chat keeps the
+// design of its last designer open. The person may change it by hand, and the next designer there goes on from it.
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import { defineTool } from "@earendil-works/pi-durable";
+import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Draft, DraftRequest, SavedVersion } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, openCad, run } from "./cad.ts";
-import { DESIGNS, listDesigns, listDesignsTool, oneAtATime, readJson, versionNumbers, writeVersion } from "./designs.ts";
+import { createQueue, DESIGNS, listDesigns, listDesignsTool, oneAtATime, readJson, versionNumbers, writeVersion } from "./designs.ts";
 import { callMcp, mcpTools, type Output, type Tool } from "./mcp.ts";
 import { Refused } from "./portable.ts";
 
 /** What the person attached, where the CAD program can open it. */
 export const UPLOADS = resolve(DATA_DIR, "uploads");
+/** `<designer>.sc` is saved after every change, since the CAD program keeps the design in memory only. */
 const FOLDER = resolve(DATA_DIR, "draft");
-/** Saved after every change, since the CAD program keeps the design in memory only. */
-const FILE = join(FOLDER, "draft.sc");
-/** What the design file doesn't say: where it came from, and what the person changed that the agent hasn't heard of. */
-const NOTES = join(FOLDER, "draft.json");
-type Notes = { base: Draft["base"]; news: string[] };
+const fileOf = (designer: ConversationId) => join(FOLDER, `${designer}.sc`);
+const notesFileOf = (designer: ConversationId) => join(FOLDER, `${designer}.json`);
+/** A CAD program nobody uses is closed after this. The design stays open, without its undo steps. */
+const IDLE = 10 * 60_000;
 
-const changed = new Set<() => void>();
-export function onDraftChanged(listener: () => void): () => void {
-	changed.add(listener);
-	return () => changed.delete(listener);
+/** What the design file doesn't say. `news` is what the person changed that the agent hasn't heard of. */
+type Notes = { chat: string; news: string[]; draft: Draft };
+type Session = {
+	designer: ConversationId;
+	notes: Notes;
+	/** The designer works, so the person may not change the design. */
+	isWorking: boolean;
+	program?: Promise<Client>;
+	idle?: NodeJS.Timeout;
+};
+
+/** By chat. */
+const sessions = new Map<string, Session>();
+/** The changes in a chat, one after the other. */
+const queues = new Map<string, ReturnType<typeof createQueue>>();
+function inTurn<T>(chat: string, work: () => Promise<T>): Promise<T> {
+	if (!queues.has(chat)) queues.set(chat, createQueue());
+	return queues.get(chat)!(work);
 }
 
-let notes: Notes = { base: null, news: [] };
-/** Starts at the time, so that a number isn't used again after a restart. */
-let draft: Draft = { revision: Date.now(), name: "", base: null, bodies: 0, parameters: [], undo: 0, redo: 0, problems: [] };
-export const getDraft = () => draft;
+const listeners = new Set<(chat: string) => void>();
+export function onDraftChanged(listener: (chat: string) => void): () => void {
+	listeners.add(listener);
+	return () => listeners.delete(listener);
+}
+const announce = ({ notes }: Session) => {
+	for (const listener of listeners) listener(notes.chat);
+};
+export const getDraft = (chat: string): Draft | null => sessions.get(chat)?.notes.draft ?? null;
 
-async function keepNotes(next: Partial<Notes>): Promise<void> {
-	notes = { ...notes, ...next };
-	await writeFile(`${NOTES}.tmp`, JSON.stringify(notes));
-	await rename(`${NOTES}.tmp`, NOTES);
+const withoutSteps = (draft: Draft): Draft => ({ ...draft, undo: 0, redo: 0 });
+
+/** Call it in turn. */
+async function keepNotes(session: Session, change: Partial<Notes>): Promise<void> {
+	session.notes = { ...session.notes, ...change };
+	const path = notesFileOf(session.designer);
+	await writeFile(`${path}.tmp`, JSON.stringify(session.notes));
+	await rename(`${path}.tmp`, path);
 }
 
-let connecting: Promise<Client> | undefined;
+async function remove(designer: ConversationId): Promise<void> {
+	for (const path of [fileOf(designer), notesFileOf(designer)]) await rm(path, { force: true });
+}
 
-function cad(): Promise<Client> {
-	connecting ??= (async () => {
-		for (const folder of [DESIGNS, UPLOADS, FOLDER]) await mkdir(folder, { recursive: true });
-		const client = await openCad([DESIGNS, UPLOADS, FOLDER], () => (connecting = undefined));
-		if (existsSync(FILE)) await run(client, "open", { path: FILE });
-		if (existsSync(NOTES)) notes = await readJson(NOTES);
-		await publish(client);
-		return client;
-	})().catch((error) => {
-		connecting = undefined;
-		throw error;
+/** Finds the designs that were open before a restart, and drops what is left of others. */
+export async function loadDrafts(): Promise<void> {
+	const names = await readdir(FOLDER).catch(() => []);
+	for (const name of names) {
+		const [, id] = /^(\d+)\.json$/.exec(name) ?? [];
+		if (!id) continue;
+		const designer = Number(id) as ConversationId;
+		const notes = await readJson<Notes>(join(FOLDER, name));
+		// Ids ascend, so the highest one is the last designer.
+		if (designer < (sessions.get(notes.chat)?.designer ?? 0)) continue;
+		sessions.set(notes.chat, { designer, notes: { ...notes, draft: withoutSteps(notes.draft) }, isWorking: false });
+	}
+	const kept = new Set([...sessions.values()].flatMap(({ designer }) => [fileOf(designer), notesFileOf(designer)]));
+	for (const name of names) if (!kept.has(join(FOLDER, name))) await rm(join(FOLDER, name), { force: true });
+}
+
+/** Gives a designer the design that is open in its chat. One that goes on after a restart finds its own. */
+export const openDraft = (chat: string, designer: ConversationId) =>
+	inTurn(chat, async () => {
+		const before = sessions.get(chat);
+		if (before?.designer === designer) {
+			before.isWorking = true;
+			return;
+		}
+		await mkdir(FOLDER, { recursive: true });
+		if (before) {
+			await closeProgram(before);
+			if (existsSync(fileOf(before.designer))) await copyFile(fileOf(before.designer), fileOf(designer));
+		}
+		// The revision starts at the time, so that a number isn't used again after a restart.
+		const empty: Notes = { chat, news: [], draft: { revision: Date.now(), name: "", base: null, bodies: 0, parameters: [], undo: 0, redo: 0, problems: [] } };
+		const notes = before ? { ...before.notes, draft: withoutSteps(before.notes.draft) } : empty;
+		const session: Session = { designer, notes, isWorking: true };
+		await keepNotes(session, {});
+		sessions.set(chat, session);
+		if (before) await remove(before.designer);
 	});
-	return connecting;
+
+/** The designer is done. Its design stays open for the person. */
+export function restDraft(designer: ConversationId): void {
+	const session = [...sessions.values()].find((session) => session.designer === designer);
+	if (!session) return;
+	session.isWorking = false;
+	closeWhenIdle(session);
 }
 
-async function publish(client: Client): Promise<void> {
-	draft = { revision: Math.max(Date.now(), draft.revision + 1), base: notes.base, ...(await inspect(client)) };
-	for (const listener of changed) listener();
+function closeWhenIdle(session: Session): void {
+	clearTimeout(session.idle);
+	if (session.isWorking) return;
+	session.idle = setTimeout(() => void inTurn(session.notes.chat, async () => session.isWorking || closeProgram(session)), IDLE).unref();
 }
 
-/** Call after every change. */
-async function keep(client: Client, base: Draft["base"] = notes.base): Promise<void> {
-	await run(client, "save", { path: FILE, overwrite: true });
-	if (base !== notes.base) await keepNotes({ base });
-	await publish(client);
+async function closeProgram(session: Session): Promise<void> {
+	clearTimeout(session.idle);
+	await (await session.program?.catch(() => undefined))?.close();
 }
 
-/** The open design as a file, or nothing when it has changed since. */
-export async function draftFile(revision: number, name: string): Promise<Buffer | undefined> {
-	if (revision !== draft.revision || draft.bodies === 0) return undefined;
-	const path = join(FOLDER, `${revision}-${name}`);
-	await run(await cad(), "export", { path });
+async function startProgram(onClose?: () => void): Promise<Client> {
+	for (const folder of [DESIGNS, UPLOADS, FOLDER]) await mkdir(folder, { recursive: true });
+	return openCad([DESIGNS, UPLOADS, FOLDER], onClose);
+}
+
+function cad(session: Session): Promise<Client> {
+	clearTimeout(session.idle);
+	if (session.program) return session.program;
+	const forget = () => {
+		if (session.program !== starting) return;
+		delete session.program;
+		session.notes = { ...session.notes, draft: withoutSteps(session.notes.draft) };
+		announce(session);
+	};
+	const starting: Promise<Client> = (async () => {
+		const client = await startProgram(forget);
+		try {
+			if (existsSync(fileOf(session.designer))) await run(client, "open", { path: fileOf(session.designer) });
+			return client;
+		} catch (error) {
+			await client.close();
+			throw error;
+		}
+	})();
+	session.program = starting;
+	starting.catch(forget);
+	return starting;
+}
+
+/** Call it after every change, in turn. */
+async function keep(session: Session, client: Client, base: Draft["base"] = session.notes.draft.base): Promise<void> {
+	await run(client, "save", { path: fileOf(session.designer), overwrite: true });
+	const revision = Math.max(Date.now(), session.notes.draft.revision + 1);
+	await keepNotes(session, { draft: { revision, base, ...(await inspect(client)) } });
+	announce(session);
+}
+
+/** The design open in a chat as a file, or nothing when it has changed since. */
+export async function draftFile(chat: string, revision: number, name: string): Promise<Buffer | undefined> {
+	const session = sessions.get(chat);
+	const isCurrent = () => session !== undefined && sessions.get(chat) === session && session.notes.draft.revision === revision;
+	if (!session || !isCurrent() || session.notes.draft.bodies === 0) return undefined;
+	const path = join(FOLDER, `${randomUUID()}-${name}`);
 	try {
-		return revision === draft.revision ? await readFile(path) : undefined;
+		await run(await cad(session), "export", { path });
+		return isCurrent() ? await readFile(path) : undefined;
 	} finally {
+		closeWhenIdle(session);
 		await rm(path, { force: true });
 	}
 }
 
-/** A change the person made on the page. The agent hears of it with the next message. */
-export async function changeDraft(request: DraftRequest): Promise<void> {
-	const client = await cad();
-	if (request.revision !== draft.revision) throw new Refused("The design has changed since. Look again.");
-	if ("step" in request) {
-		await command(client, request.step === "undo" ? "edit.undo" : "edit.redo", {});
-		await keep(client);
-		await keepNotes({ news: [...notes.news, `pressed ${request.step}`] });
-		return;
-	}
-	await command(client, "parameters.change", { changes: request.parameters });
-	await keep(client);
-	const said = Object.entries(request.parameters).map(([name, expression]) => `set ${name} to ${expression}`);
-	await keepNotes({ news: [...notes.news, ...said].slice(-50) });
-}
+/** A change the person made on the page. The agent hears of it with the next message in that chat. */
+export const changeDraft = (request: DraftRequest): Promise<void> =>
+	inTurn(request.chat, async () => {
+		const session = sessions.get(request.chat);
+		if (!session || session.isWorking || request.revision !== session.notes.draft.revision) throw new Refused("The design has changed since. Look again.");
+		try {
+			const client = await cad(session);
+			let said: string[];
+			if ("step" in request) {
+				await command(client, request.step === "undo" ? "edit.undo" : "edit.redo", {});
+				said = [`pressed ${request.step}`];
+			} else {
+				await command(client, "parameters.change", { changes: request.parameters });
+				said = Object.entries(request.parameters).map(([name, expression]) => `set ${name} to ${expression}`);
+			}
+			await keep(session, client);
+			await keepNotes(session, { news: [...session.notes.news, ...said].slice(-50) });
+		} finally {
+			closeWhenIdle(session);
+		}
+	});
 
-/** What the agent should hear, once. */
-export async function takeNews(): Promise<string | undefined> {
-	if (!notes.news.length) return undefined;
-	const { news } = notes;
-	await keepNotes({ news: [] });
-	return `[Since your last answer the user changed the open design by hand: ${news.join("; ")}. It is still open with these changes.]`;
+/** What the agent should hear in a chat, once. */
+export async function takeNews(chat: string): Promise<string | undefined> {
+	if (!sessions.get(chat)?.notes.news.length) return undefined;
+	return inTurn(chat, async () => {
+		const session = sessions.get(chat)!;
+		const { news } = session.notes;
+		await keepNotes(session, { news: [] });
+		return news.length ? `[Since your last answer the user changed the open design by hand: ${news.join("; ")}. It is still open with these changes.]` : undefined;
+	});
 }
 
 const CAD_TOOLS = ["find_commands", "call_command", "batch", "inspect_design", "measure", "body_topology", "screenshot", "skill_reference"];
 const CHANGING = new Set(["call_command", "batch"]);
 
-export async function designTools(): Promise<Tool[]> {
-	const tools = await mcpTools(await cad(), CAD_TOOLS, async (name, args, signal) => {
-		const client = await cad();
-		const result = await callMcp(client, name, args, signal);
-		if (CHANGING.has(name)) await keep(client);
-		return result;
+/** The design a designer has open. Nothing once another designer took over in its chat. */
+function sessionOf(designer: ConversationId): Session {
+	const session = [...sessions.values()].find((session) => session.designer === designer);
+	if (!session) throw new Error("This design is no longer open");
+	return session;
+}
+
+/** Changes the design of a designer, in turn. */
+const change = <T>(designer: ConversationId, work: (client: Client, session: Session) => Promise<T>): Promise<T> =>
+	inTurn(sessionOf(designer).notes.chat, async () => {
+		// The turn may come after another designer took over.
+		const session = sessionOf(designer);
+		return work(await cad(session), session);
 	});
+
+export async function designTools(): Promise<Tool[]> {
+	const client = await startProgram();
+	const tools = await mcpTools(client, CAD_TOOLS, async (name, args, signal, designer) => {
+		if (!CHANGING.has(name)) return callMcp(await cad(sessionOf(designer)), name, args, signal);
+		return change(designer, async (client, session) => {
+			const result = await callMcp(client, name, args, signal);
+			await keep(session, client);
+			return result;
+		});
+	});
+	await client.close();
 	return [...tools, listDesignsTool, newDesign, openDesign, saveVersion];
 }
 
@@ -120,12 +247,12 @@ const newDesign = defineTool({
 	name: "new_design",
 	description: "Start from an empty design. The open one is discarded; save_version keeps it.",
 	parameters: obj({ name: str() }),
-	execute: async ({ name }) => {
-		const client = await cad();
-		const result = await run(client, "new_design", { name });
-		await keep(client, null);
-		return result;
-	},
+	execute: ({ name }, { conversationId }) =>
+		change(conversationId, async (client, session) => {
+			const result = await run(client, "new_design", { name });
+			await keep(session, client, null);
+			return result;
+		}),
 });
 
 const openDesign = defineTool({
@@ -133,21 +260,21 @@ const openDesign = defineTool({
 	description:
 		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The design open now is discarded; save_version keeps it.",
 	parameters: obj({ attachment: opt(str({ description: "Path of an attached file, instead of design_id" })), design_id: opt(str()), version: opt(int({ description: "Default: the newest" })) }),
-	execute: async ({ attachment, design_id: id, version }) => {
-		if (attachment) return openFile(attachment, null);
+	execute: async ({ attachment, design_id: id, version }, { conversationId }) => {
+		if (attachment) return openFile(conversationId, attachment, null);
 		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
 		if (!found) throw new Error("There is no such design or version. list_designs names them.");
-		return openFile(join(DESIGNS, id!, `v${found.number}`, "model.sc"), { id: id!, version: found.number });
+		return openFile(conversationId, join(DESIGNS, id!, `v${found.number}`, "model.sc"), { id: id!, version: found.number });
 	},
 });
 
-async function openFile(path: string, base: Draft["base"]): Promise<Output> {
-	const client = await cad();
-	await run(client, "open", { path });
-	// Saved elsewhere at once, so that later changes never touch the file.
-	await keep(client, base);
-	return callMcp(client, "inspect_design", {});
-}
+const openFile = (designer: ConversationId, path: string, base: Draft["base"]): Promise<Output> =>
+	change(designer, async (client, session) => {
+		await run(client, "open", { path });
+		// Saved elsewhere at once, so that later changes never touch the file.
+		await keep(session, client, base);
+		return callMcp(client, "inspect_design", {});
+	});
 
 /** What a save leaves for the design call around it. */
 export type SaveDetails = SavedVersion & { size: number[] };
@@ -163,23 +290,24 @@ const saveVersion = defineTool({
 		note: str({ description: "What this version is or what changed, in one short sentence" }),
 		despite_newer: opt(bool({ description: "Save although someone saved a newer version than the one you opened" })),
 	}),
-	execute: async ({ design_id, name, kind, note, despite_newer }) => {
-		const client = await cad();
-		const saved = await oneAtATime(async () => {
-			const newest = design_id ? (await versionNumbers(design_id))[0] : undefined;
-			if (notes.base?.id === design_id && newest !== undefined && newest > notes.base!.version && !despite_newer) {
-				throw new Refused(`The user saved v${newest} after you opened v${notes.base!.version}. Your design lacks their changes. Open v${newest} and make yours there, or save with despite_newer if yours should replace them.`);
-			}
-			return writeVersion(client, { design: design_id ?? null, name, kind, note });
-		}).finally(() => run(client, "save", { path: FILE, overwrite: true }));
-		const { design, version, size, libraryFileId } = saved;
-		await keep(client, { id: design, version });
-		return {
-			output: [
-				{ type: "text" as const, text: JSON.stringify({ design_id: design, version, library_file_id: libraryFileId, size_mm: size }) },
-				{ type: "image" as const, data: await readFile(join(DESIGNS, design, `v${version}`, "iso.png"), "base64"), mimeType: "image/png" },
-			],
-			details: { design, version, size } satisfies SaveDetails,
-		};
-	},
+	execute: ({ design_id, name, kind, note, despite_newer }, { conversationId }) =>
+		change(conversationId, async (client, session) => {
+			const { base } = session.notes.draft;
+			const saved = await oneAtATime(async () => {
+				const newest = design_id ? (await versionNumbers(design_id))[0] : undefined;
+				if (base && base.id === design_id && newest !== undefined && newest > base.version && !despite_newer) {
+					throw new Refused(`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer if yours should replace them.`);
+				}
+				return writeVersion(client, { design: design_id ?? null, name, kind, note });
+			}).finally(() => run(client, "save", { path: fileOf(session.designer), overwrite: true }));
+			const { design, version, size, libraryFileId } = saved;
+			await keep(session, client, { id: design, version });
+			return {
+				output: [
+					{ type: "text" as const, text: JSON.stringify({ design_id: design, version, library_file_id: libraryFileId, size_mm: size }) },
+					{ type: "image" as const, data: await readFile(join(DESIGNS, design, `v${version}`, "iso.png"), "base64"), mimeType: "image/png" },
+				],
+				details: { design, version, size } satisfies SaveDetails,
+			};
+		}),
 });

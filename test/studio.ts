@@ -2,9 +2,12 @@
 import { createModels } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { checkConnection, context, openStudio } from "../src/agent.ts";
+import { ChatsDoc, listChats } from "../src/chats.ts";
+import { listDesigns } from "../src/designs.ts";
+import { changeDraft, getDraft } from "../src/draft.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 
-type Messages = readonly { role: string; content: unknown }[];
+type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
 const AGENT = "gpt-6.1-terra";
 const DESIGNER = "gpt-6.3-astra";
 
@@ -20,8 +23,21 @@ function agent(messages: Messages) {
 	return task ? call("design", { task, follow_up: more !== undefined }) : fauxAssistantMessage("Done.");
 }
 
-/** Uses one tool, then takes its time, and says how many tasks it knows of. */
+/** "design copy" saves what is open already. "design box 20" saves a 20 mm box in as many steps as it takes. Anything else uses one tool, then takes its time, and says how many tasks it knows of. */
 async function designer(messages: Messages) {
+	const [, box] = /design box (\d+)/.exec(JSON.stringify(messages)) ?? [];
+	if (box) {
+		const steps = [
+			call("new_design", { name: `Box ${box}` }),
+			call("call_command", { id: "solid.box", params: { length: Number(box), width: Number(box), height: 5 } }),
+			call("save_version", { name: "Box", kind: "one-off", note: "A box." }),
+		];
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		return steps[messages.filter(({ role, isError }) => role === "toolResult" && !isError).length] ?? fauxAssistantMessage("Saved.");
+	}
+	if (/design copy/.test(JSON.stringify(messages))) {
+		return messages.some(({ role }) => role === "toolResult") ? fauxAssistantMessage("Saved.") : call("save_version", { name: "Copy", kind: "one-off", note: "As it was." });
+	}
 	const tasks = messages.filter(({ role, content }) => role === "user" && /design /.test(JSON.stringify(content)));
 	if (messages.at(-1)?.role === "user") return call("list_designs", {});
 	await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -34,20 +50,24 @@ faux.setResponses(
 );
 const models = createModels();
 models.setProvider(faux.provider);
-const { harness, root } = await openStudio(models);
+const { harness, chats } = await openStudio(models);
 
-const read = async () => (await root.entries({}, 200, undefined, context)).items;
-const designs = () => root.commit(async (tx) => (await tx.scanConversations({ ownerConversationId: root.id }, 100)).items.map(({ id }) => id), context);
+/** Chats are called by name. The name stands for the first message, so a name finds its chat again, also after a crash. */
+const open = (name = "first") => chats.start(name, name);
 
 process.on("message", async ({ id, name, args }: { id: number; name: string; args: any }) => {
-	const say = (text: string) => root.submit({ type: "input", content: text, entry: { kind: "studio.message", data: { text, files: [] } }, whenBusy: "steer" }, context);
+	const chat = await open(args.chat);
+	const say = (text: string) => chats.send(chat, { type: "input", content: text, entry: { kind: "studio.message", data: { text, files: [] } }, whenBusy: "steer" });
+	const read = async () => (await chat.entries({}, 200, undefined, context)).items;
 	const commands: Record<string, () => Promise<unknown>> = {
-		say: async () => (await (await say(args.text)).wait(context)).status,
+		say: async () => (await (await harness.submission(await say(args.text), context))!.wait(context)).status,
 		begin: async () => void (await say(args.text)),
-		stop: () => root.abort(context),
-		idle: () => root.waitForIdle(context),
-		topic: () => root.reset(undefined, context),
-		prints: async () => (await harness.snapshot(PrintsDoc, root.id, context))?.prints,
+		stop: () => chat.abort(context),
+		idle: () => chat.waitForIdle(context),
+		reset: () => chat.reset(undefined, context),
+		chat: async () => String(chat.id),
+		chats: async () => listChats((await harness.snapshot(ChatsDoc, context))!.chats, (await harness.watchTaskGraph(context)).value),
+		prints: async () => (await harness.snapshot(PrintsDoc, context))?.prints,
 		decide: () => harness.signal(args.job, Decision, DECISION_KEY, { allow: args.allow, at: Date.now() }, context),
 		events: async () => (await read()).filter(({ kind }) => kind === "studio.event").map(({ data }) => (data as { text: string }).text),
 		/** How each design call ended, oldest first. */
@@ -59,11 +79,15 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		/** Looks at the printer again, and names the tools the agent has then. */
 		tools: async () => {
 			await checkConnection();
-			return (await root.agent(context)).tools.map(({ name }) => name);
+			return (await chat.agent(context)).tools.map(({ name }) => name);
 		},
-		designs,
+		designs: () => chat.commit(async (tx) => (await tx.scanConversations({ ownerConversationId: chat.id }, 100)).items.map(({ id }) => id), context),
+		saved: listDesigns,
+		draft: async () => getDraft(String(chat.id)),
+		/** Changes the open design by hand, and answers with what was wrong. */
+		change: () => changeDraft({ chat: String(chat.id), ...args.change }).then(() => null, (error: Error) => error.message),
 		/** Designs that still have work to do. */
-		working: async () => (await harness.inspect(context)).tasks.filter(({ record }) => record.conversationId !== root.id).length,
+		working: async () => (await harness.inspect(context)).tasks.filter(({ record }) => record.conversationId !== chat.id).length,
 	};
 	process.send!({ id, result: await commands[name]!() });
 });

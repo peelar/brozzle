@@ -91,6 +91,7 @@ const sliceModel = defineTool({
 		const { filename } = await api<LibraryFile>(`/library/files/${args.file_id}`, { signal });
 		let slice: Slice = {
 			id: tool.callId,
+			chat: String(tool.conversationId),
 			file: filename,
 			design: designOf(filename, await listDesigns()),
 			mode,

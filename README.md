@@ -22,6 +22,7 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 - **Slices for the purpose.** Prototype to check the fit, standard for one-offs, production for the finished product.
 - **Lets you step in.** Change a design's named dimensions, edit it in SolidCraft, or look through the layers of a slicing. The chat and these tabs show the same job.
 - **Asks first.** Every print gets a card with its time, filament and plate. Only the button on that card starts it.
+- **Several chats.** Each has its own memory, and they can work at the same time.
 - **Keeps going.** Close the browser or restart the server, and it picks up where it was.
 - **Keeps a record.** Designs by version, and a board of planned, running and finished prints.
 - **Shares designs.** A link or file holds the shape and its dimensions, and nothing about your studio. Whoever opens it can change them.
@@ -71,7 +72,7 @@ The web app never asks for a key. brozzle has no login of its own, so keep it on
 | `BAMBUDDY_APPROVER_KEY` | | Starts an approved job |
 | `ORIGIN` | `http://localhost:8080` | The address you open it at |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | |
-| `DATA_DIR` | `./data` | Chat, designs, the ChatGPT sign-in and the saved Bambuddy keys |
+| `DATA_DIR` | `./data` | Chats, designs, the ChatGPT sign-in and the saved Bambuddy keys |
 | `ENGINES_DIR` | `./engines` | Engines for the browser |
 | `SOLIDCRAFT` | `solidcraft-cli` | Path to the CAD program |
 | `AGENT_MODEL` | `gpt-6.1-terra` | Talks to you, slices, queues and watches the printer |

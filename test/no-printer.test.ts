@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import type { Design, Draft, Rebuilt, SaveRequest } from "../src/api.ts";
+import type { Design, MessageAnswer, Rebuilt, SaveRequest } from "../src/api.ts";
 
 const PORT = 8131;
 const URL_ = `http://localhost:${PORT}`;
@@ -87,15 +87,23 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 		}
 	});
 
-	it("only changes the draft the page has seen", async () => {
-		const events = (await fetch(`${URL_}/api/events`)).body!.pipeThrough(new TextDecoderStream()).getReader();
-		let text = "";
-		while (!/event: draft\ndata: .*\n/.test(text)) text += (await events.read()).value ?? "";
-		const draft = JSON.parse(/event: draft\ndata: (.*)\n/.exec(text)![1]!) as Draft;
-		await events.cancel();
-		assert.equal(draft.bodies, 0);
-		assert.equal((await fetch(`${URL_}/api/draft/${draft.revision}/model.stl`)).status, 404);
-		assert.equal((await post("draft", { revision: draft.revision - 1, step: "undo" })).status, 400);
-		assert.equal((await post("draft", { revision: draft.revision, step: "undo" })).status, 400);
+	it("keeps what is open in a chat to that chat", async () => {
+		const form = new FormData();
+		form.set("id", crypto.randomUUID());
+		form.set("text", "A hook");
+		const sent = await fetch(`${URL_}/api/messages`, { method: "POST", headers: { origin: URL_ }, body: form });
+		const { chat } = (await sent.json()) as MessageAnswer;
+		const first = async (path: string, until: RegExp) => {
+			const events = (await fetch(`${URL_}/api/${path}`)).body!.pipeThrough(new TextDecoderStream()).getReader();
+			let text = "";
+			while (!until.test(text)) text += (await events.read()).value ?? "";
+			await events.cancel();
+			return text;
+		};
+		assert.match(await first(`events?chat=${chat}`, /event: chats\n/), /event: draft\ndata: null\n/);
+		assert.doesNotMatch(await first("events", /event: chats\n/), /event: (draft|chat)\n/);
+		assert.equal((await fetch(`${URL_}/api/draft/${chat}/1/model.stl`)).status, 404);
+		assert.equal((await post("draft", { chat, revision: 1, step: "undo" })).status, 400);
+		assert.equal((await post("draft", { chat: "999", revision: 1, step: "undo" })).status, 400);
 	});
 });

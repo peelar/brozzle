@@ -1,7 +1,7 @@
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Account, Board, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, Draft, DraftRequest, Engines, Events, Health, Print, Slice } from "../../src/api.ts";
+import type { Account, Board, Chat, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, Draft as OpenDesign, DraftRequest, Engines, Events, Health, MessageAnswer, Print, Slice, StopRequest } from "../../src/api.ts";
 import { copy } from "./insecure.ts";
 import type { SliceSettings } from "./slicing/project.ts";
 import { slice } from "./slicing/slicer.ts";
@@ -11,15 +11,17 @@ import { deleteLocal, localDesigns } from "./store.ts";
 export const wire = <T>(): Schema.Codec<T> => Schema.Any;
 
 export const AppRoute = Route.union({
-	Chat: Route.make("/"),
+	NewChat: Route.make("/"),
+	Chats: Route.make("/chats"),
+	Chat: Route.make("/chats/:id", { params: { id: Schema.String } }),
+	/** The design that is open in a chat. */
+	Draft: Route.make("/chats/:id/draft", { params: { id: Schema.String } }),
 	Designs: Route.make("/designs"),
 	Design: Route.make("/designs/:id", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
 	/** Parameters in 3D. */
 	Adjust: Route.make("/designs/:id/adjust", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
 	/** SolidCraft itself. */
 	Editor: Route.make("/designs/:id/editor", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
-	/** What the agent has open. */
-	Draft: Route.make("/draft"),
 	/** A design from a link, in the part after the #, or from a file. */
 	Open: Route.make("/open"),
 	/** `design` and `v` choose what to slice, `job` what to look at. */
@@ -50,11 +52,31 @@ export type OwnSlice = {
 
 const Files = Schema.Array(Schema.instanceOf(File));
 
+const ChatId = Schema.NullOr(Schema.String);
+
+/** A message that is being written. */
+const Draft = Schema.Struct({
+	text: Schema.String,
+	files: Files,
+	/** Set once the message was tried, so that a retry isn't a second message. */
+	messageId: Schema.NullOr(Schema.String),
+	sending: Schema.Boolean,
+	error: Schema.NullOr(Schema.String),
+});
+export type Draft = typeof Draft.Type;
+
 const StudioModel = Schema.Struct({
 	route: AppRoute,
-	connected: Schema.Boolean,
+	/** The chat that is open, or was before another view. Null for a new one. */
+	chat: ChatId,
+	/** Null until the first list. */
+	chats: Schema.NullOr(wire<readonly Chat[]>()),
+	/** The connection broke off. */
+	lost: Schema.Boolean,
 	/** Each connection starts with the whole history, so its first update replaces what is here. */
 	fresh: Schema.Boolean,
+	/** The open chat doesn't exist. */
+	missing: Schema.Boolean,
 	/** Null until the first update. */
 	entries: Schema.NullOr(wire<readonly ChatEntry[]>()),
 	results: wire<Readonly<Record<string, Result>>>(),
@@ -71,16 +93,11 @@ const StudioModel = Schema.Struct({
 	prints: wire<Readonly<Record<string, Print>>>(),
 	/** Jobs answered on this page. The server's status lags behind the tap. */
 	decided: Schema.Array(Schema.String),
-	text: Schema.String,
-	files: Files,
-	/** Set once a message was tried, so that a retry isn't a second message. */
-	messageId: Schema.NullOr(Schema.String),
-	sending: Schema.Boolean,
-	sendError: Schema.NullOr(Schema.String),
+	/** By chat, see `draftKey`. */
+	drafts: Schema.Record(Schema.String, Draft),
 	atBottom: Schema.Boolean,
-	confirmingTopic: Schema.Boolean,
-	/** Null until the first update, and without a studio. */
-	openDesign: Schema.NullOr(wire<Draft>()),
+	/** What the open chat has open. Null until the first update, and when nothing was designed there. */
+	openDesign: Schema.NullOr(wire<OpenDesign>()),
 	/** A change of the open design is on its way. */
 	changing: Schema.Boolean,
 	slices: wire<readonly Slice[]>(),
@@ -98,13 +115,14 @@ export const Message = UiSchema.TaggedEnum({
 	ChangedRoute: { route: AppRoute },
 	OpenedEvents: {},
 	LostEvents: {},
-	ReceivedChat: { update: wire<ChatUpdate>() },
+	ReceivedChat: { chat: ChatId, update: wire<ChatUpdate | null>() },
+	ReceivedChats: { chats: wire<readonly Chat[]>() },
 	ReceivedPrints: { prints: wire<Record<string, Print>>() },
 	ReceivedDesigns: {},
-	ReceivedDraft: { draft: wire<Draft>() },
+	ReceivedDraft: { chat: ChatId, draft: wire<OpenDesign | null>() },
 	ReceivedSlices: { slices: wire<readonly Slice[]>() },
 	ChangedDraft: { change: wire<DraftChange>() },
-	SettledDraft: { error: Schema.NullOr(Schema.String) },
+	SettledDraft: { chat: Schema.String, error: Schema.NullOr(Schema.String) },
 	ChangedSliceSettings: { settings: wire<Partial<SliceSettings>>() },
 	SelectedSliceDesign: { design: Schema.String },
 	ClickedSlice: { id: Schema.String, design: Schema.String, version: Schema.Number, name: Schema.String, stl: Schema.String },
@@ -123,13 +141,12 @@ export const Message = UiSchema.TaggedEnum({
 	RejectedFiles: {},
 	RemovedFile: { index: Schema.Number },
 	SubmittedMessage: { id: Schema.String },
-	SucceededSend: {},
-	FailedSend: { reason: Schema.String },
+	/** `from` is the chat it was written in, `to` the one it went to. */
+	SucceededSend: { from: ChatId, to: Schema.String },
+	FailedSend: { from: ChatId, reason: Schema.String },
 	ClickedDecision: { job: Schema.String, allow: Schema.Boolean },
 	FailedDecide: { job: Schema.String, reason: Schema.String },
 	ClickedStop: {},
-	RequestedTopicDialog: { open: Schema.Boolean },
-	ConfirmedTopic: {},
 	FailedPost: { reason: Schema.String },
 	ScrolledLog: { atBottom: Schema.Boolean },
 	ClickedLatest: {},
@@ -140,7 +157,18 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedDelete: { design: Schema.String },
 });
 
-export const draft = (text: string, rest: Partial<StudioModel> = {}) => ({ text, messageId: null, sendError: null, ...rest });
+const EMPTY: Draft = { text: "", files: [], messageId: null, sending: false, error: null };
+const draftKey = (chat: string | null) => chat ?? "new";
+export const draftOf = ({ drafts }: StudioModel, chat: string | null): Draft => drafts[draftKey(chat)] ?? EMPTY;
+export const withDraft = ({ drafts }: StudioModel, chat: string | null, change: Partial<Draft>) => ({
+	drafts: { ...drafts, [draftKey(chat)]: { ...(drafts[draftKey(chat)] ?? EMPTY), ...change } },
+});
+export const withoutDraft = ({ drafts }: StudioModel, chat: string | null) => {
+	const { [draftKey(chat)]: _, ...rest } = drafts;
+	return { drafts: rest };
+};
+/** What is different about a message after it was changed: it is a new one. */
+export const CHANGED = { messageId: null, error: null };
 
 export class Conflict extends Error {}
 
@@ -156,19 +184,23 @@ export async function post<T = object>(path: string, body: FormData | object, si
 	throw new (response.status === 409 ? Conflict : Error)(answer.error ?? `The studio answered with an error (${response.status}).`);
 }
 
-const request = (path: string, body: FormData | object) =>
-	Effect.tryPromise({ try: (signal) => post(path, body, signal), catch: (error) => (error as Error).message }).pipe(Effect.asVoid);
+const request = <T = object>(path: string, body: FormData | object) =>
+	Effect.tryPromise({ try: (signal) => post<T>(path, body, signal), catch: (error) => (error as Error).message });
 
 export const SendMessage = Command.make(
 	"SendMessage",
-	{ args: { id: Schema.String, text: Schema.String, files: Files } },
-	({ id, text, files }) => {
+	{ args: { chat: ChatId, id: Schema.String, text: Schema.String, files: Files } },
+	({ chat, id, text, files }) => {
 		const form = new FormData();
+		if (chat !== null) form.set("chat", chat);
 		form.set("id", id);
 		form.set("text", text);
 		for (const file of files) form.append("files", file);
-		return request("messages", form).pipe(
-			Effect.match({ onSuccess: () => Message.SucceededSend(), onFailure: (reason) => Message.FailedSend({ reason }) }),
+		return request<MessageAnswer>("messages", form).pipe(
+			Effect.match({
+				onSuccess: ({ chat: to }) => Message.SucceededSend({ from: chat, to }),
+				onFailure: (reason) => Message.FailedSend({ from: chat, reason }),
+			}),
 		);
 	},
 );
@@ -179,14 +211,10 @@ export const Decide = Command.make("Decide", { args: { job: Schema.String, allow
 	),
 );
 
-export const Post = Command.make(
-	"Post",
-	{ args: { path: Schema.Literals(["stop", "new-topic", "sign-in"]), body: wire<object>() } },
-	({ path, body }) =>
-		request(path, body).pipe(
-			Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedPost({ reason }) }),
-		),
-);
+const send = (path: string, body: object) =>
+	request(path, body).pipe(Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedPost({ reason }) }));
+export const Stop = Command.make("Stop", { args: { chat: Schema.String } }, (stop) => send("stop", stop satisfies StopRequest));
+export const SignIn = Command.make("SignIn", {}, () => send("sign-in", {}));
 
 export const Check = Command.make("Check", { args: {} }, () =>
 	request("connection", {}).pipe(Effect.match({ onSuccess: () => Message.SettledCheck({ error: null }), onFailure: (error) => Message.SettledCheck({ error }) })),
@@ -201,7 +229,7 @@ export const wasPrinterPutOff = () => typeof localStorage !== "undefined" && loc
 export const PutPrinterOff = Command.make("PutPrinterOff", { args: {} }, () => Effect.sync(() => localStorage.setItem(LATER, "")));
 
 export const ChangeDraft = Command.make("ChangeDraft", { args: { request: wire<DraftRequest>() } }, ({ request: body }) =>
-	request("draft", body).pipe(Effect.match({ onSuccess: () => Message.SettledDraft({ error: null }), onFailure: (error) => Message.SettledDraft({ error }) })),
+	request("draft", body).pipe(Effect.match({ onSuccess: () => Message.SettledDraft({ chat: body.chat, error: null }), onFailure: (error) => Message.SettledDraft({ chat: body.chat, error }) })),
 );
 
 /** What stands behind this page. Without a studio it keeps designs in the browser and leaves the agent and prints out. */
@@ -270,8 +298,8 @@ export class ReloadPrints extends Command.Service<ReloadPrints>()("ReloadPrints"
 	static readonly layer = this.toLayer(() => Effect.void);
 }
 
-export const events = Subscription.make(
-	"events",
+/** The studio as it changes, with one of its chats. */
+export const events = (chat: string | null) => Subscription.make("events", chat, (chat) =>
 	Stream.callback<typeof Message.Type>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
@@ -281,17 +309,18 @@ export const events = Subscription.make(
 				const on = <K extends keyof Events>(name: K, message: (data: Events[K]) => typeof Message.Type) =>
 					source.addEventListener(name, ({ data }: MessageEvent<string>) => send(message(JSON.parse(data))));
 				const open = () => {
-					source = new EventSource("/api/events");
+					source = new EventSource(chat === null ? "/api/events" : `/api/events?${new URLSearchParams({ chat })}`);
 					source.onopen = () => send(Message.OpenedEvents());
 					source.onerror = () => {
 						send(Message.LostEvents());
 						// After an error response, such as a 502 during a deploy, the browser doesn't try again.
 						if (source.readyState === EventSource.CLOSED) timer = setTimeout(open, 3000);
 					};
-					on("chat", (update) => Message.ReceivedChat({ update }));
+					on("chat", (update) => Message.ReceivedChat({ chat, update }));
+					on("chats", (chats) => Message.ReceivedChats({ chats }));
 					on("prints", (prints) => Message.ReceivedPrints({ prints }));
 					on("designs", () => Message.ReceivedDesigns());
-					on("draft", (draft) => Message.ReceivedDraft({ draft }));
+					on("draft", (draft) => Message.ReceivedDraft({ chat, draft }));
 					on("slices", (slices) => Message.ReceivedSlices({ slices }));
 					on("connection", (connection) => Message.ReceivedConnection({ connection }));
 					on("account", (account) => Message.ReceivedAccount({ account }));

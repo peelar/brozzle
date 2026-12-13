@@ -60,6 +60,18 @@ for (const [label, viewport, mobile] of [
 			await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) });
 		};
 		const tab = (name: string) => page.getByRole("navigation", { name: "Views" }).getByRole("link", { name });
+		/** Those this screen shows. */
+		const tabs = () => page.getByRole("navigation", { name: "Views" }).locator("li:visible .label").allTextContents();
+		const cards = () => page.locator(".approval");
+		/** Opens a chat from the list, which a phone has on a page of its own. */
+		const openChat = async (title: string) => {
+			if (mobile) {
+				await tab("Chat").click();
+				await page.getByLabel("All chats").click();
+			}
+			await page.locator(".chat-link:visible").filter({ hasText: title }).click();
+			await page.locator(".log").waitFor();
+		};
 		const heading = (name: string) => page.getByRole("heading", { level: 1, name }).waitFor();
 		const model = (triangles = "12") => page.locator(`.model-view canvas[data-triangles="${triangles}"]`).waitFor();
 		const small = () =>
@@ -73,17 +85,19 @@ for (const [label, viewport, mobile] of [
 
 		it("carries one message to the approval card, and shows the same job on every tab", async () => {
 			await start();
-			assert.deepEqual(await page.locator(".side .label").allTextContents(), ["Chat", "Designs", "Slicing", "Prints"]);
+			assert.deepEqual(await tabs(), [mobile ? "Chat" : "New chat", "Designs", "Slicing", "Prints"]);
 			const box = page.getByLabel("Message", { exact: true });
 			await box.fill("Design a cable hook and print it");
 			await page.locator(".send").click();
 			await page.locator(".job-link", { hasText: "Live" }).waitFor();
+			const chat = page.url();
+			assert.match(chat, /\/chats\/\d+$/);
 			await shot("job-designing");
 			await box.fill("and make it blue");
 
 			await tab("Designs").click();
 			await page.locator(".job-link", { hasText: "Cable hook" }).click();
-			await page.waitForURL("**/draft");
+			await page.waitForURL(`${chat}/draft`);
 			await model();
 			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "and make it blue");
 			await shot("job-draft");
@@ -96,11 +110,12 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Layer 11 of 20").waitFor();
 			await page.getByText("2 prints need your OK").click();
 
-			await page.waitForURL(`${url}/`);
+			await page.waitForURL(chat);
 			await page.locator(".job-link", { hasText: "Saved v1" }).waitFor();
 			await page.locator(".job-link", { hasText: "24 min, 6.2 g" }).waitFor();
 			assert.equal(await box.inputValue(), "and make it blue");
 			await page.getByRole("region", { name: "Print cable-hook_v1.gcode.3mf" }).getByRole("button", { name: "Plate is clear, print it" }).waitFor();
+			assert.equal(await cards().count(), 1);
 			await shot("job-approval");
 			// Looking around started nothing, stopped nothing and approved nothing.
 			assert.equal(await posts("messages"), 1);
@@ -110,8 +125,54 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".slice-detail", { hasText: "cable-hook_v1" }).waitFor();
 		});
 
+		it("keeps the open design, the work and the card of each chat to that chat", async () => {
+			await start("/", "open?chat=7");
+			const box = page.getByLabel("Message", { exact: true });
+			const span = page.getByLabel("span", { exact: true });
+			await box.fill("Design a cable hook and print it");
+			await page.locator(".send").click();
+			await page.locator(".job-link", { hasText: "Live" }).waitFor();
+			const chat = page.url();
+
+			await openChat("25 mm desk");
+			await page.getByText("Version 3 is ready").waitFor();
+			assert.equal(await page.locator(".side .badge", { hasText: "Live" }).count(), 0);
+			assert.equal(await page.locator(".log .job-link", { hasText: /Live|Cable hook/ }).count(), 0);
+			await tab("Designs").click();
+			assert.equal(await page.locator(".job-link", { hasText: "Cable hook" }).count(), 0);
+			await page.locator(".job-link", { hasText: "Wall plate" }).click();
+			await page.waitForURL("**/chats/7/draft");
+			await page.getByRole("button", { name: "More span" }).click();
+			await page.waitForFunction(() => (document.querySelector('input[aria-label="span"]') as HTMLInputElement).value === "31");
+			await box.fill("for the wall");
+			await shot("draft-elsewhere");
+
+			// The card of the chat that is open goes first.
+			await page.getByText("2 prints need your OK").click();
+			await page.waitForURL("**/chats/7");
+			assert.equal(await page.locator(".log .job-link", { hasText: "Slicing" }).count(), 0);
+			assert.equal(await cards().count(), 1);
+			await page.getByRole("region", { name: "Print headphone-hook_v3_PLA.gcode.3mf" }).getByRole("button", { name: "Not now" }).click();
+			await cards().getByText("Declined").waitFor();
+
+			await page.locator(".notice", { hasText: "A print needs your OK" }).click();
+			await page.waitForURL(chat);
+			await page.getByRole("region", { name: "Print cable-hook_v1.gcode.3mf" }).getByRole("button", { name: "Plate is clear, print it" }).waitFor();
+			assert.equal(await cards().count(), 1);
+			assert.equal(await box.inputValue(), "");
+			assert.equal(await posts("decisions"), 1);
+			await page.goto(`${chat}/draft`);
+			await model();
+			assert.equal(await span.inputValue(), "40");
+			await page.goBack();
+			await openChat("25 mm desk");
+			assert.equal(await cards().count(), 0);
+			await page.goto(`${url}/chats/99/draft`);
+			await page.getByText("Chat missing").waitFor();
+		});
+
 		it("changes the agent's open design, and not while it works", async () => {
-			await start("/draft", "open");
+			await start("/chats/7/draft", "open?chat=7");
 			await model();
 			const canvas = await page.locator(".model-view canvas").elementHandle();
 			await page.getByRole("button", { name: "More span" }).click();
@@ -121,7 +182,10 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await posts("draft"), 2);
 			assert.ok(await canvas!.evaluate((canvas) => canvas.isConnected), "the view starts over on a change");
 			assert.deepEqual(await small(), []);
-			await fake("busy");
+			await fake("busy?chat=5");
+			await page.waitForTimeout(200);
+			assert.ok(await page.getByRole("button", { name: "More span" }).isEnabled(), "another chat is at work");
+			await fake("busy?chat=7");
 			await page.getByText("Checking the spool").waitFor();
 			assert.ok(await page.getByRole("button", { name: "More span" }).isDisabled());
 			assert.ok(await page.getByRole("button", { name: "Undo" }).isDisabled());
@@ -255,7 +319,7 @@ for (const [label, viewport, mobile] of [
 			page.setDefaultTimeout(60_000);
 			await start("/", "alone");
 			await heading("Designs");
-			assert.deepEqual(await page.locator(".side .label").allTextContents(), ["Designs", "Slicing"]);
+			assert.deepEqual(await tabs(), ["Designs", "Slicing"]);
 			await shot("alone");
 			await page.getByRole("link", { name: "Open a file" }).first().click();
 			for (const format of ["plate.json", "block.sc", "block.step", "block.stl", "block.3mf"]) {

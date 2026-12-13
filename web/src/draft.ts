@@ -1,6 +1,6 @@
-// The design the agent has open, live, with the message box next to it.
+// The design that is open in a chat, live, with the message box next to it.
 import type { AssistantPart } from "../../src/api.ts";
-import { withComposer } from "./chat.ts";
+import { missingChat, withComposer } from "./chat.ts";
 import { ModelView, Parameters, Problems } from "./model-view.ts";
 import { AppRoute, Message, StudioDef, type StudioModel } from "./studio.ts";
 import { Blank, Icon, IconButton } from "./ui.ts";
@@ -15,10 +15,10 @@ const lastWords = ({ live, entries }: StudioModel) => {
 };
 
 export const draftView = StudioDef.fragment((h, model: StudioModel) => {
-	const { openDesign: design, live, changing } = model;
+	const { chat, openDesign: design, live, changing } = model;
 	const isLocked = live.busy || changing;
 	const words = lastWords(model);
-	return withComposer(h, model, [
+	return missingChat(h, model) || withComposer(h, model, [
 		h.header.key("bar").class("bar").children(
 			h.a.class("icon-button").attrs({ href: AppRoute.Designs.href(), "aria-label": "All designs", title: "All designs" }).children(Icon(h, "back")),
 			h.h1.class("tag").children(design?.name || "Open design"),
@@ -26,14 +26,14 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 		),
 		design === null || design.bodies === 0
 			? h.div.key("work").class("draft-work").children(Blank(h, live.busy ? "On it" : "Nothing open", live.busy ? "The shape appears here as it is built." : "Describe a part below."))
-			: h.div.key("work").class("draft-work bench-work").children(
-					ModelView(h, { stl: `api/draft/${design.revision}/model.stl`, view: design.base?.id ?? design.name, label: design.name, busy: changing }, [
+			: h.div.key(`work-${chat}`).class("draft-work bench-work").children(
+					ModelView(h, { stl: `api/draft/${chat}/${design.revision}/model.stl`, view: `${chat}/${design.base?.id ?? design.name}`, label: design.name, busy: changing }, [
 						IconButton(h, { icon: "undo", label: "Undo", disabled: isLocked || !design.undo, onPress: Message.ChangedDraft({ change: { step: "undo" } }) }),
 						IconButton(h, { icon: "redo", label: "Redo", disabled: isLocked || !design.redo, onPress: Message.ChangedDraft({ change: { step: "redo" } }) }),
 					]),
 					h.div.class("bench-side").children(
 						(live.busy || words) &&
-							h.a.class("draft-words").attr("href", AppRoute.Chat.href()).children(
+							h.a.class("draft-words").attr("href", AppRoute.Chat.href({ params: { id: chat! } })).children(
 								live.busy ? h.span.class("rattle").attr("aria-hidden", "true") : Icon(h, "chat"),
 								h.span(words ?? "At work"),
 							),

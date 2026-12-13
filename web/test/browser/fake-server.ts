@@ -4,17 +4,27 @@ import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import type { Account, Board, ChatEntry, ChatUpdate, Connection, Design, DesignVersion, Draft, Events, Parameter, Print, Progress, RebuildRequest, SaveRequest, Slice } from "../../../src/api.ts";
+import type { Account, Board, Chat, ChatEntry, ChatUpdate, Connection, Design, DesignVersion, Draft, Events, Parameter, Print, Progress, RebuildRequest, SaveRequest, Slice } from "../../../src/api.ts";
 import { serveWeb } from "../../../src/web.ts";
 
-type State = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
+type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
+	id: string;
+	title: string;
+	at: number;
+	/** The id of the message that started it. */
+	startedBy: string | undefined;
 	entries: ChatEntry[];
+	/** What it has open. */
+	open: Draft | null;
 	failure: string | undefined;
 	progress: Progress | undefined;
+	timers: NodeJS.Timeout[];
+};
+type State = {
+	chats: Talk[];
 	designs: Design[];
 	board: Board;
 	prints: Record<string, Print>;
-	open: Draft;
 	slices: Slice[];
 	account: Account;
 	connection: Connection;
@@ -40,7 +50,7 @@ const layers = () =>
 		return `; CHANGE_LAYER\n; Z_HEIGHT: ${((n + 1) * 0.2).toFixed(1)}\nG1 X${128 + edge} Y${128 - edge} F9000\n; FEATURE: Outer wall\n${square}\n; FEATURE: Sparse infill\nG1 X${128 - edge} Y${128 + edge} E1`;
 	}).join("\n");
 
-type Client = { response: ServerResponse; sent: Set<string> };
+type Client = { response: ServerResponse; chat: string | null; sent: Set<string> };
 
 let n = 100;
 const id = () => `e${n++}`;
@@ -274,6 +284,7 @@ const board = (): Board => ({
 });
 const sliced = (change: Partial<Slice> = {}): Slice => ({
 	id: "c3",
+	chat: "7",
 	file: "headphone-hook_v3.stl",
 	design: { id: "headphone-hook", version: 3 },
 	mode: "standard",
@@ -289,26 +300,41 @@ const sliced = (change: Partial<Slice> = {}): Slice => ({
 	...change,
 });
 const noDraft = (): Draft => ({ revision: Date.now(), name: "", base: null, bodies: 0, parameters: [], undo: 0, redo: 0, problems: [] });
+const talk = (id: string, title: string, entries: ChatEntry[] = [], daysAgo = 0): Talk => ({
+	id,
+	title,
+	at: Date.now() - daysAgo * day,
+	startedBy: undefined,
+	entries,
+	open: null,
+	draft: [],
+	busy: false,
+	progress: undefined,
+	failure: undefined,
+	queued: [],
+	timers: [],
+});
 function reset(empty = false) {
 	for (const timer of timers) clearTimeout(timer);
 	timers = [];
+	for (const { timers } of s?.chats ?? []) for (const timer of timers) clearTimeout(timer);
 	fails = {};
 	log = [];
 	attachments = [];
 	s = {
-		entries: empty ? [] : history(),
+		chats: empty
+			? []
+			: [
+					talk("7", "I want a hook for my headphones that slides over the edge of a 25 mm desk. No screws.", history()),
+					talk("5", "Drawer dividers for the workshop", [{ id: "g1", type: "user", text: "Drawer dividers for the workshop", files: [], pictures: [] }], 1),
+					talk("3", "What is the printer doing?", [{ id: "f1", type: "user", text: "What is the printer doing?", files: [], pictures: [] }], 4),
+				],
 		designs: empty ? [] : designs(),
 		board: empty ? { planned: [], printing: [], done: [] } : board(),
-		prints: empty ? {} : { 41: { queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null } },
-		draft: [],
-		busy: false,
-		progress: undefined,
-		failure: undefined,
-		queued: [],
-		open: noDraft(),
 		slices: empty ? [] : [sliced()],
 		account: { signedIn: true },
 		connection: { step: "ready", printers: [{ id: 1, name: "Workshop", model: "P1S", state: "ready" }], slicer: true },
+		prints: empty ? {} : { 41: { chat: "7", queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null } },
 	};
 	isAlone = false;
 	found = undefined;
@@ -324,43 +350,53 @@ reset();
 const emit = <K extends keyof Events>({ response }: Client, type: K, data: Events[K]) =>
 	response.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 function update(client: Client) {
-	const entries = s.entries.filter(({ id }) => !client.sent.has(id));
+	const chat = s.chats.find(({ id }) => id === client.chat);
+	if (client.chat === null) return;
+	if (!chat) return emit(client, "chat", null);
+	const entries = chat.entries.filter(({ id }) => !client.sent.has(id));
 	for (const { id } of entries) client.sent.add(id);
-	const { draft, busy, progress, failure, queued } = s;
+	const { draft, busy, progress, failure, queued } = chat;
 	emit(client, "chat", { entries, draft, busy, ...(progress && { progress }), ...(failure && { failure }), queued });
 }
-const all = () => clients.forEach(update);
+const list = (): Chat[] => s.chats.map(({ id, title, at, busy }) => ({ id, title, at, busy })).sort((a, b) => b.at - a.at);
+const all = () =>
+	clients.forEach((client) => {
+		update(client);
+		emit(client, "chats", list());
+	});
 const prints = () => clients.forEach((client) => emit(client, "prints", s.prints));
-const openDesign = (change: Partial<Draft>) => {
-	s.open = { ...s.open, ...change, revision: s.open.revision + 1 };
-	clients.forEach((client) => emit(client, "draft", s.open));
+const openDesign = (chat: Talk, change: Partial<Draft>) => {
+	const before = chat.open ?? noDraft();
+	chat.open = { ...before, ...change, revision: before.revision + 1 };
+	clients.forEach((client) => client.chat === chat.id && emit(client, "draft", chat.open));
 };
 const slice = (change: Partial<Slice>) => {
 	s.slices = [{ ...s.slices[0]!, ...change }, ...s.slices.slice(1)];
 	clients.forEach((client) => emit(client, "slices", s.slices));
 };
-const later = (ms: number, f: () => void) => void timers.push(setTimeout(f, ms));
-function answer(text: string) {
-	s.busy = true;
-	s.failure = undefined;
+const later = (ms: number, f: () => void, on = timers) => void on.push(setTimeout(f, ms));
+function answer(chat: Talk, text: string) {
+	const soon = (ms: number, f: () => void) => later(ms, f, chat.timers);
+	chat.busy = true;
+	chat.failure = undefined;
 	all();
 	const words =
 		`Right. The hook **clears** the desk by 0.3 mm on each side, so it should slide on without sanding.\n\n1. Print it on its side\n2. Let the plate cool before you pull it off\n3. Try it on the desk\n\nIf it wobbles, I'll take 0.1 mm off the clearance and cut version 4.`.split(
 			" ",
 		);
 	if (/fail/.test(text))
-		return later(600, () => {
-			s.busy = false;
-			s.failure = "The model is overloaded. Send the message again in a minute.";
+		return soon(600, () => {
+			chat.busy = false;
+			chat.failure = "The model is overloaded. Send the message again in a minute.";
 			all();
 		});
 	const call = { type: "call" as const, id: id(), name: "get_printer_status", args: { printer_id: 1 } };
-	later(400, () => {
-		s.draft = [call];
+	soon(400, () => {
+		chat.draft = [call];
 		all();
 	});
-	later(1200, () => {
-		s.entries.push(
+	soon(1200, () => {
+		chat.entries.push(
 			{ id: id(), type: "assistant", parts: [call] },
 			{
 				id: id(),
@@ -371,64 +407,65 @@ function answer(text: string) {
 				pictures: [],
 			},
 		);
-		s.draft = [];
+		chat.draft = [];
 		all();
 	});
 	words.forEach((_, i) =>
-		later(1400 + i * 60, () => {
-			s.draft = [{ type: "text", text: words.slice(0, i + 1).join(" ") }];
+		soon(1400 + i * 60, () => {
+			chat.draft = [{ type: "text", text: words.slice(0, i + 1).join(" ") }];
 			all();
 		}),
 	);
-	later(1500 + words.length * 60, () => {
-		s.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: words.join(" ") }] });
-		s.draft = [];
-		s.busy = false;
+	soon(1500 + words.length * 60, () => {
+		chat.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: words.join(" ") }] });
+		chat.draft = [];
+		chat.busy = false;
 		all();
 	});
 }
 /** One message through every step: a design, its slicing and the card that asks to print it. */
-function job() {
-	s.busy = true;
+function job(chat: Talk) {
+	const soon = (ms: number, f: () => void) => later(ms, f, chat.timers);
+	chat.busy = true;
 	const call = (name: string, args: object) => ({ type: "call" as const, id: id(), name, args });
-	const result = (part: ReturnType<typeof call>, text: string, rest: object = {}) => s.entries.push({ id: id(), type: "result", callId: part.id, text, isError: false, pictures: [], ...rest });
+	const result = (part: ReturnType<typeof call>, text: string, rest: object = {}) => chat.entries.push({ id: id(), type: "result", callId: part.id, text, isError: false, pictures: [], ...rest });
 	const finish = (part: ReturnType<typeof call>, made: object) => {
-		s.entries.push({ id: id(), type: "assistant", parts: [part] });
+		chat.entries.push({ id: id(), type: "assistant", parts: [part] });
 		result(part, JSON.stringify(made));
-		s.draft = [];
+		chat.draft = [];
 		all();
 	};
 	const [make, cut] = [call("design", { task: "A cable hook, one-off.", follow_up: false }), call("slice_model", { file_id: 90 })];
 	const step = (step: string) => {
-		s.progress = { callId: make.id, step, picture: null };
+		chat.progress = { callId: make.id, step, picture: null };
 		all();
 	};
-	s.entries.push({ id: id(), type: "assistant", parts: [make] });
+	chat.entries.push({ id: id(), type: "assistant", parts: [make] });
 	step("new_design");
-	later(300, () => {
-		openDesign({ name: "Cable hook", bodies: 1, parameters: [parameter("span", "30 mm")], undo: 1 });
+	soon(300, () => {
+		openDesign(chat, { name: "Cable hook", bodies: 1, parameters: [parameter("span", "30 mm")], undo: 1 });
 		step("batch");
 	});
-	later(1200, () => openDesign({ parameters: [parameter("span", "40 mm"), parameter("wall", "2.4 mm")], undo: 2 }));
-	later(2200, () => {
-		openDesign({ base: { id: "cable-hook", version: 1 } });
+	soon(1200, () => openDesign(chat, { parameters: [parameter("span", "40 mm"), parameter("wall", "2.4 mm")], undo: 2 }));
+	soon(2200, () => {
+		openDesign(chat, { base: { id: "cable-hook", version: 1 } });
 		s.designs = [{ id: "cable-hook", name: "Cable hook", kind: "one-off", versions: [{ ...version(1, "First shape.", 0, [40, 20, 4], [A], "cable-hook"), libraryFileId: 90 }] }, ...s.designs];
 		clients.forEach((client) => emit(client, "designs", null));
-		s.progress = undefined;
+		chat.progress = undefined;
 		result(make, "The hook is 40 x 20 x 4 mm and prints flat.", { pictures: [A], saved: { design: "cable-hook", version: 1, size: [40, 20, 4] } });
-		s.draft = [cut];
-		s.slices = [sliced({ id: cut.id, file: "cable-hook_v1.stl", design: { id: "cable-hook", version: 1 }, status: "slicing", progress: null, minutes: null, grams: null, libraryFileId: null }), ...s.slices];
+		chat.draft = [cut];
+		s.slices = [sliced({ id: cut.id, chat: chat.id, file: "cable-hook_v1.stl", design: { id: "cable-hook", version: 1 }, status: "slicing", progress: null, minutes: null, grams: null, libraryFileId: null }), ...s.slices];
 		all();
 		slice({});
 	});
-	[20, 45, 70, 90].forEach((progress, i) => later(3000 + i * 900, () => slice({ stage: "Generating infill", progress })));
-	later(6800, () => {
+	[20, 45, 70, 90].forEach((progress, i) => soon(3000 + i * 900, () => slice({ stage: "Generating infill", progress })));
+	soon(6800, () => {
 		slice({ status: "done", progress: 100, minutes: 24, grams: 6.2, libraryFileId: 91 });
 		finish(cut, { library_file_id: 91, print_time_minutes: 24, filament_grams: 6.2 });
-		s.prints[42] = { queueItemId: 22, facts: { ...facts, file: "cable-hook_v1.gcode.3mf", minutes: 24, grams: 6.2 }, status: "awaiting_approval", note: "Waiting for your approval", progress: null };
+		s.prints[42] = { chat: chat.id, queueItemId: 22, facts: { ...facts, file: "cable-hook_v1.gcode.3mf", minutes: 24, grams: 6.2 }, status: "awaiting_approval", note: "Waiting for your approval", progress: null };
 		prints();
-		s.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: "It takes 24 minutes and 6.2 g. Press the button when the plate is clear." }] });
-		s.busy = false;
+		chat.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: "It takes 24 minutes and 6.2 g. Press the button when the plate is clear." }] });
+		chat.busy = false;
 		all();
 	});
 }
@@ -439,7 +476,7 @@ const set = (job: string, change: Partial<Print>) => {
 function decide(job: string, allow: boolean) {
 	const end = (note: string, text: string) => {
 		set(job, { status: "done", note });
-		s.entries.push({ id: id(), type: "event", text });
+		s.chats.find(({ id }) => id === s.prints[job]!.chat)!.entries.push({ id: id(), type: "event", text });
 		all();
 	};
 	if (!allow) return later(300, () => end("Declined", "You turned down headphone-hook. It stays in the queue."));
@@ -462,6 +499,9 @@ const server = createServer(async (request, response) => {
 	};
 
 	if (isAlone && !pathname.startsWith("/fake/")) return serveWeb(pathname.startsWith("/api/") ? "/" : pathname, request, response);
+	/** What `/fake/` calls are about: the chat named, or the newest. */
+	const chat = s.chats.find(({ id }) => id === searchParams.get("chat")) ?? s.chats[0];
+
 	switch (pathname) {
 		case "/fake/alone":
 			isAlone = true;
@@ -480,7 +520,7 @@ const server = createServer(async (request, response) => {
 			return json(200, {});
 		}
 		case "/fake/open":
-			openDesign({ name: "Wall plate", bodies: 1, base: { id: "headphone-hook", version: 3 }, parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")] });
+			openDesign(chat!, { name: "Wall plate", bodies: 1, base: { id: "headphone-hook", version: 3 }, parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")] });
 			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
@@ -494,28 +534,28 @@ const server = createServer(async (request, response) => {
 		case "/fake/log":
 			return json(200, log);
 		case "/fake/busy":
-			s.busy = true;
-			s.draft = [{ type: "text", text: "Checking the spool" }];
-			s.queued = [{ text: "And use the textured plate, please", files: [] }];
+			chat!.busy = true;
+			chat!.draft = [{ type: "text", text: "Checking the spool" }];
+			chat!.queued = [{ text: "And use the textured plate, please", files: [] }];
 			all();
 			return json(200, {});
 		/** `/fake/design?step=x&picture=a` shows a design at work, and `?done` ends it. */
 		case "/fake/design": {
-			if (!s.progress) {
-				s.busy = true;
-				s.progress = { callId: "d1", step: null, picture: null };
-				s.entries.push({
+			if (!chat!.progress) {
+				chat!.busy = true;
+				chat!.progress = { callId: "d1", step: null, picture: null };
+				chat!.entries.push({
 					id: id(),
 					type: "assistant",
 					parts: [{ type: "call", id: "d1", name: "design", args: { task: "A hook for headphones, 25 mm desk edge, one-off.", follow_up: false } }],
 				});
 			}
 			const picture = searchParams.get("picture");
-			s.progress = { callId: "d1", step: searchParams.get("step"), picture: picture && `api/pictures/${picture}` };
+			chat!.progress = { callId: "d1", step: searchParams.get("step"), picture: picture && `api/pictures/${picture}` };
 			if (searchParams.has("done")) {
-				s.progress = undefined;
-				s.busy = false;
-				s.entries.push({ id: id(), type: "result", callId: "d1", text: "The hook is 62 x 40 x 48 mm and prints on its side.", isError: false, pictures: [B] });
+				chat!.progress = undefined;
+				chat!.busy = false;
+				chat!.entries.push({ id: id(), type: "result", callId: "d1", text: "The hook is 62 x 40 x 48 mm and prints on its side.", isError: false, pictures: [B] });
 			}
 			all();
 			return json(200, {});
@@ -523,15 +563,16 @@ const server = createServer(async (request, response) => {
 		case "/api/events": {
 			if (failsNow("events")) return void response.writeHead(502).end();
 			response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }).write("retry: 300\n\n");
-			const client = { response, sent: new Set<string>() };
+			const client = { response, chat: searchParams.get("chat"), sent: new Set<string>() };
 			clients.add(client);
 			request.on("close", () => clients.delete(client));
 			emit(client, "account", s.account);
 			emit(client, "connection", s.connection);
 			update(client);
 			emit(client, "prints", s.prints);
-			emit(client, "draft", s.open);
+			for (const { id, open } of s.chats) if (id === client.chat) emit(client, "draft", open);
 			emit(client, "slices", s.slices);
+			emit(client, "chats", list());
 			return;
 		}
 		case "/api/health":
@@ -549,7 +590,8 @@ const server = createServer(async (request, response) => {
 	const binary = (name: string, data: Buffer | string) =>
 		void response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${name}"` }).end(data);
 	if (pathname.startsWith("/api/draft/")) {
-		return pathname === `/api/draft/${s.open.revision}/model.stl` ? binary("model.stl", box([width(s.open.parameters), 20, 4])) : json(404, { error: "Not found" });
+		const open = s.chats.find(({ id, open }) => pathname === `/api/draft/${id}/${open?.revision}/model.stl`)?.open;
+		return open ? binary("model.stl", box([width(open.parameters), 20, 4])) : json(404, { error: "Not found" });
 	}
 	if (pathname.startsWith("/api/gcode/")) return binary("headphone-hook_v3.gcode", layers());
 	if (/^\/api\/designs\/.*\.stl$/.test(pathname)) return binary("model.stl", box([30, 20, 4]));
@@ -569,15 +611,20 @@ const server = createServer(async (request, response) => {
 			const text = String(form.get("text"));
 			const files = form.getAll("files") as File[];
 			attachments = files;
-			s.entries.push({
+			const startedBy = String(form.get("id"));
+			let chat = s.chats.find(({ id, ...chat }) => (form.has("chat") ? id === form.get("chat") : chat.startedBy === startedBy));
+			if (!chat) s.chats.push((chat = { ...talk(String(n++), text || files.map((file) => file.name).join(", ")), startedBy }));
+			chat.at = Date.now();
+			chat.entries.push({
 				id: id(),
 				type: "user",
 				text,
 				files: files.map((file) => file.name),
 				pictures: files.some((file) => file.type.startsWith("image/")) ? [A] : [],
 			});
-			if (/^Design .* and print it/.test(text)) job();
-			else answer(text);
+			if (/^Design .* and print it/.test(text)) job(chat);
+			else answer(chat, text);
+			return json(200, { chat: chat.id });
 		}
 		if (name === "cad") {
 			const { source, parameters } = data as RebuildRequest;
@@ -600,11 +647,14 @@ const server = createServer(async (request, response) => {
 			return json(200, { design: slug, version: newest + 1 });
 		}
 		if (name === "draft") {
-			if (data.revision !== s.open.revision) return json(400, { error: "The design has changed since. Look again." });
+			const chat = s.chats.find(({ id }) => id === data.chat);
+			const open = chat?.open;
+			if (!chat || !open || chat.busy || data.revision !== open.revision) return json(400, { error: "The design has changed since. Look again." });
 			openDesign(
+				chat,
 				"step" in data
-					? { undo: s.open.undo + (data.step === "undo" ? -1 : 1), redo: s.open.redo + (data.step === "undo" ? 1 : -1) }
-					: { undo: s.open.undo + 1, redo: 0, parameters: s.open.parameters.map(({ name, expression }) => parameter(name, data.parameters[name] ?? expression)) },
+					? { undo: open.undo + (data.step === "undo" ? -1 : 1), redo: open.redo + (data.step === "undo" ? 1 : -1) }
+					: { undo: open.undo + 1, redo: 0, parameters: open.parameters.map(({ name, expression }) => parameter(name, data.parameters[name] ?? expression)) },
 			);
 		}
 		if (name === "sign-in") {
@@ -618,15 +668,12 @@ const server = createServer(async (request, response) => {
 		}
 		if (name === "decisions") decide(data.job, data.allow);
 		if (name === "stop") {
-			for (const timer of timers) clearTimeout(timer);
-			timers = [];
-			if (s.draft.length) s.entries.push({ id: id(), type: "assistant", parts: s.draft, error: "Stopped" });
-			s.draft = [];
-			s.busy = false;
-			all();
-		}
-		if (name === "new-topic") {
-			s.entries.push({ id: id(), type: "topic" });
+			const chat = s.chats.find(({ id }) => id === data.chat)!;
+			for (const timer of chat.timers) clearTimeout(timer);
+			chat.timers = [];
+			if (chat.draft.length) chat.entries.push({ id: id(), type: "assistant", parts: chat.draft, error: "Stopped" });
+			chat.draft = [];
+			chat.busy = false;
 			all();
 		}
 		return json(200, {});
