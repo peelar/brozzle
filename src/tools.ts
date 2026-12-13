@@ -184,13 +184,12 @@ const cameraSnapshot = defineTool({
 
 const designFile = defineTool({
 	name: "design_file",
-	description: "Get the library file id of a saved design's STL, for slice_model. The user also saves designs, so their newest version may be one you haven't seen.",
-	parameters: obj({ design_id: opt(str({ description: "Omit to list the designs" })), version: opt(int({ description: "Default: the newest" })) }),
+	description: "Get the library file id of a saved design's STL, for slice_model. Puts it into the library if it isn't there yet.",
+	parameters: obj({ design_id: str(), version: opt(int({ description: "Default: the newest" })) }),
 	execute: async ({ design_id: id, version }) => {
-		const designs = await listDesigns();
-		const found = designs.find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
-		if (found) return text({ design_id: id, version: found.number, note: found.note, size_mm: found.size, library_file_id: await libraryFile(id!, found.number) });
-		return text({ designs: designs.map(({ id, name, versions }) => ({ id, name, newest: versions[0]!.number })) }, id !== undefined);
+		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
+		if (!found) throw new Error("There is no such design or version. list_designs names them.");
+		return text({ design_id: id, version: found.number, note: found.note, size_mm: found.size, library_file_id: await libraryFile(id, found.number) });
 	},
 });
 

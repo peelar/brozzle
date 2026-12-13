@@ -192,7 +192,7 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 				value.length === 0
 					? setup?.connected === false
 						? Blank(h, "No designs yet", cadFor(setup) ? "Open a file or a shared link. Designs stay in this browser." : "This page has no CAD engine, so it can't open designs.", [cadFor(setup) && h.a.class("button primary").attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a file")])
-						: Blank(h, "No designs yet", "Ask the designer for a part to start your collection.")
+						: Blank(h, "No designs yet", "Describe a part in the chat to start your collection.")
 					: h.ul.class("gallery").children(
 							value.map((design) =>
 								h.li.key(design.id).children(

@@ -50,7 +50,7 @@ const StudioNoDeps = StudioDef.make({
 		fresh: true,
 		entries: null,
 		results: {},
-		live: { draft: [], busy: false, role: "operator", queued: [] },
+		live: { draft: [], busy: false, queued: [] },
 		account: null,
 		connection: null,
 		checkingConnection: false,
@@ -150,7 +150,6 @@ const StudioNoDeps = StudioDef.make({
 		FailedDecide: ($, { job, reason }) =>
 			$.evolve({ decided: (jobs) => jobs.filter((other) => other !== job) }).send(ToastProvider, complain("Your answer didn't get through", reason)),
 
-		ToggledRole: ($, { role }) => $.run(Post.make({ path: "role", body: { role } })),
 		ClickedStop: ($) => $.run(Post.make({ path: "stop", body: {} })),
 		RequestedTopicDialog: ($, { open }) => $.evolve({ confirmingTopic: open }),
 		ConfirmedTopic: ($) => $.evolve({ confirmingTopic: false }).run(Post.make({ path: "new-topic", body: {} })),
@@ -161,10 +160,7 @@ const StudioNoDeps = StudioDef.make({
 
 		ClickedDiscuss: ($, { text }) =>
 			$.evolve(draft([$.model.text.trim(), text].filter(Boolean).join("\n\n"))).run(Navigation.Chat.push().pipe(Command.asNoop)),
-		ClickedNewDesign: ($) => {
-			const step = $.evolve(draft($.model.text || "Design ")).run(Navigation.Chat.push().pipe(Command.asNoop));
-			return $.model.live.role === "designer" ? step : step.run(Post.make({ path: "role", body: { role: "designer" } }));
-		},
+		ClickedNewDesign: ($) => $.evolve(draft($.model.text || "Design ")).run(Navigation.Chat.push().pipe(Command.asNoop)),
 		ClickedReload: ($) => $.run(ReloadDesigns.make(), ReloadPrints.make()),
 		ToggledColumn: ($, { column }) => $.evolve({ column }),
 	},
@@ -184,7 +180,7 @@ const StudioNoDeps = StudioDef.make({
 		const waiting = awaiting(model);
 		const sliced = running(model);
 		const printing = Object.values(model.prints).filter(({ status }) => status === "printing");
-		const isDesigning = model.live.busy && model.live.role === "designer" && sliced.length === 0 && (model.openDesign?.bodies ?? 0) > 0;
+		const isDesigning = model.live.progress !== undefined && (model.openDesign?.bodies ?? 0) > 0;
 		const { _tag: here } = model.route;
 		const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && here === "Chat");
 		type Tab = { href: string; icon: IconName; label: string; active: boolean; badge: string | false; about: string };
@@ -196,7 +192,7 @@ const StudioNoDeps = StudioDef.make({
 		];
 		return h.div.class("shell").children(
 			h.div.class("side").children(
-				h.p.class("wordmark tag").children(Icon(h, "nozzle"), "Brozzle"),
+				h.p.class("wordmark").children("Brozzle"),
 				NavigationLinks(h, {
 					view: (links) =>
 						links.root(h.nav.attr("aria-label", "Views")).children(

@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { obj } from "@earendil-works/pi-schema";
+import { defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Design, DesignVersion, RebuildRequest, Rebuilt, SavedVersion, SaveRequest } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { upload } from "./bambuddy.ts";
 import { hasPrinter } from "./print-job.ts";
 import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
+import { text } from "./mcp.ts";
 import { cleanText, portable, Refused } from "./portable.ts";
 
 // designs/<id>/design.json and designs/<id>/v<number>/{version.json, model.sc, model.stl, <view>.png}
@@ -58,6 +61,22 @@ export function designOf(filename: string | null | undefined, designs: Design[])
 	const [, id, version] = /^(.+)-v(\d+)(?:[._ ]|$)/.exec(filename ?? "") ?? [];
 	return designs.some((design) => design.id === id) ? { id: id!, version: Number(version) } : null;
 }
+
+export const listDesignsTool = defineTool({
+	name: "list_designs",
+	description: "List the saved designs with their versions, newest first. The user saves versions too.",
+	parameters: obj({}),
+	replay: "safe",
+	execute: async () =>
+		text(
+			(await listDesigns()).map(({ id, name, kind, versions }) => ({
+				design_id: id,
+				name,
+				kind,
+				versions: versions.map(({ number, note, size, libraryFileId }) => ({ number, note, size_mm: size, library_file_id: libraryFileId })),
+			})),
+		),
+});
 
 const slug = (name: string) => name.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replaceAll("ł", "l").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 

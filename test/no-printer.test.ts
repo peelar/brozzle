@@ -49,10 +49,9 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 		rmSync(data, { recursive: true });
 	});
 
-	it("says so, and has an empty board and no operator", async () => {
+	it("says so, and has an empty board", async () => {
 		assert.deepEqual(await get("health"), { signedIn: false });
 		assert.deepEqual(await get("board"), { planned: [], printing: [], done: [] });
-		assert.equal((await post("role", { role: "operator" })).status, 400);
 	});
 
 	it("saves versions from the browser once, and not over a newer one", async () => {

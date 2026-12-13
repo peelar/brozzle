@@ -74,7 +74,7 @@ The web app never asks for a key. brozzle has no login of its own, so keep it on
 | `DATA_DIR` | `./data` | Chat, designs, the ChatGPT sign-in and the saved Bambuddy keys |
 | `ENGINES_DIR` | `./engines` | Engines for the browser |
 | `SOLIDCRAFT` | `solidcraft-cli` | Path to the CAD program |
-| `OPERATOR_MODEL` | `gpt-6.1-terra` | Slices, queues and watches the printer |
+| `AGENT_MODEL` | `gpt-6.1-terra` | Talks to you, slices, queues and watches the printer |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | Models the part |
 
 ## Without a server

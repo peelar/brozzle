@@ -80,21 +80,27 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".specimen").waitFor();
 			await page.evaluate(() => document.fonts.ready);
 			assert.ok(await page.locator(".log").evaluate((log) => log.scrollWidth <= log.clientWidth));
+			const greeting = page.locator(".lettering img");
+			await greeting.evaluate((img: HTMLImageElement) => img.decode());
+			const word = await greeting.getAttribute("alt");
+			assert.match(word ?? "", /^(cookin|brewin|buildin|whippin)’( up)?\?$/);
 			await shot("welcome");
 			await page.getByRole("button", { name: "Slice this file for PLA" }).click();
 			assert.equal(await box.inputValue(), "Slice this file for PLA");
+			await box.fill("A different draft");
+			assert.equal(await greeting.getAttribute("alt"), word);
 		});
 
 		it("streams an answer and stays at the end", async () => {
 			await start("/", "reset?empty=1");
 			await box.fill("How is it going?");
 			await send.click();
-			await page.getByText("Operator at work").waitFor();
+			await page.getByText("Brozzle at work").waitFor();
 			await shot("busy");
 			await page.waitForTimeout(2800);
 			assert.ok((await gap()) < 4);
 			await shot("streaming");
-			await page.getByText("Operator at work").waitFor({ state: "detached", timeout: 9000 });
+			await page.getByText("Brozzle at work").waitFor({ state: "detached", timeout: 9000 });
 			assert.equal(await box.inputValue(), "");
 			assert.equal(await page.locator(".entry.user").count(), 1);
 		});
@@ -119,8 +125,8 @@ for (const [label, viewport, mobile] of [
 			await start("/", "reset?empty=1");
 			await box.fill("hi");
 			await send.click();
-			await page.getByText("Operator at work").waitFor();
-			await page.getByText("Operator at work").waitFor({ state: "detached", timeout: 9000 });
+			await page.getByText("Brozzle at work").waitFor();
+			await page.getByText("Brozzle at work").waitFor({ state: "detached", timeout: 9000 });
 			await page.waitForTimeout(300);
 			const call = page.locator(".call-trigger").last();
 			const { y } = (await call.boundingBox())!;
@@ -208,15 +214,31 @@ for (const [label, viewport, mobile] of [
 			assert.ok(!(await log()).includes("GET /api/board"));
 		});
 
-		it("switches the role, queues, stops, shows a failure and starts a new topic", async () => {
+		it("shows how far a design is", async () => {
+			await start("/", "reset?empty=1");
+			await fake("design");
+			const call = page.locator(".call").last();
+			await call.getByText("Thinking").waitFor();
+			await fake("design?step=batch");
+			await call.getByText("Shaping").waitFor();
+			await fake("design?step=measure&picture=a");
+			await call.getByText("Measuring").waitFor();
+			assert.equal(await page.locator(".entries .picture, .entries .pictures img").count(), 1);
+			await page.waitForTimeout(300);
+			await shot("designing");
+			await fake("design?done");
+			await call.getByText("prints on its side").waitFor();
+			assert.ok((await page.locator(".pictures img").getAttribute("src"))!.endsWith("/b"));
+			await page.getByText("Brozzle at work").waitFor({ state: "detached" });
+		});
+
+		it("queues, stops, shows a failure and starts a new topic", async () => {
 			await start();
-			await page.getByRole("button", { name: "Designer" }).click();
-			await page.getByPlaceholder("What are we making?").waitFor();
 			await fake("busy");
 			await page.getByText("Next up").waitFor();
 			await shot("queued");
 			await page.getByLabel("Stop the answer").click();
-			await page.getByText("Designer at work").waitFor({ state: "detached" });
+			await page.getByText("Brozzle at work").waitFor({ state: "detached" });
 			await box.fill("fail please");
 			await send.click();
 			await page.getByText("The model is overloaded").waitFor();

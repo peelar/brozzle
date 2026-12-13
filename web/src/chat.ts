@@ -1,8 +1,8 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
-import { AlertDialog, Button, type ButtonElement, Collapsible, FileDrop, Progress, ToggleGroup, VirtualKeyboard } from "effect/ui/kit";
-import type { AssistantPart, ChatEntry, Print, Slice } from "../../src/api.ts";
+import { AlertDialog, Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
+import type { AssistantPart, ChatEntry, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { AppRoute, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { duration, Icon, IconButton, IconLink, type IconName, size, weight } from "./ui.ts";
 import { printerStep, signIn } from "./connections.ts";
@@ -106,11 +106,27 @@ const pretty = (text: string) => {
 	}
 };
 
+/** What a design goes through, by the tool in use. */
+const STEPS: Record<string, string> = {
+	skill_reference: "Reading up",
+	find_commands: "Reading up",
+	list_designs: "Looking at your designs",
+	new_design: "Starting the model",
+	open_design: "Opening the model",
+	call_command: "Shaping",
+	batch: "Shaping",
+	inspect_design: "Checking the model",
+	measure: "Measuring",
+	body_topology: "Measuring",
+	screenshot: "Taking a look",
+	save_version: "Saving a version",
+};
+
 const ToolCallMessage = UiSchema.TaggedEnum({ Toggled: { open: Schema.Boolean } });
 
 const ToolCall = Html.component({
 	name: "ToolCall",
-	props: Schema.Struct({ call: wire<Call>(), result: Schema.optional(wire<Result>()) }),
+	props: Schema.Struct({ call: wire<Call>(), result: Schema.optional(wire<Result>()), step: Schema.optional(Schema.String) }),
 	model: Schema.Struct({ open: Schema.Boolean }),
 	message: ToolCallMessage,
 	restore: false,
@@ -118,7 +134,7 @@ const ToolCall = Html.component({
 	init: () => ({ open: false }),
 	update: { Toggled: (_, { open }) => ({ open }) },
 	view: (h, { open }) => {
-		const { call, result } = h.props;
+		const { call, result, step } = h.props;
 		const state = !result ? "running" : result.isError ? "failed" : "done";
 		return Collapsible(h, {
 			props: { open },
@@ -131,7 +147,7 @@ const ToolCall = Html.component({
 							h.span.class("hidden").children({ running: "Running", failed: "Failed", done: "Done" }[state]),
 						),
 						h.span.class("call-name").children(call.name.replaceAll("_", " ")),
-						h.span.class("call-summary").children(result?.text.slice(0, 160) ?? ""),
+						h.span.class("call-summary").children(result?.text.slice(0, 160) ?? step ?? ""),
 						Icon(h, "next"),
 					),
 					collapsible.panel(h.div.class("call-panel"))?.children(
@@ -159,9 +175,14 @@ const jobLink = (h: H, { icon, title, meta, href, progress }: { icon: IconName; 
 			}),
 	);
 
+const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["saved"]>) =>
+	jobLink(h, { icon: "designs", title: `Saved v${v}`, meta: size(mm), href: AppRoute.Design.href({ params: { id: design }, search: { v } }) });
+
 /** What a finished tool call made, in place of its raw answer. */
 const outcome = (h: H, { id, name }: Call, result: Result | undefined) => {
-	if (!result || result.isError || (name !== "save_version" && name !== "slice_model")) return false;
+	if (!result) return false;
+	if (result.saved) return savedLink(h, result.saved);
+	if (result.isError || (name !== "save_version" && name !== "slice_model")) return false;
 	let made: Record<string, unknown>;
 	try {
 		made = JSON.parse(result.text) as Record<string, unknown>;
@@ -171,7 +192,7 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined) => {
 	if (name === "save_version") {
 		const { design_id: design, version: v, size_mm: mm } = made;
 		if (typeof design !== "string" || typeof v !== "number" || !Array.isArray(mm)) return false;
-		return jobLink(h, { icon: "designs", title: `Saved v${v}`, meta: size(mm as number[]), href: AppRoute.Design.href({ params: { id: design }, search: { v } }) });
+		return savedLink(h, { design, version: v, size: mm as number[] });
 	}
 	const { print_time_minutes: minutes, filament_grams: grams } = made;
 	if (typeof minutes !== "number" || typeof grams !== "number") return false;
@@ -182,21 +203,22 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined) => {
 const working = (h: H, { slices, openDesign, live }: StudioModel) => {
 	const running = slices.filter(({ status }) => status === "slicing");
 	if (running.length > 0) return running.map((slice) => sliceLink(h, slice));
-	if (!live.busy || live.role !== "designer" || !openDesign?.bodies) return false;
+	if (!live.progress || !openDesign?.bodies) return false;
 	const { name, parameters } = openDesign;
 	return jobLink(h, { icon: "designs", title: name || "New design", meta: parameters.length ? `Live, ${parameters.length} ${parameters.length === 1 ? "dimension" : "dimensions"}` : "Live", href: AppRoute.Draft.href() });
 };
 const sliceLink = (h: H, { id, file, stage, progress }: Slice) =>
 	jobLink(h, { icon: "slicing", title: `Slicing ${file}`, meta: [stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting", href: AppRoute.Slicing.href({ search: { job: id } }), progress }).key(id);
 
-const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioModel["results"]) =>
+const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioModel["results"], progress?: Step) =>
 	parts.map((part, index) => {
 		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
 		const result = results[part.id];
+		const now = !result && progress?.callId === part.id ? progress : undefined;
 		return h.div.key(part.id).children(
-			ToolCall(h, { key: part.id, props: { call: part, ...(result && { result }) } }),
+			ToolCall(h, { key: part.id, props: { call: part, ...(result && { result }), ...(now && { step: STEPS[now.step ?? ""] ?? "Thinking" }) } }),
 			outcome(h, part, result),
-			result && pictures(h, result.pictures),
+			result ? pictures(h, result.pictures) : now?.picture && pictures(h, [now.picture]),
 		);
 	});
 
@@ -207,13 +229,13 @@ const userMessage = (h: H, text: string, files: readonly string[], urls: readonl
 		pictures(h, urls),
 	);
 
-const entryView = (h: H, entry: ChatEntry, results: StudioModel["results"]) => {
+const entryView = (h: H, entry: ChatEntry, results: StudioModel["results"], progress?: Step) => {
 	const row = h.li.key(entry.id).class(`entry ${entry.type}`);
 	switch (entry.type) {
 		case "user":
 			return row.children(userMessage(h, entry.text, entry.files, entry.pictures));
 		case "assistant":
-			return row.children(assistantParts(h, entry.parts, results), entry.error && h.p.class("note-error").children(entry.error));
+			return row.children(assistantParts(h, entry.parts, results, progress), entry.error && h.p.class("note-error").children(entry.error));
 		case "event":
 			return row.children(Icon(h, "prints"), h.span(entry.text));
 		case "topic":
@@ -300,6 +322,29 @@ const PRINTERLESS_STARTERS = [
 	{ text: "Design a stand for a phone", icon: "designs" },
 ] as const;
 
+const greetings = [
+	{ src: "/cookin.svg", alt: "cookin’?" },
+	{ src: "/brewin.svg", alt: "brewin’?" },
+	{ src: "/buildin.svg", alt: "buildin’?" },
+	{ src: "/whippin.svg", alt: "whippin’ up?" },
+];
+
+// Pick once when the empty studio opens, so typing never changes the lettering.
+const Greeting = Html.component({
+	name: "Greeting",
+	props: Schema.Struct({}),
+	model: Schema.Number,
+	message: Schema.Never,
+	restore: false,
+}).make({
+	init: () => Math.floor(Math.random() * greetings.length),
+	update: ($) => $.model,
+	view: (h, index) => h.h2.class("tag").children(
+		"What are we ",
+		h.span.class("lettering").children(h.img.attrs(greetings[index]!)),
+	),
+});
+
 /** The empty chat: what this is, and the one thing to do next. */
 const welcome = (h: H, { account, connection, printerLater, copied }: StudioModel) => {
 	const isReady = connection?.step === "ready";
@@ -316,7 +361,7 @@ const welcome = (h: H, { account, connection, printerLater, copied }: StudioMode
 	return h.div.class("welcome").children(
 		h.div.class("intro").children(
 			h.p.class("eyebrow").children("Brozzle / Print studio"),
-			h.h2.class("tag").children("What are we ", h.span("making?")),
+			Greeting(h, { props: {} }),
 			h.p("Describe a part or attach a model. Brozzle designs it, slices it and queues it. Only you start a print."),
 		),
 		h.lazy(Specimen),
@@ -331,8 +376,9 @@ const lastError = (entries: readonly ChatEntry[]) => {
 };
 
 const log = StudioDef.fragment((h, model: StudioModel) => {
-	const { draft, busy, role, failure, queued } = model.live;
+	const { draft, busy, progress, failure, queued } = model.live;
 	const entries = model.entries ?? [];
+	const lastAnswer = entries.findLastIndex(({ type }) => type === "assistant");
 	const cards = openPrints(model);
 	const isSignedOut = model.account?.signedIn === false;
 	const isBlank = model.account !== null && model.entries?.length === 0 && !busy && cards.length === 0 && queued.length === 0;
@@ -343,11 +389,14 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 		.children(
 			h.div.class("log-content").children(
 				isBlank && welcome(h, model),
-				h.ol.class("entries").children(entries.map((entry) => h.lazy(entryView, entry, model.results))),
+				h.ol.class("entries").children(
+					// Only the last answer can have a call that runs, so the others needn't be drawn again.
+					entries.map((entry, index) => h.lazy(entryView, entry, model.results, index === lastAnswer ? progress : undefined)),
+				),
 				busy &&
 					h.div.class("entry assistant").attr("aria-live", "off").children(
 						assistantParts(h, draft, model.results),
-						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), `${role === "designer" ? "Designer" : "Operator"} at work`),
+						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), "Brozzle at work"),
 					),
 				working(h, model),
 				queued.map((message, index) =>
@@ -363,21 +412,6 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 			),
 		);
 });
-
-const ROLES = [
-	{ value: "operator", label: "Operator" },
-	{ value: "designer", label: "Designer" },
-] as const;
-
-const roleSwitch = (h: H, role: StudioModel["live"]["role"]) =>
-	ToggleGroup(h, {
-		props: { value: [role], items: ROLES.map(({ value }) => ({ value })) },
-		onEmit: ({ value: [value] }) => (value === "operator" || value === "designer" ? Message.ToggledRole({ role: value }) : undefined),
-		view: (group) =>
-			group.root(h.div.class("roles").attr("aria-label", "Who answers")).children(
-				ROLES.map(({ value, label }) => group.item({ element: h.button.key(value).class("role"), value }).children(label)),
-			),
-	});
 
 /** Touch keyboards have no Shift+Enter, so there Enter stays a new line. */
 const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -407,7 +441,7 @@ const composer = (h: H, model: StudioModel, attach: ButtonElement<typeof Message
 					h.textarea
 						.attrs({
 							"aria-label": "Message",
-							placeholder: model.live.role === "designer" ? "What are we making?" : "What are we printing?",
+							placeholder: "What are we printing?",
 							rows: "1",
 							readonly: model.sending ? "" : undefined,
 							// The router focuses it when a view hands over a text to finish.
@@ -477,9 +511,8 @@ export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H,
 export const chatView = StudioDef.fragment((h, model: StudioModel) =>
 	withComposer(h, model, [
 				h.header.key("bar").class("bar").children(
-					h.h1.class("tag").children("Chat"),
+					h.h1.class("tag").children(h.span.class("chat-title").children("Chat"), h.span.class("wordmark").children("Brozzle")),
 					h.span.class("gap"),
-					roleSwitch(h, model.live.role),
 					topicDialog(h, model.confirmingTopic),
 					IconLink(h, { icon: "plug", label: "Connections", href: AppRoute.Connections.href() }),
 				),

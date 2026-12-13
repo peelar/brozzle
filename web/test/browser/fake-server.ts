@@ -4,12 +4,13 @@ import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import type { Account, Board, ChatEntry, ChatUpdate, Connection, Design, DesignVersion, Draft, Events, Parameter, Print, RebuildRequest, SaveRequest, Slice } from "../../../src/api.ts";
+import type { Account, Board, ChatEntry, ChatUpdate, Connection, Design, DesignVersion, Draft, Events, Parameter, Print, Progress, RebuildRequest, SaveRequest, Slice } from "../../../src/api.ts";
 import { serveWeb } from "../../../src/web.ts";
 
-type State = Omit<ChatUpdate, "entries" | "failure"> & {
+type State = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 	entries: ChatEntry[];
 	failure: string | undefined;
+	progress: Progress | undefined;
 	designs: Design[];
 	board: Board;
 	prints: Record<string, Print>;
@@ -301,7 +302,7 @@ function reset(empty = false) {
 		prints: empty ? {} : { 41: { queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null } },
 		draft: [],
 		busy: false,
-		role: "operator",
+		progress: undefined,
 		failure: undefined,
 		queued: [],
 		open: noDraft(),
@@ -325,8 +326,8 @@ const emit = <K extends keyof Events>({ response }: Client, type: K, data: Event
 function update(client: Client) {
 	const entries = s.entries.filter(({ id }) => !client.sent.has(id));
 	for (const { id } of entries) client.sent.add(id);
-	const { draft, busy, role, failure, queued } = s;
-	emit(client, "chat", { entries, draft, busy, role, ...(failure && { failure }), queued });
+	const { draft, busy, progress, failure, queued } = s;
+	emit(client, "chat", { entries, draft, busy, ...(progress && { progress }), ...(failure && { failure }), queued });
 }
 const all = () => clients.forEach(update);
 const prints = () => clients.forEach((client) => emit(client, "prints", s.prints));
@@ -389,23 +390,32 @@ function answer(text: string) {
 /** One message through every step: a design, its slicing and the card that asks to print it. */
 function job() {
 	s.busy = true;
-	s.role = "designer";
-	all();
 	const call = (name: string, args: object) => ({ type: "call" as const, id: id(), name, args });
-	const finish = (part: ReturnType<typeof call>, result: object) => {
-		s.entries.push({ id: id(), type: "assistant", parts: [part] }, { id: id(), type: "result", callId: part.id, text: JSON.stringify(result), isError: false, pictures: [] });
+	const result = (part: ReturnType<typeof call>, text: string, rest: object = {}) => s.entries.push({ id: id(), type: "result", callId: part.id, text, isError: false, pictures: [], ...rest });
+	const finish = (part: ReturnType<typeof call>, made: object) => {
+		s.entries.push({ id: id(), type: "assistant", parts: [part] });
+		result(part, JSON.stringify(made));
 		s.draft = [];
 		all();
 	};
-	const [save, cut] = [call("save_version", { name: "Cable hook" }), call("slice_model", { file_id: 90 })];
-	later(300, () => openDesign({ name: "Cable hook", bodies: 1, parameters: [parameter("span", "30 mm")], undo: 1 }));
+	const [make, cut] = [call("design", { task: "A cable hook, one-off.", follow_up: false }), call("slice_model", { file_id: 90 })];
+	const step = (step: string) => {
+		s.progress = { callId: make.id, step, picture: null };
+		all();
+	};
+	s.entries.push({ id: id(), type: "assistant", parts: [make] });
+	step("new_design");
+	later(300, () => {
+		openDesign({ name: "Cable hook", bodies: 1, parameters: [parameter("span", "30 mm")], undo: 1 });
+		step("batch");
+	});
 	later(1200, () => openDesign({ parameters: [parameter("span", "40 mm"), parameter("wall", "2.4 mm")], undo: 2 }));
 	later(2200, () => {
 		openDesign({ base: { id: "cable-hook", version: 1 } });
 		s.designs = [{ id: "cable-hook", name: "Cable hook", kind: "one-off", versions: [{ ...version(1, "First shape.", 0, [40, 20, 4], [A], "cable-hook"), libraryFileId: 90 }] }, ...s.designs];
 		clients.forEach((client) => emit(client, "designs", null));
-		finish(save, { design_id: "cable-hook", version: 1, library_file_id: 90, size_mm: [40, 20, 4] });
-		s.role = "operator";
+		s.progress = undefined;
+		result(make, "The hook is 40 x 20 x 4 mm and prints flat.", { pictures: [A], saved: { design: "cable-hook", version: 1, size: [40, 20, 4] } });
 		s.draft = [cut];
 		s.slices = [sliced({ id: cut.id, file: "cable-hook_v1.stl", design: { id: "cable-hook", version: 1 }, status: "slicing", progress: null, minutes: null, grams: null, libraryFileId: null }), ...s.slices];
 		all();
@@ -489,6 +499,27 @@ const server = createServer(async (request, response) => {
 			s.queued = [{ text: "And use the textured plate, please", files: [] }];
 			all();
 			return json(200, {});
+		/** `/fake/design?step=x&picture=a` shows a design at work, and `?done` ends it. */
+		case "/fake/design": {
+			if (!s.progress) {
+				s.busy = true;
+				s.progress = { callId: "d1", step: null, picture: null };
+				s.entries.push({
+					id: id(),
+					type: "assistant",
+					parts: [{ type: "call", id: "d1", name: "design", args: { task: "A hook for headphones, 25 mm desk edge, one-off.", follow_up: false } }],
+				});
+			}
+			const picture = searchParams.get("picture");
+			s.progress = { callId: "d1", step: searchParams.get("step"), picture: picture && `api/pictures/${picture}` };
+			if (searchParams.has("done")) {
+				s.progress = undefined;
+				s.busy = false;
+				s.entries.push({ id: id(), type: "result", callId: "d1", text: "The hook is 62 x 40 x 48 mm and prints on its side.", isError: false, pictures: [B] });
+			}
+			all();
+			return json(200, {});
+		}
 		case "/api/events": {
 			if (failsNow("events")) return void response.writeHead(502).end();
 			response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }).write("retry: 300\n\n");
@@ -586,10 +617,6 @@ const server = createServer(async (request, response) => {
 			clients.forEach((client) => emit(client, "connection", s.connection));
 		}
 		if (name === "decisions") decide(data.job, data.allow);
-		if (name === "role") {
-			s.role = data.role;
-			all();
-		}
 		if (name === "stop") {
 			for (const timer of timers) clearTimeout(timer);
 			timers = [];

@@ -1,7 +1,5 @@
 // What the server sends the web app and gets back. Types only: both sides import this file.
 
-export type Role = "operator" | "designer";
-
 /** `GET /api/events` is a server-sent event stream with these events, each with a JSON body. */
 export type Events = {
 	/** Sent at once on connecting, then on every change. */
@@ -47,19 +45,28 @@ export type ChatUpdate = {
 	/** The answer being written now. Replaced by an entry when it is complete. */
 	draft: AssistantPart[];
 	busy: boolean;
-	role: Role;
+	/** What goes on inside the design call that is running. The open design is changing while it is set. */
+	progress?: Progress;
 	/** Why the last run ended without an answer. */
 	failure?: string;
 	/** Messages sent while the agent was busy, not read yet. */
 	queued: { text: string; files: string[] }[];
 };
 
+export type Progress = {
+	callId: string;
+	/** Name of the tool in use, or null while it thinks. */
+	step: string | null;
+	/** The newest picture of the part. */
+	picture: string | null;
+};
+
 /** Pictures are URLs relative to the page. */
 export type ChatEntry =
 	| { id: string; type: "user"; text: string; files: string[]; pictures: string[] }
 	| { id: string; type: "assistant"; parts: AssistantPart[]; error?: string }
-	/** The result of the `call` part with this id. */
-	| { id: string; type: "result"; callId: string; text: string; isError: boolean; pictures: string[] }
+	/** The result of the `call` part with this id. `saved` is the newest version a design call made. */
+	| { id: string; type: "result"; callId: string; text: string; isError: boolean; pictures: string[]; saved?: SavedVersion & { size: number[] } }
 	/** Something that happened without a message, such as a finished print. */
 	| { id: string; type: "event"; text: string }
 	/** The agent starts with a clean memory from here. */
@@ -212,7 +219,6 @@ export type Engine = {
  * - `POST /api/messages`: multipart form with `id` (a UUID made once per message, kept when retrying), `text` and any
  *   number of `files` (STL, STEP, 3MF or images, 100 MB in all).
  * - `POST /api/decisions`: `DecisionRequest`.
- * - `POST /api/role`: `{ role: Role }`.
  * - `POST /api/stop`: stops the answer being written. Prints go on.
  * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its code comes as an `account` event.
  * - `POST /api/connection`: checks the way to the printer again. The answer comes as a `connection` event.
