@@ -43,15 +43,15 @@ const command = (h: H, text: string, copied: string | null) =>
 		IconButton(h, { icon: copied === text ? "check" : "copy", label: copied === text ? "Copied" : `Copy ${text}`, onPress: Message.ClickedCopy({ text }) }),
 	);
 
-const CONNECT = "npm run connect";
-const DOCKER = "docker exec -it brozzle node scripts/connect.ts";
+const DIRECT = { npm: "npm run connect", docker: "docker exec -it brozzle node scripts/connect.ts" };
+const THROUGH_BAMBUDDY = { npm: `${DIRECT.npm} -- bambuddy`, docker: `${DIRECT.docker} bambuddy` };
 /** Keys are entered where the studio runs. Anyone who can open this page could read or replace them here. */
-const enter = (h: H, copied: string | null, what: string) =>
+const enter = (h: H, copied: string | null, { npm, docker }: typeof DIRECT, what: string) =>
 	h.div.class("step").children(
 		h.p(`On the computer that runs Brozzle, ${what}. Codes and keys are never entered on this page.`),
-		command(h, CONNECT, copied),
+		command(h, npm, copied),
 		h.p("With Docker, using your container's name:"),
-		command(h, DOCKER, copied),
+		command(h, docker, copied),
 	);
 
 const WIKI = "https://wiki.bambuddy.cool";
@@ -64,16 +64,16 @@ const help = (h: H, { step, through }: Connection, copied: string | null) => {
 			return [
 				h.ol.class("guide").children(
 					h.li("On the printer's screen, in its network settings, turn on LAN Only Mode and then ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". Bambu's cloud and the Bambu Handy app don't reach the printer any more then."),
-					h.li(enter(h, copied, "enter the IP address and the access code that the printer shows there")),
+					h.li(enter(h, copied, DIRECT, "enter the IP address and the access code that the printer shows there")),
 				),
 				h.p("Already running Bambuddy? ", outside(h, BAMBUDDY, "Print through Bambuddy"), " instead."),
 			];
 		case "unreachable":
-			if (through === "lan") return enter(h, copied, "you can also enter a new address or access code");
-			return [h.p("Check that Bambuddy is running."), enter(h, copied, "you can also enter another address")];
+			if (through === "lan") return enter(h, copied, DIRECT, "you can also enter a new address or access code");
+			return [h.p("Check that Bambuddy is running."), enter(h, copied, THROUGH_BAMBUDDY, "you can also enter another address")];
 		case "agent-key":
 		case "approver-key":
-			return [h.p("Change the ", outside(h, BAMBUDDY, "permissions"), " in Bambuddy, or make a new ", outside(h, `${WIKI}/features/api-keys/`, "API key"), "."), enter(h, copied, "enter the new key")];
+			return [h.p("Change the ", outside(h, BAMBUDDY, "permissions"), " in Bambuddy, or make a new ", outside(h, `${WIKI}/features/api-keys/`, "API key"), "."), enter(h, copied, THROUGH_BAMBUDDY, "enter the new key")];
 		case "mcp":
 			return h.p("In Bambuddy, turn on the ", outside(h, `${WIKI}/features/mcp/`, "MCP endpoint"), " under Settings > API Keys.");
 		case "no-printer":

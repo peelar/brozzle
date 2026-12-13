@@ -24,7 +24,7 @@ function readSettings(): Settings {
 	try {
 		saved = JSON.parse(readFileSync(ACCESS_FILE, "utf8"));
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${ACCESS_FILE} can't be read. Run npm run connect again.`);
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${ACCESS_FILE} can't be read. Run npm run connect -- bambuddy again.`);
 	}
 	return {
 		url: (process.env.BAMBUDDY_URL || saved.url || "http://127.0.0.1:8000").replace(/\/+$/, ""),

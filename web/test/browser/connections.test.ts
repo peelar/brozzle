@@ -163,6 +163,8 @@ for (const [label, viewport, mobile] of [
 			await page.goto(`${url}/prints`);
 			await page.locator(".job-link", { hasText: "Bambuddy doesn't answer." }).click();
 			await page.getByRole("status").getByText("Bambuddy doesn't answer.").waitFor();
+			await page.getByText("npm run connect -- bambuddy", { exact: true }).waitFor();
+			await page.getByText("docker exec -it brozzle node scripts/connect.ts bambuddy", { exact: true }).waitFor();
 			await shot("connections-unreachable");
 			await button("Check again").click();
 			await page.getByRole("status", { name: "Checking" }).waitFor();
@@ -173,6 +175,8 @@ for (const [label, viewport, mobile] of [
 			for (const [step, text] of [["agent-key", "Change the permissions"], ["approver-key", "Change the permissions"], ["mcp", "In Bambuddy, turn on"], ["no-printer", "Add your printer"]] as const) {
 				await connection({ step, problem: step === "no-printer" ? undefined : `Problem with ${step}` });
 				await page.getByText(text).first().waitFor();
+				// The other command would replace Bambuddy.
+				assert.equal(await page.getByText("npm run connect", { exact: true }).count(), 0);
 			}
 		});
 
