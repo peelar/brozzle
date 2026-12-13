@@ -1,5 +1,4 @@
-// Runs against a real Bambuddy that has a printer which does not exist, so nothing can print:
-//   TEST_BAMBUDDY_URL=http://127.0.0.1:8100 TEST_FILE_ID=<sliced library file> TEST_PRINTER_ID=1 npm test
+// Runs against a real Bambuddy whose printer does not exist, so nothing can print. test/bambuddy.ts prepares one.
 import assert from "node:assert/strict";
 import { type ChildProcess, fork } from "node:child_process";
 import { mkdtempSync } from "node:fs";
