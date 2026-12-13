@@ -12,12 +12,11 @@ node web/verify/run.mjs reference chromium
 node web/verify/run.mjs reference webkit
 ```
 
-For the worker, pass the wasm-bindgen web build's JS file with its matching
-`_bg.wasm` next to it. Redirect stdout to keep the machine-readable report.
+For the worker, run `npm run cad` first. Both tests use the studio’s engine server. Redirect stdout to keep the machine-readable report.
 
 ```sh
-node web/verify/run.mjs path/to/brozzle_cad.js chromium
-node web/verify/run.mjs path/to/brozzle_cad.js webkit
+node web/verify/run.mjs worker chromium
+node web/verify/run.mjs worker webkit
 ```
 
 - The browser suite sends real files through chat to a fake server and checks
@@ -26,8 +25,7 @@ node web/verify/run.mjs path/to/brozzle_cad.js webkit
   frame. It checks the plate's solid volume and STL export acknowledgement.
 - The worker run reads the actual STL bytes after import, save/reopen and edits.
   A missing format, wrong geometry, worker error or incomplete run fails the check.
-  STEP and STP share one file. The raw constructor sees bytes alone, so the two
-  extension paths are differentiated only by the attachment test.
+  STEP and STP share one file. The worker receives each extension separately.
 - The block is 30 × 20 × 10 mm. The editable plate has a 6 mm through-hole
   centered at (7, 8). Both are synthetic SolidCraft 0.63.0 exports. Allow 0.01 mm
   per dimension and 0.1% signed-volume error for tessellation.
@@ -42,3 +40,7 @@ add a regression fixture if needed, fix and rerun both browsers. Repeat slow
 runs on an idle machine before attributing a regression to a revision. The test
 does not measure physical phone performance, UI paint time, network downloads,
 slicing, or printer behavior. Verify those separately.
+
+The manual **Browser engines** workflow builds the pinned engines from scratch,
+checks the worker in both browsers, saves both JSON reports and runs the app
+flows. It does not publish an image or a website.

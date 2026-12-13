@@ -3,8 +3,8 @@ import { checkMesh } from "./geometry.mjs";
 
 async function run() {
 	const start = performance.now();
-	const { default: init, Design } = await import("./engine.js");
-	await init({ module_or_path: new URL("./engine_bg.wasm", import.meta.url) });
+	const { default: init, Design } = await import("/engines/cad/brozzle_cad.js");
+	await init();
 	const ready = performance.now() - start;
 	const samples = [];
 	const files = {};
@@ -17,7 +17,7 @@ async function run() {
 		let design;
 		try {
 			const open = performance.now();
-			design = new Design(bytes);
+			design = new Design(bytes, file);
 			const opened = performance.now();
 			const stl = design.stl();
 			const exported = performance.now();
@@ -26,13 +26,13 @@ async function run() {
 			const saved = design.source();
 			design.free();
 			design = undefined;
-			design = new Design(saved);
+			design = new Design(saved, "saved.json");
 			checkMesh(design.stl(), 30, plate);
 			if (!plate && file !== "block.sc") continue;
 			for (let i = 0; i < (plate ? 21 : 1); i++) {
 				const span = 31 + i % 5;
 				const begin = performance.now();
-				design.execute("parameters.change", JSON.stringify({ name: "span", expression: span + " mm" }));
+				design.change(JSON.stringify({ span: span + " mm" }));
 				const changed = performance.now();
 				const output = design.stl();
 				const end = performance.now();
@@ -40,7 +40,7 @@ async function run() {
 				checkMesh(output, span, plate);
 				if (i > 0) samples.push({ edit: changed - begin, export: end - changed, total: end - begin });
 			}
-			const copy = new Design(design.source());
+			const copy = new Design(design.source(), "edited.json");
 			try {
 				checkMesh(copy.stl(), 31, plate);
 			} finally {

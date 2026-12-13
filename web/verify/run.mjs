@@ -1,19 +1,18 @@
-// node verify/run.mjs path/to/brozzle_cad.js [chromium|webkit]
+// node verify/run.mjs worker|reference [chromium|webkit]
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { serveWeb, ENGINES } from "../../src/web.ts";
 import { reference } from "./reference.mjs";
 import { chromium, webkit } from "playwright";
 
-const [, , modulePath, browserName = "chromium"] = process.argv;
-const full = modulePath === "reference";
-if ((!full && !modulePath?.endsWith(".js")) || !["chromium", "webkit"].includes(browserName)) {
-	throw Error("Expected reference or the wasm-bindgen JS path and optionally chromium or webkit");
+const [, , mode, browserName = "chromium"] = process.argv;
+const full = mode === "reference";
+if ((!full && mode !== "worker") || !["chromium", "webkit"].includes(browserName)) {
+	throw Error("Expected reference or worker and optionally chromium or webkit");
 }
-const serveWeb = full ? (await import("../../src/web.ts")).serveWeb : undefined;
-const js = resolve(modulePath);
-const wasm = js.replace(/\.js$/, "_bg.wasm");
-const paths = new Map(full ? [] : [["/engine.js", js], ["/engine_bg.wasm", wasm]]);
+const wasm = join(ENGINES, "cad/brozzle_cad_bg.wasm.gz");
+const paths = new Map();
 for (const name of ["geometry.mjs", "engine.mjs"]) paths.set("/" + name, join(import.meta.dirname, name));
 for (const name of ["plate.json", "block.sc", "block.stl", "block.step", "block.3mf"]) {
 	paths.set("/" + name, join(import.meta.dirname, "fixtures", name));
@@ -23,11 +22,11 @@ for (const path of paths.values()) statSync(path);
 const browser = await ({ chromium, webkit })[browserName].launch(browserName === "chromium" ? { args: ["--enable-unsafe-swiftshader"] } : {});
 const server = createServer((req, res) => {
 	const pathName = new URL(req.url, "http://localhost").pathname;
-	if (serveWeb && pathName.startsWith("/engines/")) return serveWeb(pathName, req, res);
+	if (pathName.startsWith("/engines/")) return serveWeb(pathName, req, res);
 	if (req.url === "/") return res.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html>");
 	const path = paths.get(req.url);
 	if (!path) return res.writeHead(404).end();
-	const type = path.endsWith(".wasm") ? "application/wasm" : path.endsWith("js") ? "text/javascript" : "application/octet-stream";
+	const type = path.endsWith("js") ? "text/javascript" : "application/octet-stream";
 	res.writeHead(200, { "Content-Type": type });
 	createReadStream(path).pipe(res);
 });
@@ -59,7 +58,7 @@ try {
 	}
 	if (!full && result.ready > 5000) errors.push("Worker startup exceeded 5 s");
 	if (!full && times.total?.p95 > 250) errors.push("Edit + STL p95 exceeded 250 ms");
-	console.log(JSON.stringify({ browserName, version: browser.version(), engine: full ? "reference" : "worker", wasmBytes: full ? undefined : statSync(wasm).size, times, ...result }, null, 2));
+	console.log(JSON.stringify({ browserName, version: browser.version(), engine: full ? "reference" : "worker", gzipBytes: full ? undefined : statSync(wasm).size, times, ...result }, null, 2));
 	if (errors.length) process.exitCode = 1;
 } finally {
 	await browser.close();

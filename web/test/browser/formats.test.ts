@@ -2,15 +2,16 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright";
+import { launch, reportPicker } from "./launch.ts";
 import { attachments, close, open } from "./fake-server.ts";
 
 test("chat sends model and photo attachments intact, including the STP alias", async (t) => {
 	const url = await open();
 	t.after(close);
-	const browser = await chromium.launch();
+	const browser = await launch();
 	t.after(() => browser.close());
 	const page = await browser.newPage();
+	await reportPicker(page);
 	page.setDefaultTimeout(5000);
 	await fetch(url + "/fake/reset?empty=1");
 	await page.goto(url);
