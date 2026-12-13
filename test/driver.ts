@@ -19,6 +19,7 @@ export function createStudio() {
 	let studio: ChildProcess | undefined;
 	let calls = 0;
 	return {
+		data,
 		async open(env: Record<string, string>): Promise<void> {
 			const child = fork(new URL("studio.ts", import.meta.url), { env: { ...process.env, DATA_DIR: data, POLL_MS: "200", ...env } });
 			studio = child;

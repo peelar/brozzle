@@ -2,6 +2,7 @@ import { bool, obj, str } from "@earendil-works/pi-schema";
 import { configure, type ConversationId, defineExtension, defineTool, type EntryRecord, ResetEntry, section, type Tx } from "@earendil-works/pi-durable";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { CHATGPT } from "./auth.ts";
+import { printerLines } from "./backend.ts";
 import { designTools, openDraft, restDraft, type SaveDetails } from "./draft.ts";
 import { fitImages } from "./images.ts";
 
@@ -29,7 +30,13 @@ End with two or three sentences: key dimensions, print orientation, whether it n
 
 export const designer = defineExtension({
 	name: "designer",
-	sections: [section("designer", () => PROMPT, { tag: false })],
+	sections: [
+		section("designer", () => PROMPT, { tag: false }),
+		section("own-printers", () => {
+			const printers = printerLines();
+			return printers ? `The user's printers are these, not a P1S. The part has to fit one of them, the one named in the task if any:\n${printers}` : undefined;
+		}),
+	],
 	tools: await designTools(),
 });
 

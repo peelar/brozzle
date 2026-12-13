@@ -1,7 +1,9 @@
 import type { Board, BoardItem, Design } from "./api.ts";
 import { api, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
-import { hasPrinter } from "./print-job.ts";
+import { hasPrinter } from "./backend.ts";
 import { designOf } from "./designs.ts";
+import { getFile, type Job, listJobs } from "./library.ts";
+import { hasOwnPrinters, ownPrinter } from "./printers.ts";
 
 type Archive = {
 	id: number;
@@ -23,7 +25,37 @@ type Archive = {
 const minutes = (seconds: number | null | undefined) => (seconds ? Math.round(seconds / 60) : null);
 const ENDED: Record<string, BoardItem["state"]> = { completed: "completed", failed: "failed", cancelled: "cancelled", stopped: "cancelled", aborted: "cancelled" };
 
+/** The board of printers the studio works by itself. */
+function ownBoard(designs: Design[]): Board {
+	const item = (job: Job): BoardItem => {
+		const file = getFile(job.fileId);
+		const status = job.state === "printing" ? ownPrinter(job.printerId)?.status : undefined;
+		return {
+			id: `queue-${job.id}`,
+			title: file?.name ?? `Queue item ${job.id}`,
+			printer: job.printerName,
+			state: job.state === "sending" ? "printing" : job.state,
+			note: job.state === "sending" ? "Waiting for the printer to start" : job.note,
+			minutes: status?.minutesLeft ?? file?.facts?.minutes ?? null,
+			grams: file?.facts?.grams ?? null,
+			filament: file?.facts?.filamentType ?? null,
+			progress: status?.progress ?? null,
+			picture: null,
+			at: job.endedAt ?? job.createdAt,
+			design: designOf(file?.name, designs),
+		};
+	};
+	const jobs = listJobs();
+	const isPrinting = ({ state }: Job) => state === "sending" || state === "printing";
+	return {
+		planned: jobs.filter(({ state }) => state === "held").map(item),
+		printing: jobs.filter(isPrinting).map(item),
+		done: jobs.filter((job) => job.state !== "held" && !isPrinting(job)).map(item).sort((a, b) => b.at.localeCompare(a.at)),
+	};
+}
+
 export async function board(designs: Design[]): Promise<Board> {
+	if (hasOwnPrinters()) return ownBoard(designs);
 	if (!hasPrinter()) return { planned: [], printing: [], done: [] };
 	const [queue, archives, printers] = await Promise.all([
 		api<QueueItem[]>("/queue/"),

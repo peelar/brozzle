@@ -9,14 +9,19 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Connection } from "./api.ts";
 import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
+import { hasPrinter, printerLines } from "./backend.ts";
 import { inspectConnection } from "./connection.ts";
 import { design, designer } from "./designer.ts";
 import { ChatsDoc, createChats } from "./chats.ts";
 import { listDesignsTool } from "./designs.ts";
 import { loadDrafts } from "./draft.ts";
 import { fitImages } from "./images.ts";
+import { LanPrint, requestLanPrint } from "./lan-print.ts";
+import { lanTools } from "./lan-tools.ts";
 import type { Tool } from "./mcp.ts";
-import { hasPrinter, PrintJob, PrintsDoc, requestPrint, usePrinterSettings } from "./print-job.ts";
+import { PrintJob, PrintsDoc, requestPrint, usePrinterSettings } from "./print-job.ts";
+import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryPrinters, usePrinters } from "./printers.ts";
+import { hasSlicer } from "./profiles.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
 import { upgrade } from "./upgrade.ts";
 
@@ -54,6 +59,11 @@ Messages that begin with [Studio event] come from the system, not from the user.
 # Voice
 Short and plain, like a good workshop colleague. Lead with the answer. Use a list or table only to compare options. No emoji.`;
 
+/** Corrects what the instructions say about the printer, for an install with its own. */
+const ownPrinterNotes = () => `The user's printers are these, connected to the studio directly. Design and slice for them, and don't assume a P1S:
+${printerLines()}
+A MakerWorld link can't be opened here: ask the user to download the model and attach it. A model is printed as it stands and in one filament. get_printer_status names the preset of each loaded spool when it knows it.`;
+
 const NO_PRINTER = `No printer is connected to this studio, so nothing can be queued or printed here. Designing works. The user can slice a saved version for an estimate on the Slicing tab, and download its STL or G-code. If they ask to print, say that the printer is connected under Connections, the plug above the chat.`;
 
 const UNREACHABLE = `The printer is set up but can't be reached right now, so its tools are missing or may fail. Say so when the user asks for something that needs it, and point to Connections, the plug above the chat. Designing works.`;
@@ -67,10 +77,11 @@ const studio = (printerTools: Tool[] = []) =>
 		name: "studio",
 		sections: [
 			section("studio", () => PROMPT, { tag: false }),
+			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : undefined)),
 			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
 		],
 		tools: [listDesignsTool, design, ...printerTools],
-		tasks: [PrintJob],
+		tasks: [PrintJob, LanPrint],
 	});
 
 const registry = createRegistry();
@@ -85,14 +96,23 @@ export function onConnectionChanged(listener: () => void): () => void {
 	return () => void changes.off("change", listener);
 }
 
-/** The connection behind the printer's tools. Undefined while the agent has none. */
-let printer: Client | undefined;
+function setConnection(next: Connection): void {
+	if (JSON.stringify(next) === JSON.stringify(connection)) return;
+	connection = next;
+	changes.emit("change");
+}
+onPrintersChanged(() => {
+	if (hasOwnPrinters() && connection.through === "lan") setConnection(ownConnection(connection.slicer === true));
+});
+
+/** What is behind the printer's tools: a connection to Bambuddy, or the studio's own printers. Undefined while the agent has none. */
+let printer: Client | "lan" | undefined;
 /** Gives the agent the printer's tools, or takes them away. Designing stays. */
-function usePrinter(client?: Client, tools: Tool[] = []): void {
+function usePrinter(next?: Client | "lan", tools: Tool[] = []): void {
 	const before = printer;
-	printer = client;
+	printer = next;
 	registry.install(studio(tools));
-	void before?.close().catch(() => undefined);
+	if (before !== "lan") void before?.close().catch(() => undefined);
 }
 
 let checking: Promise<void> | undefined;
@@ -106,7 +126,18 @@ export const checkConnection = () =>
 		clearTimeout(timer);
 		let next = connection;
 		let client: Client | undefined;
+		let isOwn = true;
 		try {
+			usePrinters();
+			isOwn = hasOwnPrinters();
+			if (isOwn) {
+				if (printer !== "lan") usePrinter("lan", [...lanTools, requestLanPrint]);
+				retryPrinters();
+				await readyPrinters(3_000);
+				setConnection(ownConnection(hasSlicer()));
+				return;
+			}
+			if (printer === "lan") usePrinter();
 			const isChanged = usePrinterSettings();
 			({ connection: next, client } = await inspectConnection());
 			if (client && (!printer || isChanged)) {
@@ -121,14 +152,13 @@ export const checkConnection = () =>
 			console.error("The printer connection couldn't be checked:", error);
 			if (client !== printer) await client?.close().catch(() => undefined);
 			if (printer) usePrinter();
-			next = { step: "mcp", problem: "This Bambuddy doesn't offer what the studio needs. Version 1.4.0 does.", printers: [], slicer: null };
+			next = isOwn ? { through: "lan", step: "unreachable", problem: "The saved printers can't be read. Delete printers.json where the studio keeps its data, and connect them again.", printers: [], slicer: null } : { step: "mcp", problem: "This Bambuddy doesn't offer what the studio needs. Version 1.4.0 does.", printers: [], slicer: null };
 		}
-		if (JSON.stringify(next) !== JSON.stringify(connection)) {
-			connection = next;
-			changes.emit("change");
-		}
+		setConnection(next);
+	})().finally(() => {
+		checking = undefined;
 		timer = setTimeout(checkConnection, connection.step === "ready" ? 10 * RETRY : RETRY).unref();
-	})().finally(() => (checking = undefined)));
+	}));
 
 /** What every chat runs with. Only the names of the extensions are stored, so all chats gain and lose the printer's tools at once. */
 export const AGENT = {

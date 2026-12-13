@@ -1,0 +1,273 @@
+// The agent's tools for printers the studio works by itself. They have the names of Bambuddy's, so that the agent works
+// the same way with either. None of them can start a print: request_print in lan-print.ts shows the approval card.
+import { arr, bool, int, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
+import { defineTool } from "@earendil-works/pi-durable";
+import type { Slice } from "./api.ts";
+import { designFile, designOf, listDesigns, toStl } from "./designs.ts";
+import type { Command, Tray } from "./lan.ts";
+import { filamentProblem, misfit } from "./lan-print.ts";
+import { addFile, addJob, deleteJob, getFile, getJob, type LibraryFile, listFiles, listJobs, pathOf, readChecked } from "./library.ts";
+import { text, type Tool } from "./mcp.ts";
+import { PLATES } from "./presets.ts";
+import { control, type Known, ownPrinter, ownPrinters, photo } from "./printers.ts";
+import { filamentOf, presetNames } from "./profiles.ts";
+import { slice as runSlicer } from "./slicer.ts";
+import { putSlice } from "./slices.ts";
+
+const printerId = opt(int({ description: "Printer id. May be left out when there is only one printer" }));
+const printerProfile = opt(str({ description: "Slicer printer profile. Default: the connected printer's" }));
+
+function pickPrinter(id: number | undefined): Known {
+	const printers = ownPrinters();
+	const found = id === undefined ? (printers.length === 1 ? printers[0] : undefined) : ownPrinter(id);
+	if (found) return found;
+	throw new Error(`${id === undefined ? "Say which printer" : `There is no printer ${id}`}: ${printers.map((printer) => `${printer.id} is ${printer.name} (${printer.model})`).join(", ")}`);
+}
+
+function pickProfile(profile: string | undefined): string {
+	if (profile) return profile;
+	const profiles = [...new Set(ownPrinters().map((printer) => printer.profile))];
+	if (profiles.length === 1) return profiles[0]!;
+	throw new Error(`Say which printer profile, since the printers differ: ${profiles.join(", ")}`);
+}
+
+/** The presets for the filament the printer says is loaded. Bambu's spools name themselves. */
+function presetOf({ filamentId }: Tray, profile: string): string | undefined {
+	try {
+		return filamentId ? presetNames("filament", profile).find((name) => filamentOf(name).id === filamentId) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+const findPresets = defineTool({
+	name: "find_presets",
+	description: "Find slicer presets that fit a printer profile, by words in their name. Use exact names from here in slice_model.",
+	parameters: obj({ kind: oneOf(["printer", "process", "filament"]), query: opt(str()), printer: printerProfile }),
+	replay: "safe",
+	execute: async ({ kind, query = "", printer }) => {
+		const words = query.toLowerCase().split(/\s+/);
+		const names = presetNames(kind, kind === "printer" ? "" : pickProfile(printer)).filter((name) => words.every((word) => name.toLowerCase().includes(word)));
+		return text(names.length ? names.slice(0, 100).join("\n") : "No preset matches.", names.length === 0);
+	},
+});
+
+const sliceModel = defineTool({
+	name: "slice_model",
+	description:
+		"Slice an STL, STEP or 3MF from the library into a print-ready file, and get its print time and filament use. The model is printed as it stands, in one filament. Creates a new library file; prints nothing. Modes: prototype (0.28 mm layers, 2 walls, 8% infill), standard (Bambu's 0.20 mm defaults), production (0.08 mm high quality, 4 walls, 20% infill).",
+	parameters: obj({
+		file_id: int({ description: "Library file to slice" }),
+		mode: oneOf(["prototype", "standard", "production"]),
+		filament_presets: arr(str(), { description: "The exact name of one filament preset", minItems: 1, maxItems: 1 }),
+		process_preset: opt(str({ description: "Exact process preset name, instead of the mode's" })),
+		settings: opt(map(union([str(), num(), bool()]), { description: 'Process settings to change, for example {"enable_support": true}. Names as in Bambu Studio\'s process presets.' })),
+		build_plate: opt(oneOf(PLATES, { description: "Build plate on the printer. Default: Textured PEI Plate" })),
+		printer: printerProfile,
+	}),
+	replay: "safe",
+	execute: async (args, tool, { abortSignal: signal }) => {
+		const { mode } = args;
+		const file = getFile(args.file_id);
+		if (!file) throw new Error(`There is no library file ${args.file_id}`);
+		if (file.facts) throw new Error(`${file.name} is sliced already. Slice the model it was made from.`);
+		const printer = pickProfile(args.printer);
+		let slice: Slice = {
+			id: tool.callId,
+			chat: String(tool.conversationId),
+			file: file.name,
+			design: designOf(file.name, await listDesigns()),
+			mode,
+			profile: printer,
+			filament: args.filament_presets[0]!,
+			status: "slicing",
+			stage: null,
+			progress: null,
+			minutes: null,
+			grams: null,
+			libraryFileId: null,
+			at: new Date().toISOString(),
+		};
+		const show = (change: Partial<Slice>) => putSlice((slice = { ...slice, ...change }));
+		let isStarted = false;
+		try {
+			const base = file.name.replace(/\.[^.]+$/, "");
+			const settings = Object.fromEntries(Object.entries(args.settings ?? {}).map(([name, value]) => [name, typeof value === "boolean" ? (value ? "1" : "0") : String(value)]));
+			const model = await toStl(readChecked(file), pathOf(file));
+			const sliced = await runSlicer(
+				model,
+				base,
+				{ printer, mode, filament: args.filament_presets[0]!, process: args.process_preset, settings, plate: args.build_plate ?? "Textured PEI Plate" },
+				(progress, stage) => {
+					isStarted = true;
+					if (stage !== slice.stage || progress !== slice.progress) show({ stage, progress });
+				},
+				signal,
+			);
+			const { facts, process, warnings } = sliced;
+			const { id, name } = addFile(`${base}.gcode.3mf`, sliced.file, facts);
+			show({ status: "done", progress: 100, minutes: facts.minutes, grams: facts.grams, libraryFileId: id });
+			return text({
+				library_file_id: id,
+				name,
+				print_time_minutes: facts.minutes,
+				filament_grams: facts.grams,
+				process_preset: process,
+				settings,
+				build_plate: facts.plate,
+				...(warnings.length ? { warnings } : {}),
+			});
+		} catch (error) {
+			// A wrong preset name is between the agent and the slicer. It tries again.
+			if (isStarted) show({ status: "failed", error: signal?.aborted ? "Stopped" : error instanceof Error ? error.message : String(error) });
+			throw error;
+		}
+	},
+});
+
+const printerStatus = defineTool({
+	name: "get_printer_status",
+	description: "What the printers do now, and which filament is loaded in which tray. Without an id, all of them.",
+	parameters: obj({ printer_id: opt(int()) }),
+	replay: "safe",
+	execute: async ({ printer_id: id }) =>
+		text(
+			(id === undefined ? ownPrinters() : [pickPrinter(id)]).map(({ id, name, model, profile, state, problem, hasPhotos, status }) => ({
+				printer_id: id,
+				name,
+				model,
+				profile,
+				state,
+				...(problem ? { problem } : {}),
+				...(status
+					? {
+							says: status.state,
+							...(state === "busy" ? { printing: status.job.name, progress: status.progress, minutes_left: status.minutesLeft, layer: status.layer, layers: status.layers } : {}),
+							trays: status.trays.map((tray) => ({ tray_id: tray.id, name: tray.name, filament: tray.type ?? "not known", color: tray.color, preset: presetOf(tray, profile) ?? null })),
+						}
+					: {}),
+				camera: hasPhotos,
+			})),
+		),
+});
+
+const describeFile = ({ id, name, facts, createdAt }: LibraryFile) => ({
+	library_file_id: id,
+	name,
+	...(facts ? { print_ready_for: `${facts.model} ${facts.nozzle} nozzle`, filament: facts.filament, print_time_minutes: facts.minutes, filament_grams: facts.grams } : {}),
+	added: createdAt,
+});
+const listLibrary = defineTool({
+	name: "list_files",
+	description: "The models and print-ready files in the library, newest first.",
+	parameters: obj({ query: opt(str({ description: "Words in the name" })) }),
+	replay: "safe",
+	execute: async ({ query = "" }) => {
+		const words = query.toLowerCase().split(/\s+/);
+		return text(listFiles().filter(({ name }) => words.every((word) => name.toLowerCase().includes(word))).slice(0, 50).map(describeFile));
+	},
+});
+
+const queueOverview = defineTool({
+	name: "queue_overview",
+	description: "The print queue: what waits for an approval, what prints, and how the last prints ended.",
+	parameters: obj({}),
+	replay: "safe",
+	execute: async () => {
+		const jobs = listJobs();
+		const isOpen = ({ state }: (typeof jobs)[number]) => ["held", "sending", "printing"].includes(state);
+		return text(
+			[...jobs.filter(isOpen), ...jobs.filter((job) => !isOpen(job)).slice(0, 15)].map(({ id, fileId, printerId, printerName, trayName, state, note, endedAt }) => ({
+				queue_item_id: id,
+				file: getFile(fileId)?.name,
+				library_file_id: fileId,
+				printer_id: printerId,
+				printer: printerName,
+				tray: trayName,
+				state: state === "held" ? "waits for request_print" : state === "unknown" ? "nobody knows how it ended" : state,
+				...(note ? { note } : {}),
+				...(endedAt ? { ended: endedAt } : {}),
+			})),
+		);
+	},
+});
+
+const addToQueue = defineTool({
+	name: "add_to_queue",
+	description: "Queue a print-ready file for a printer. It waits there: request_print asks the user to start it.",
+	parameters: obj({
+		library_file_id: int(),
+		printer_id: printerId,
+		tray_id: opt(int({ description: "The spool to print from, see get_printer_status. Default: the one that holds the file's filament" })),
+	}),
+	execute: async ({ library_file_id, printer_id, tray_id }) => {
+		const file = getFile(library_file_id);
+		if (!file) return text(`There is no library file ${library_file_id}.`, true);
+		const printer = pickPrinter(printer_id);
+		const wrong = misfit(file, printer.id);
+		if (wrong) return text(wrong, true);
+		if (!printer.status) return text(`${printer.name} can't be reached, so it isn't known which filament it holds. ${printer.problem ?? ""}`, true);
+		const { trays } = printer.status;
+		const list = (some: Tray[]) => some.map(({ id, name, type, color }) => `tray ${id} (${name}): ${type ?? "filament not known"}${color ? ` ${color}` : ""}`).join(", ") || "nothing";
+		let tray: Tray;
+		if (tray_id !== undefined) {
+			const found = trays.find(({ id }) => id === tray_id);
+			if (!found) return text(`${printer.name} has no tray ${tray_id}. It holds ${list(trays)}.`, true);
+			tray = found;
+		} else {
+			const fitting = trays.filter((tray) => !filamentProblem(file, tray));
+			const same = fitting.filter(({ filamentId }) => filamentId === file.facts!.filamentId);
+			const choice = same.length ? same : fitting;
+			if (!choice.length) return text(`No spool on ${printer.name} holds ${file.facts!.filamentType}. It holds ${list(trays)}. Slice for one of these, or name a tray_id anyway.`, true);
+			if (choice.length > 1) return text(`More than one spool fits. Name the tray_id, and ask the user when the color matters: ${list(choice)}.`, true);
+			tray = choice[0]!;
+		}
+		const { id } = addJob({ fileId: file.id, printerId: printer.id, printerName: printer.name, tray: tray.id, trayName: tray.name });
+		return text({ queue_item_id: id, file: file.name, printer: printer.name, tray: tray.name, filament_there: tray.type, color: tray.color, state: "waits for request_print" });
+	},
+});
+
+const deleteQueueItem = defineTool({
+	name: "delete_queue_item",
+	description: "Remove a job that waits in the queue. One that is printing is stopped with stop_print.",
+	parameters: obj({ queue_item_id: int() }),
+	execute: async ({ queue_item_id: id }) => (deleteJob(id) ? text("Removed.") : text(getJob(id) ? `Queue item ${id} doesn't wait any more: it is ${getJob(id)!.state}.` : `There is no queue item ${id}.`, true)),
+});
+
+async function order(id: number | undefined, command: Command) {
+	const printer = pickPrinter(id);
+	const answer = await control(printer.id, command);
+	if (!answer) return text(`${printer.name} didn't confirm it. Check its status.`, true);
+	return answer.ok ? text(`${printer.name} took it.`) : text(`${printer.name} refused: ${answer.reason}`, true);
+}
+const orders = [
+	defineTool({ name: "pause_print", description: "Pause the running print.", parameters: obj({ printer_id: printerId }), execute: async ({ printer_id }) => order(printer_id, "pause") }),
+	defineTool({ name: "resume_print", description: "Go on with a paused print.", parameters: obj({ printer_id: printerId }), execute: async ({ printer_id }) => order(printer_id, "resume") }),
+	defineTool({ name: "stop_print", description: "Stop the running print for good. Only when the user asks.", parameters: obj({ printer_id: printerId }), execute: async ({ printer_id }) => order(printer_id, "stop") }),
+	defineTool({ name: "set_chamber_light", description: "Turn the printer's light on or off.", parameters: obj({ printer_id: printerId, on: bool() }), execute: async ({ printer_id, on }) => order(printer_id, on ? "light on" : "light off") }),
+	defineTool({
+		name: "set_print_speed",
+		description: "Change the speed of the running print.",
+		parameters: obj({ printer_id: printerId, speed: oneOf(["silent", "standard", "sport", "ludicrous"]) }),
+		execute: async ({ printer_id, speed }) => order(printer_id, `speed ${speed}`),
+	}),
+];
+
+const cameraSnapshot = defineTool({
+	name: "camera_snapshot",
+	description: "Look through a printer's camera. The user sees the picture too. Works with the P1 and A1 models.",
+	parameters: obj({ printer_id: printerId }),
+	replay: "safe",
+	execute: async ({ printer_id }) => {
+		const printer = pickPrinter(printer_id);
+		if (!printer.hasPhotos) return text(`The camera of a ${printer.model} can't be read here.`, true);
+		try {
+			return { output: [{ type: "image" as const, data: (await photo(printer.id)).toString("base64"), mimeType: "image/jpeg" }] };
+		} catch {
+			// What went wrong may name the printer's address.
+			return text(`${printer.name}'s camera doesn't answer.`, true);
+		}
+	},
+});
+
+export const lanTools: Tool[] = [designFile, findPresets, sliceModel, printerStatus, listLibrary, queueOverview, addToQueue, deleteQueueItem, ...orders, cameraSnapshot];

@@ -1,0 +1,194 @@
+// A Bambu Lab printer that exists only here: what the studio says to a real one, over the same protocols and as strict
+// about them, with a certificate of its own. It counts what it was told to print.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo, Server, Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer, type TLSSocket } from "node:tls";
+import { Aedes } from "aedes";
+import type { Address } from "../src/lan.ts";
+
+const CODE = "simulated-code";
+
+function certificates(serial: string) {
+	const folder = mkdtempSync(join(tmpdir(), "printer-"));
+	const openssl = (...args: string[]) => execFileSync("openssl", args, { cwd: folder, stdio: "ignore" });
+	try {
+		writeFileSync(join(folder, "ca.cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n");
+		openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "2", "-subj", "/CN=Simulated printers", "-config", "ca.cnf");
+		openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "request.pem", "-subj", `/CN=${serial}`, "-config", "ca.cnf");
+		openssl("x509", "-req", "-in", "request.pem", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2", "-out", "cert.pem");
+		const read = (name: string) => readFileSync(join(folder, name), "utf8");
+		return { ca: read("ca.pem"), key: read("key.pem"), cert: read("cert.pem") };
+	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
+}
+
+type Start = { file: string; subtask_id: string; subtask_name: string; use_ams: boolean; ams_mapping: number[]; param: string; url: string };
+export type Simulated = Awaited<ReturnType<typeof createPrinter>>;
+
+export async function createPrinter(serial: string) {
+	const { ca, key, cert } = certificates(serial);
+	const ticketKeys = Buffer.alloc(48, serial);
+	const tls = { key, cert, ticketKeys, maxVersion: "TLSv1.2" as const };
+	const sockets = new Set<Socket>();
+	const track = <T extends Server>(server: T): T => {
+		server.on("connection", (socket: Socket) => {
+			sockets.add(socket);
+			socket.on("error", () => undefined);
+			socket.once("close", () => sockets.delete(socket));
+		});
+		return server;
+	};
+
+	const printer = {
+		/** Every print command that arrived. */
+		starts: [] as Start[],
+		commands: [] as string[],
+		files: new Map<string, Buffer>(),
+		/** What it does with a print command. `quiet` prints without an answer, `deaf` doesn't even print. */
+		mode: "prints" as "prints" | "quiet" | "deaf" | "refuses",
+		/** Called when a print command arrived, before anything else happens. */
+		onStart: undefined as (() => unknown) | undefined,
+		onUpload: undefined as (() => unknown) | undefined,
+		report: {
+			command: "push_status",
+			gcode_state: "IDLE",
+			subtask_id: "0",
+			subtask_name: "",
+			mc_percent: 0,
+			mc_remaining_time: 0,
+			layer_num: 0,
+			total_layer_num: 0,
+			home_flag: 0,
+			sdcard: true,
+			print_error: 0,
+			nozzle_diameter: "0.4",
+			fun: "0",
+			ams: {
+				ams: [
+					{
+						id: "0",
+						tray: [
+							{ id: "0", tray_type: "PLA", tray_info_idx: "GFA00", tray_color: "FF0000FF" },
+							{ id: "1", tray_type: "PETG", tray_info_idx: "GFG99", tray_color: "00FF00FF" },
+							{ id: "2" },
+							{ id: "3" },
+						],
+					},
+				],
+			},
+			vt_tray: { id: "254", tray_type: "", tray_info_idx: "", tray_color: "00000000" },
+		} as Record<string, any>,
+		address: undefined as unknown as Address,
+		/** Reports a change, alone or with everything. */
+		async say(change: object, isFull = false) {
+			Object.assign(printer.report, change);
+			await send({ print: isFull ? printer.report : { command: "push_status", ...change } });
+		},
+		/** Cuts every connection and doesn't answer until `online`. */
+		async offline() {
+			for (const server of [mqtt, ftp]) server.close();
+			for (const socket of sockets) socket.destroy();
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		},
+		async online() {
+			await Promise.all([listen(mqtt, printer.address.ports!.mqtt!), listen(ftp, printer.address.ports!.ftp!)]);
+		},
+		async close() {
+			await printer.offline();
+			await new Promise<void>((resolve) => broker.close(() => resolve()));
+		},
+	};
+
+	const broker = await Aedes.createBroker();
+	const send = (message: object) =>
+		new Promise<void>((resolve) => broker.publish({ cmd: "publish", topic: `device/${serial}/report`, payload: Buffer.from(JSON.stringify(message)), qos: 0, retain: false, dup: false }, () => resolve()));
+	broker.authenticate = (_client, user, password, done) => {
+		if (user === "bblp" && String(password) === printer.address.code) done(null, true);
+		else done(Object.assign(new Error("Refused"), { returnCode: 5 }) as never, false);
+	};
+	broker.on("publish", async (packet, client) => {
+		if (!client || packet.topic !== `device/${serial}/request`) return;
+		const message = JSON.parse(packet.payload.toString());
+		if (message.pushing?.command === "pushall") return void send({ print: printer.report });
+		const [[group, content]] = Object.entries(message) as [[string, any]];
+		printer.commands.push(content.command);
+		const answer = (result: string, reason = "") => send({ [group]: { command: content.command, sequence_id: content.sequence_id, result, reason } });
+		if (content.command !== "project_file") return void answer("success");
+		if (printer.mode === "deaf") return void printer.onStart?.();
+		if (printer.mode === "refuses") return void answer("failed", "mqtt message verify failed");
+		printer.starts.push(content);
+		await printer.onStart?.();
+		// As on a real one: the new name arrives while the state is still the one of the last print.
+		await printer.say({ subtask_id: content.subtask_id, subtask_name: content.subtask_name });
+		if (printer.mode === "prints") await answer("success");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await printer.say({ gcode_state: "PREPARE", mc_percent: 0, mc_remaining_time: 12 });
+		await printer.say({ gcode_state: "RUNNING" });
+	});
+	const mqtt = track(createServer(tls, (socket) => void broker.handle(socket)));
+
+	const ftp = track(
+		createServer(tls, (control) => {
+			const say = (line: string) => control.write(`${line}\r\n`);
+			let isIn = false;
+			let user = "";
+			let data: Promise<TLSSocket> | undefined;
+			let passive: Server | undefined;
+			control.on("error", () => undefined);
+			control.on("close", () => passive?.close());
+			say("220 Simulated printer");
+			let text = "";
+			control.on("data", async (chunk) => {
+				text += chunk;
+				for (let end = text.indexOf("\r\n"); end >= 0; end = text.indexOf("\r\n")) {
+					const [, verb = "", argument = ""] = /^(\w+) ?(.*)$/.exec(text.slice(0, end)) ?? [];
+					text = text.slice(end + 2);
+					if (verb === "USER") {
+						user = argument;
+						say("331 Password");
+					} else if (verb === "PASS") {
+						isIn = user === "bblp" && argument === printer.address.code;
+						say(isIn ? "230 In" : "530 Login incorrect");
+					} else if (!isIn) say("530 Log in first");
+					else if (verb === "EPSV" || verb === "PASV") {
+						data = new Promise((resolve) => {
+							passive = track(createServer(tls, resolve));
+							passive.on("tlsClientError", () => undefined);
+						});
+						await listen(passive!, 0);
+						const { port } = passive!.address() as AddressInfo;
+						say(verb === "EPSV" ? `229 Extended (|||${port}|)` : `227 Passive (127,0,0,1,${port >> 8},${port & 255})`);
+					} else if (verb === "STOR") {
+						say("150 Go on");
+						const socket = await data!;
+						passive!.close();
+						const chunks: Buffer[] = [];
+						socket.on("error", () => undefined);
+						// Like vsFTPd in the printers, which only takes data over the session of the control connection.
+						if (!socket.isSessionReused()) {
+							socket.destroy();
+							say("522 SSL connection failed: session reuse required");
+							continue;
+						}
+						for await (const chunk of socket) chunks.push(chunk as Buffer);
+						printer.files.set(argument.replace(/^\//, ""), Buffer.concat(chunks));
+						await printer.onUpload?.();
+						say("226 Done");
+					} else if (verb === "SIZE") say(`213 ${printer.files.get(argument)?.length ?? 0}`);
+					else say(verb === "PWD" ? '257 "/"' : "200 Fine");
+				}
+			});
+		}),
+	);
+	ftp.on("tlsClientError", () => undefined);
+	mqtt.on("tlsClientError", () => undefined);
+
+	const listen = (server: Server, port: number) => new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+	await Promise.all([listen(mqtt, 0), listen(ftp, 0)]);
+	printer.address = { host: "127.0.0.1", serial, code: CODE, ca, ports: { mqtt: (mqtt.address() as AddressInfo).port, ftp: (ftp.address() as AddressInfo).port } };
+	return printer;
+}

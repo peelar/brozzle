@@ -44,16 +44,13 @@ usePrinterSettings();
 
 /** What is wrong with the approval key, as far as that shows without Bambuddy. */
 export const approverProblem = () => (!approverKey ? "missing" : approverKey === getAccess().key ? "same" : undefined);
-/**
- * Without Bambuddy the studio designs, and everything that needs a printer or its library is left out. With one key for
- * both, the agent could start prints, so that counts as none.
- */
-export const hasPrinter = () => getAccess().key !== "" && approverProblem() === undefined;
+/** Whether Bambuddy is set up. With one key for both, the agent could start prints, so that counts as not. */
+export const hasBambuddy = () => getAccess().key !== "" && approverProblem() === undefined;
 
 const MINUTE = 60_000;
-const POLL = Number(process.env.POLL_MS ?? 30_000);
+export const POLL = Number(process.env.POLL_MS ?? 30_000);
 /** An approval says the plate is clear now, so a print that has not started by then is held again. */
-const APPROVAL_VALID = Number(process.env.APPROVAL_VALID_MS ?? 10 * MINUTE);
+export const APPROVAL_VALID = Number(process.env.APPROVAL_VALID_MS ?? 10 * MINUTE);
 const BUSY = new Set(["RUNNING", "PAUSE", "PREPARE", "SLICING"]);
 
 export const Decision = defineSignal({ name: "print.decision", version: 1, schema: obj({ allow: bool(), at: num() }) });
@@ -104,7 +101,7 @@ export const approver = (signal: AbortSignal) => api<BambuddyUser>("/auth/me", {
 
 const getItem = (id: number, signal?: AbortSignal) => api<QueueItem>(`/queue/${id}`, { key: approverKey, signal });
 
-async function update(runtime: Runtime, change: Partial<Print>, context: Context): Promise<void> {
+export async function update<Input, State>(runtime: TaskRuntime<Input, State, null, object>, change: Partial<Print>, context: Context): Promise<void> {
 	await runtime.commit(async (tx) => {
 		const doc = await tx.doc(PrintsDoc);
 		Object.assign(doc.prints[String(runtime.taskId)]!, change);
@@ -113,7 +110,7 @@ async function update(runtime: Runtime, change: Partial<Print>, context: Context
 }
 
 /** Ends the job and tells the agent, in one commit. */
-async function finish(runtime: Runtime, note: string, message: string, context: Context): Promise<void> {
+export async function finish<Input, State>(runtime: TaskRuntime<Input, State, null, object>, note: string, message: string, context: Context): Promise<void> {
 	const conversation = (await runtime.conversation(runtime.conversationId, context))!;
 	await runtime.commit(async (tx) => {
 		const doc = await tx.doc(PrintsDoc);
@@ -123,7 +120,7 @@ async function finish(runtime: Runtime, note: string, message: string, context: 
 	}, context);
 }
 
-async function tell(runtime: Runtime, message: string, requestId: string, context: Context): Promise<void> {
+export async function tell<Input, State>(runtime: TaskRuntime<Input, State, null, object>, message: string, requestId: string, context: Context): Promise<void> {
 	await (await runtime.conversation(runtime.conversationId, context))!.submit(event(message, requestId), context);
 }
 

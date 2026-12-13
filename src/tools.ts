@@ -4,7 +4,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { api, BambuddyError, type LibraryFile, picture } from "./bambuddy.ts";
 import { MODES, PLATES, PRINTER } from "./presets.ts";
 import type { Slice } from "./api.ts";
-import { designOf, libraryFile, listDesigns } from "./designs.ts";
+import { designFile, designOf, listDesigns } from "./designs.ts";
 import { mcpTools, text, type Tool } from "./mcp.ts";
 import { putSlice } from "./slices.ts";
 
@@ -180,17 +180,6 @@ const cameraSnapshot = defineTool({
 	execute: async ({ printer_id }, _tool, { abortSignal: signal }) => {
 		const { data, mimeType } = await picture(`/printers/${printer_id}/camera/snapshot`, signal);
 		return { output: [{ type: "image" as const, data: data.toString("base64"), mimeType }] };
-	},
-});
-
-const designFile = defineTool({
-	name: "design_file",
-	description: "Get the library file id of a saved design's STL, for slice_model. Puts it into the library if it isn't there yet.",
-	parameters: obj({ design_id: str(), version: opt(int({ description: "Default: the newest" })) }),
-	execute: async ({ design_id: id, version }) => {
-		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
-		if (!found) throw new Error("There is no such design or version. list_designs names them.");
-		return text({ design_id: id, version: found.number, note: found.note, size_mm: found.size, library_file_id: await libraryFile(id, found.number) });
 	},
 });
 

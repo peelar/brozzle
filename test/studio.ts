@@ -1,10 +1,12 @@
 // The studio with a scripted model, driven by messages from its parent process, so that a test can kill it.
+import { readFileSync } from "node:fs";
 import { createModels } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { checkConnection, context, openStudio } from "../src/agent.ts";
 import { ChatsDoc, listChats } from "../src/chats.ts";
 import { listDesigns } from "../src/designs.ts";
 import { changeDraft, getDraft } from "../src/draft.ts";
+import { addFile } from "../src/library.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 
 type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
@@ -13,10 +15,13 @@ const DESIGNER = "gpt-6.3-astra";
 
 const call = (name: string, args: object) => fauxAssistantMessage(fauxToolCall(name, args as never), { stopReason: "toolUse" });
 
-/** "print 7" asks for a print, "design a hook" for a design, and "more: ..." for a design that goes on from the last one. */
+/** "use a_tool {...}" calls a tool. "print 7" asks for a print, "design a hook" for a design, and "more: ..." for a design that goes on from the last one. */
 function agent(messages: Messages) {
 	const last = messages.findLast(({ role }) => role === "user" || role === "toolResult");
 	const said = last?.role === "user" ? JSON.stringify(last.content) : "";
+	const [content] = (last?.role === "user" && Array.isArray(last.content) ? last.content : []) as { text?: string }[];
+	const [, tool, args] = /^use (\w+) (.*)$/s.exec((typeof last?.content === "string" ? last.content : content?.text) ?? "") ?? [];
+	if (last?.role === "user" && tool) return call(tool, JSON.parse(args!));
 	const [, id] = /print (\d+)/.exec(said) ?? [];
 	if (id) return call("request_print", { queue_item_id: Number(id) });
 	const [, more, task] = /(more: )?(design [\w ]+)/.exec(said) ?? [];
@@ -83,6 +88,14 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			return (await chat.agent(context)).tools.map(({ name }) => name);
 		},
 		designs: () => chat.commit(async (tx) => (await tx.scanConversations({ ownerConversationId: chat.id }, 100)).items.map(({ id }) => id), context),
+		/** Has the agent call a tool, and answers with what the tool said. */
+		use: async () => {
+			await (await harness.submission(await say(`use ${args.tool} ${JSON.stringify(args.args ?? {})}`), context))!.wait(context);
+			const result = (await read()).find(({ model }) => model?.[0]?.role === "toolResult")?.model?.[0] as { content: { text?: string }[]; isError: boolean };
+			return { text: result.content.map(({ text }) => text ?? "").join("\n"), isError: result.isError };
+		},
+		/** Puts a file into the studio's own library, print-ready when it has facts. */
+		file: async () => addFile(args.name, args.path ? readFileSync(args.path) : Buffer.from(args.data), args.facts ?? null).id,
 		saved: listDesigns,
 		draft: async () => getDraft(String(chat.id)),
 		/** Changes the open design by hand, and answers with what was wrong. */

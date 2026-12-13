@@ -10,7 +10,8 @@ import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { createAccount } from "./account.ts";
 import { AGENT, checkConnection, context, getConnection, onConnectionChanged, openStudio } from "./agent.ts";
 import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, MessageAnswer, Progress, RebuildRequest, SaveRequest, StopRequest } from "./api.ts";
-import { download, picture, upload } from "./bambuddy.ts";
+import { gcode, hasPrinter, keepFile } from "./backend.ts";
+import { picture } from "./bambuddy.ts";
 import { board } from "./board.ts";
 import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { design, type DesignDetails } from "./designer.ts";
@@ -18,7 +19,7 @@ import { DESIGNS, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale
 import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { images } from "./images.ts";
 import { Refused } from "./portable.ts";
-import { Decision, DECISION_KEY, hasPrinter, PrintsDoc } from "./print-job.ts";
+import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { getSlices, onSlicesChanged } from "./slices.ts";
 import { FOREVER, sendFile, serveWeb } from "./web.ts";
 
@@ -258,7 +259,7 @@ async function message(form: FormData): Promise<MessageAnswer> {
 		const path = join(UPLOADS, `${randomUUID()}${extension}`);
 		await mkdir(UPLOADS, { recursive: true });
 		await writeFile(path, new Uint8Array(await file.arrayBuffer()));
-		const library = hasPrinter() ? `library file ${(await upload(file)).id} for slicing, ` : "";
+		const library = hasPrinter() ? `library file ${await keepFile(file)} for slicing, ` : "";
 		notes.push(`Attached model ${JSON.stringify(file.name)}: ${library}${path} for changing it.`);
 	}
 	if (!text && !notes.length && !pictures.length) throw new BadRequest("Write something or attach a file");
@@ -295,9 +296,6 @@ async function chatPicture(entryId: number, index: number) {
 	const part = Array.isArray(content) ? content[index] : undefined;
 	return part?.type === "image" ? { data: Buffer.from(part.data, "base64"), mimeType: part.mimeType } : undefined;
 }
-
-/** The G-code in a sliced file. */
-const gcode = async (id: number) => Buffer.from(await download(`/library/files/${id}/gcode`));
 
 /** A change the person made to the design that is open in a chat. */
 async function changeOpenDesign(request: DraftRequest): Promise<void> {

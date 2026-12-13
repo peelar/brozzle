@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { obj } from "@earendil-works/pi-schema";
+import { extname, join, resolve } from "node:path";
+import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Design, DesignVersion, RebuildRequest, Rebuilt, SavedVersion, SaveRequest } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
-import { upload } from "./bambuddy.ts";
-import { hasPrinter } from "./print-job.ts";
+import { hasPrinter, keepFile } from "./backend.ts";
 import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
+import { addFile } from "./library.ts";
 import { text } from "./mcp.ts";
 import { cleanText, portable, Refused } from "./portable.ts";
+import { hasOwnPrinters } from "./printers.ts";
 
 // designs/<id>/design.json and designs/<id>/v<number>/{version.json, model.sc, model.stl, <view>.png}
 export const DESIGNS = resolve(DATA_DIR, "designs");
@@ -48,6 +49,8 @@ export async function listDesigns(): Promise<Design[]> {
 			(await versionNumbers(id)).map(async (number) => {
 				const url = `api/designs/${id}/v${number}`;
 				const { request: _request, ...version } = await versionFile(id, number);
+				// Kept for when Bambuddy is used again. The studio's own library doesn't know it.
+				if (hasOwnPrinters()) version.libraryFileId = null;
 				return { ...version, pictures: VIEWS.map((view) => `${url}/${view}.png`), stl: `${url}/model.stl`, source: `${url}/model.sc` };
 			}),
 		);
@@ -123,17 +126,19 @@ export async function writeVersion(client: Client, { design, name, kind, note, r
 		await rm(folder, { recursive: true, force: true });
 	}
 	// The version is safe by now. Bambuddy may be down.
-	const libraryFileId = await libraryFile(id, number).catch((error) => (console.error("The STL is not in Bambuddy's library yet:", error), null));
+	const libraryFileId = await libraryFile(id, number).catch((error) => (console.error("The STL is not in the library yet:", error), null));
 	for (const listener of changed) listener();
 	return { design: id, version: number, size, libraryFileId };
 }
 
-/** Puts a version's STL into Bambuddy's library if it isn't there yet. */
+/** Puts a version's STL into the library if it isn't there yet. */
 export async function libraryFile(id: string, number: number): Promise<number | null> {
+	const stl = () => readFile(join(folderOf(id, number), "model.stl"));
+	if (hasOwnPrinters()) return addFile(`${id}-v${number}.stl`, await stl()).id;
 	const version = await versionFile(id, number);
 	if (version.libraryFileId !== null || !hasPrinter()) return version.libraryFileId;
 	const folder = folderOf(id, number);
-	const { id: libraryFileId } = await upload(new File([await readFile(join(folder, "model.stl"))], `${id}-v${number}.stl`));
+	const libraryFileId = await keepFile(new File([await stl()], `${id}-v${number}.stl`));
 	const draft = join(folder, "version.json.tmp");
 	await writeFile(draft, JSON.stringify({ ...version, libraryFileId } satisfies VersionFile));
 	await rename(draft, join(folder, "version.json"));
@@ -141,7 +146,18 @@ export async function libraryFile(id: string, number: number): Promise<number | 
 	return libraryFileId;
 }
 
-/** Runs the CAD program for one job that the browser sent, apart from the designs that are open. */
+export const designFile = defineTool({
+	name: "design_file",
+	description: "Get the library file id of a saved design's STL, for slice_model. Puts it into the library if it isn't there yet.",
+	parameters: obj({ design_id: str(), version: opt(int({ description: "Default: the newest" })) }),
+	execute: async ({ design_id: id, version }) => {
+		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
+		if (!found) throw new Error("There is no such design or version. list_designs names them.");
+		return text({ design_id: id, version: found.number, note: found.note, size_mm: found.size, library_file_id: await libraryFile(id, found.number) });
+	},
+});
+
+/** Runs the CAD program for one job, apart from the designs that are open. */
 async function withCad<T>(work: (client: Client, folder: string) => Promise<T>): Promise<T> {
 	await mkdir(DESIGNS, { recursive: true });
 	const folder = join(DESIGNS, `.${randomUUID()}`);
@@ -202,5 +218,18 @@ export async function rebuild({ source, file, parameters }: RebuildRequest): Pro
 		await run(client, "export", { path: json });
 		await run(client, "export", { path: stl });
 		return { source: portable(await readJson(json)), stl: (await readFile(stl)).toString("base64"), parameters: rows, problems };
+	});
+}
+
+/** A model as the STL the slicer takes. Other formats, and STL files as text, go through the CAD program. */
+export async function toStl(model: Buffer, path: string): Promise<Buffer> {
+	const isBinaryStl = path.endsWith(".stl") && model.length >= 84 && model.length === 84 + model.readUInt32LE(80) * 50;
+	if (isBinaryStl) return model;
+	return withCad(async (client, folder) => {
+		const [source, stl] = [join(folder, `model${extname(path)}`), join(folder, "out.stl")];
+		await writeFile(source, model);
+		await run(client, "open", { path: source });
+		await run(client, "export", { path: stl });
+		return readFile(stl);
 	});
 }
