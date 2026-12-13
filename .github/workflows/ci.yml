@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: "**/package-lock.json"
+      - run: npm ci
+      - run: npm ci
+        working-directory: web
+      - run: npm run check
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run test:browser
+        working-directory: web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots
+          path: web/screenshots
+
+  # Against a real Bambuddy whose printer does not exist.
+  prints:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Install SolidCraft
+        run: |
+          version=$(sed -n 's/^ARG SOLIDCRAFT=//p' Dockerfile)
+          curl -fsSLo solidcraft.tar.gz "https://github.com/tangency-labs/solidcraft/releases/download/v$version/solidcraft-cli-$version-linux-x86_64.tar.gz"
+          echo "$(sed -n 's/^ARG SHA256=//p' Dockerfile)  solidcraft.tar.gz" | sha256sum --check
+          sudo tar -xzf solidcraft.tar.gz --strip-components=1 -C /usr/local/bin --wildcards '*/solidcraft-cli'
+      - name: Prepare Bambuddy
+        run: |
+          docker run -d --name bambuddy-test -p 127.0.0.1:8100:8000 ghcr.io/maziggy/bambuddy:1.4.0
+          curl -fsS --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8100/health
+          node test/bambuddy.ts http://127.0.0.1:8100 bambuddy-test > .env.test
+      - run: node --env-file=.env.test --test test/*.test.ts
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build .
