@@ -3,14 +3,16 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
-import { createRegistry, defineExtension, Harness, section } from "@earendil-works/pi-durable";
+import { type AgentChange, createRegistry, defineExtension, Harness, section } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { design, designer } from "./designer.ts";
+import { ChatsDoc, createChats } from "./chats.ts";
 import { dropDrafts, listDesignsTool } from "./designs.ts";
 import { fitImages } from "./images.ts";
 import { PrintJob, PrintsDoc, requestPrint } from "./print-job.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
+import { upgrade } from "./upgrade.ts";
 
 const PROMPT = `You are Brozzle, the studio of one person who designs and 3D-prints things on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). They talk to you instead of opening CAD software, Bambu Studio or Bambuddy.
 
@@ -52,6 +54,14 @@ const studio = defineExtension({
 	tasks: [PrintJob],
 });
 
+/** What every chat runs with. */
+export const AGENT = {
+	model: { provider: CHATGPT, modelId: process.env.AGENT_MODEL ?? "gpt-6.1-terra" },
+	thinkingLevel: "low",
+	extensions: [studio, fitImages],
+	maxTurns: 60,
+} satisfies AgentChange;
+
 export async function openStudio(models = createModels({ credentials: new FileCredentialStore() })) {
 	mkdirSync(DATA_DIR, { recursive: true });
 	if (!models.getProvider(CHATGPT)) models.setProvider(openaiCodexProvider());
@@ -64,19 +74,12 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 		{ models, registry, settings: { stream: { timeoutMs: SILENCE_MS } } },
 		context,
 	);
-	const root = await harness.root(context);
-	await root.configure(
-		{
-			model: { provider: CHATGPT, modelId: process.env.AGENT_MODEL ?? "gpt-6.1-terra" },
-			thinkingLevel: "low",
-			extensions: [studio, fitImages],
-			maxTurns: 60,
-		},
-		context,
-	);
 	// Watching a document needs it to exist.
-	await root.commit(async (tx) => void (await tx.doc(PrintsDoc, root.id)), context);
+	await harness.commit(async (tx) => void (await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc)])), context);
+	await upgrade(harness);
+	const chats = createChats(harness, AGENT);
+	await chats.configure();
 	await dropDrafts(new Set((await harness.inspect(context)).tasks.map(({ record }) => record.conversationId)));
 	harness.resume();
-	return { harness, root, models };
+	return { harness, chats, models };
 }

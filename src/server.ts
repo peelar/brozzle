@@ -5,14 +5,15 @@ import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { type ConversationId, ConversationIdle, type ConversationView, type ConversationWatch, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
+import { type Conversation, type ConversationId, ConversationIdle, type ConversationView, type ConversationWatch, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { createAccount } from "./account.ts";
-import { context, openStudio } from "./agent.ts";
-import type { AssistantPart, ChatEntry, ChatUpdate, DecisionRequest, Events, Progress } from "./api.ts";
+import { AGENT, context, openStudio } from "./agent.ts";
+import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, Events, MessageAnswer, Progress, StopRequest } from "./api.ts";
 import { picture, upload } from "./bambuddy.ts";
 import { board } from "./board.ts";
+import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { design } from "./designer.ts";
 import { DESIGNS, listDesigns, onDesignsChanged, UPLOADS } from "./designs.ts";
 import { images } from "./images.ts";
@@ -23,7 +24,7 @@ const PORT = Number(process.env.PORT ?? 8080);
 const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
-const { harness, root, models } = await openStudio();
+const { harness, chats, models } = await openStudio();
 const account = createAccount(models);
 await account.check();
 harness.closed.then((end) => {
@@ -89,13 +90,11 @@ function progressOf(callId: string, { conversation, entries, docs }: Conversatio
 	return { callId, step: drafted?.name ?? live?.tools?.find(({ status }) => status !== "done")?.name ?? null, picture: pictures.at(-1) ?? null };
 }
 
-async function events(request: IncomingMessage, response: ServerResponse): Promise<void> {
-	response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
-	const send = <Name extends keyof Events>(name: Name, data: Events[Name]) => response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
-	const view = await root.watch(context, { min: 300, max: 600 });
-	const prints = (await harness.watchDoc(PrintsDoc, root.id, context))!;
-	const stopDesigns = onDesignsChanged(() => send("designs", null));
-	const stopAccount = account.onChange(() => send("account", account.get()));
+type Send = <Name extends keyof Events>(name: Name, data: Events[Name]) => void;
+
+/** Sends a chat and what changes in it. Returns how to stop. */
+async function showChat(chat: Conversation, send: Send): Promise<() => void> {
+	const view = await chat.watch(context, { min: 300, max: 600 });
 	let progress: Progress | undefined;
 	let closed = false;
 	let followed: { id: ConversationId; watch: Promise<ConversationWatch | undefined> } | undefined;
@@ -122,22 +121,9 @@ async function events(request: IncomingMessage, response: ServerResponse): Promi
 			});
 		});
 	};
-	const ping = setInterval(() => response.write(":\n\n"), 20_000);
-	request.on("close", () => {
-		closed = true;
-		clearInterval(ping);
-		stopDesigns();
-		stopAccount();
-		void view.stop();
-		follow(undefined);
-		void prints.stop();
-	});
-
-	await account.check();
-	send("account", account.get());
 
 	const sent = new Set<string>();
-	const sendChat = ({ entries, docs }: typeof view.value) => {
+	const sendChat = ({ entries, docs }: ConversationView) => {
 		const added = entries.filter(({ id }) => !sent.has(String(id)));
 		for (const { id } of added) sent.add(String(id));
 		const live = liveOf(docs);
@@ -163,17 +149,79 @@ async function events(request: IncomingMessage, response: ServerResponse): Promi
 	view.start(async (call) => {
 		if (call.kind === "value") show(call.value);
 	});
-	send("prints", prints.value?.prints ?? {});
+	return () => {
+		closed = true;
+		void view.stop();
+		follow(undefined);
+	};
+}
+
+/** Sends the list of chats and its changes. Returns how to stop. */
+async function showChats(send: Send): Promise<() => void> {
+	const stored = (await harness.watchDoc(ChatsDoc, context))!;
+	const tasks = await harness.watchTaskGraph(context);
+	let last: Chat[] | undefined;
+	const show = async () => {
+		const list = listChats(stored.value.chats, tasks.value);
+		if (!isDeepStrictEqual(list, last)) send("chats", (last = list));
+	};
+	await show();
+	stored.start(show);
+	tasks.start(show);
+	return () => {
+		void stored.stop();
+		void tasks.stop();
+	};
+}
+
+async function showPrints(send: Send): Promise<() => void> {
+	const prints = (await harness.watchDoc(PrintsDoc, context))!;
+	send("prints", prints.value.prints);
 	prints.start(async (call) => {
 		if (call.kind === "value") send("prints", call.value.prints);
 	});
+	return () => void prints.stop();
 }
 
-async function message(form: FormData): Promise<void> {
+async function events(id: string | null, request: IncomingMessage, response: ServerResponse): Promise<void> {
+	// The page opens a connection for each chat it shows, so it may be gone before everything here has begun.
+	const stops: (() => void)[] = [];
+	let closed = false;
+	const untilClosed = (stop: () => void) => void (closed ? stop() : stops.push(stop));
+	request.on("close", () => {
+		closed = true;
+		for (const stop of stops) stop();
+	});
+
+	response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+	const send: Send = (name, data) => void response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+	const ping = setInterval(() => response.write(":\n\n"), 20_000);
+	untilClosed(() => clearInterval(ping));
+	untilClosed(onDesignsChanged(() => send("designs", null)));
+	untilClosed(account.onChange(() => send("account", account.get())));
+
+	await account.check();
+	send("account", account.get());
+	if (id !== null) {
+		const chat = await chats.find(id);
+		if (chat) untilClosed(await showChat(chat, send));
+		else send("chat", null);
+	}
+	untilClosed(await showPrints(send));
+	untilClosed(await showChats(send));
+}
+
+async function chatOf(id: unknown): Promise<Conversation> {
+	const chat = await chats.find(String(id));
+	if (!chat) throw new BadRequest("There is no such chat");
+	return chat;
+}
+
+async function message(form: FormData): Promise<MessageAnswer> {
 	const requestId = String(form.get("id"));
 	const text = String(form.get("text") ?? "").trim();
-	const { model } = await root.agent(context);
-	const limits = imageLimits(model && models.getModel(model.provider, model.modelId));
+	const known = form.has("chat") ? await chatOf(form.get("chat")) : undefined;
+	const limits = imageLimits(models.getModel(AGENT.model.provider, AGENT.model.modelId));
 	const notes: string[] = [];
 	const files: string[] = [];
 	const pictures = [];
@@ -203,27 +251,29 @@ async function message(form: FormData): Promise<void> {
 		entry: { kind: "studio.message", data: { text, files } },
 		whenBusy: "steer",
 	};
-	await root.submit(input, context);
+	const chat = known ?? (await chats.start(requestId, titleOf({ text, files })));
+	await chats.send(chat, input);
 
 	// The agent reads it only once the design is done, so the design hears it too.
-	const view = await root.watch(context, { min: 1 });
+	const view = await chat.watch(context, { min: 1 });
 	const call = designing(view.value.docs);
 	await view.stop();
 	const conversation = call && (await harness.conversation(call.id, context));
 	await conversation?.submit({ ...input, whenIdle: "reject" }, context).catch((error) => {
 		if (!(error instanceof ConversationIdle)) throw error;
 	});
+	return { chat: String(chat.id) };
 }
 
 async function decide({ job, allow }: DecisionRequest): Promise<void> {
-	const { prints } = (await harness.snapshot(PrintsDoc, root.id, context))!;
+	const { prints } = (await harness.snapshot(PrintsDoc, context))!;
 	if (!prints[job] || typeof allow !== "boolean") throw new BadRequest("There is no such print");
 	// Only the first answer counts. A second one is "duplicate" or "closed" and changes nothing.
 	await harness.signal(job as never, Decision, DECISION_KEY, { allow, at: Date.now() }, context);
 }
 
 async function chatPicture(entryId: number, index: number) {
-	const entry = await root.commit((tx) => tx.entry(entryId as never), context);
+	const entry = await harness.commit((tx) => tx.entry(entryId as never), context);
 	const content = entry?.model?.[0]?.content;
 	const part = Array.isArray(content) ? content[index] : undefined;
 	return part?.type === "image" ? { data: Buffer.from(part.data, "base64"), mimeType: part.mimeType } : undefined;
@@ -259,8 +309,8 @@ function file(response: ServerResponse, path: string, data: Buffer, caching: str
 
 const FOREVER = "private, max-age=31536000, immutable";
 
-async function get(pathname: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
-	if (pathname === "/api/events") return events(request, response);
+async function get({ pathname, searchParams }: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
+	if (pathname === "/api/events") return events(searchParams.get("chat"), request, response);
 	if (pathname === "/api/designs") return json(response, 200, await listDesigns());
 	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
 	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn });
@@ -284,7 +334,7 @@ async function get(pathname: string, request: IncomingMessage, response: ServerR
 	return file(response, "index.html", await readFile(join(WEB, "index.html")), "no-cache");
 }
 
-async function post(pathname: string, request: IncomingMessage): Promise<void> {
+async function post(pathname: string, request: IncomingMessage): Promise<MessageAnswer | void> {
 	const body = new Response(Readable.toWeb(request) as ReadableStream, { headers: { "Content-Type": request.headers["content-type"] ?? "" } });
 	switch (pathname) {
 		case "/api/messages":
@@ -292,24 +342,21 @@ async function post(pathname: string, request: IncomingMessage): Promise<void> {
 		case "/api/decisions":
 			return decide((await body.json()) as DecisionRequest);
 		case "/api/stop":
-			return root.abort(context);
+			return (await chatOf(((await body.json()) as StopRequest).chat)).abort(context);
 		case "/api/sign-in":
 			return account.signIn();
-		case "/api/new-topic":
-			return root.reset(undefined, context);
 		default:
 			throw new BadRequest("Not found");
 	}
 }
 
 async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-	const { pathname } = new URL(request.url ?? "/", ORIGIN);
-	if (request.method === "GET") return get(pathname, request, response);
+	const url = new URL(request.url ?? "/", ORIGIN);
+	if (request.method === "GET") return get(url, request, response);
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== ORIGIN) return json(response, 403, { error: `Open the studio at ${ORIGIN}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
-	await post(pathname, request);
-	return json(response, 200, {});
+	return json(response, 200, (await post(url.pathname, request)) ?? {});
 }
 
 createServer((request, response) => {

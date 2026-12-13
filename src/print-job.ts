@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Print } from "./api.ts";
 import { api, APPROVER_KEY, BambuddyError, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
+import { ChatsDoc } from "./chats.ts";
 
 const MINUTE = 60_000;
 const POLL = Number(process.env.POLL_MS ?? 30_000);
@@ -20,13 +21,11 @@ const BUSY = new Set(["RUNNING", "PAUSE", "PREPARE", "SLICING"]);
 export const Decision = defineSignal({ name: "print.decision", version: 1, schema: obj({ allow: bool(), at: num() }) });
 export const DECISION_KEY = "decision";
 
-/** Print jobs by task id, for the UI and for `request_print`. */
+/** Print jobs by task id, from all chats, since they share the printers. */
 export const PrintsDoc = defineDoc<{ prints: Record<string, Print> }>({
-	kind: "studio.prints",
+	kind: "studio.print-jobs",
 	version: 1,
-	scope: "conversation",
-	history: "latest",
-	fork: "initial",
+	scope: "session",
 	initial: () => ({ prints: {} }),
 	checkpointWhen: () => false,
 });
@@ -60,7 +59,7 @@ const getItem = (id: number, signal?: AbortSignal) => api<QueueItem>(`/queue/${i
 
 async function update(runtime: Runtime, change: Partial<Print>, context: Context): Promise<void> {
 	await runtime.commit(async (tx) => {
-		const doc = await tx.doc(PrintsDoc, runtime.conversationId);
+		const doc = await tx.doc(PrintsDoc);
 		Object.assign(doc.prints[String(runtime.taskId)]!, change);
 		return undefined;
 	}, context);
@@ -70,7 +69,7 @@ async function update(runtime: Runtime, change: Partial<Print>, context: Context
 async function finish(runtime: Runtime, note: string, message: string, context: Context): Promise<void> {
 	const conversation = (await runtime.conversation(runtime.conversationId, context))!;
 	await runtime.commit(async (tx) => {
-		const doc = await tx.doc(PrintsDoc, runtime.conversationId);
+		const doc = await tx.doc(PrintsDoc);
 		Object.assign(doc.prints[String(runtime.taskId)]!, { status: "done", note });
 		await conversation.admit(tx, event(message, `print-${runtime.taskId}-end`));
 		return { status: "terminal", outcome: { status: "completed", result: null } };
@@ -191,7 +190,7 @@ export const PrintJob = defineTask<Input, State, null>({
 	},
 	abort: (_task, runtime, context) =>
 		runtime.commit(async (tx) => {
-			const doc = await tx.doc(PrintsDoc, runtime.conversationId);
+			const doc = await tx.doc(PrintsDoc);
 			Object.assign(doc.prints[String(runtime.taskId)]!, { status: "done", note: "Stopped watching" });
 			return { status: "terminal", outcome: { status: "aborted" } };
 		}, context),
@@ -218,6 +217,7 @@ export const requestPrint = defineTool({
 		if (item.scheduled_time !== null) return say("An approval starts the print now. Queue it without scheduled_time.", true);
 		const name = item.library_file_name ?? item.archive_name ?? `Queue item ${queueItemId}`;
 		const print: Print = {
+			chat: String(tool.conversationId),
 			queueItemId,
 			facts: {
 				file: name,
@@ -233,17 +233,18 @@ export const requestPrint = defineTool({
 			note: "Waiting for your approval",
 			progress: null,
 		};
-		const created = await tool.commit(async (tx) => {
-			const doc = await tx.doc(PrintsDoc, tool.conversationId);
-			if (Object.values(doc.prints).some((other) => other.queueItemId === queueItemId && other.status !== "done")) return false;
+		const asked = await tool.commit(async (tx) => {
+			const doc = await tx.doc(PrintsDoc);
+			const open = Object.values(doc.prints).find((other) => other.queueItemId === queueItemId && other.status !== "done");
+			if (open) return open.chat === print.chat ? "here" : `in the chat ${JSON.stringify((await tx.doc(ChatsDoc)).chats[open.chat]?.title)}`;
 			const id = await tx.createTask(
 				PrintJob,
 				{ queueItemId, printerId, approves: approves(item), name, ignoresFilamentCheck },
 				{ ownership: { kind: "conversation" }, conversationId: tool.conversationId, background: true },
 			);
 			doc.prints[String(id)] = print;
-			return true;
+			return undefined;
 		}, context);
-		return say(created ? "The approval card is showing. Nothing prints until the user approves." : "There is already an approval card or a running print for this queue item.");
+		return say(asked ? `There is already an approval card or a running print for this queue item, ${asked}.` : "The approval card is showing. Nothing prints until the user approves.");
 	},
 });

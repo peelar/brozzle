@@ -6,19 +6,21 @@ import { ToastProvider } from "effect/ui/kit";
 import { Story } from "effect/ui/testing";
 import type { ChatEntry, Print } from "../../src/api.ts";
 import { complain, Studio } from "../src/app.ts";
-import { AppRoute, Decide, Message, ReloadDesigns, ReloadPrints, SendMessage } from "../src/studio.ts";
+import { AppRoute, Decide, draftOf, Message, ReloadDesigns, ReloadPrints, SendMessage } from "../src/studio.ts";
 
-const start = () => Story.start(Studio, { route: AppRoute.Chat() }).loaded("designs", []);
+const route = (id: string) => AppRoute.Chat({ params: { id } });
+const start = () => Story.start(Studio, { route: route("7") }).loaded("designs", []);
 
 const entry = (id: string): ChatEntry => ({ id, type: "event", text: id });
 const chat = (...ids: string[]) =>
-	Message.ReceivedChat({ update: { entries: ids.map(entry), draft: [], busy: false, queued: [] } });
+	Message.ReceivedChat({ chat: "7", update: { entries: ids.map(entry), draft: [], busy: false, queued: [] } });
 
 /** Submits, and leaves only the message itself pending. */
 const submit = (story: ReturnType<typeof start>, id: string) =>
 	story.send(Message.SubmittedMessage({ id })).resolve(HtmlCommand.ScrollIntoView, { found: true });
 
 const print: Print = {
+	chat: "7",
 	queueItemId: 7,
 	facts: { file: "hook.3mf", printer: "P1S", minutes: 60, grams: 20, filament: "PLA", layer: "0.2 mm", plate: "Textured PEI", ignoresFilamentCheck: false },
 	status: "awaiting_approval",
@@ -40,22 +42,22 @@ test("a failed message keeps its text, files and id for the retry", () => {
 	const file = new File(["solid"], "hook.stl");
 	const story = start();
 	story.send(Message.UpdatedText({ text: "Slice it" })).send(Message.AddedFiles({ files: [file] }));
-	submit(story, "first").expectExact(SendMessage.make({ id: "first", text: "Slice it", files: [file] }));
-	story.resolve(SendMessage, Message.FailedSend({ reason: "Offline" }));
-	assert.equal(story.model.text, "Slice it");
-	assert.deepEqual(story.model.files, [file]);
-	submit(story, "second").expectExact(SendMessage.make({ id: "first", text: "Slice it", files: [file] }));
-	story.resolve(SendMessage, Message.SucceededSend());
-	assert.equal(story.model.text, "");
-	assert.equal(story.model.messageId, null);
+	submit(story, "first").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file] }));
+	story.resolve(SendMessage, Message.FailedSend({ from: "7", reason: "Offline" }));
+	assert.equal(draftOf(story.model, "7").text, "Slice it");
+	assert.deepEqual(draftOf(story.model, "7").files, [file]);
+	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file] }));
+	story.resolve(SendMessage, Message.SucceededSend({ from: "7", to: "7" }));
+	assert.equal(draftOf(story.model, "7").text, "");
+	assert.equal(draftOf(story.model, "7").messageId, null);
 });
 
 test("a failed message that was changed is a new one", () => {
 	const story = start();
 	story.send(Message.UpdatedText({ text: "One" }));
-	submit(story, "first").resolve(SendMessage, Message.FailedSend({ reason: "Offline" }));
+	submit(story, "first").resolve(SendMessage, Message.FailedSend({ from: "7", reason: "Offline" }));
 	story.send(Message.UpdatedText({ text: "Two" }));
-	submit(story, "second").expectExact(SendMessage.make({ id: "second", text: "Two", files: [] }));
+	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "second", text: "Two", files: [] }));
 });
 
 test("an approval is sent once, and again only after it failed", () => {
@@ -73,5 +75,36 @@ test("nothing is sent while the agent is signed out, and the text stays", () => 
 	story.send(Message.ReceivedAccount({ account: { signedIn: false } })).send(Message.UpdatedText({ text: "Slice it" }));
 	story.send(Message.SubmittedMessage({ id: "first" }));
 	assert.equal(story.pending.length, 0);
-	assert.equal(story.model.text, "Slice it");
+	assert.equal(draftOf(story.model, "7").text, "Slice it");
+});
+
+test("what comes late from the chat before is not shown in this one", () => {
+	const story = start();
+	story.send(Message.OpenedEvents()).resolve(ReloadDesigns, Component.noop).send(chat("a"));
+	story.send(Message.ChangedRoute({ route: route("8") }));
+	assert.equal(story.model.entries, null);
+	story.send(chat("b"));
+	assert.equal(story.model.entries, null);
+});
+
+test("a message that fails after the chat was left is still there to send again", () => {
+	const story = start();
+	story.send(Message.UpdatedText({ text: "Slice it" }));
+	submit(story, "first").keepPending(SendMessage);
+	story.send(Message.ChangedRoute({ route: route("8") })).send(Message.UpdatedText({ text: "Something else" }));
+	story.resolve(SendMessage, Message.FailedSend({ from: "7", reason: "Offline" }));
+	assert.deepEqual(draftOf(story.model, "7"), { text: "Slice it", files: [], messageId: "first", sending: false, error: "Offline" });
+	assert.equal(draftOf(story.model, "8").text, "Something else");
+	assert.equal(draftOf(story.model, "8").error, null);
+});
+
+test("a chat that starts after the reader went elsewhere doesn't take them there", () => {
+	const story = Story.start(Studio, { route: AppRoute.NewChat() }).loaded("designs", []);
+	story.send(Message.UpdatedText({ text: "A box" }));
+	submit(story, "first").keepPending(SendMessage);
+	story.send(Message.ChangedRoute({ route: route("8") }));
+	story.resolve(SendMessage, Message.SucceededSend({ from: null, to: "9" }));
+	assert.equal(story.model.chat, "8");
+	assert.equal(story.pending.length, 0);
+	assert.equal(draftOf(story.model, null).text, "");
 });

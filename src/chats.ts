@@ -1,0 +1,69 @@
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { type AgentChange, configure, type Conversation, type ConversationId, defineDoc, type Harness, type InputSubmissionDraft, type SubmissionId, type TaskGraph } from "@earendil-works/pi-durable";
+import type { Chat } from "./api.ts";
+
+type Stored = Pick<Chat, "title" | "at"> & {
+	/** The message that started it. */
+	messageId: string | null;
+};
+
+/** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
+export const ChatsDoc = defineDoc<{ chats: Record<string, Stored> }>({
+	kind: "studio.chats",
+	version: 1,
+	scope: "session",
+	initial: () => ({ chats: {} }),
+	checkpointWhen: () => false,
+});
+
+const MAX_TITLE = 100;
+export const titleOf = ({ text, files }: { text: string; files: readonly string[] }) =>
+	(text || files.join(", ")).replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
+
+const conversationOf = (id: string) => Number(id) as ConversationId;
+
+/** Newest first. */
+export function listChats(stored: Readonly<Record<string, Stored>>, { tasks }: TaskGraph): Chat[] {
+	const busy = new Set(Object.values(tasks).flatMap(({ background, conversationId }) => (background ? [] : [String(conversationId)])));
+	return Object.entries(stored)
+		.map(([id, { title, at }]) => ({ id, title, at, busy: busy.has(id) }))
+		.sort((a, b) => b.at - a.at);
+}
+
+export function createChats(harness: Harness, agent: AgentChange) {
+	return {
+		/** Nothing for a conversation that is not a chat. */
+		async find(id: string): Promise<Conversation | undefined> {
+			const { chats } = (await harness.snapshot(ChatsDoc, context))!;
+			return Object.hasOwn(chats, id) ? harness.conversation(conversationOf(id), context) : undefined;
+		},
+
+		/** A first message that is sent again finds the chat it started. */
+		async start(messageId: string, title: string): Promise<Conversation> {
+			const id = await harness.commit(async (tx) => {
+				const { chats } = await tx.doc(ChatsDoc);
+				const started = Object.keys(chats).find((id) => chats[id]!.messageId === messageId);
+				if (started) return conversationOf(started);
+				const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
+				await configure(tx, id, agent);
+				chats[String(id)] = { title, at: Date.now(), messageId };
+				return id;
+			}, context);
+			return (await harness.conversation(id, context))!;
+		},
+
+		send(chat: Conversation, input: InputSubmissionDraft): Promise<SubmissionId> {
+			return chat.commit(async (tx) => {
+				(await tx.doc(ChatsDoc)).chats[String(chat.id)]!.at = Date.now();
+				return chat.admit(tx, input);
+			}, context);
+		},
+
+		/** Brings every chat to the current settings, such as another model. */
+		async configure(): Promise<void> {
+			await harness.commit(async (tx) => {
+				for (const id of Object.keys((await tx.doc(ChatsDoc)).chats)) await configure(tx, conversationOf(id), agent);
+			}, context);
+		},
+	};
+}

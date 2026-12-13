@@ -21,6 +21,7 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 - **Designs.** It models in [SolidCraft](https://github.com/tangency-labs/solidcraft) and saves every version with pictures, an STL and the editable source.
 - **Slices for the purpose.** Prototype to check the fit, standard for one-offs, production for the finished product.
 - **Asks first.** Every print gets a card with its time, filament and plate. Only the button on that card starts it.
+- **Several chats.** Each has its own memory, and they can work at the same time.
 - **Keeps going.** Close the browser or restart the server, and it picks up where it was.
 - **Keeps a record.** Designs by version, and a board of planned, running and finished prints.
 
@@ -52,7 +53,7 @@ npm start
 | `BAMBUDDY_APPROVER_KEY` | required | Starts an approved job |
 | `ORIGIN` | `http://localhost:8080` | The address you open it at |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | |
-| `DATA_DIR` | `./data` | Chat, designs and the ChatGPT sign-in |
+| `DATA_DIR` | `./data` | Chats, designs and the ChatGPT sign-in |
 | `AGENT_MODEL` | `gpt-6.1-terra` | Talks to you, slices, queues and watches the printer |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | Models the part |
 

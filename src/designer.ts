@@ -35,8 +35,8 @@ export const designer = defineExtension({
 
 const MAX_MESSAGES = 10;
 
-/** The topic's newest entries, newest first. */
-async function topic(tx: Tx, conversationId: ConversationId): Promise<EntryRecord[]> {
+/** The newest entries the agent still knows, newest first. Chats from before there could be several have resets. */
+async function known(tx: Tx, conversationId: ConversationId): Promise<EntryRecord[]> {
 	const { items } = await tx.scanEntries({ conversationId }, 300);
 	const end = items.findIndex((entry) => ResetEntry.is(entry));
 	return end < 0 ? [...items] : items.slice(0, end);
@@ -55,17 +55,17 @@ export const design = defineTool({
 		"Have a part modelled, or a saved design changed. Takes minutes, and saves versions. The designer also gets the user's own messages with their pictures and files, so don't repeat those.",
 	parameters: obj({
 		task: str({ description: "What to make or change: the purpose, the dimensions that decide the fit, one-off or product, and the design_id when it changes a saved design" }),
-		follow_up: bool({ description: "True to go on from the last call in this topic, with what the designer learned there. False for another part." }),
+		follow_up: bool({ description: "True to go on from the last call in this chat, with what the designer learned there. False for another part." }),
 	}),
 	replay: "safe",
 	// A follow-up needs the call before it to be done.
 	executionMode: "sequential",
 	execute: async ({ task, follow_up }, tool, context) => {
 		const { id, messages } = await tool.commit(async (tx) => {
-			const entries = await topic(tx, tool.conversationId);
+			const entries = await known(tx, tool.conversationId);
 			const calls = (await tx.scanConversations({ ownerConversationId: tool.conversationId, order: "descending" }, 2)).items;
 			const own = calls.find(({ owner }) => owner?.taskId === tool.taskId);
-			// Ids ascend over all conversations, so this one began in this topic when it is newer than the topic's first entry.
+			// Ids ascend over all conversations, so the agent knows of this one when it is newer than the first entry.
 			const last = calls.find((call) => call !== own && call.id > (entries.at(-1)?.id ?? Infinity));
 			const from = follow_up ? last : undefined;
 			const messages = entries

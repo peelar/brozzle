@@ -53,7 +53,7 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(crashes, []);
 		});
 
-		async function start(path = "/", reset = "reset") {
+		async function start(path = "/chats/7", reset = "reset") {
 			await fake(reset);
 			await page.goto(url + path);
 			await page.waitForTimeout(400);
@@ -213,24 +213,24 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("shows how far a design is", async () => {
-			await start("/", "reset?empty=1");
-			await fake("design");
+			await start("/chats/5");
+			await fake("design?chat=5");
 			const call = page.locator(".call").last();
 			await call.getByText("Thinking").waitFor();
-			await fake("design?step=batch");
+			await fake("design?chat=5&step=batch");
 			await call.getByText("Shaping").waitFor();
-			await fake("design?step=measure&picture=a");
+			await fake("design?chat=5&step=measure&picture=a");
 			await call.getByText("Measuring").waitFor();
 			assert.equal(await page.locator(".entries .picture, .entries .pictures img").count(), 1);
 			await page.waitForTimeout(300);
 			await shot("designing");
-			await fake("design?done");
+			await fake("design?chat=5&done");
 			await call.getByText("prints on its side").waitFor();
 			assert.ok((await page.locator(".pictures img").getAttribute("src"))!.endsWith("/b"));
 			await page.getByText("Brozzle at work").waitFor({ state: "detached" });
 		});
 
-		it("queues, stops, shows a failure and starts a new topic", async () => {
+		it("queues, stops and shows a failure", async () => {
 			await start();
 			await fake("busy");
 			await page.getByText("Next up").waitFor();
@@ -241,11 +241,83 @@ for (const [label, viewport, mobile] of [
 			await send.click();
 			await page.getByText("The model is overloaded").waitFor();
 			await shot("failure");
-			await page.getByRole("button", { name: "New topic" }).click();
+		});
+
+		/** Opens a chat from the list, which a phone has on a page of its own. */
+		const openChat = async (title: string) => {
+			if (mobile) await page.getByLabel("All chats").click();
+			await page.locator(".chat-link:visible").filter({ hasText: title }).click();
+			await page.waitForURL("**/chats/*");
+		};
+		const newChat = () => page.locator("a:visible").and(page.getByRole("link", { name: "New chat" })).first().click();
+
+		it("starts a chat with the first message, and only one when it is sent again", async () => {
+			await start("/");
+			await box.fill("A box for my drill bits");
+			await fake("fail?path=messages");
+			await send.click();
+			await page.getByText("Bambuddy is restarting").waitFor();
+			assert.equal(new URL(page.url()).pathname, "/");
+			await send.click();
+			await page.waitForURL("**/chats/*");
+			await page.locator(".entry.user").getByText("A box for my drill bits").waitFor();
+			assert.equal(await page.locator(".chat-title").innerText(), "A box for my drill bits");
+			assert.equal(await page.locator(".entry.user").count(), 1);
+			if (mobile) await page.getByLabel("All chats").click();
+			assert.equal(await page.locator(".chat-link:visible").count(), 4);
+			assert.match(await page.locator(".chat-link:visible").first().innerText(), /A box for my drill bits/);
+			await page.waitForTimeout(200);
+			await shot("chats");
+		});
+
+		it("keeps each chat's answer, draft and place", async () => {
+			await start("/chats/5");
+			await box.fill("How is it going?");
+			await send.click();
+			await page.getByText("Brozzle at work").waitFor();
+			await box.fill("Half a thought");
+			await newChat();
+			await page.locator(".welcome").waitFor();
+			if (!mobile) assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
+			assert.equal(await box.inputValue(), "");
+			assert.equal(await page.getByText("Brozzle at work").count(), 0);
+			await box.fill("Another thought");
+			await openChat("25 mm desk");
+			await page.getByText("Version 3 is ready").waitFor();
+			assert.equal(await box.inputValue(), "");
+			await page.waitForTimeout(200);
+			assert.ok((await gap()) < 4);
+			assert.equal(await page.locator(".latest").count(), 0);
+			await openChat("Drawer dividers");
+			await page.getByText("If it wobbles").waitFor();
+			assert.equal(await page.locator(".entry.user").count(), 2);
+			assert.equal(await box.inputValue(), "Half a thought");
+			// A phone came here through the list.
+			if (mobile) await page.goBack();
+			await page.goBack();
+			await page.getByText("Version 3 is ready").waitFor();
+			await newChat();
+			assert.equal(await box.inputValue(), "Another thought");
+		});
+
+		it("shows a print in the chat that asked for it, and points there from the others", async () => {
+			await start("/chats/5");
+			await page.locator(".entry.user").waitFor();
+			assert.equal(await page.locator(".approval").count(), 0);
+			await fake("busy?chat=3");
 			await page.waitForTimeout(100);
-			await shot("topic-dialog");
-			await page.locator(".popup .primary").click();
-			await page.locator(".entry.topic").nth(1).waitFor();
+			await shot("print-elsewhere");
+			await page.locator(".notice").click();
+			await page.waitForURL("**/chats/7");
+			await page.locator(".approval").waitFor();
+			assert.equal(await page.locator(".notice").count(), 0);
+		});
+
+		it("says when a chat doesn't exist", async () => {
+			await start("/chats/99");
+			await page.getByText("Chat missing").waitFor();
+			await page.getByRole("link", { name: "All chats" }).click();
+			assert.equal(await page.locator("main .chat-link").count(), 3);
 		});
 
 		it("shows a design's views and versions, downloads it and takes it to the chat", async () => {
@@ -314,7 +386,7 @@ for (const [label, viewport, mobile] of [
 
 		it("has touch targets of at least 44 px", async () => {
 			const small: string[] = [];
-			for (const path of ["/", "/designs", "/designs/headphone-hook", "/prints"]) {
+			for (const path of ["/", "/chats", "/chats/7", "/designs", "/designs/headphone-hook", "/prints"]) {
 				await start(path);
 				small.push(
 					...(await page.evaluate(() =>

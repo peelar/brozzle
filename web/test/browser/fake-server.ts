@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { Readable } from "node:stream";
-import type { Board, ChatEntry, ChatUpdate, Design, DesignVersion, Events, Print, Progress } from "../../../src/api.ts";
+import type { Board, Chat, ChatEntry, ChatUpdate, Design, DesignVersion, Events, Print, Progress } from "../../../src/api.ts";
 
 const DIST = join(import.meta.dirname, "../../dist");
 const CSP = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
@@ -17,15 +17,24 @@ const MIME: Record<string, string> = {
 	".json": "application/json",
 	".png": "image/png",
 };
-type State = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
+type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
+	id: string;
+	title: string;
+	at: number;
+	/** The id of the message that started it. */
+	startedBy: string | undefined;
 	entries: ChatEntry[];
 	failure: string | undefined;
 	progress: Progress | undefined;
+	timers: NodeJS.Timeout[];
+};
+type State = {
+	chats: Talk[];
 	designs: Design[];
 	board: Board;
 	prints: Record<string, Print>;
 };
-type Connection = { response: ServerResponse; sent: Set<string> };
+type Connection = { response: ServerResponse; chat: string | null; sent: Set<string> };
 
 let n = 100;
 const id = () => `e${n++}`;
@@ -260,21 +269,36 @@ const board = (): Board => ({
 		},
 	],
 });
+const talk = (id: string, title: string, entries: ChatEntry[] = [], daysAgo = 0): Talk => ({
+	id,
+	title,
+	at: Date.now() - daysAgo * day,
+	startedBy: undefined,
+	entries,
+	draft: [],
+	busy: false,
+	progress: undefined,
+	failure: undefined,
+	queued: [],
+	timers: [],
+});
 function reset(empty = false) {
 	for (const timer of timers) clearTimeout(timer);
 	timers = [];
+	for (const { timers } of s?.chats ?? []) for (const timer of timers) clearTimeout(timer);
 	fails = {};
 	log = [];
 	s = {
-		entries: empty ? [] : history(),
+		chats: empty
+			? []
+			: [
+					talk("7", "I want a hook for my headphones that slides over the edge of a 25 mm desk. No screws.", history()),
+					talk("5", "Drawer dividers for the workshop", [{ id: "g1", type: "user", text: "Drawer dividers for the workshop", files: [], pictures: [] }], 1),
+					talk("3", "What is the printer doing?", [{ id: "f1", type: "user", text: "What is the printer doing?", files: [], pictures: [] }], 4),
+				],
 		designs: empty ? [] : designs(),
 		board: empty ? { planned: [], printing: [], done: [] } : board(),
-		prints: empty ? {} : { 41: { queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null } },
-		draft: [],
-		busy: false,
-		progress: undefined,
-		failure: undefined,
-		queued: [],
+		prints: empty ? {} : { 41: { chat: "7", queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null } },
 	};
 	disconnect();
 }
@@ -287,35 +311,44 @@ reset();
 const emit = <K extends keyof Events>({ response }: Connection, type: K, data: Events[K]) =>
 	response.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 function update(client: Connection) {
-	const entries = s.entries.filter(({ id }) => !client.sent.has(id));
+	const chat = s.chats.find(({ id }) => id === client.chat);
+	if (client.chat === null) return;
+	if (!chat) return emit(client, "chat", null);
+	const entries = chat.entries.filter(({ id }) => !client.sent.has(id));
 	for (const { id } of entries) client.sent.add(id);
-	const { draft, busy, progress, failure, queued } = s;
+	const { draft, busy, progress, failure, queued } = chat;
 	emit(client, "chat", { entries, draft, busy, ...(progress && { progress }), ...(failure && { failure }), queued });
 }
-const all = () => clients.forEach(update);
+const list = (): Chat[] => s.chats.map(({ id, title, at, busy }) => ({ id, title, at, busy })).sort((a, b) => b.at - a.at);
+const all = () =>
+	clients.forEach((client) => {
+		update(client);
+		emit(client, "chats", list());
+	});
 const prints = () => clients.forEach((client) => emit(client, "prints", s.prints));
-const later = (ms: number, f: () => void) => void timers.push(setTimeout(f, ms));
-function answer(text: string) {
-	s.busy = true;
-	s.failure = undefined;
+const later = (ms: number, f: () => void, on = timers) => void on.push(setTimeout(f, ms));
+function answer(chat: Talk, text: string) {
+	const soon = (ms: number, f: () => void) => later(ms, f, chat.timers);
+	chat.busy = true;
+	chat.failure = undefined;
 	all();
 	const words =
 		`Right. The hook **clears** the desk by 0.3 mm on each side, so it should slide on without sanding.\n\n1. Print it on its side\n2. Let the plate cool before you pull it off\n3. Try it on the desk\n\nIf it wobbles, I'll take 0.1 mm off the clearance and cut version 4.`.split(
 			" ",
 		);
 	if (/fail/.test(text))
-		return later(600, () => {
-			s.busy = false;
-			s.failure = "The model is overloaded. Send the message again in a minute.";
+		return soon(600, () => {
+			chat.busy = false;
+			chat.failure = "The model is overloaded. Send the message again in a minute.";
 			all();
 		});
 	const call = { type: "call" as const, id: id(), name: "get_printer_status", args: { printer_id: 1 } };
-	later(400, () => {
-		s.draft = [call];
+	soon(400, () => {
+		chat.draft = [call];
 		all();
 	});
-	later(1200, () => {
-		s.entries.push(
+	soon(1200, () => {
+		chat.entries.push(
 			{ id: id(), type: "assistant", parts: [call] },
 			{
 				id: id(),
@@ -326,19 +359,19 @@ function answer(text: string) {
 				pictures: [],
 			},
 		);
-		s.draft = [];
+		chat.draft = [];
 		all();
 	});
 	words.forEach((_, i) =>
-		later(1400 + i * 60, () => {
-			s.draft = [{ type: "text", text: words.slice(0, i + 1).join(" ") }];
+		soon(1400 + i * 60, () => {
+			chat.draft = [{ type: "text", text: words.slice(0, i + 1).join(" ") }];
 			all();
 		}),
 	);
-	later(1500 + words.length * 60, () => {
-		s.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: words.join(" ") }] });
-		s.draft = [];
-		s.busy = false;
+	soon(1500 + words.length * 60, () => {
+		chat.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: words.join(" ") }] });
+		chat.draft = [];
+		chat.busy = false;
 		all();
 	});
 }
@@ -349,7 +382,7 @@ const set = (job: string, change: Partial<Print>) => {
 function decide(job: string, allow: boolean) {
 	const end = (note: string, text: string) => {
 		set(job, { status: "done", note });
-		s.entries.push({ id: id(), type: "event", text });
+		s.chats.find(({ id }) => id === s.prints[job]!.chat)!.entries.push({ id: id(), type: "event", text });
 		all();
 	};
 	if (!allow) return later(300, () => end("Declined", "You turned down headphone-hook. It stays in the queue."));
@@ -371,6 +404,9 @@ const server = createServer(async (request, response) => {
 		return fail;
 	};
 
+	/** What `/fake/` calls are about: the chat named, or the newest. */
+	const chat = s.chats.find(({ id }) => id === searchParams.get("chat")) ?? s.chats[0];
+
 	switch (pathname) {
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
@@ -384,28 +420,28 @@ const server = createServer(async (request, response) => {
 		case "/fake/log":
 			return json(200, log);
 		case "/fake/busy":
-			s.busy = true;
-			s.draft = [{ type: "text", text: "Checking the spool" }];
-			s.queued = [{ text: "And use the textured plate, please", files: [] }];
+			chat!.busy = true;
+			chat!.draft = [{ type: "text", text: "Checking the spool" }];
+			chat!.queued = [{ text: "And use the textured plate, please", files: [] }];
 			all();
 			return json(200, {});
 		/** `/fake/design?step=x&picture=a` shows a design at work, and `?done` ends it. */
 		case "/fake/design": {
-			if (!s.progress) {
-				s.busy = true;
-				s.progress = { callId: "d1", step: null, picture: null };
-				s.entries.push({
+			if (!chat!.progress) {
+				chat!.busy = true;
+				chat!.progress = { callId: "d1", step: null, picture: null };
+				chat!.entries.push({
 					id: id(),
 					type: "assistant",
 					parts: [{ type: "call", id: "d1", name: "design", args: { task: "A hook for headphones, 25 mm desk edge, one-off.", follow_up: false } }],
 				});
 			}
 			const picture = searchParams.get("picture");
-			s.progress = { callId: "d1", step: searchParams.get("step"), picture: picture && `api/pictures/${picture}` };
+			chat!.progress = { callId: "d1", step: searchParams.get("step"), picture: picture && `api/pictures/${picture}` };
 			if (searchParams.has("done")) {
-				s.progress = undefined;
-				s.busy = false;
-				s.entries.push({ id: id(), type: "result", callId: "d1", text: "The hook is 62 x 40 x 48 mm and prints on its side.", isError: false, pictures: [B] });
+				chat!.progress = undefined;
+				chat!.busy = false;
+				chat!.entries.push({ id: id(), type: "result", callId: "d1", text: "The hook is 62 x 40 x 48 mm and prints on its side.", isError: false, pictures: [B] });
 			}
 			all();
 			return json(200, {});
@@ -413,12 +449,13 @@ const server = createServer(async (request, response) => {
 		case "/api/events": {
 			if (failsNow("events")) return void response.writeHead(502).end();
 			response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }).write("retry: 300\n\n");
-			const client = { response, sent: new Set<string>() };
+			const client = { response, chat: searchParams.get("chat"), sent: new Set<string>() };
 			clients.add(client);
 			request.on("close", () => clients.delete(client));
 			emit(client, "account", { signedIn: true });
 			update(client);
 			emit(client, "prints", s.prints);
+			emit(client, "chats", list());
 			return;
 		}
 		case "/api/designs":
@@ -444,26 +481,28 @@ const server = createServer(async (request, response) => {
 		if (form) {
 			const text = String(form.get("text"));
 			const files = form.getAll("files") as File[];
-			s.entries.push({
+			const startedBy = String(form.get("id"));
+			let chat = s.chats.find(({ id, ...chat }) => (form.has("chat") ? id === form.get("chat") : chat.startedBy === startedBy));
+			if (!chat) s.chats.push((chat = { ...talk(String(n++), text || files.map((file) => file.name).join(", ")), startedBy }));
+			chat.at = Date.now();
+			chat.entries.push({
 				id: id(),
 				type: "user",
 				text,
 				files: files.map((file) => file.name),
 				pictures: files.some((file) => file.type.startsWith("image/")) ? [A] : [],
 			});
-			answer(text);
+			answer(chat, text);
+			return json(200, { chat: chat.id });
 		}
 		if (name === "decisions") decide(data.job, data.allow);
 		if (name === "stop") {
-			for (const timer of timers) clearTimeout(timer);
-			timers = [];
-			if (s.draft.length) s.entries.push({ id: id(), type: "assistant", parts: s.draft, error: "Stopped" });
-			s.draft = [];
-			s.busy = false;
-			all();
-		}
-		if (name === "new-topic") {
-			s.entries.push({ id: id(), type: "topic" });
+			const chat = s.chats.find(({ id }) => id === data.chat)!;
+			for (const timer of chat.timers) clearTimeout(timer);
+			chat.timers = [];
+			if (chat.draft.length) chat.entries.push({ id: id(), type: "assistant", parts: chat.draft, error: "Stopped" });
+			chat.draft = [];
+			chat.busy = false;
 			all();
 		}
 		return json(200, {});
