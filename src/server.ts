@@ -211,7 +211,8 @@ async function get(pathname: string, request: IncomingMessage, response: ServerR
 	if (exported) return sendFile(response, draft, exported, FOREVER);
 	const [, sliced] = /^\/api\/gcode\/(\d+)$/.exec(pathname) ?? [];
 	// Only what was sliced here, not the rest of the library.
-	if (sliced && getSlices().some(({ libraryFileId }) => libraryFileId === Number(sliced))) return sendFile(response, "plate.gcode", await gcode(Number(sliced)), FOREVER);
+	const slice = sliced && getSlices().find(({ libraryFileId }) => libraryFileId === Number(sliced));
+	if (slice) return sendFile(response, `${slice.file.replace(/(?:\.gcode)?\.\w+$/, "")}.gcode`, await gcode(Number(sliced)), FOREVER);
 	if (design) return sendFile(response, design, await readFile(join(DESIGNS, design)), FOREVER);
 	if (pathname.startsWith("/api/")) return json(response, 404, { error: "Not found" });
 

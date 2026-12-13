@@ -96,6 +96,7 @@ const sliceModel = defineTool({
 			file: filename,
 			design: designOf(filename, await listDesigns()),
 			mode,
+			profile: printer,
 			filament: args.filament_presets.join(", "),
 			status: "slicing",
 			stage: null,

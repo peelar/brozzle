@@ -1,6 +1,7 @@
 // What slicing offers, for the agent and for the slicer in the browser. Runs on both sides.
 import type { Mode } from "./api.ts";
 
+/** The printer profile used when nobody names one. A profile says what G-code fits. Which printer runs it is chosen per queued job. */
 export const PRINTER = "Bambu Lab P1S 0.4 nozzle";
 export const PLATES = ["Textured PEI Plate", "High Temp Plate", "Engineering Plate", "Cool Plate", "Supertack Plate"] as const;
 

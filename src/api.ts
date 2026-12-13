@@ -137,6 +137,8 @@ export type Slice = {
 	file: string;
 	design: { id: string; version: number } | null;
 	mode: Mode;
+	/** The printer profile it fits. The printer itself is chosen when it is queued. */
+	profile: string;
 	filament: string;
 	status: "slicing" | "done" | "failed";
 	stage: string | null;
