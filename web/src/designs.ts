@@ -128,7 +128,7 @@ export const designsView = StudioDef.fragment((h) =>
 			onFailure: () => Failed(h, "The designs couldn't be loaded.", Message.ClickedReload()),
 			onSuccess: ({ value }) =>
 				value.length === 0
-					? Blank(h, "Nothing up yet", "Ask the designer for a part and it goes on this wall.")
+					? Blank(h, "No designs yet", "Ask the designer for a part to start your collection.")
 					: h.ul.class("gallery").children(
 							value.map((design) =>
 								h.li.key(design.id).children(
@@ -157,7 +157,7 @@ export const designView = StudioDef.fragment((h, id: string, version: number | u
 						onEmit: { Discussed: ({ text }) => Message.ClickedDiscuss({ text }) },
 					})
 				: h.main.class("page").children(
-						Blank(h, "Painted over", "This design is gone.", [h.a.class("button").attr("href", AppRoute.Designs.href()).children("All designs")]),
+						Blank(h, "Design missing", "This design is gone.", [h.a.class("button").attr("href", AppRoute.Designs.href()).children("All designs")]),
 					);
 		},
 	}),

@@ -5,6 +5,7 @@ import { AlertDialog, Button, type ButtonElement, Collapsible, FileDrop, Progres
 import type { AssistantPart, ChatEntry, Print } from "../../src/api.ts";
 import { Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, duration, Icon, IconButton, weight } from "./ui.ts";
+import { Specimen } from "./themes.ts";
 
 type H = Html.H<typeof Message.Type>;
 type Call = Extract<AssistantPart, { type: "call" }>;
@@ -193,7 +194,6 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
 		.class("approval")
 		.attrs({ "aria-label": `Print ${facts.file}`, "data-status": status })
 		.children(
-			h.span.class("tape").attr("aria-hidden", "true"),
 			h.header(h.h3.class("tag").children(isAsking ? "Print this?" : "Print job"), h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status])),
 			h.p.class("approval-file").children(facts.file),
 			h.dl(
@@ -252,7 +252,11 @@ const signIn = (h: H, { code, error }: StudioModel["account"]) =>
 /** Named one by one, so that an iPhone hands over a JPEG. The agent can't read its HEIC photos. */
 const PHOTOS = ["image/jpeg", "image/png", "image/webp"];
 
-const STARTERS = ["Design a wall hook for headphones", "Slice this file for PLA", "What is the printer doing?"];
+const STARTERS = [
+	{ text: "Design a wall hook for headphones", icon: "designs" },
+	{ text: "Slice this file for PLA", icon: "palette" },
+	{ text: "What is the printer doing?", icon: "prints" },
+] as const;
 
 /** A failed run also leaves its error in the answer, where it is shown already. */
 const lastError = (entries: readonly ChatEntry[]) => {
@@ -273,11 +277,19 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 		.children(
 			h.div.class("log-content").children(
 				isBlank &&
-					Blank(h, "Blank wall", "Describe a part, or attach a model.", [
-						h.div.class("starters").children(
-							STARTERS.map((text) => Button(h, { onPress: Message.UpdatedText({ text }) }).key(text).class("button").children(text)),
+					h.div.class("welcome").children(
+						h.div.class("intro").children(
+							h.p.class("eyebrow").children("Brozzle / Print studio"),
+							h.h2.class("tag").children("What are we ", h.span("making?")),
+							h.p("Describe a part, or attach a model."),
 						),
-					]),
+						h.lazy(Specimen, model.theme),
+						h.div.class("starters").children(
+							STARTERS.map(({ text, icon }) => Button(h, { onPress: Message.UpdatedText({ text }) }).key(text).class("button").children(
+								Icon(h, icon), h.span(text), Icon(h, "next"),
+							)),
+						),
+					),
 				h.ol.class("entries").children(entries.map((entry) => h.lazy(entryView, entry, model.results))),
 				busy &&
 					h.div.class("entry assistant").attr("aria-live", "off").children(

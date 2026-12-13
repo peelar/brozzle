@@ -6,7 +6,8 @@ import { awaiting, chatView, LogEnd } from "./chat.ts";
 import { designsView, designView } from "./designs.ts";
 import { printsView } from "./prints.ts";
 import { AppRoute, Decide, Designs, draft, events, Message, Navigation, Post, Prints, ReloadDesigns, ReloadPrints, type Result, SendMessage, StudioDef } from "./studio.ts";
-import { Blank, Drips, Icon } from "./ui.ts";
+import { Blank, Icon } from "./ui.ts";
+import { initialTheme, SetTheme, themes } from "./themes.ts";
 
 export const complain = (title: string, description: string) =>
 	({ _tag: "RequestedAdd", toast: { id: title, title, description, type: "error", priority: "high", timeout: 10_000 } }) as const;
@@ -14,6 +15,7 @@ export const complain = (title: string, description: string) =>
 const StudioNoDeps = StudioDef.make({
 	init: ($) => ({
 		route: $.props.route,
+		theme: initialTheme(),
 		connected: false,
 		fresh: true,
 		entries: null,
@@ -30,6 +32,7 @@ const StudioNoDeps = StudioDef.make({
 		column: null,
 	}),
 	update: {
+		PickedTheme: ($, { theme }) => $.evolve({ theme }).run(SetTheme.make({ theme })),
 		ChangedRoute: ($, { route }) => $.evolve({ route }),
 		OpenedEvents: ($) => $.evolve({ connected: true, fresh: true }).run(ReloadDesigns.make()),
 		LostEvents: ($) => $.evolve({ connected: false }),
@@ -106,7 +109,7 @@ const StudioNoDeps = StudioDef.make({
 		] as const;
 		return h.div.class("shell").children(
 			h.div.class("side").children(
-				h.p.class("wordmark tag").children("Brozzle", Drips(h)),
+				h.p.class("wordmark tag").children(Icon(h, "nozzle"), "Brozzle"),
 				NavigationLinks(h, {
 					view: (links) =>
 						links.root(h.nav.attr("aria-label", "Views")).children(
@@ -123,13 +126,20 @@ const StudioNoDeps = StudioDef.make({
 							),
 						),
 				}),
+				h.label.class("theme-picker").children(
+					Icon(h, "palette"),
+					h.span.class("hidden").children("Theme"),
+					h.select.value(model.theme).on("change", ({ value }) => {
+						const theme = themes.find((name) => name === value);
+						return theme && Message.PickedTheme({ theme });
+					}).children(themes.map((name) => h.option.key(name).attr("value", name).children(name))),
+				),
 			),
 			waiting > 0 &&
 				model.route._tag !== "Chat" &&
 				h.a.class("notice").attr("href", AppRoute.Chat.href()).children(
 					Icon(h, "prints"),
 					waiting === 1 ? "A print needs your OK" : `${waiting} prints need your OK`,
-					Drips(h),
 					Icon(h, "next"),
 				),
 			AppRoute.match(model.route, {
@@ -137,7 +147,7 @@ const StudioNoDeps = StudioDef.make({
 				Designs: () => designsView(h),
 				Design: ({ params, search }) => designView(h, params.id, search.v),
 				Prints: () => printsView(h, model),
-				NotFound: () => h.main.class("page").children(Blank(h, "Dead end", "Nothing is painted on this wall.")),
+				NotFound: () => h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist.")),
 			}),
 		);
 	},

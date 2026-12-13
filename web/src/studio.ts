@@ -2,6 +2,7 @@ import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Account, Board, ChatEntry, ChatUpdate, DecisionRequest, Design, Events, Print } from "../../src/api.ts";
+import { Theme } from "./themes.ts";
 
 /** The server is ours, so its JSON is typed by the contract and not checked again. */
 export const wire = <T>(): Schema.Codec<T> => Schema.Any;
@@ -22,6 +23,7 @@ const Files = Schema.Array(Schema.instanceOf(File));
 
 const StudioModel = Schema.Struct({
 	route: AppRoute,
+	theme: Theme,
 	connected: Schema.Boolean,
 	/** Each connection starts with the whole history, so its first update replaces what is here. */
 	fresh: Schema.Boolean,
@@ -47,6 +49,7 @@ const StudioModel = Schema.Struct({
 export type StudioModel = typeof StudioModel.Type;
 
 export const Message = UiSchema.TaggedEnum({
+	PickedTheme: { theme: Theme },
 	ChangedRoute: { route: AppRoute },
 	OpenedEvents: {},
 	LostEvents: {},

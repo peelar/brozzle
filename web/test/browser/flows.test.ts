@@ -72,6 +72,24 @@ for (const [label, viewport, mobile] of [
 				return data;
 			}, name);
 
+		it("switches themes without losing the draft and remembers the selection", async () => {
+			await page.emulateMedia({ reducedMotion: "reduce" });
+			await start("/", "reset?empty=1");
+			const picker = page.getByRole("combobox", { name: "Theme" });
+			await box.fill("A cable clip");
+			for (const theme of ["Overdrive", "Afterglow", "Block Party"]) {
+				await picker.selectOption({ label: theme });
+				await page.locator(`html[data-theme="${theme}"] .specimen`).waitFor();
+				await page.evaluate(() => document.fonts.ready);
+				assert.equal(await box.inputValue(), "A cable clip");
+				assert.equal(await page.locator(".log").evaluate((log) => log.scrollWidth <= log.clientWidth), true);
+				await shot(theme.toLowerCase().replace(" ", "-"));
+			}
+			await page.reload();
+			await page.locator('html[data-theme="Block Party"] .specimen').waitFor();
+			assert.equal(await picker.inputValue(), "Block Party");
+		});
+
 		it("streams an answer and stays at the end", async () => {
 			await start("/", "reset?empty=1");
 			await box.fill("How is it going?");
@@ -239,7 +257,7 @@ for (const [label, viewport, mobile] of [
 			await page.goBack();
 			await page.getByRole("heading", { name: "Headphone hook" }).waitFor();
 			await page.goto(`${url}/designs/nope`);
-			await page.getByText("Painted over").waitFor();
+			await page.getByText("Design missing").waitFor();
 			await page.goto(`${url}/zzz/y`);
 			await page.getByText("Dead end").waitFor();
 		});

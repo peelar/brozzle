@@ -6,6 +6,8 @@ type Glyph = { readonly stroke: string; readonly tint?: string; readonly fill?: 
 
 // Drawn on a 24 px grid with a blunt workshop marker.
 const ICONS = {
+	nozzle: { stroke: "M5 3h14M5 7h14M3 11h18l-6 7H9zM12 18v3", fill: "M3 11h18l-6 7H9z" },
+	palette: { stroke: "M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4" },
 	chat: {
 		stroke: "M4.5 5.5A1.5 1.5 0 0 1 6 4h12a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 18 16h-7.5L6 20v-4a1.5 1.5 0 0 1-1.5-1.5zM8.5 8.8h7M8.5 12h4.2",
 		tint: "M6 4h12a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 18 16h-7.5L6 20v-4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 6 4z",
@@ -68,21 +70,6 @@ export const IconButton = <M>(
 		.attrs({ "aria-label": label, title: label })
 		.children(Icon(h, icon));
 
-/** A paint line with drips, drawn once along an edge. */
-export const Drips = <M>(h: Html.H<M>) =>
-	h.svg
-		.class("drips")
-		.attrs({ viewBox: "0 0 220 58", "aria-hidden": "true" })
-		.children(
-			h.path.attr(
-				"d",
-				"M0 0h220v8c-8 1-13-1-19 2-4 2-3 10-3 18 0 4.5-1.5 7.5-4 7.5s-4-3-4-7.5c0-7 1-16-5-18-10-3-22 2-32 1-6-1-5 11-5 25 0 7-1.2 13-4.5 13s-4.5-6-4.5-13c0-13 1.5-23-6-25-11-2-20 3-31 1.5-5-.7-4 5-4 10.5 0 4-1.2 6.5-3.5 6.5s-3.5-2.5-3.5-6.5c0-6 .5-11-5.5-11.5-12-1-20 2.5-30 1-5.5-.8-4.5 6.5-4.5 15 0 4.5-1.5 7.5-4 7.5s-4-3-4-7.5c0-8.5 1-15-5-16.5C30 9 14 12 0 10z",
-			),
-			h.circle.attrs({ cx: "143.5", cy: "54", r: "2.4" }),
-			h.circle.attrs({ cx: "194", cy: "40.5", r: "1.9" }),
-		);
-
-/** A spray-painted scribble with the one line a blank view needs. */
 export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, title: string, text: string, children?: C) =>
 	h.div.class("blank").children(h.p.class("tag").children(title), h.p(text), children);
 
