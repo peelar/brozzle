@@ -5,3 +5,4 @@ node_modules/
 .cloudflare/
 public/
 manifest.json
+.web/

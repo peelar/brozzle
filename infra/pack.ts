@@ -32,7 +32,7 @@ async function tree(dir: string, prefix: string) {
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out);
-await tree("../web/dist", "/");
+await tree(".web", "/");
 const engines = await installed();
 for (const [id, pin] of Object.entries(pins)) {
 	const dir = join(ENGINES, id);

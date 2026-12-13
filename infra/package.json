@@ -19,7 +19,7 @@
     "node": ">=24.22.0 <25 || >=26.12.0"
   },
   "scripts": {
-    "build": "npm run build --prefix ../web && node pack.ts",
+    "build": "npm run build --prefix ../web -- --outDir ../infra/.web --emptyOutDir && node pack.ts",
     "check": "tsc --noEmit",
     "test": "npm run build && npm run check && node verify.mjs",
     "plan": "npm run build && alchemy plan --profile brozzle --stage prod",
