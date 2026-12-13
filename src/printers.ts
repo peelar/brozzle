@@ -1,0 +1,166 @@
+// The printers this studio works by itself, and their access codes. A code can do everything on its printer, also start
+// a print, so it is read and used here and nowhere else. `sendFile` and `startPrint` are for lan-print.ts alone, which
+// calls them for an approved job. test/boundaries.test.ts checks both.
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Connection, Printer } from "./api.ts";
+import { DATA_DIR } from "./auth.ts";
+import { type Address, type Answer, type Command, PrinterLink, readSerial, type StartCommand, type Status, type Trouble } from "./lan.ts";
+
+const FILE = join(DATA_DIR, "printers.json");
+
+/** By the start of the serial number, as in Bambu Studio. Printers with two nozzles aren't here: their files differ. */
+const MODELS: Record<string, { model: string; short: string; hasPhotos?: true }> = {
+	"00M": { model: "Bambu Lab X1 Carbon", short: "X1C" },
+	"00W": { model: "Bambu Lab X1", short: "X1" },
+	"03W": { model: "Bambu Lab X1E", short: "X1E" },
+	"01S": { model: "Bambu Lab P1P", short: "P1P", hasPhotos: true },
+	"01P": { model: "Bambu Lab P1S", short: "P1S", hasPhotos: true },
+	"22E": { model: "Bambu Lab P2S", short: "P2S" },
+	"039": { model: "Bambu Lab A1", short: "A1", hasPhotos: true },
+	"030": { model: "Bambu Lab A1 mini", short: "A1 mini", hasPhotos: true },
+	"26A": { model: "Bambu Lab A2L", short: "A2L" },
+	"093": { model: "Bambu Lab H2S", short: "H2S" },
+};
+export const modelOf = (serial: string) => MODELS[serial.slice(0, 3)];
+
+type Saved = Address & { id: number; name: string };
+type Store = { next: number; printers: Saved[] };
+
+function load(): Store {
+	try {
+		return JSON.parse(readFileSync(FILE, "utf8")) as Store;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { next: 1, printers: [] };
+		// The parser quotes the file, and so the code, in its message.
+		throw new Error(`${FILE} can't be read. Run npm run connect again.`);
+	}
+}
+
+function save(store: Store): void {
+	mkdirSync(DATA_DIR, { recursive: true });
+	writeFileSync(`${FILE}.tmp`, JSON.stringify(store), { mode: 0o600 });
+	chmodSync(`${FILE}.tmp`, 0o600);
+	renameSync(`${FILE}.tmp`, FILE);
+}
+
+type Open = { saved: Saved; link: PrinterLink };
+let open = new Map<number, Open>();
+const changed = new Set<() => void>();
+export function onPrintersChanged(listener: () => void): () => void {
+	changed.add(listener);
+	return () => changed.delete(listener);
+}
+const tell = () => {
+	for (const listener of changed) listener();
+};
+
+/** Reads the saved printers again, and connects to those that are new or changed. */
+export function usePrinters(): void {
+	const next = new Map<number, Open>();
+	for (const saved of load().printers) {
+		const known = open.get(saved.id);
+		const isSame = known && JSON.stringify(known.saved) === JSON.stringify(saved);
+		next.set(saved.id, isSame ? known : { saved, link: new PrinterLink(saved, tell) });
+	}
+	for (const [id, { link }] of open) if (next.get(id)?.link !== link) link.close();
+	open = next;
+}
+/** Asks the ones that can't be reached again now. */
+export const retryPrinters = () => open.forEach(({ link }) => link.trouble && link.retry());
+export const readyPrinters = (milliseconds: number) => Promise.all([...open.values()].map(({ link }) => link.ready(milliseconds)));
+
+/** With a printer of its own, the studio doesn't use Bambuddy. */
+export const hasOwnPrinters = () => open.size > 0;
+
+const BUSY = new Set(["RUNNING", "PAUSE", "PREPARE", "SLICING"]);
+const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
+export const isIdle = ({ state }: Status) => IDLE.has(state);
+const PROBLEMS: Record<Trouble, string> = {
+	offline: "It doesn't answer. Check that it is on, and that its address is still the same.",
+	"access-code": "It refuses the access code. The code changes when someone renews it on the printer.",
+	"wrong-printer": "Another device answers at its address. Connect it again with its new address.",
+};
+const CLOSED = "It only takes commands from Bambu Lab's own software. Turn on Developer Mode on the printer.";
+const NO_CARD = "It has no memory card, which it needs for prints.";
+
+/** What may be shown and told to the agent. Never an address, a serial number or a code. */
+export type Known = Printer & { profile: string; hasPhotos: boolean; status: Status | undefined };
+
+function describe({ saved: { id, name, serial }, link }: Open): Known {
+	const { status, trouble } = link;
+	const { model, short, hasPhotos = false } = modelOf(serial)!;
+	const problem = trouble ? PROBLEMS[trouble] : status?.isOpen === false ? CLOSED : status?.hasCard === false ? NO_CARD : undefined;
+	return {
+		id,
+		name,
+		model: short,
+		state: !status ? "offline" : BUSY.has(status.state) ? "busy" : "ready",
+		...(problem ? { problem } : {}),
+		profile: `${model} ${status?.nozzle ?? "0.4"} nozzle`,
+		hasPhotos,
+		status,
+	};
+}
+export const ownPrinters = (): Known[] => [...open.values()].map(describe);
+export const ownPrinter = (id: number): Known | undefined => {
+	const found = open.get(id);
+	return found && describe(found);
+};
+
+/** For example `Bambu Lab P1S`, as it is written in a sliced file. */
+export const modelOfPrinter = (id: number) => modelOf(open.get(id)?.saved.serial ?? "")?.model;
+
+export function ownConnection(slicer: boolean): Connection {
+	const printers = ownPrinters().map(({ id, name, model, state, problem }): Printer => ({ id, name, model, state, ...(problem ? { problem } : {}) }));
+	const isReachable = printers.some(({ state }) => state !== "offline");
+	return { through: "lan", step: isReachable ? "ready" : "unreachable", ...(isReachable ? {} : { problem: printers.length > 1 ? "No printer answers." : `${printers[0]!.name} isn't connected.` }), printers, slicer };
+}
+
+function linkOf(id: number): PrinterLink {
+	const found = open.get(id);
+	if (!found) throw new Error(`There is no printer ${id}`);
+	return found.link;
+}
+export const control = (id: number, command: Command): Promise<Answer | undefined> => linkOf(id).control(command);
+export const photo = (id: number): Promise<Buffer> => linkOf(id).photo();
+/** What the printer says now, not what it last said. */
+export const askStatus = (id: number): Promise<Status | undefined> => linkOf(id).refresh();
+
+/** Only for lan-print.ts. */
+export const sendFile = (id: number, path: string, name: string, size: number, signal: AbortSignal): Promise<void> => linkOf(id).upload(path, name, size, signal);
+/** Only for lan-print.ts. */
+export const startPrint = (id: number, command: StartCommand): Promise<Answer | undefined> => linkOf(id).start(command);
+
+// What `npm run connect` does. The running studio never calls these.
+
+export type Found = { serial: string; model: string };
+export async function findPrinter(where: Pick<Address, "host" | "ports" | "ca">): Promise<Found> {
+	const serial = await readSerial(where);
+	const known = modelOf(serial);
+	if (!known) throw new Error(`The printer ${serial} isn't a model the studio can slice for. It works with ${Object.values(MODELS).map(({ short }) => short).join(", ")}.`);
+	return { serial, model: known.short };
+}
+
+/** Connects once and saves the printer when that worked. Changes nothing on it. */
+export async function addPrinter(address: Address, name: string): Promise<{ status: Status } | { problem: string }> {
+	const link = new PrinterLink(address);
+	try {
+		const status = await link.ready(20_000);
+		if (!status) return { problem: PROBLEMS[link.trouble ?? "offline"] };
+		const store = load();
+		// An id is never used again, so a job can't end up on another printer.
+		const id = store.printers.find(({ serial }) => serial === address.serial)?.id ?? store.next;
+		save({ next: Math.max(store.next, id + 1), printers: [...store.printers.filter((printer) => printer.id !== id), { id, name, ...address }].sort((a, b) => a.id - b.id) });
+		return { status };
+	} finally {
+		link.close();
+	}
+}
+export const savedPrinters = () => load().printers.map(({ id, name, serial, host }) => ({ id, name, serial, model: modelOf(serial)!.short, host }));
+export function forgetPrinter(id: number): void {
+	const store = load();
+	save({ ...store, printers: store.printers.filter((printer) => printer.id !== id) });
+}
+/** What is left to do on the printer before it takes a print. */
+export const openProblems = ({ isOpen, hasCard }: Status) => [...(isOpen === false ? [CLOSED] : []), ...(hasCard ? [] : [NO_CARD])];

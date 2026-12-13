@@ -23,6 +23,7 @@ const STATE = {
 	failed: "Failed",
 	cancelled: "Cancelled",
 	skipped: "Skipped",
+	unknown: "Not known",
 } as const;
 
 const discuss = (h: H, text: string) => IconButton(h, { icon: "chat", label: "Discuss in chat", onPress: Message.ClickedDiscuss({ text }) });

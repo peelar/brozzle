@@ -33,16 +33,25 @@ export type Account = {
 	error?: "expired" | "failed" | "free";
 };
 
-/** The way to the printer, through Bambuddy. `step` is the first thing that has to be fixed. */
+/** The way to the printer. `step` is the first thing that has to be fixed. */
 export type Connection = {
+	/** Set when the studio works the printers by itself, not through Bambuddy. Its steps are then `unreachable` and `ready`. */
+	through?: "lan";
 	step: "checking" | "unconfigured" | "unreachable" | "agent-key" | "approver-key" | "mcp" | "no-printer" | "ready";
 	/** What is wrong with that step, in a sentence to show. */
 	problem?: string;
 	printers: Printer[];
-	/** Whether Bambuddy can slice. Null when it isn't known. */
+	/** Whether files for the printer can be sliced. Null when it isn't known. */
 	slicer: boolean | null;
 };
-export type Printer = { id: number; name: string; model: string | null; state: "ready" | "busy" | "offline" };
+export type Printer = {
+	id: number;
+	name: string;
+	model: string | null;
+	state: "ready" | "busy" | "offline";
+	/** Why it can't print, in a sentence to show. */
+	problem?: string;
+};
 export type Chat = {
 	id: string;
 	/** How its first message begins. */
@@ -94,7 +103,7 @@ export type Print = {
 	/** The chat that asked for it. */
 	chat: string;
 	queueItemId: number;
-	/** Read from Bambuddy, never from the model. */
+	/** Read from the sliced file and the queue, never from the model. */
 	facts: {
 		file: string;
 		printer: string;
@@ -133,7 +142,7 @@ export type DesignVersion = {
 	/** Downloads. */
 	stl: string;
 	source: string;
-	/** The STL in Bambuddy's library. Null when it isn't there, such as without a printer. */
+	/** The STL in Bambuddy's library. Null when it isn't there, such as without Bambuddy. */
 	libraryFileId: number | null;
 };
 
@@ -189,7 +198,7 @@ export type Slice = {
 	at: string;
 };
 
-/** `GET /api/board`, from Bambuddy's queue and print history. Designs that never reached it come from `/api/designs`. */
+/** `GET /api/board`, from the print queue and its history. Designs that never reached it come from `/api/designs`. */
 export type Board = {
 	/** In the queue, not started. */
 	planned: BoardItem[];
@@ -203,7 +212,7 @@ export type BoardItem = {
 	id: string;
 	title: string;
 	printer: string | null;
-	state: "held" | "queued" | "printing" | "completed" | "failed" | "cancelled" | "skipped";
+	state: "held" | "queued" | "printing" | "completed" | "failed" | "cancelled" | "skipped" | "unknown";
 	/** Why it waits or failed. */
 	note: string | null;
 	minutes: number | null;
