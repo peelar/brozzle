@@ -1,6 +1,9 @@
+.git
 node_modules
 data
 test
+docs
 web/node_modules
 web/dist
 web/test
+web/screenshots

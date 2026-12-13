@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="brozzle logo: a printer nozzle in sunglasses">
+  <circle cx="128" cy="128" r="124" fill="#ff6fa8"/>
+  <g transform="translate(128 128) scale(1.14) translate(-128 -140)">
+  <!-- filament -->
+  <path d="M128 190 V204 Q128 216 116 216 H84" fill="none" stroke="#1d1e1c" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 190 V204 Q128 216 116 216 H84" fill="none" stroke="#7de3ff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- nozzle -->
+  <g stroke="#1d1e1c" stroke-width="7" stroke-linejoin="round">
+    <path d="M96 138 H160 V152 L139 190 H117 L96 152 Z" fill="#f2b90f"/>
+    <path d="M62 66 Q62 58 70 58 H186 Q194 58 194 66 V130 Q194 138 186 138 H70 Q62 138 62 130 Z" fill="#ffd21f"/>
+  </g>
+  <path d="M160 61.500 H186 Q190.500 61.500 190.500 66 V130 Q190.500 134.500 186 134.500 H160 Z" fill="#d99a00"/>
+  <path d="M141 141.500 H156.500 V151 L137 186.500 H131 Z" fill="#d99a00"/>
+  <!-- sunglasses -->
+  <path d="M54 78 H202 V88 H198 Q196 118 168 118 Q144 118 138 92 H118 Q112 118 88 118 Q60 118 58 88 H54 Z" fill="#1d1e1c"/>
+  <path d="M72 88 L84 88 L76 104 Q70 97 72 88 Z M152 88 L164 88 L156 104 Q150 97 152 88 Z" fill="#fff" opacity="0.55"/>
+  <path d="M112 160 Q130 170 144 156" fill="none" stroke="#1d1e1c" stroke-width="6" stroke-linecap="round"/>
+  </g>
+</svg>

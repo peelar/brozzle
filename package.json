@@ -1,5 +1,5 @@
 {
-  "name": "print-agent",
+  "name": "brozzle",
   "private": true,
   "type": "module",
   "engines": {

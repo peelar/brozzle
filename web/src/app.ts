@@ -106,7 +106,7 @@ const StudioNoDeps = StudioDef.make({
 		] as const;
 		return h.div.class("shell").children(
 			h.div.class("side").children(
-				h.p.class("wordmark tag").children("Studio", Drips(h)),
+				h.p.class("wordmark tag").children("Brozzle", Drips(h)),
 				NavigationLinks(h, {
 					view: (links) =>
 						links.root(h.nav.attr("aria-label", "Views")).children(

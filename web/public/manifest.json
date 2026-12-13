@@ -1,6 +1,6 @@
 {
-	"name": "Studio",
-	"short_name": "Studio",
+	"name": "Brozzle",
+	"short_name": "Brozzle",
 	"start_url": "/",
 	"display": "standalone",
 	"background_color": "#2a2b29",
