@@ -32,6 +32,7 @@ Use the same checkout for subsequent deployments. Alchemy keeps deployment state
 From `infra/`, run the following commands. Choose OAuth in the Alchemy prompt and confirm the intended account. The optional `npm run account` checks the separate Cloudflare CLI login with `cf auth whoami`. Alchemy manages the Worker directly and uses its own profile.
 
 ```sh
+npx alchemy profile create brozzle  # once per machine
 npx alchemy profile edit --profile brozzle --add Cloudflare
 npm run plan
 npm run deploy
