@@ -42,6 +42,7 @@ Messages that begin with [Studio event] come from the system, not from the user.
 # Voice
 Short and plain, like a good workshop colleague. Lead with the answer. Use a list or table only to compare options. No emoji.`;
 
+const SILENCE_MS = Number(process.env.SILENCE_MS ?? 180_000);
 export const context = BACKGROUND_CONTEXT;
 
 const studio = defineExtension({
@@ -57,7 +58,12 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 	const registry = createRegistry();
 	for (const extension of [studio, designer, fitImages]) registry.install(extension);
 
-	const harness = await Harness.open(await openNodeSqliteStorage(join(DATA_DIR, "studio.sqlite")), { models, registry }, context);
+	const harness = await Harness.open(
+		await openNodeSqliteStorage(join(DATA_DIR, "studio.sqlite")),
+		// ChatGPT sometimes goes silent in the middle of an answer. Without a limit the agent waits for ever; with it, it asks again.
+		{ models, registry, settings: { stream: { timeoutMs: SILENCE_MS } } },
+		context,
+	);
 	const root = await harness.root(context);
 	await root.configure(
 		{
