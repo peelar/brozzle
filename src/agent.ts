@@ -7,7 +7,7 @@ import { createRegistry, defineExtension, Harness, section } from "@earendil-wor
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { design, designer } from "./designer.ts";
-import { listDesignsTool } from "./designs.ts";
+import { dropDrafts, listDesignsTool } from "./designs.ts";
 import { fitImages } from "./images.ts";
 import { PrintJob, PrintsDoc, requestPrint } from "./print-job.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
@@ -76,6 +76,7 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 	);
 	// Watching a document needs it to exist.
 	await root.commit(async (tx) => void (await tx.doc(PrintsDoc, root.id)), context);
+	await dropDrafts(new Set((await harness.inspect(context)).tasks.map(({ record }) => record.conversationId)));
 	harness.resume();
 	return { harness, root, models };
 }

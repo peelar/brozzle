@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { defineTool } from "@earendil-works/pi-durable";
+import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
 import type { Design, DesignVersion } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { upload } from "./bambuddy.ts";
@@ -15,8 +15,9 @@ import { callMcp, mcpTools, text, type Output, type Tool } from "./mcp.ts";
 export const DESIGNS = resolve(DATA_DIR, "designs");
 /** What the person attached, where the CAD program can open it. */
 export const UPLOADS = resolve(DATA_DIR, "uploads");
-/** The open design, saved after every change, since the CAD program keeps it in memory only. */
-const DRAFT = resolve(DATA_DIR, "draft", "draft.sc");
+/** The open designs, saved after every change, since the CAD program keeps them in memory only. */
+const DRAFTS = resolve(DATA_DIR, "draft");
+const draftOf = (conversation: ConversationId) => join(DRAFTS, `${conversation}.sc`);
 const VIEWS = ["iso", "front", "right", "top", "back", "bottom"];
 
 const changed = new Set<() => void>();
@@ -25,28 +26,50 @@ export function onDesignsChanged(listener: () => void): () => void {
 	return () => changed.delete(listener);
 }
 
-let connecting: Promise<Client> | undefined;
-
-function cad(): Promise<Client> {
-	connecting ??= (async () => {
-		for (const folder of [DESIGNS, UPLOADS, resolve(DRAFT, "..")]) await mkdir(folder, { recursive: true });
-		const client = new Client({ name: "print-agent", version: "1.0.0" });
-		client.onclose = () => (connecting = undefined);
-		// The transport passes on only harmless variables such as PATH, so no key reaches the CAD program.
-		await client.connect(
-			new StdioClientTransport({
-				command: process.env.SOLIDCRAFT ?? "solidcraft-cli",
-				args: ["mcp", "--headless", ...[DESIGNS, UPLOADS, resolve(DRAFT, "..")].flatMap((path) => ["--allow-path", path])],
-			}),
-		);
-		if (existsSync(DRAFT)) await run(client, "open", { path: DRAFT });
-		return client;
-	})().catch((error) => {
-		connecting = undefined;
-		throw error;
-	});
-	return connecting;
+async function connect(): Promise<Client> {
+	for (const folder of [DESIGNS, UPLOADS, DRAFTS]) await mkdir(folder, { recursive: true });
+	const client = new Client({ name: "print-agent", version: "1.0.0" });
+	// The transport passes on only harmless variables such as PATH, so no key reaches the CAD program.
+	await client.connect(
+		new StdioClientTransport({
+			command: process.env.SOLIDCRAFT ?? "solidcraft-cli",
+			args: ["mcp", "--headless", ...[DESIGNS, UPLOADS, DRAFTS].flatMap((path) => ["--allow-path", path])],
+		}),
+	);
+	return client;
 }
+
+/** One CAD program per designer: it has a single design open, and several chats can have something designed at once. */
+const programs = new Map<ConversationId, Promise<Client>>();
+
+function cad(conversation: ConversationId): Promise<Client> {
+	const running = programs.get(conversation);
+	if (running) return running;
+	const forget = () => void (programs.get(conversation) === starting && programs.delete(conversation));
+	const starting: Promise<Client> = (async () => {
+		const client = await connect();
+		client.onclose = forget;
+		if (existsSync(draftOf(conversation))) await run(client, "open", { path: draftOf(conversation) });
+		return client;
+	})();
+	programs.set(conversation, starting);
+	starting.catch(forget);
+	return starting;
+}
+
+/** Ends the designer's CAD program. The draft stays, for a designer that goes on after a restart. */
+export async function closeCad(conversation: ConversationId): Promise<void> {
+	const client = await programs.get(conversation)?.catch(() => undefined);
+	await client?.close();
+}
+
+/** Drops the drafts of designers that are done. */
+export async function dropDrafts(working: ReadonlySet<ConversationId>): Promise<void> {
+	const kept = new Set([...working].map(draftOf));
+	for (const name of await readdir(DRAFTS).catch(() => [])) if (!kept.has(join(DRAFTS, name))) await rm(join(DRAFTS, name), { force: true });
+}
+
+const keepDraft = (client: Client, conversation: ConversationId) => run(client, "save", { path: draftOf(conversation), overwrite: true });
 
 async function run(client: Client, name: string, args: unknown): Promise<Output> {
 	const result = await callMcp(client, name, args);
@@ -58,12 +81,14 @@ const CAD_TOOLS = ["find_commands", "call_command", "batch", "inspect_design", "
 const CHANGING = new Set(["call_command", "batch"]);
 
 export async function designTools(): Promise<Tool[]> {
-	const tools = await mcpTools(await cad(), CAD_TOOLS, async (name, args, signal) => {
-		const client = await cad();
+	const client = await connect();
+	const tools = await mcpTools(client, CAD_TOOLS, async (name, args, signal, conversation) => {
+		const client = await cad(conversation);
 		const result = await callMcp(client, name, args, signal);
-		if (CHANGING.has(name)) await run(client, "save", { path: DRAFT, overwrite: true });
+		if (CHANGING.has(name)) await keepDraft(client, conversation);
 		return result;
 	});
+	await client.close();
 	return [...tools, listDesignsTool, newDesign, openDesign, saveVersion];
 }
 
@@ -104,10 +129,10 @@ const newDesign = defineTool({
 	name: "new_design",
 	description: "Start from an empty design. The open one is discarded; save_version keeps it.",
 	parameters: obj({ name: str() }),
-	execute: async ({ name }) => {
-		const client = await cad();
+	execute: async ({ name }, { conversationId }) => {
+		const client = await cad(conversationId);
 		const result = await run(client, "new_design", { name });
-		await run(client, "save", { path: DRAFT, overwrite: true });
+		await keepDraft(client, conversationId);
 		return result;
 	},
 });
@@ -133,23 +158,31 @@ const openDesign = defineTool({
 	description:
 		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The design open now is discarded; save_version keeps it.",
 	parameters: obj({ attachment: opt(str({ description: "Path of an attached file, instead of design_id" })), design_id: opt(str()), version: opt(int({ description: "Default: the newest" })) }),
-	execute: async ({ attachment, design_id: id, version }) => {
-		if (attachment) return openFile(attachment);
+	execute: async ({ attachment, design_id: id, version }, { conversationId }) => {
+		if (attachment) return openFile(attachment, conversationId);
 		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
 		if (!found) throw new Error("There is no such design or version. list_designs names them.");
-		return openFile(join(DESIGNS, id!, `v${found.number}`, "model.sc"));
+		return openFile(join(DESIGNS, id!, `v${found.number}`, "model.sc"), conversationId);
 	},
 });
 
-async function openFile(path: string): Promise<Output> {
-	const client = await cad();
+async function openFile(path: string, conversation: ConversationId): Promise<Output> {
+	const client = await cad(conversation);
 	await run(client, "open", { path });
 	// Saved elsewhere at once, so that later changes never touch the file.
-	await run(client, "save", { path: DRAFT, overwrite: true });
+	await keepDraft(client, conversation);
 	return callMcp(client, "inspect_design", {});
 }
 
 const slug = (name: string) => name.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replaceAll("ł", "l").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+
+let saving: Promise<unknown> = Promise.resolve();
+/** One after the other, so that two designers never take the same version number. */
+function inTurn<T>(save: () => Promise<T>): Promise<T> {
+	const saved = saving.then(save);
+	saving = saved.catch(() => undefined);
+	return saved;
+}
 
 type Measured = { bodies: { name: string; closed: boolean; bbox: { min: number[]; max: number[] } }[] };
 
@@ -163,8 +196,8 @@ const saveVersion = defineTool({
 		kind: oneOf(["one-off", "product"]),
 		note: str({ description: "What this version is or what changed, in one short sentence" }),
 	}),
-	execute: async ({ design_id, name, kind, note }) => {
-		const client = await cad();
+	execute: ({ design_id, name, kind, note }, { conversationId }) => inTurn(async () => {
+		const client = await cad(conversationId);
 		const { output } = await run(client, "measure", {});
 		const measured = output.find((part) => part.type === "text");
 		const { bodies } = JSON.parse(measured!.text) as Measured;
@@ -200,7 +233,7 @@ const saveVersion = defineTool({
 			await rename(folder, join(DESIGNS, id, `v${number}`));
 		} finally {
 			await rm(folder, { recursive: true, force: true });
-			await run(client, "save", { path: DRAFT, overwrite: true });
+			await keepDraft(client, conversationId);
 		}
 		for (const listener of changed) listener();
 		const saved = join(DESIGNS, id, `v${number}`);
@@ -211,5 +244,5 @@ const saveVersion = defineTool({
 				{ type: "image" as const, data: await readFile(join(saved, "iso.png"), "base64"), mimeType: "image/png" },
 			],
 		};
-	},
+	}),
 });

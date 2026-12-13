@@ -2,7 +2,7 @@ import { bool, obj, str } from "@earendil-works/pi-schema";
 import { configure, type ConversationId, defineExtension, defineTool, type EntryRecord, ResetEntry, section, type Tx } from "@earendil-works/pi-durable";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { CHATGPT } from "./auth.ts";
-import { designTools } from "./designs.ts";
+import { closeCad, designTools } from "./designs.ts";
 import { fitImages } from "./images.ts";
 
 const PROMPT = `You design parts for 3D printing on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). You get a task from an agent that talks to the user, and what the user wrote. You model in SolidCraft, through its tools. Read skill_reference {"skill":"solidcraft-modeling"} before your first build in a conversation, and "solidcraft-editing" before changing an existing design.
@@ -22,7 +22,7 @@ Nothing checks printability for you, so check it yourself, with measure and body
 - Drive every dimension the user may want to change by a named parameter, from the first version on.
 
 # Work in versions
-The CAD program still holds the last model, which may be another part. Begin with new_design, or with open_design to change a saved one.
+The CAD program starts empty for every task, also when you go on from an earlier one. Begin with new_design, or with open_design to change a saved design.
 First version: the simplest shape that answers the question, quickly. After each stage compare measured numbers with the ones you expected, then look at a screenshot. Call save_version whenever there is something worth showing or printing; the user browses these. It never overwrites, so save freely after real changes, not after every step. Only saved versions leave your hands.
 A design that is hard to change is no reason to stop: model it again with new_design, with parameters this time, and save it as the next version of the same design_id.
 End with two or three sentences: key dimensions, print orientation, whether it needs supports, the choice you are least sure about.`;
@@ -58,7 +58,7 @@ export const design = defineTool({
 		follow_up: bool({ description: "True to go on from the last call in this topic, with what the designer learned there. False for another part." }),
 	}),
 	replay: "safe",
-	// There is one CAD program with one open design.
+	// A follow-up needs the call before it to be done.
 	executionMode: "sequential",
 	execute: async ({ task, follow_up }, tool, context) => {
 		const { id, messages } = await tool.commit(async (tx) => {
@@ -97,7 +97,7 @@ export const design = defineTool({
 			},
 			context,
 		);
-		const settled = await submission.wait(context);
+		const settled = await submission.wait(context).finally(() => closeCad(id));
 
 		return tool.commit(async (tx) => {
 			const { items } = await tx.scanEntries({ conversationId: id, minEntryId: id as never }, 300);
