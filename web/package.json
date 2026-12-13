@@ -15,6 +15,7 @@
 	"dependencies": {
 		"@fontsource-variable/archivo": "5.3.1",
 		"@fontsource/bungee": "5.3.1",
+		"@fontsource/sedgwick-ave-display": "5.3.1",
 		"@fontsource/space-mono": "5.3.1",
 		"effect": "4.2.1"
 	},

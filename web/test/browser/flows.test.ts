@@ -78,9 +78,15 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".specimen").waitFor();
 			await page.evaluate(() => document.fonts.ready);
 			assert.ok(await page.locator(".log").evaluate((log) => log.scrollWidth <= log.clientWidth));
+			const greeting = page.locator(".lettering img");
+			await greeting.evaluate((img: HTMLImageElement) => img.decode());
+			const word = await greeting.getAttribute("alt");
+			assert.match(word ?? "", /^(cookin|brewin|buildin|whippin)’( up)?\?$/);
 			await shot("welcome");
 			await page.getByRole("button", { name: "Slice this file for PLA" }).click();
 			assert.equal(await box.inputValue(), "Slice this file for PLA");
+			await box.fill("A different draft");
+			assert.equal(await greeting.getAttribute("alt"), word);
 		});
 
 		it("streams an answer and stays at the end", async () => {

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 479 122">
+<defs>
+<g id="letters">
+<path transform="translate(3 0)" d="M39 17L21 88M23 27C99 -3 77 41 35 53C112 40 56 94 18 86"/>
+<path transform="translate(65 3)" d="M36 22L17 91M19 30C93 -8 75 43 23 54L68 93"/>
+<path transform="translate(126 6)" d="M68 20L33 26L15 86L59 79M25 55L56 49"/>
+<path transform="translate(181 0)" d="M21 22L22 90L59 44L69 85L105 14"/>
+<path transform="translate(275 3)" d="M30 43L17 83M37 18L36 20"/>
+<path transform="translate(309 6)" d="M15 88L34 29L60 82L82 14"/>
+<path transform="translate(381 0)" d="M25 15L16 32"/>
+<path transform="translate(404 3)" d="M18 29Q23 19 41 21C77 23 36 51 22 57L19 65M14 85L13 87"/>
+</g>
+</defs>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<use href="#letters" transform="translate(2 5)" stroke="#191918" stroke-width="26"/>
+<use href="#letters" stroke="#191918" stroke-width="26"/>
+<use href="#letters" stroke="#ff70a9" stroke-width="17"/>
+</g>
+</svg>

@@ -275,6 +275,29 @@ const STARTERS = [
 	{ text: "What is the printer doing?", icon: "prints" },
 ] as const;
 
+const greetings = [
+	{ src: "/cookin.svg", alt: "cookin’?" },
+	{ src: "/brewin.svg", alt: "brewin’?" },
+	{ src: "/buildin.svg", alt: "buildin’?" },
+	{ src: "/whippin.svg", alt: "whippin’ up?" },
+];
+
+// Pick once when the empty studio opens, so typing never changes the lettering.
+const Greeting = Html.component({
+	name: "Greeting",
+	props: Schema.Struct({}),
+	model: Schema.Number,
+	message: Schema.Never,
+	restore: false,
+}).make({
+	init: () => Math.floor(Math.random() * greetings.length),
+	update: ($) => $.model,
+	view: (h, index) => h.h2.class("tag").children(
+		"What are we ",
+		h.span.class("lettering").children(h.img.attrs(greetings[index]!)),
+	),
+});
+
 /** A failed run also leaves its error in the answer, where it is shown already. */
 const lastError = (entries: readonly ChatEntry[]) => {
 	const last = entries.at(-1);
@@ -298,7 +321,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					h.div.class("welcome").children(
 						h.div.class("intro").children(
 							h.p.class("eyebrow").children("Brozzle / Print studio"),
-							h.h2.class("tag").children("What are we ", h.span("making?")),
+							Greeting(h, { props: {} }),
 							h.p("Describe a part, or attach a model."),
 						),
 						h.lazy(Specimen),
@@ -359,7 +382,7 @@ const composer = (h: H, model: StudioModel, attach: ButtonElement<typeof Message
 					h.textarea
 						.attrs({
 							"aria-label": "Message",
-							placeholder: "What are we making?",
+							placeholder: "What are we printing?",
 							rows: "1",
 							readonly: model.sending ? "" : undefined,
 							// The router focuses it when a view hands over a text to finish.
@@ -420,7 +443,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) =>
 		view: (drop) =>
 			drop.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop)))).children(
 				h.header.class("bar").children(
-					h.h1.class("tag").children("Chat"),
+					h.h1.class("tag").children(h.span.class("chat-title").children("Chat"), h.span.class("wordmark").children("Brozzle")),
 					h.span.class("gap"),
 					topicDialog(h, model.confirmingTopic),
 				),

@@ -102,7 +102,7 @@ const StudioNoDeps = StudioDef.make({
 		] as const;
 		return h.div.class("shell").children(
 			h.div.class("side").children(
-				h.p.class("wordmark tag").children(Icon(h, "nozzle"), "Brozzle"),
+				h.p.class("wordmark").children("Brozzle"),
 				NavigationLinks(h, {
 					view: (links) =>
 						links.root(h.nav.attr("aria-label", "Views")).children(

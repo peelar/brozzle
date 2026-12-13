@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 442 122">
+<defs>
+<path id="letters" d="M66 39 Q70 10 43 23 C13 37 2 109 58 76 L65 68
+M102 32 C79 28 58 96 89 87 C117 79 131 15 98 32
+M158 27 C133 22 107 97 142 84 C171 73 184 9 154 27
+M200 20 L181 89 M246 17 L190 57 L241 102 L204 56
+M260 44 L248 82 M267 19 L265 23
+M283 87 L300 32 L325 81 L348 13
+M370 15 L361 33
+M384 29 Q389 20 407 21 C443 23 402 51 388 57 L385 65 M380 85 L379 87"/>
+</defs>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<use href="#letters" transform="translate(2 5)" stroke="#191918" stroke-width="26"/>
+<use href="#letters" stroke="#191918" stroke-width="26"/>
+<use href="#letters" stroke="#ff70a9" stroke-width="17"/>
+<path stroke="#ffcae2" stroke-width="3" d="M29 43q9-16 23-19M81 55l7-12M135 51l8-13M195 26l-4 14M305 36l7 14M389 27q9-6 20-5"/>
+</g>
+<path fill="#191918" d="M75 91q4 6 3 19q3 10 5 0l2-18M331 89l1 14q3 6 4-2l1-18"/>
+<circle cx="13" cy="93" r="3"/><circle cx="5" cy="88" r="2"/><circle cx="415" cy="71" r="3"/>
+</svg>
