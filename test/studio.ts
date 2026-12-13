@@ -25,6 +25,10 @@ function agent(messages: Messages) {
 
 /** "design copy" saves what is open already. "design box 20" saves a 20 mm box in as many steps as it takes. Anything else uses one tool, then takes its time, and says how many tasks it knows of. */
 async function designer(messages: Messages) {
+	// The chat's earlier messages come along, so this one goes first.
+	if (/design copy/.test(JSON.stringify(messages))) {
+		return messages.some(({ role }) => role === "toolResult") ? fauxAssistantMessage("Saved.") : call("save_version", { name: "Copy", kind: "one-off", note: "As it was." });
+	}
 	const [, box] = /design box (\d+)/.exec(JSON.stringify(messages)) ?? [];
 	if (box) {
 		const steps = [
@@ -34,9 +38,6 @@ async function designer(messages: Messages) {
 		];
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		return steps[messages.filter(({ role, isError }) => role === "toolResult" && !isError).length] ?? fauxAssistantMessage("Saved.");
-	}
-	if (/design copy/.test(JSON.stringify(messages))) {
-		return messages.some(({ role }) => role === "toolResult") ? fauxAssistantMessage("Saved.") : call("save_version", { name: "Copy", kind: "one-off", note: "As it was." });
 	}
 	const tasks = messages.filter(({ role, content }) => role === "user" && /design /.test(JSON.stringify(content)));
 	if (messages.at(-1)?.role === "user") return call("list_designs", {});
