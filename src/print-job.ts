@@ -9,19 +9,39 @@ import {
 	type SubmissionDraft,
 	type TaskRuntime,
 } from "@earendil-works/pi-durable";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DATA_DIR } from "./auth.ts";
 import type { Print } from "./api.ts";
-import { api, BambuddyError, type BambuddyUser, getAccess, type PrinterStatus, type QueueItem, stored } from "./bambuddy.ts";
+import { api, BambuddyError, type BambuddyUser, getAccess, type PrinterStatus, type QueueItem, useAccess, type Access } from "./bambuddy.ts";
 import { ChatsDoc } from "./chats.ts";
 
-const readApproverKey = () => process.env.BAMBUDDY_APPROVER_KEY || stored("approverKey");
-/** Can start queued jobs. It stays in this file, and is used only after a person approved a job. */
-let approverKey = readApproverKey();
-/** Without an argument it looks again, after `npm run connect`. Answers whether something changed. */
-export function useApprover(next = readApproverKey()): boolean {
-	const isChanged = next !== approverKey;
-	approverKey = next;
-	return isChanged;
+export const ACCESS_FILE = join(DATA_DIR, "bambuddy.json");
+type Settings = Access & { approverKey: string };
+
+function readSettings(): Settings {
+	let saved: Partial<Settings> = {};
+	try {
+		saved = JSON.parse(readFileSync(ACCESS_FILE, "utf8"));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${ACCESS_FILE} can't be read. Run npm run connect again.`);
+	}
+	return {
+		url: (process.env.BAMBUDDY_URL || saved.url || "http://127.0.0.1:8000").replace(/\/+$/, ""),
+		key: process.env.BAMBUDDY_KEY || saved.key || "",
+		approverKey: process.env.BAMBUDDY_APPROVER_KEY || saved.approverKey || "",
+	};
 }
+
+let approverKey = "";
+/** Reload both keys from the same file revision, keeping the approval key here. */
+export function usePrinterSettings({ url, key, approverKey: next } = readSettings()): boolean {
+	const changed = useAccess({ url, key }) || next !== approverKey;
+	approverKey = next;
+	return changed;
+}
+usePrinterSettings();
+
 /** What is wrong with the approval key, as far as that shows without Bambuddy. */
 export const approverProblem = () => (!approverKey ? "missing" : approverKey === getAccess().key ? "same" : undefined);
 /**

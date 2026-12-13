@@ -1,35 +1,13 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { DATA_DIR } from "./auth.ts";
 
-/** Written by `npm run connect` on the studio's machine. The environment goes before it. */
-export const ACCESS_FILE = join(DATA_DIR, "bambuddy.json");
-
-/** One setting from that file. */
-export function stored(name: string): string {
-	try {
-		return String((JSON.parse(readFileSync(ACCESS_FILE, "utf8")) as Record<string, unknown>)[name] ?? "");
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
-		throw new Error(`${ACCESS_FILE} can't be read. Run npm run connect again.`);
-	}
-}
-
-/** Where Bambuddy is, and the agent's key. The key that starts prints is in print-job.ts. */
+/** The agent's connection never includes the approval key. */
 export type Access = { url: string; key: string };
-const readAccess = (): Access => ({
-	url: (process.env.BAMBUDDY_URL || stored("url") || "http://127.0.0.1:8000").replace(/\/+$/, ""),
-	key: process.env.BAMBUDDY_KEY || stored("key"),
-});
-
-let access = readAccess();
+let access: Access = { url: "", key: "" };
 export const getAccess = () => access;
-/** Without an argument it looks again, after `npm run connect`. Answers whether something changed. */
-export function useAccess(next = readAccess()): boolean {
-	const isChanged = next.url !== access.url || next.key !== access.key;
-	access = next;
+export function useAccess({ url, key }: Access): boolean {
+	const isChanged = url !== access.url || key !== access.key;
+	access = { url, key };
 	return isChanged;
 }
 

@@ -9,7 +9,6 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Connection } from "./api.ts";
 import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
-import { useAccess } from "./bambuddy.ts";
 import { inspectConnection } from "./connection.ts";
 import { design, designer } from "./designer.ts";
 import { ChatsDoc, createChats } from "./chats.ts";
@@ -17,7 +16,7 @@ import { listDesignsTool } from "./designs.ts";
 import { loadDrafts } from "./draft.ts";
 import { fitImages } from "./images.ts";
 import type { Tool } from "./mcp.ts";
-import { hasPrinter, PrintJob, PrintsDoc, requestPrint, useApprover } from "./print-job.ts";
+import { hasPrinter, PrintJob, PrintsDoc, requestPrint, usePrinterSettings } from "./print-job.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
 import { upgrade } from "./upgrade.ts";
 
@@ -108,7 +107,7 @@ export const checkConnection = () =>
 		let next = connection;
 		let client: Client | undefined;
 		try {
-			const isChanged = [useAccess(), useApprover()].includes(true);
+			const isChanged = usePrinterSettings();
 			({ connection: next, client } = await inspectConnection());
 			if (client && (!printer || isChanged)) {
 				usePrinter(client, [...(await bambuddyTools(client)), ...customTools, requestPrint]);

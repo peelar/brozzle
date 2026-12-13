@@ -4,9 +4,9 @@ import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "nod
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { DATA_DIR } from "../src/auth.ts";
-import { ACCESS_FILE, getAccess, useAccess } from "../src/bambuddy.ts";
+import { getAccess } from "../src/bambuddy.ts";
 import { inspectConnection } from "../src/connection.ts";
-import { useApprover } from "../src/print-job.ts";
+import { ACCESS_FILE, usePrinterSettings } from "../src/print-job.ts";
 
 const set = ["BAMBUDDY_URL", "BAMBUDDY_KEY", "BAMBUDDY_APPROVER_KEY"].filter((name) => process.env[name]);
 if (set.length) {
@@ -50,8 +50,7 @@ const next = {
 lines.close();
 if (!/^https?:\/\//.test(next.url)) throw new Error("The address starts with http:// or https://");
 
-useAccess(next);
-useApprover(next.approverKey);
+usePrinterSettings(next);
 const { connection, client } = await inspectConnection();
 await client?.close();
 if (!client) {
