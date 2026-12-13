@@ -13,7 +13,7 @@ const WEB = fileURLToPath(new URL("../web/dist", import.meta.url));
 /** What `npm run engines` installed. */
 export const ENGINES = process.env.ENGINES_DIR ?? fileURLToPath(new URL("../engines", import.meta.url));
 
-const TYPES: Record<string, string> = {
+export const TYPES: Record<string, string> = {
 	".html": "text/html; charset=utf-8",
 	".js": "text/javascript",
 	".mjs": "text/javascript",
@@ -33,7 +33,7 @@ const TYPES: Record<string, string> = {
 export const FOREVER = "private, max-age=31536000, immutable";
 
 /** `blob:` is a design kept in the browser. */
-const PAGE = [
+export const PAGE = [
 	"default-src 'self'",
 	"script-src 'self' 'wasm-unsafe-eval'",
 	"connect-src 'self' blob:",
@@ -45,7 +45,7 @@ const PAGE = [
 ].join("; ");
 
 /** Engines may load their own files and nothing else: not the studio's API, and no other site. */
-function enginePolicy(host: string, html: string): string {
+export function enginePolicy(host: string, html: string): string {
 	const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(
 		([, script]) => `'sha256-${createHash("sha256").update(script!).digest("base64")}'`,
 	);

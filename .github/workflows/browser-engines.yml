@@ -39,6 +39,10 @@ jobs:
         if: success() || failure()
         run: BROWSER=webkit npm run test:browser
         working-directory: web
+      - name: Verify the Cloudflare Worker locally with the same engines
+        if: success() || failure()
+        run: npm ci && npm test
+        working-directory: infra
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

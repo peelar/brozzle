@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext", "target": "ES2024", "strict": true, "skipLibCheck": true,
+    "noEmit": true, "allowImportingTsExtensions": true, "resolveJsonModule": true,
+    "types": ["node"]
+  },
+  "include": ["*.ts"]
+}

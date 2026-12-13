@@ -1,0 +1,30 @@
+{
+  "name": "brozzle-cloud",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@cloudflare/workers-types": "5.20261210.1",
+    "@effect/platform-node": "4.2.1",
+    "@types/node": "26.6.12",
+    "alchemy": "2.0.0-beta.88",
+    "cf": "1.1.0",
+    "effect": "4.2.1",
+    "miniflare": "5.20261208.1",
+    "playwright": "1.66.0",
+    "rolldown": "1.2.16",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=24.22.0 <25 || >=26.12.0"
+  },
+  "scripts": {
+    "build": "npm run build --prefix ../web && node pack.ts",
+    "check": "tsc --noEmit",
+    "test": "npm run build && npm run check && node verify.mjs",
+    "plan": "npm run build && alchemy plan --profile brozzle --stage prod",
+    "deploy": "npm test && alchemy deploy --profile brozzle --stage prod",
+    "account": "cf auth whoami",
+    "dev": "npm run build && alchemy dev --profile brozzle --stage dev"
+  }
+}

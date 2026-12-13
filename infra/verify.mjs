@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { readFile, readdir, stat } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { chromium } from "playwright";
+import { build } from "rolldown";
+
+const { output } = await build({ input: "worker.ts", write: false, output: { format: "esm" } });
+const mf = new Miniflare(convertV4MiniflareOptions({
+	modules: true, script: output[0].code, compatibilityDate: "2026-11-17",
+	assets: { directory: "./public", binding: "ASSETS", run_worker_first: true, routerConfig: { has_user_worker: true } },
+}));
+try {
+	const origin = (await mf.ready).origin;
+	for (const name of await readdir("public")) assert.ok((await stat("public/" + name)).size <= 25 * 1024 ** 2);
+	const get = (path, init) => fetch(origin + path, init);
+	for (const path of ["/api/health", "/api/events", "/engines/missing", "/assets/missing"]) {
+		assert.equal((await get(path, { headers: { Accept: "text/html" } })).status, 404, path);
+	}
+	assert.equal((await get("/api/print", { method: "POST" })).status, 405);
+	assert.equal((await get("/designs/example", { headers: { Accept: "text/html" } })).status, 200);
+	for (const id of ["cad", "solidcraft", "slicer"]) {
+		const dir = "../engines/" + id;
+		const wasm = (await readdir(dir)).find(name => name.endsWith(".wasm.gz"));
+		const path = "/engines/" + id + "/" + wasm.slice(0, -3);
+		const response = await get(path);
+		assert.equal(response.headers.get("content-type"), "application/wasm");
+		assert.equal(response.status, 200);
+		assert.ok(Buffer.from(await response.arrayBuffer()).equals(gunzipSync(await readFile(dir + "/" + wasm))), path);
+		assert.equal((await get(path, { headers: { "If-None-Match": response.headers.get("etag") } })).status, 304);
+		console.log(id, "WASM matches installed engine");
+	}
+	const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+	try {
+		const page = await browser.newPage();
+		page.setDefaultTimeout(30000);
+		const errors = [];
+		page.on("pageerror", error => errors.push(error.message));
+		page.on("response", response => {
+			if (response.status() >= 400 && new URL(response.url()).pathname !== "/api/health") errors.push(response.url());
+		});
+		await page.goto(origin + "/open");
+		const [picker] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose a file" }).click()]);
+		await picker.setFiles("../web/verify/fixtures/plate.json");
+		await page.locator(".model-view canvas[data-triangles]").waitFor();
+		await page.getByLabel("More span").click();
+		await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).click();
+		await page.getByLabel("Name").fill("Worker plate");
+		await page.locator(".popup").getByRole("button", { name: "Save" }).click();
+		await page.waitForURL(/designs\/local-.*v=1/);
+		await page.reload();
+		await page.getByText("31 ×").waitFor();
+		await page.getByRole("link", { name: "Slice", exact: true }).click();
+		await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice" }).click();
+		await page.getByText("AGPL-3.0-only").waitFor();
+		assert.equal(await page.getByRole("button", { name: "Ask to print" }).count(), 0);
+		assert.deepEqual(errors, []);
+		console.log("Browser CAD, save, reload and slicing passed in workerd");
+	} finally { await browser.close(); }
+} finally { await mf.dispose(); }
