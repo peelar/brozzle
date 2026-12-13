@@ -9,7 +9,9 @@
     "start": "node src/server.ts",
     "check": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
-    "engines": "node scripts/engines.ts"
+    "engines": "node scripts/engines.ts",
+    "cad": "node scripts/cad.ts",
+    "standalone": "node scripts/standalone.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "1.10.0",

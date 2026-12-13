@@ -249,7 +249,7 @@ for (const [label, viewport, mobile] of [
 			assert.equal(source.params.find(({ name }) => name === "span")?.expr, "44 mm");
 		});
 
-		it("works without a studio: opens, adjusts, saves, slices and shares", { skip: without("cad") || without("slicer") }, async () => {
+		it("works without a studio: opens every format, adjusts, saves and slices", { skip: without("cad") || without("slicer") }, async () => {
 			page.setDefaultTimeout(60_000);
 			await start("/", "alone");
 			await heading("Designs");

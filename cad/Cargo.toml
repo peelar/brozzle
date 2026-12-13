@@ -1,0 +1,29 @@
+# The CAD engine without its application, for the browser. `npm run cad` fetches the pinned SolidCraft source into
+# .solidcraft and builds this.
+[package]
+name = "brozzle-cad"
+version = "0.63.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+solidcraft-doc = { path = ".solidcraft/crates/doc", default-features = false, features = ["solidcore"] }
+solidcraft-io = { path = ".solidcraft/crates/io", default-features = false, features = ["solidcore"] }
+serde_json = "1"
+wasm-bindgen = "=0.2.129"
+js-sys = "0.3"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 16
+panic = "abort"
+debug = false
+strip = true
+
+[workspace]
+exclude = [".solidcraft"]

@@ -76,7 +76,7 @@ export function sendFile(response: ServerResponse, path: string, data: Buffer, c
 }
 
 /** The engines that are installed, by id. */
-async function installed(): Promise<Engines> {
+export async function installed(): Promise<Engines> {
 	const folders = new Set(await readdir(ENGINES).catch(() => []));
 	return Object.fromEntries(
 		Object.entries(pins).flatMap(([id, { name, version, license, source, entry }]) => (folders.has(id) ? [[id, { name, version, license, source, entry }]] : [])),

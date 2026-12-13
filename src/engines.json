@@ -43,5 +43,18 @@
         "sha256": "b40423ab040863fd7dbe59994cffa147e3e00e468e0431f35e59da7a9c5d31ae"
       }
     }
+  },
+  "cad": {
+    "name": "SolidCraft engine",
+    "version": "0.63.0",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/tangency-labs/solidcraft/tree/v0.63.0",
+    "entry": "brozzle_cad.js",
+    "build": {
+      "repository": "https://github.com/tangency-labs/solidcraft.git",
+      "commit": "a8963a17ddf41e81559a14cb9f3a0e886ea1b79e",
+      "rust": "1.99.1",
+      "wasmBindgen": "0.2.129"
+    }
   }
 }
