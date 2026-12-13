@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Design, DesignVersion, RebuildRequest, Rebuilt, SavedVersion, SaveRequest } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
-import { hasPrinter, upload } from "./bambuddy.ts";
+import { upload } from "./bambuddy.ts";
+import { hasPrinter } from "./print-job.ts";
 import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
 import { cleanText, portable, Refused } from "./portable.ts";
 

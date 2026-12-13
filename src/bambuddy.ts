@@ -4,38 +4,34 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { DATA_DIR } from "./auth.ts";
 
-/** Where Bambuddy is and the two keys for it. */
-export type BambuddyAccess = { url: string; key: string; approverKey: string };
 /** Written by `npm run connect` on the studio's machine. The environment goes before it. */
 export const ACCESS_FILE = join(DATA_DIR, "bambuddy.json");
 
-function readAccess(): BambuddyAccess {
-	let stored: Partial<BambuddyAccess> = {};
+/** One setting from that file. */
+export function stored(name: string): string {
 	try {
-		stored = JSON.parse(readFileSync(ACCESS_FILE, "utf8"));
+		return String((JSON.parse(readFileSync(ACCESS_FILE, "utf8")) as Record<string, unknown>)[name] ?? "");
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${ACCESS_FILE} can't be read. Run npm run connect again.`);
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+		throw new Error(`${ACCESS_FILE} can't be read. Run npm run connect again.`);
 	}
-	const { BAMBUDDY_URL, BAMBUDDY_KEY, BAMBUDDY_APPROVER_KEY } = process.env;
-	return {
-		url: (BAMBUDDY_URL || stored.url || "http://127.0.0.1:8000").replace(/\/+$/, ""),
-		key: BAMBUDDY_KEY || stored.key || "",
-		approverKey: BAMBUDDY_APPROVER_KEY || stored.approverKey || "",
-	};
 }
+
+/** Where Bambuddy is, and the agent's key. The key that starts prints is in print-job.ts. */
+export type Access = { url: string; key: string };
+const readAccess = (): Access => ({
+	url: (process.env.BAMBUDDY_URL || stored("url") || "http://127.0.0.1:8000").replace(/\/+$/, ""),
+	key: process.env.BAMBUDDY_KEY || stored("key"),
+});
 
 let access = readAccess();
 export const getAccess = () => access;
-/** Without an argument it looks again, after `npm run connect`. */
-export const useAccess = (next = readAccess()) => void (access = next);
-
-/**
- * Without Bambuddy the studio designs, and everything that needs a printer or its library is left out. With one key for
- * both, the agent could start prints, so that counts as none.
- */
-export const hasPrinter = () => access.key !== "" && access.approverKey !== "" && access.key !== access.approverKey;
-/** Can start queued jobs. Used only after a person approved one, in print-job.ts; never reachable from a tool. */
-export const approverKey = () => access.approverKey;
+/** Without an argument it looks again, after `npm run connect`. Answers whether something changed. */
+export function useAccess(next = readAccess()): boolean {
+	const isChanged = next.url !== access.url || next.key !== access.key;
+	access = next;
+	return isChanged;
+}
 
 export class BambuddyError extends Error {
 	readonly status: number;

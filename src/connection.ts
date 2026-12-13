@@ -1,8 +1,8 @@
 // What stands between the studio and the printer. Every check reads; none starts, queues, moves or clears anything.
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Connection, Printer } from "./api.ts";
-import { api, BambuddyError, type BambuddyUser, connectMcp, getAccess, hasPrinter, type PrinterStatus } from "./bambuddy.ts";
-import { approver } from "./print-job.ts";
+import { api, BambuddyError, type BambuddyUser, connectMcp, getAccess, type PrinterStatus } from "./bambuddy.ts";
+import { approver, approverProblem } from "./print-job.ts";
 
 const TIMEOUT = 8_000;
 /** With one of these the agent could start a print, so its key is refused. */
@@ -49,11 +49,12 @@ async function slicer(): Promise<boolean | null> {
 
 /** Stops at the first thing that has to be fixed. With `ready` and `no-printer` comes a client for the agent's tools. */
 export async function inspectConnection(): Promise<{ connection: Connection; client?: Client }> {
-	const { key, approverKey } = getAccess();
-	if (!key && !approverKey) return { connection: result({ step: "unconfigured" }) };
+	const { key } = getAccess();
+	const problem = approverProblem();
+	if (!key && problem === "missing") return { connection: result({ step: "unconfigured" }) };
 	if (!key) return { connection: result({ step: "agent-key", problem: "The agent key is missing." }) };
-	if (!approverKey) return { connection: result({ step: "approver-key", problem: "The approval key is missing." }) };
-	if (!hasPrinter()) return { connection: result({ step: "approver-key", problem: "Both keys are the same one, so the agent could start prints. Make a second key." }) };
+	if (problem === "missing") return { connection: result({ step: "approver-key", problem: "The approval key is missing." }) };
+	if (problem === "same") return { connection: result({ step: "approver-key", problem: "Both keys are the same one, so the agent could start prints. Make a second key." }) };
 
 	try {
 		const agent = await api<BambuddyUser>("/auth/me", { signal: AbortSignal.timeout(TIMEOUT) });

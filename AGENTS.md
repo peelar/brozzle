@@ -19,7 +19,7 @@ A push that passes CI is published as `ghcr.io/peelar/brozzle:main` and goes liv
 
 ## Rules
 
-- Only a person starts a print. `BAMBUDDY_APPROVER_KEY` is used in `src/print-job.ts` and nowhere else, and no tool may reach it. Run the print tests after any change there.
+- Only a person starts a print. The approval key (`BAMBUDDY_APPROVER_KEY`, or what `scripts/connect.ts` saved) is read and used in `src/print-job.ts` and nowhere else, and no tool may reach it or its file. Run the print tests after any change there.
 - Never start a print on a real printer from a test.
 - This repository is public. No private addresses, host names, emails, keys or chat logs, in code, fixtures, screenshots or commit messages.
 - Nothing may assume one particular home setup. What differs between installs is a setting with a default, listed in `README.md`.

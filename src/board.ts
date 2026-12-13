@@ -1,5 +1,6 @@
 import type { Board, BoardItem, Design } from "./api.ts";
-import { api, hasPrinter, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
+import { api, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
+import { hasPrinter } from "./print-job.ts";
 import { designOf } from "./designs.ts";
 
 type Archive = {

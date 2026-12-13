@@ -9,12 +9,12 @@ import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { createAccount } from "./account.ts";
 import { checkConnection, context, getConnection, images, onConnectionChanged, openStudio, ROLES, roleOf } from "./agent.ts";
 import type { AssistantPart, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, RebuildRequest, Role, SaveRequest } from "./api.ts";
-import { download, hasPrinter, picture, upload } from "./bambuddy.ts";
+import { download, picture, upload } from "./bambuddy.ts";
 import { board } from "./board.ts";
 import { DESIGNS, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { Refused } from "./portable.ts";
-import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
+import { Decision, DECISION_KEY, hasPrinter, PrintsDoc } from "./print-job.ts";
 import { getSlices, onSlicesChanged } from "./slices.ts";
 import { FOREVER, sendFile, serveWeb } from "./web.ts";
 

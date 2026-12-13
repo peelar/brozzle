@@ -6,6 +6,7 @@ import { Writable } from "node:stream";
 import { DATA_DIR } from "../src/auth.ts";
 import { ACCESS_FILE, getAccess, useAccess } from "../src/bambuddy.ts";
 import { inspectConnection } from "../src/connection.ts";
+import { useApprover } from "../src/print-job.ts";
 
 const set = ["BAMBUDDY_URL", "BAMBUDDY_KEY", "BAMBUDDY_APPROVER_KEY"].filter((name) => process.env[name]);
 if (set.length) {
@@ -50,6 +51,7 @@ lines.close();
 if (!/^https?:\/\//.test(next.url)) throw new Error("The address starts with http:// or https://");
 
 useAccess(next);
+useApprover(next.approverKey);
 const { connection, client } = await inspectConnection();
 await client?.close();
 if (!client) {
@@ -63,4 +65,4 @@ renameSync(`${ACCESS_FILE}.tmp`, ACCESS_FILE);
 const names = connection.printers.map(({ name, model, state }) => `${name}${model ? ` (${model})` : ""}, ${state}`);
 console.log(`\nConnected. ${names.length ? `Printers: ${names.join("; ")}.` : "Bambuddy has no printer yet."}`);
 if (connection.slicer === false) console.log("Bambuddy's slicer is off, so the studio can't slice for printing. Turn it on under Settings > Workflow > Slicer & Pipelines.");
-console.log(existsSync(`${DATA_DIR}/studio.sqlite`) ? "A running studio notices within half a minute." : "Start the studio with npm start.");
+console.log(existsSync(`${DATA_DIR}/studio.sqlite`) ? "A running studio notices by itself, at once with Check again on its Connections page." : "Start the studio with npm start.");

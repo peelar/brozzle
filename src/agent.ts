@@ -11,11 +11,11 @@ import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Connection, Role } from "./api.ts";
 import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
-import { getAccess, hasPrinter, useAccess } from "./bambuddy.ts";
+import { useAccess } from "./bambuddy.ts";
 import { inspectConnection } from "./connection.ts";
 import { designTools } from "./draft.ts";
 import { text, type Tool } from "./mcp.ts";
-import { PrintJob, PrintsDoc, requestPrint } from "./print-job.ts";
+import { hasPrinter, PrintJob, PrintsDoc, requestPrint, useApprover } from "./print-job.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
 
 const SHARED = `You are Brozzle, the studio of one person who designs and 3D-prints things on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). They talk to you instead of opening CAD software, Bambu Studio or Bambuddy.
@@ -125,13 +125,11 @@ let timer: NodeJS.Timeout | undefined;
 export const checkConnection = () =>
 	(checking ??= (async () => {
 		clearTimeout(timer);
-		const before = JSON.stringify(getAccess());
 		let next = connection;
 		try {
-			useAccess();
+			const isChanged = [useAccess(), useApprover()].includes(true);
 			const { connection: found, client } = await inspectConnection();
 			next = found;
-			const isChanged = JSON.stringify(getAccess()) !== before;
 			if (client && (!isOperable || isChanged)) {
 				registry.install(operator([...(await bambuddyTools(client)), ...customTools, requestPrint]));
 				isOperable = true;
