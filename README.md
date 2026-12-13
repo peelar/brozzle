@@ -98,6 +98,8 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 
 It needs the CAD engine, which `npm run cad` builds with Rust. The first build takes about 15 minutes. [`docs/engines.md`](docs/engines.md) says why there is an engine of our own.
 
+The optional [Alchemy v2 project](infra/README.md) serves this browser-only app on Cloudflare. Your self-hosted studio still runs without a Cloudflare account. Chats, printer access codes and approval stay on your own server.
+
 ## Files
 
 | | Formats |
