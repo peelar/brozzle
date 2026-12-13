@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { bool, num, obj, opt } from "@earendil-works/pi-schema";
 import { type Context } from "@earendil-works/chord/context";
 import {
@@ -53,7 +54,9 @@ export function event(text: string, requestId: string): SubmissionDraft {
 	return { type: "input", requestId, onAbort: "keep", content: `[Studio event] ${text}`, entry: { kind: "studio.event", data: { text } } };
 }
 
-type Input = { queueItemId: number; printerId: number; approves: string; name: string; ignoresFilamentCheck: boolean };
+// Queue and printer IDs are local to one Bambuddy. Don't persist the address in the conversation.
+const serverId = () => createHash("sha256").update(getAccess().url).digest("hex");
+type Input = { server: string; queueItemId: number; printerId: number; approves: string; name: string; ignoresFilamentCheck: boolean };
 type Watching = { phase: "watch"; approvedAt: number; pauses: number; paused: boolean };
 type State = { phase: "ask" } | { phase: "start" } | Watching;
 type Runtime = TaskRuntime<Input, State, null, object>;
@@ -61,7 +64,11 @@ type Runtime = TaskRuntime<Input, State, null, object>;
 /** What the person sees on the card. A job that no longer matches needs a new approval. */
 function approves(item: QueueItem): string {
 	const { printer_id, target_model, library_file_id, archive_id, plate_id, ams_mapping, filament_overrides, scheduled_time } = item;
-	return JSON.stringify([printer_id, target_model, library_file_id, archive_id, plate_id, ams_mapping, filament_overrides, scheduled_time]);
+	return JSON.stringify([item.created_at, item.skip_filament_check, printer_id, target_model, library_file_id, archive_id, plate_id, ams_mapping, filament_overrides, scheduled_time]);
+}
+
+function changedServer(runtime: Runtime, context: Context) {
+	return finish(runtime, "Connection changed", "The Bambuddy connection changed. Check the original queue before requesting a new approval.", context);
 }
 
 async function confirmPlateIsClear(printerId: number, signal: AbortSignal): Promise<void> {
@@ -124,6 +131,7 @@ export const PrintJob = defineTask<Input, State, null>({
 			if (decision?.kind !== "value" || !decision.value.allow) {
 				return finish(runtime, "Declined", `The user declined to print ${name} (queue item ${queueItemId}). It is still queued and will not start.`, context);
 			}
+			if (serverId() !== task.input.server) return changedServer(runtime, context);
 			await update(runtime, { status: "starting", note: "Starting" }, context);
 			try {
 				const item = await getItem(queueItemId, runtime.signal);
@@ -138,7 +146,9 @@ export const PrintJob = defineTask<Input, State, null>({
 					if (printer.state !== null && BUSY.has(printer.state)) {
 						return finish(runtime, "Printer is busy", `${name} was not started because the printer is busy with another print. Ask for approval again once that print is done.`, context);
 					}
+					if (serverId() !== task.input.server) return changedServer(runtime, context);
 					await confirmPlateIsClear(printerId, runtime.signal);
+					if (serverId() !== task.input.server) return changedServer(runtime, context);
 					const query = ignoresFilamentCheck ? "?skip_filament_check=true" : "";
 					await api(`/queue/${queueItemId}/start${query}`, { method: "POST", key: approverKey, signal: runtime.signal });
 				}
@@ -159,6 +169,7 @@ export const PrintJob = defineTask<Input, State, null>({
 
 		watch: async (task, runtime, context) => {
 			const { queueItemId, name } = task.input;
+			if (task.input.server && serverId() !== task.input.server) return changedServer(runtime, context);
 			let next = task.state.checkpoint;
 			const again = () => runtime.sleepUntil(runtime.now() + POLL, next, context);
 			let item: QueueItem;
@@ -197,6 +208,7 @@ export const PrintJob = defineTask<Input, State, null>({
 				await update(runtime, { status: "waiting", note: item.waiting_reason ?? "Sending to the printer" }, context);
 				if (runtime.now() > next.approvedAt + APPROVAL_VALID) {
 					try {
+						if (task.input.server && serverId() !== task.input.server) return changedServer(runtime, context);
 						await api(`/queue/${queueItemId}`, { method: "PATCH", body: { manual_start: true }, key: approverKey, signal: runtime.signal });
 					} catch (error) {
 						// Refused: the job is on its way to the printer. Otherwise Bambuddy is unreachable. Look again either way.
@@ -230,7 +242,8 @@ export const requestPrint = defineTool({
 	replay: "safe",
 	execute: async ({ queue_item_id: queueItemId, ignore_filament_check: ignoresFilamentCheck = false }, tool, context) => {
 		const say = (text: string, isError = false) => ({ output: [{ type: "text" as const, text }], isError });
-		const item = await getItem(queueItemId);
+		const server = serverId();
+		const item = await api<QueueItem>(`/queue/${queueItemId}`);
 		if (item.status !== "pending") return say(`Queue item ${queueItemId} is already ${item.status}.`, true);
 		if (!item.manual_start) return say(`Queue item ${queueItemId} is already released and starts when its printer is free.`, true);
 		const printerId = item.printer_id;
@@ -258,7 +271,7 @@ export const requestPrint = defineTool({
 			if (Object.values(doc.prints).some((other) => other.queueItemId === queueItemId && other.status !== "done")) return false;
 			const id = await tx.createTask(
 				PrintJob,
-				{ queueItemId, printerId, approves: approves(item), name, ignoresFilamentCheck },
+				{ server, queueItemId, printerId, approves: approves(item), name, ignoresFilamentCheck },
 				{ ownership: { kind: "conversation" }, conversationId: tool.conversationId, background: true },
 			);
 			doc.prints[String(id)] = print;

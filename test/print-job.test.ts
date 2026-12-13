@@ -166,6 +166,18 @@ describe("a print needs one approval and starts once", { skip: !BAMBUDDY && "TES
 		assert.equal(starts, 0);
 	});
 
+	it("requires a fresh approval after reconnecting to a different Bambuddy address", async () => {
+		const item = await queue();
+		const job = await request(item);
+		await kill();
+		// The same queue served directly instead of through the proxy has identical IDs and job details.
+		await open({ BAMBUDDY_URL: BAMBUDDY! });
+		await ask("decide", { job, allow: true });
+		await status(item, "done");
+		assert.equal((await card(item)).note, "Connection changed");
+		assert.equal(await held(item), true);
+	});
+
 	it("holds a job again that could not start in time", async () => {
 		await kill();
 		await open({ APPROVAL_VALID_MS: "1500" });
