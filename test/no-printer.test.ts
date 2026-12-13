@@ -1,7 +1,7 @@
 // The studio without Bambuddy, and what the browser may do to designs. Needs solidcraft-cli, and no account.
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -36,6 +36,8 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 	let data: string;
 	before(async () => {
 		data = mkdtempSync(join(tmpdir(), "brozzle-"));
+		mkdirSync(join(data, "draft"));
+		writeFileSync(join(data, "draft", "123.sc"), "previous session");
 		server = spawn(process.execPath, [MAIN], { env: { ...env, DATA_DIR: data, PORT: String(PORT), ORIGIN: URL_ }, stdio: ["ignore", "pipe", "inherit"] });
 		await new Promise<void>((resolve, reject) => {
 			server.stdout!.on("data", (text) => String(text).includes("Listening") && resolve());
@@ -47,6 +49,10 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 		server.kill("SIGKILL");
 		await gone;
 		rmSync(data, { recursive: true });
+	});
+
+	it("preserves drafts saved before chat metadata existed", () => {
+		assert.equal(readFileSync(join(data, "draft", "123.sc"), "utf8"), "previous session");
 	});
 
 	it("says so, and has an empty board", async () => {

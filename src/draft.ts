@@ -72,17 +72,20 @@ async function remove(designer: ConversationId): Promise<void> {
 /** Finds the designs that were open before a restart, and drops what is left of others. */
 export async function loadDrafts(): Promise<void> {
 	const names = await readdir(FOLDER).catch(() => []);
+	const known = new Set<ConversationId>();
 	for (const name of names) {
 		const [, id] = /^(\d+)\.json$/.exec(name) ?? [];
 		if (!id) continue;
 		const designer = Number(id) as ConversationId;
 		const notes = await readJson<Notes>(join(FOLDER, name));
+		known.add(designer);
 		// Ids ascend, so the highest one is the last designer.
 		if (designer < (sessions.get(notes.chat)?.designer ?? 0)) continue;
 		sessions.set(notes.chat, { designer, notes: { ...notes, draft: withoutSteps(notes.draft) }, isWorking: false });
 	}
-	const kept = new Set([...sessions.values()].flatMap(({ designer }) => [fileOf(designer), notesFileOf(designer)]));
-	for (const name of names) if (!kept.has(join(FOLDER, name))) await rm(join(FOLDER, name), { force: true });
+	// Before per-chat notes, a designer could leave just a .sc file for crash recovery.
+	for (const { designer } of sessions.values()) known.delete(designer);
+	for (const designer of known) await remove(designer);
 }
 
 /** Gives a designer the design that is open in its chat. One that goes on after a restart finds its own. */
