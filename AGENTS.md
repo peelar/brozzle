@@ -15,11 +15,13 @@ A push that passes CI is published as `ghcr.io/peelar/brozzle:main` and goes liv
 | `npm run check` | root and `web/` | Types |
 | `npm test` | `web/` | The web app's state |
 | `npm run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `npm run engines` or `npm run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
-| `node --env-file=.env.test --test test/*.test.ts` | root | Approving and starting prints, also across crashes. `test/bambuddy.ts` says how to make `.env.test` |
+| `node --env-file=.env.test --test test/*.test.ts` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`) and through Bambuddy. `test/bambuddy.ts` says how to make `.env.test`. Without it (`npm test`), the Bambuddy tests are skipped. Needs `solidcraft-cli`, `openssl` and `npm run engines -- slicer` |
 
 ## Rules
 
-- Only a person starts a print. The approval key (`BAMBUDDY_APPROVER_KEY`, or what `scripts/connect.ts` saved) is read and used in `src/print-job.ts` and nowhere else, and no tool may reach it or its file. Run the print tests after any change there.
+- Only a person starts a print. The approval key (`BAMBUDDY_APPROVER_KEY`, or what `scripts/connect.ts` saved) is read and used in `src/print-job.ts` and nowhere else, and no tool may reach it or its file.
+- The same goes for the printers' access codes (`printers.json`), which only `src/printers.ts` reads, and for `sendFile` and `startPrint`, which only `src/lan-print.ts` calls. `test/boundaries.test.ts` checks this.
+- A printer prints what it is sent, twice if it is sent twice. So a job is claimed on the disk before the command is sent, and never sent again. Run the print tests after any change to these files.
 - Never start a print on a real printer from a test.
 - This repository is public. No private addresses, host names, emails, keys or chat logs, in code, fixtures, screenshots or commit messages.
 - Nothing may assume one particular home setup. What differs between installs is a setting with a default, listed in `README.md`.
