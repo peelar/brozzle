@@ -56,7 +56,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			one.mode = "prints";
 			one.shownAfter = 50;
 			one.onStart = one.onUpload = undefined;
-			Object.assign(one.report, { gcode_state: "IDLE", subtask_id: "0", subtask_name: "", mc_percent: 0, print_error: 0, fun: "0", sdcard: true });
+			Object.assign(one.report, { gcode_state: "IDLE", nozzle_diameter: "0.4", subtask_id: "0", subtask_name: "", mc_percent: 0, print_error: 0, fun: "0", sdcard: true });
 			one.report.ams.ams[0].tray[0] = { id: "0", tray_type: "PLA", tray_info_idx: "GFA00", tray_color: "FF0000FF" };
 		}
 		studio = createStudio();
@@ -267,6 +267,31 @@ describe("a print on the studio's own printer needs one approval and starts once
 		printer.report.ams.ams[0].tray[0] = { id: "0", tray_type: "PETG", tray_info_idx: "GFG99", tray_color: "00FF00FF" };
 		await ask("decide", { job, allow: true });
 		await status(item, "done");
+		assert.equal(await state(item), HELD);
+		assert.equal(printer.starts.length, 0);
+	});
+
+	it("checks the nozzle and spool color again after uploading", async () => {
+		const item = await queue();
+		printer.onUpload = () => { printer.report.ams.ams[0].tray[0]!.tray_color = "00FF00FF"; };
+		await approve(item);
+		await status(item, "done");
+		assert.equal((await card(item)).note, "Changed after approval");
+		printer.onUpload = () => { printer.report.nozzle_diameter = "0.6"; };
+		await approve(item);
+		await status(item, "done");
+		assert.equal((await card(item)).note, "Doesn't fit the printer");
+		assert.equal(printer.starts.length, 0);
+	});
+
+	it("requires a fresh approval when an upload takes too long", async () => {
+		await kill();
+		await open({ APPROVAL_VALID_MS: "1000" });
+		const item = await queue();
+		printer.onUpload = () => wait(1200);
+		await approve(item);
+		await status(item, "done");
+		assert.equal((await card(item)).note, "Approval expired");
 		assert.equal(await state(item), HELD);
 		assert.equal(printer.starts.length, 0);
 	});

@@ -13,7 +13,7 @@ const STUDIO = `http://localhost:${PORT}`;
 const data = mkdtempSync(join(tmpdir(), "printers-"));
 const env = { ...process.env, DATA_DIR: data, BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" };
 process.env.DATA_DIR = data;
-const { addFile, addJob, claimJob, listFiles, setJob } = await import("../src/library.ts");
+const { addFile, addJob, claimJob, releaseJob, listFiles, setJob } = await import("../src/library.ts");
 const { zipFiles } = await import("../src/zip.ts");
 const { addPrinter, findPrinter, openProblems, savedPrinters } = await import("../src/printers.ts");
 const script = (...args: string[]) => spawnSync(process.execPath, ["scripts/connect.ts", ...args], { env, encoding: "utf8" });
@@ -119,7 +119,11 @@ describe("the studio's own printers", () => {
 		const file = addFile("hook-v1.gcode.3mf", zipFiles({ "Metadata/plate_1.gcode": "G28" }), facts);
 		const job = () => addJob({ fileId: file.id, printerId: 1, printerName: "Garage", tray: 0, trayName: "AMS A1" }).id;
 		const [ended, printing, held] = [job(), job(), job()];
-		claimJob(ended, "1");
+		// A crash after a refusal can replay the old task. Only a new approval may claim the job.
+		assert.equal(claimJob(ended, "refused"), true);
+		releaseJob(ended, "refused", "Refused");
+		assert.equal(claimJob(ended, "refused"), false);
+		assert.equal(claimJob(ended, "1"), true);
 		setJob(ended, "1", "unknown", "Not clear whether it started");
 		claimJob(printing, "2");
 		setJob(printing, "2", "printing");

@@ -135,14 +135,14 @@ const SETTLING = 10 * 60_000;
 export const claimJob = (id: number, dispatch: string) =>
 	database()
 		.prepare(
-			`UPDATE jobs SET state = 'sending', dispatch = ?, sentAt = ?, note = NULL WHERE id = ? AND state = 'held'
+			`UPDATE jobs SET state = 'sending', dispatch = ?, sentAt = ?, note = NULL WHERE id = ? AND state = 'held' AND dispatch IS NOT ?
 			 AND NOT EXISTS (SELECT 1 FROM jobs AS other WHERE other.printerId = jobs.printerId AND other.state = 'sending' AND other.sentAt > ?)`,
 		)
-		.run(dispatch, now(), id, new Date(Date.now() - SETTLING).toISOString()).changes === 1;
+		.run(dispatch, now(), id, dispatch, new Date(Date.now() - SETTLING).toISOString()).changes === 1;
 
-/** Back to waiting. Only when the printer said that it did not start. */
+/** Keep the refused dispatch until a new approval claims the job. The task may replay before it records the refusal. */
 export const releaseJob = (id: number, dispatch: string, note: string) =>
-	void database().prepare("UPDATE jobs SET state = 'held', dispatch = NULL, sentAt = NULL, note = ? WHERE id = ? AND dispatch = ? AND state = 'sending'").run(note, id, dispatch);
+	void database().prepare("UPDATE jobs SET state = 'held', sentAt = NULL, note = ? WHERE id = ? AND dispatch = ? AND state = 'sending'").run(note, id, dispatch);
 
 export function setJob(id: number, dispatch: string, state: Exclude<JobState, "held" | "sending">, note: string | null = null): void {
 	database()

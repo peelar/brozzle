@@ -24,7 +24,7 @@ type State = { phase: "ask" } | { phase: "send" } | ({ phase: "watch" } & Sent);
 type Runtime = TaskRuntime<Input, State, null, object>;
 
 /** What the person saw on the card. Anything else needs a new approval. */
-const approves = (job: Job, { sha256 }: LibraryFile, tray: Tray | undefined) => JSON.stringify([job.id, job.fileId, sha256, job.printerId, job.tray, tray?.type ?? null, tray?.filamentId ?? null]);
+const approves = (job: Job, { sha256 }: LibraryFile, tray: Tray | undefined) => JSON.stringify([job.id, job.fileId, sha256, job.printerId, job.tray, tray?.type ?? null, tray?.filamentId ?? null, tray?.color ?? null]);
 
 const trayIn = (status: Status | undefined, id: number) => status?.trays.find((tray) => tray.id === id);
 
@@ -77,6 +77,7 @@ export const LanPrint = defineTask<Input, State, null>({
 			const file = job && getFile(job.fileId);
 			if (!job || !file) return finish(runtime, "Removed", `Queue item ${jobId} (${name}) was removed from the queue.`, context);
 			// Sent before a crash, or about to be. Either way it isn't sent again.
+			if (job.dispatch === dispatch && job.state === "held") return refuse("Refused by the printer", "the printer refused this command.");
 			if (job.dispatch === dispatch) return watch(Date.parse(job.sentAt!));
 			if (job.state !== "held") return finish(runtime, "Already sent", `Queue item ${jobId} (${name}) was already sent to the printer.`, context);
 			if (runtime.now() > decision.value.at + APPROVAL_VALID) return refuse("Approval expired", "the printer could not be reached in time after the approval.");
@@ -88,10 +89,11 @@ export const LanPrint = defineTask<Input, State, null>({
 			};
 			/** Asks the printer itself, right before something depends on it. */
 			const obstacle = async (): Promise<{ status: Status } | { wait: true } | { note: string; why: string }> => {
-				const wrong = misfit(file, job.printerId);
-				if (wrong) return { note: "Doesn't fit the printer", why: wrong };
+				if (!ownPrinter(job.printerId)) return { note: "Connection removed", why: "the printer was disconnected." };
 				const status = await askStatus(job.printerId);
 				if (!status) return { wait: true };
+				const wrong = misfit(file, job.printerId);
+				if (wrong) return { note: "Doesn't fit the printer", why: wrong };
 				const problem = ownPrinter(job.printerId)?.problem;
 				if (problem) return { note: "Printer isn't ready", why: problem };
 				if (!isIdle(status)) return { note: "Printer is busy", why: "the printer is busy with another print." };
@@ -130,6 +132,7 @@ export const LanPrint = defineTask<Input, State, null>({
 			if (after.status.job.id !== before.status.job.id || after.status.state !== before.status.state) return refuse("Printer was used", "something else happened on the printer after the approval.");
 			if (runtime.signal.aborted) throw runtime.signal.reason;
 
+			if (runtime.now() > decision.value.at + APPROVAL_VALID) return refuse("Approval expired", "the approval expired during the upload.");
 			if (!claimJob(jobId, dispatch)) return refuse("Printer is busy", "another print was just sent to this printer.");
 			const sentAt = runtime.now();
 			// From here on the print may start, whatever goes wrong.
