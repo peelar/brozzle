@@ -176,6 +176,23 @@ for (const [label, viewport, mobile] of [
 			}
 		});
 
+		it("says for each of the studio's own printers what is in the way", async () => {
+			const own = (printers: object[], is = {}) => connection({ through: "lan", step: "ready", printers, slicer: true, ...is });
+			const offline = { ...WORKSHOP, state: "offline", problem: "It doesn't answer. Check that it is on, and that its address is still the same." };
+			await own([offline], { step: "unreachable", problem: "Workshop isn't connected." });
+			await page.goto(`${url}/prints`);
+			await page.locator(".job-link", { hasText: "Workshop isn't connected." }).click();
+			await page.locator(".printers li", { hasText: "It doesn't answer." }).getByText("Offline").waitFor();
+			await page.getByText("enter a new address or access code").waitFor();
+			assert.equal(await page.getByText("Bambuddy").count(), 0);
+			await shot("connections-own-offline");
+			await own([WORKSHOP, { id: 2, name: "Garage", model: "A1 mini", state: "ready", problem: "It only takes commands from Bambu Lab's own software. Turn on Developer Mode on the printer." }], { slicer: false });
+			await page.locator(".printers li", { hasText: "Turn on Developer Mode" }).getByText("Not ready").waitFor();
+			await page.getByText("npm run engines", { exact: true }).waitFor();
+			assert.equal(await page.getByText("Bambuddy").count(), 0);
+			await shot("connections-own");
+		});
+
 		it("lists several printers without asking for one", async () => {
 			await connection({ step: "ready", printers: [WORKSHOP, { id: 2, name: "Garage", model: "X1C", state: "busy" }, { id: 3, name: "Attic, with a rather long name", model: "A1 mini", state: "offline" }], slicer: true });
 			await page.goto(`${url}/connections`);

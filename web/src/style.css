@@ -2588,10 +2588,14 @@ code {
 .printers { width: 100%; }
 .printers li {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 12px;
+	align-content: center;
+	gap: 4px 12px;
 	min-height: 52px;
+	padding-block: 10px;
 }
+.printer-problem { flex-basis: 100%; }
 .printers li + li { border-top: 1px solid var(--line); }
 .printers .sticker { margin-left: auto; }
 .sticker[data-state="ready"] { background: var(--secondary); color: var(--ink); }

@@ -48,29 +48,32 @@ const DOCKER = "docker exec -it brozzle node scripts/connect.ts";
 /** Keys are entered where the studio runs. Anyone who can open this page could read or replace them here. */
 const enter = (h: H, copied: string | null, what: string) =>
 	h.div.class("step").children(
-		h.p(`On the computer that runs Brozzle, ${what}. Keys are never entered on this page.`),
+		h.p(`On the computer that runs Brozzle, ${what}. Codes and keys are never entered on this page.`),
 		command(h, CONNECT, copied),
 		h.p("With Docker, using your container's name:"),
 		command(h, DOCKER, copied),
 	);
 
 const WIKI = "https://wiki.bambuddy.cool";
-const PERMISSIONS = "https://github.com/peelar/brozzle#connect-a-printer";
+const BAMBUDDY = "https://github.com/peelar/brozzle#print-through-bambuddy";
+const DEVELOPER_MODE = "https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode";
 
-const help = (h: H, step: Connection["step"], copied: string | null) => {
+const help = (h: H, { step, through }: Connection, copied: string | null) => {
 	switch (step) {
 		case "unconfigured":
-			return h.ol.class("guide").children(
-				h.li("Run Bambuddy and ", outside(h, `${WIKI}/getting-started/first-printer/`, "add your printer"), " to it. The printer's access code stays there."),
-				h.li("In Bambuddy, turn on Settings > Authentication, and the ", outside(h, `${WIKI}/features/mcp/`, "MCP endpoint"), " under Settings > API Keys."),
-				h.li("Make two users who aren't admins, and an ", outside(h, `${WIKI}/features/api-keys/`, "API key"), " for each. One queues prints, the other starts those you approve. ", outside(h, PERMISSIONS, "Their permissions")),
-				h.li(enter(h, copied, "enter Bambuddy's address and both keys")),
-			);
+			return [
+				h.ol.class("guide").children(
+					h.li("On the printer's screen, in its network settings, turn on LAN Only Mode and then ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". Bambu's cloud and the Bambu Handy app don't reach the printer any more then."),
+					h.li(enter(h, copied, "enter the IP address and the access code that the printer shows there")),
+				),
+				h.p("Already running Bambuddy? ", outside(h, BAMBUDDY, "Print through Bambuddy"), " instead."),
+			];
 		case "unreachable":
+			if (through === "lan") return enter(h, copied, "you can also enter a new address or access code");
 			return [h.p("Check that Bambuddy is running."), enter(h, copied, "you can also enter another address")];
 		case "agent-key":
 		case "approver-key":
-			return [h.p("Change the ", outside(h, PERMISSIONS, "permissions"), " in Bambuddy, or make a new ", outside(h, `${WIKI}/features/api-keys/`, "API key"), "."), enter(h, copied, "enter the new key")];
+			return [h.p("Change the ", outside(h, BAMBUDDY, "permissions"), " in Bambuddy, or make a new ", outside(h, `${WIKI}/features/api-keys/`, "API key"), "."), enter(h, copied, "enter the new key")];
 		case "mcp":
 			return h.p("In Bambuddy, turn on the ", outside(h, `${WIKI}/features/mcp/`, "MCP endpoint"), " under Settings > API Keys.");
 		case "no-printer":
@@ -82,22 +85,29 @@ const help = (h: H, step: Connection["step"], copied: string | null) => {
 
 const STATE = { ready: "Ready", busy: "Busy", offline: "Offline" } as const;
 
-const printer = (h: H, { step, problem, printers, slicer }: Connection, copied: string | null) =>
-	h.div.class("step").children(
-	step === "unconfigured" && h.p("Brozzle slices and prints through Bambuddy. You can design without it."),
+/** What the list says about each printer isn't said above it again. */
+const printer = (h: H, connection: Connection, copied: string | null) => {
+	const { step, through, problem, printers, slicer } = connection;
+	return h.div.class("step").children(
+	step === "unconfigured" && h.p("Brozzle prints on Bambu Lab printers on your network. You can design without one."),
 	step === "checking" && h.p.class("waiting").children(h.span.class("spinner"), "Looking for the printer"),
 	step === "no-printer" && h.p("Bambuddy is connected, but has no printer yet."),
-	problem !== undefined && h.p.class("problem").attr("role", "status").children(problem),
-	help(h, step, copied),
+	problem !== undefined && !(through === "lan" && printers.length) && h.p.class("problem").attr("role", "status").children(problem),
+	step !== "unreachable" && help(h, connection, copied),
 	printers.length > 0 &&
 		h.ul.class("printers").attr("aria-label", "Printers").children(
-			printers.map(({ id, name, model, state }) =>
-				h.li.key(`${id}`).children(h.strong(name), model && h.span.class("meta").children(model), h.span.class("sticker").attr("data-state", state).children(STATE[state])),
+			printers.map(({ id, name, model, state, problem }) =>
+				h.li.key(`${id}`).children(h.strong(name), model && h.span.class("meta").children(model), h.span.class("sticker").attr("data-state", problem ? "offline" : state).children(problem && state === "ready" ? "Not ready" : STATE[state]), problem && h.p.class("printer-problem").children(problem)),
 			),
 		),
+	step === "unreachable" && help(h, connection, copied),
 	printers.length > 1 && h.p.class("meta").children("Name the printer in chat. Brozzle asks when it isn't clear."),
-	slicer === false && h.p("Bambuddy's slicer is off, so nothing can be sliced for a print. Turn it on in Bambuddy under Settings > Workflow > Slicer & Pipelines."),
+	slicer === false &&
+		(through === "lan"
+			? h.div.class("step").children(h.p("The slicer isn't installed, so nothing can be sliced for a print. On the computer that runs Brozzle:"), command(h, "npm run engines", copied))
+			: h.p("Bambuddy's slicer is off, so nothing can be sliced for a print. Turn it on in Bambuddy under Settings > Workflow > Slicer & Pipelines.")),
 	);
+};
 
 export const connectionsView = StudioDef.fragment((h, { account, connection, checkingConnection, copied }: StudioModel, setup: Setup | undefined) =>
 	setup?.connected === false
@@ -129,7 +139,7 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 export const printerStep = (h: H, { step, problem }: Connection) =>
 	h.div.class("step first-step").children(
 		h.h3(step === "unconfigured" || step === "no-printer" ? "Connect your printer" : "The printer isn't connected"),
-		h.p(problem ?? (step === "no-printer" ? "Bambuddy has no printer yet. You can design without one." : "Brozzle slices and prints through Bambuddy. You can design without it.")),
+		h.p(problem ?? (step === "no-printer" ? "Bambuddy has no printer yet. You can design without one." : "Brozzle prints on Bambu Lab printers on your network. You can design without one.")),
 		h.div.class("actions").children(
 			h.a.class("button primary").attr("href", AppRoute.Connections.href()).children(step === "unconfigured" ? "Set it up" : "Fix it"),
 			Button(h, { onPress: Message.ClickedPrinterLater() }).class("button").children("Do this later"),
