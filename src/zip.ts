@@ -1,4 +1,4 @@
-import { inflateRawSync } from "node:zlib";
+import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 
 type Entry = { name: string; method: number; crc: number; compressed: Buffer; size: number };
 
@@ -36,4 +36,39 @@ export function asGzip({ method, crc, compressed, size }: Entry): Buffer | undef
 	trailer.writeUInt32LE(crc, 0);
 	trailer.writeUInt32LE(size, 4);
 	return Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255]), compressed, trailer]);
+}
+
+/** A ZIP archive with these files, in this order. */
+export function zipFiles(files: Record<string, string | Uint8Array>): Buffer {
+	const parts: Buffer[] = [];
+	const directory: Buffer[] = [];
+	let at = 0;
+	for (const [path, content] of Object.entries(files)) {
+		const [name, data] = [Buffer.from(path), Buffer.from(content)];
+		const compressed = deflateRawSync(data);
+		const common = Buffer.alloc(26);
+		common.writeUInt16LE(20, 0);
+		common.writeUInt16LE(0x0800, 2); // UTF-8 names
+		common.writeUInt16LE(8, 4);
+		common.writeUInt16LE(0x21, 8); // 1 January 1980
+		common.writeUInt32LE(crc32(data), 10);
+		common.writeUInt32LE(compressed.length, 14);
+		common.writeUInt32LE(data.length, 18);
+		common.writeUInt16LE(name.length, 22);
+		const start = Buffer.from([0x50, 0x4b, 3, 4]);
+		parts.push(start, common, name, compressed);
+		const rest = Buffer.alloc(14);
+		rest.writeUInt32LE(at, 10);
+		directory.push(Buffer.from([0x50, 0x4b, 1, 2, 20, 0]), common, rest, name);
+		at += 30 + name.length + compressed.length;
+	}
+	const entries = Buffer.concat(directory);
+	const end = Buffer.alloc(22);
+	end.writeUInt32LE(0x06054b50, 0);
+	const count = Object.keys(files).length;
+	end.writeUInt16LE(count, 8);
+	end.writeUInt16LE(count, 10);
+	end.writeUInt32LE(entries.length, 12);
+	end.writeUInt32LE(at, 16);
+	return Buffer.concat([...parts, entries, end]);
 }

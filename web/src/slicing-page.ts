@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { Design, Mode } from "../../src/api.ts";
 import { Layers } from "./layers.ts";
-import { FILAMENT_NAMES, type SliceSettings } from "./slicing/project.ts";
+import { FILAMENT_NAMES, type SliceSettings } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { Blank, duration, Icon, IconLink, weight } from "./ui.ts";

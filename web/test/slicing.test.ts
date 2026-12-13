@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { PRINTER } from "../../src/presets.ts";
 import { parseGcode } from "../src/slicing/gcode.ts";
-import { project, type SliceSettings, stlCorners } from "../src/slicing/project.ts";
+import { project, type SliceSettings, stlCorners } from "../../src/project.ts";
 
 const block = await readFile(new URL("../verify/fixtures/block.stl", import.meta.url));
 const settings: SliceSettings = { profile: PRINTER, mode: "standard", filament: "PLA", supports: false };

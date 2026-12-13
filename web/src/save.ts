@@ -7,7 +7,7 @@ import { type DesignSource, makeShare, portable } from "../../src/portable.ts";
 import type { Model } from "./cad.ts";
 import { pictureOf } from "./model-view.ts";
 import { shareFile, shareLink } from "./share.ts";
-import { stlCorners } from "./slicing/project.ts";
+import { stlCorners } from "../../src/project.ts";
 import { isLocal, saveLocal, StaleLocal } from "./store.ts";
 import { Conflict, post, wire } from "./studio.ts";
 import { Icon } from "./ui.ts";

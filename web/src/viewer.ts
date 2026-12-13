@@ -18,7 +18,7 @@ import {
 	WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { stlCorners } from "./slicing/project.ts";
+import { stlCorners } from "../../src/project.ts";
 
 export type Viewer = {
 	/** Shows a binary STL. The camera stays unless `fit`. */

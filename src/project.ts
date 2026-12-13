@@ -1,7 +1,8 @@
 // Packs a model as the project file Bambu Studio's engine slices. The engine looks the named presets up in its own
 // profiles, and takes the other settings from here.
-import { MODES, PRINTER } from "../../../src/presets.ts";
-import type { Mode } from "../../../src/api.ts";
+// Runs on both sides.
+import { MODES, PRINTER } from "./presets.ts";
+import type { Mode } from "./api.ts";
 
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => {
 	for (let bit = 0; bit < 8; bit++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
@@ -13,7 +14,7 @@ const crc32 = (data: Uint8Array) => {
 	return ~crc >>> 0;
 };
 
-/** A ZIP archive without compression. It only goes from the page to the engine. */
+/** A ZIP archive without compression. It only goes to the engine. */
 export function zip(files: Record<string, string>): Uint8Array<ArrayBuffer> {
 	const entries = Object.entries(files).map(([name, text]) => {
 		const data = new TextEncoder().encode(text);
@@ -69,8 +70,11 @@ export function stlCorners(stl: Uint8Array): Float32Array {
 	return corners;
 }
 
+/** Width, depth and height a printer can print, in mm. */
+export type Space = [number, number, number];
+
 /** The mesh, in the middle of the plate and standing on it. */
-function mesh(corners: Float32Array, plate: number): string {
+function mesh(corners: Float32Array, space: Space): string {
 	const low = [Infinity, Infinity, Infinity];
 	const high = [-Infinity, -Infinity, -Infinity];
 	corners.forEach((value, n) => {
@@ -78,8 +82,8 @@ function mesh(corners: Float32Array, plate: number): string {
 		high[n % 3] = Math.max(high[n % 3]!, value);
 	});
 	const size = high.map((value, axis) => value - low[axis]!);
-	if (size.some((side) => side > plate)) throw new Error(`The model is larger than the ${plate} mm build space`);
-	const move = [plate / 2 - (low[0]! + high[0]!) / 2, plate / 2 - (low[1]! + high[1]!) / 2, -low[2]!];
+	if (size.some((side, axis) => side > space[axis]!)) throw new Error(`The model is larger than the ${space.every((side) => side === space[0]) ? space[0] : space.join(" x ")} mm build space`);
+	const move = [space[0] / 2 - (low[0]! + high[0]!) / 2, space[1] / 2 - (low[1]! + high[1]!) / 2, -low[2]!];
 	const indexes = new Map<string, number>();
 	const vertices: string[] = [];
 	const triangles: string[] = [];
@@ -119,27 +123,43 @@ export type SliceSettings = { profile: string; mode: Mode; filament: Filament; s
 
 const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';
 
-export function project(stl: Uint8Array, { profile, mode, filament, supports }: SliceSettings): Uint8Array<ArrayBuffer> {
-	const printer = PROFILES[profile];
-	if (!printer) throw new Error(`The browser can't slice for ${profile}`);
-	const { process, settings } = MODES[mode];
+/** The names of the presets to slice with, and settings that differ from them. */
+export type Presets = { printer: string; model: string; nozzle: string; space: Space; process: string; filament: string; filamentType: string; plate: string; settings: Record<string, string> };
+
+export function pack(stl: Uint8Array, { printer, model, nozzle, space, process, filament, filamentType, plate, settings }: Presets): Uint8Array<ArrayBuffer> {
 	const config = {
-		printer_model: profile.replace(/ [\d.]+ nozzle$/, ""),
-		printer_settings_id: profile,
-		print_settings_id: `${process} ${printer.process}`,
-		filament_settings_id: [printer.filaments[filament]],
-		filament_type: [filament],
+		printer_model: model,
+		printer_settings_id: printer,
+		print_settings_id: process,
+		filament_settings_id: [filament],
+		filament_type: [filamentType],
 		filament_colour: ["#FF6A13"],
-		nozzle_diameter: ["0.4"],
-		curr_bed_type: "Textured PEI Plate",
-		enable_support: supports ? "1" : "0",
-		...Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, String(value)])),
+		nozzle_diameter: [nozzle],
+		curr_bed_type: plate,
+		...settings,
 	};
 	return zip({
 		"[Content_Types].xml": `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="text/xml"/></Types>`,
 		"_rels/.rels": `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`,
-		"3D/3dmodel.model": `${XML}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.08.02.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources><object id="1" type="model">${mesh(stlCorners(stl), printer.plate)}</object><object id="2" type="model"><components><component objectid="1"/></components></object></resources><build><item objectid="2" printable="1"/></build></model>`,
+		"3D/3dmodel.model": `${XML}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.08.02.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources><object id="1" type="model">${mesh(stlCorners(stl), space)}</object><object id="2" type="model"><components><component objectid="1"/></components></object></resources><build><item objectid="2" printable="1"/></build></model>`,
 		"Metadata/model_settings.config": `${XML}<config><object id="2"><metadata key="name" value="Part"/><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"><metadata key="name" value="Part"/></part></object><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/><metadata key="locked" value="false"/><model_instance><metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/></model_instance></plate></config>`,
 		"Metadata/project_settings.config": JSON.stringify(config),
+	});
+}
+
+export function project(stl: Uint8Array, { profile, mode, filament, supports }: SliceSettings): Uint8Array<ArrayBuffer> {
+	const printer = PROFILES[profile];
+	if (!printer) throw new Error(`The browser can't slice for ${profile}`);
+	const { process, settings } = MODES[mode];
+	return pack(stl, {
+		printer: profile,
+		model: profile.replace(/ [\d.]+ nozzle$/, ""),
+		nozzle: "0.4",
+		space: [printer.plate, printer.plate, printer.plate],
+		process: `${process} ${printer.process}`,
+		filament: printer.filaments[filament],
+		filamentType: filament,
+		plate: "Textured PEI Plate",
+		settings: { enable_support: supports ? "1" : "0", ...Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, String(value)])) },
 	});
 }

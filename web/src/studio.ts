@@ -3,7 +3,7 @@ import { Command, Component, Query, Route, Router, Subscription, UiSchema } from
 import { Html } from "effect/ui/html";
 import type { Account, Board, Chat, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, Draft as OpenDesign, DraftRequest, Engines, Events, Health, MessageAnswer, Print, Slice, StopRequest } from "../../src/api.ts";
 import { copy } from "./insecure.ts";
-import type { SliceSettings } from "./slicing/project.ts";
+import type { SliceSettings } from "../../src/project.ts";
 import { slice } from "./slicing/slicer.ts";
 import { deleteLocal, localDesigns } from "./store.ts";
 

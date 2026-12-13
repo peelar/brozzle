@@ -1,7 +1,7 @@
 // Runs Bambu Studio's slicing engine in the browser. It is a separate program under the AGPL, loaded from /engines at
 // run time and never part of this bundle.
 import { type Layer } from "./gcode.ts";
-import { project, type SliceSettings } from "./project.ts";
+import { project, type SliceSettings } from "../../../src/project.ts";
 
 export type Sliced = { minutes: number; grams: number; layers: number; gcode: Uint8Array<ArrayBuffer>; warnings: string[] };
 

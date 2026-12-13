@@ -1,0 +1,60 @@
+// The real slicer, in a process of its own. Needs `npm run engines -- slicer`.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import { MODES, PRINTER } from "../src/presets.ts";
+import { hasSlicer, presetNames } from "../src/profiles.ts";
+import { slice, type SliceJob } from "../src/slicer.ts";
+import { unzip, zipEntries } from "../src/zip.ts";
+
+const block = readFileSync(new URL("../web/verify/fixtures/block.stl", import.meta.url));
+const job: SliceJob = { printer: PRINTER, mode: "standard", filament: "Generic PLA", plate: "Textured PEI Plate" };
+const open = (file: Buffer) => Object.fromEntries(zipEntries(file).map((entry) => [entry.name, unzip(entry).toString()]));
+
+describe("slicing without another server", { skip: !hasSlicer() && "the slicer isn't installed" }, () => {
+	it("makes a file with everything a printer reads, and facts from its G-code", async () => {
+		const stages = new Set<string>();
+		const { file, facts, process } = await slice(block, 'block "v1" & co', { ...job, settings: { enable_support: "1" } }, (_, stage) => stages.add(stage));
+		const parts = open(file);
+		const gcode = parts["Metadata/plate_1.gcode"]!;
+		assert.equal(parts["Metadata/plate_1.gcode.md5"], createHash("md5").update(gcode).digest("hex").toUpperCase());
+		assert.match(gcode, /^; printer_model = Bambu Lab P1S$/m);
+		assert.match(gcode, /^; enable_support = 1$/m);
+		assert.match(parts["Metadata/slice_info.config"]!, /printer_model_id" value="C12"/);
+		assert.match(parts["Metadata/slice_info.config"]!, /tray_info_idx="GFL99" type="PLA"/);
+		assert.match(parts["Metadata/slice_info.config"]!, /block &#34;v1&#34; &#38; co/);
+		assert.equal(JSON.parse(parts["Metadata/plate_1.json"]!).bed_type, "textured_plate");
+		assert.equal(process, "0.20mm Standard @BBL X1C");
+		assert.deepEqual({ ...facts, minutes: 0, grams: 0 }, { model: "Bambu Lab P1S", nozzle: "0.4", minutes: 0, grams: 0, filamentType: "PLA", filamentId: "GFL99", filament: "Generic PLA", layer: "0.2 mm", plate: "Textured PEI Plate" });
+		assert.ok(facts.minutes > 5 && facts.grams > 2, JSON.stringify(facts));
+		assert.ok(stages.size > 2);
+	});
+
+	it("slices in every mode for every printer it can connect to", async () => {
+		for (const model of ["X1 Carbon", "X1", "X1E", "P1P", "P1S", "P2S", "A1", "A1 mini", "A2L", "H2S"]) {
+			const printer = `Bambu Lab ${model} 0.4 nozzle`;
+			const filament = presetNames("filament", printer).find((name) => name.startsWith("Bambu PLA Basic") || name.startsWith("Generic PLA"))!;
+			const layers = [];
+			for (const mode of Object.keys(MODES) as SliceJob["mode"][]) {
+				const { facts } = await slice(block, "block", { ...job, printer, mode, filament });
+				assert.equal(facts.model, `Bambu Lab ${model}`);
+				layers.push(parseFloat(facts.layer));
+			}
+			assert.ok(layers[0]! > layers[1]! && layers[1]! > layers[2]!, `${model}: ${layers.join(", ")}`);
+		}
+	});
+
+	it("refuses what doesn't fit, isn't known or would put G-code of its own into the print", async () => {
+		const wide = Buffer.from(block);
+		for (let at = 84 + 12; at < wide.length; at += 50) for (let n = 0; n < 3; n++) for (const axis of [0, 1]) wide.writeFloatLE(wide.readFloatLE(at + n * 12 + axis * 4) * [8, 12][axis]!, at + n * 12 + axis * 4);
+		await assert.rejects(slice(wide, "wide", job), /too close to exclusion area/);
+		await assert.rejects(slice(block, "block", { ...job, filament: "Generic Wood" }), /no filament preset "Generic Wood".*Closest/);
+		for (const name of ["layer_change_gcode", "post_process", "machine_start_gcode", "nonsense"]) {
+			await assert.rejects(slice(block, "block", { ...job, settings: { [name]: "M104 S300" } }), /Unknown process settings/);
+		}
+		const stop = new AbortController();
+		const stopped = slice(block, "block", job, () => stop.abort(), stop.signal);
+		await assert.rejects(stopped, /abort/);
+	});
+});
