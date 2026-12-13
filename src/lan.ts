@@ -2,6 +2,7 @@
 // of the P1 and A1. The access code allows all of it, so only printers.ts holds a link.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { Readable } from "node:stream";
 import { connect as connectTls, type ConnectionOptions, type PeerCertificate } from "node:tls";
 import { Client as Ftp, FTPError } from "basic-ftp";
 import { connect as connectMqtt, type IClientOptions, type MqttClient } from "mqtt";
@@ -327,14 +328,15 @@ export class PrinterLink {
 	}
 
 	/** Puts a file on the printer's card. Starts nothing. */
-	async upload(path: string, name: string, size: number, signal?: AbortSignal): Promise<void> {
+	async upload(data: Buffer, name: string, signal?: AbortSignal): Promise<void> {
+		const size = data.length;
 		const ftp = new Ftp(60_000);
 		const stop = () => ftp.close();
 		signal?.addEventListener("abort", stop);
 		try {
 			// The printers resume the session on the data connection, which needs TLS 1.2.
 			await ftp.access({ host: this.#address.host, port: this.#address.ports?.ftp ?? 990, user: USER, password: this.#address.code, secure: "implicit", secureOptions: { ...identity(this.#address), maxVersion: "TLSv1.2" } });
-			await ftp.uploadFrom(path, name);
+			await ftp.uploadFrom(Readable.from(data), name);
 			const arrived = await ftp.size(name).catch((error) => {
 				if (error instanceof FTPError) return size; // It doesn't tell.
 				throw error;

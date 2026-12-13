@@ -7,7 +7,7 @@ import { defineTask, defineTool, type TaskRuntime } from "@earendil-works/pi-dur
 import type { Print } from "./api.ts";
 import { ChatsDoc } from "./chats.ts";
 import { EXTERNAL, type Status, type Tray } from "./lan.ts";
-import { claimJob, getFile, getJob, type Job, type LibraryFile, pathOf, readChecked, releaseJob, setJob } from "./library.ts";
+import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, releaseJob, setJob } from "./library.ts";
 import { text } from "./mcp.ts";
 import { APPROVAL_VALID, Decision, DECISION_KEY, finish, POLL, PrintsDoc, tell, update } from "./print-job.ts";
 import { askStatus, isIdle, modelOfPrinter, ownPrinter, sendFile, startPrint } from "./printers.ts";
@@ -109,16 +109,16 @@ export const LanPrint = defineTask<Input, State, null>({
 			const before = await obstacle();
 			if ("wait" in before) return later("Waiting for the printer");
 			if ("note" in before) return refuse(before.note, before.why);
-			let size: number;
+			let data: Buffer;
 			try {
-				size = readChecked(file).length;
+				data = readChecked(file);
 			} catch (error) {
 				return refuse("File is damaged", `${(error as Error).message}.`);
 			}
 			const remote = remoteName(name, dispatch);
 			await update(runtime, { note: "Sending to the printer" }, context);
 			try {
-				await sendFile(job.printerId, pathOf(file), remote, size, runtime.signal);
+				await sendFile(job.printerId, data, remote, runtime.signal);
 			} catch (error) {
 				if (runtime.signal.aborted) throw error;
 				// The message may name the printer's address, so it goes to the log without it.

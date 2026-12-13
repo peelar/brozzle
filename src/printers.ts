@@ -128,7 +128,7 @@ export const photo = (id: number): Promise<Buffer> => linkOf(id).photo();
 export const askStatus = (id: number): Promise<Status | undefined> => linkOf(id).refresh();
 
 /** Only for lan-print.ts. */
-export const sendFile = (id: number, path: string, name: string, size: number, signal: AbortSignal): Promise<void> => linkOf(id).upload(path, name, size, signal);
+export const sendFile = (id: number, data: Buffer, name: string, signal: AbortSignal): Promise<void> => linkOf(id).upload(data, name, signal);
 /** Only for lan-print.ts. */
 export const startPrint = (id: number, command: StartCommand): Promise<Answer | undefined> => linkOf(id).start(command);
 
