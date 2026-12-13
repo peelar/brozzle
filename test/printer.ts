@@ -52,6 +52,8 @@ export async function createPrinter(serial: string) {
 		mode: "prints" as "prints" | "quiet" | "deaf" | "refuses",
 		/** Called when a print command arrived, before anything else happens. */
 		onStart: undefined as (() => unknown) | undefined,
+		/** How long it goes on reporting the state from before, after it took a print command. */
+		shownAfter: 50,
 		onUpload: undefined as (() => unknown) | undefined,
 		report: {
 			command: "push_status",
@@ -122,10 +124,13 @@ export async function createPrinter(serial: string) {
 		if (printer.mode === "refuses") return void answer("failed", "mqtt message verify failed");
 		printer.starts.push(content);
 		await printer.onStart?.();
-		// As on a real one: the new name arrives while the state is still the one of the last print.
-		await printer.say({ subtask_id: content.subtask_id, subtask_name: content.subtask_name });
+		const show = () => printer.say({ subtask_id: content.subtask_id, subtask_name: content.subtask_name });
+		const isSlow = printer.shownAfter > 50;
+		// The new name may arrive while the state is still the one of the last print.
+		if (!isSlow) await show();
 		if (printer.mode === "prints") await answer("success");
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => setTimeout(resolve, printer.shownAfter));
+		if (isSlow) await show();
 		await printer.say({ gcode_state: "PREPARE", mc_percent: 0, mc_remaining_time: 12 });
 		await printer.say({ gcode_state: "RUNNING" });
 	});

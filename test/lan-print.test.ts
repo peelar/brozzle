@@ -54,6 +54,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			one.starts = [];
 			one.commands = [];
 			one.mode = "prints";
+			one.shownAfter = 50;
 			one.onStart = one.onUpload = undefined;
 			Object.assign(one.report, { gcode_state: "IDLE", subtask_id: "0", subtask_name: "", mc_percent: 0, print_error: 0, fun: "0", sdcard: true });
 			one.report.ams.ams[0].tray[0] = { id: "0", tray_type: "PLA", tray_info_idx: "GFA00", tray_color: "FF0000FF" };
@@ -126,6 +127,27 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await status(item, "done");
 		assert.equal((await card(item)).note, "Not clear whether it started");
 		assert.deepEqual(printer.commands, ["project_file"]);
+	});
+
+	it("starts once when it crashes and the printer still says that it is idle", async () => {
+		// Nor does it answer, so the studio knows nothing but what it wrote down before.
+		printer.mode = "quiet";
+		printer.shownAfter = 2_000;
+		for (const delay of [0, 20, 100, 300]) {
+			printer.starts = [];
+			const item = await queue();
+			const job = await request(item);
+			const started = new Promise<void>((resolve) => (printer.onStart = () => void setTimeout(resolve, delay)));
+			await ask("decide", { job, allow: true });
+			await started;
+			await kill();
+			printer.onStart = undefined;
+			await open();
+			await status(item, "printing");
+			assert.equal(printer.starts.length, 1, `killed ${delay} ms after the command`);
+			await printer.say({ gcode_state: "FINISH" });
+			await status(item, "done");
+		}
 	});
 
 	it("never starts twice when it is killed at any moment after the approval", async () => {

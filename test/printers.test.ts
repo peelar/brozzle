@@ -1,11 +1,11 @@
 // Connecting simulated printers: what is saved, what the page and the agent get to know, and how it recovers.
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
-import type { Connection } from "../src/api.ts";
+import type { Board, Connection } from "../src/api.ts";
 import { createPrinter, type Simulated } from "./printer.ts";
 
 const PORT = 8134;
@@ -13,6 +13,8 @@ const STUDIO = `http://localhost:${PORT}`;
 const data = mkdtempSync(join(tmpdir(), "printers-"));
 const env = { ...process.env, DATA_DIR: data, BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" };
 process.env.DATA_DIR = data;
+const { addFile, addJob, claimJob, listFiles, setJob } = await import("../src/library.ts");
+const { zipFiles } = await import("../src/zip.ts");
 const { addPrinter, findPrinter, openProblems, savedPrinters } = await import("../src/printers.ts");
 const script = (...args: string[]) => spawnSync(process.execPath, ["scripts/connect.ts", ...args], { env, encoding: "utf8" });
 
@@ -110,6 +112,35 @@ describe("the studio's own printers", () => {
 		}
 		assert.deepEqual(printer.starts, []);
 		assert.deepEqual(printer.commands, []);
+	});
+
+	it("serves the board, the G-code and attached models from its own library", async () => {
+		const facts = { model: "Bambu Lab P1S", nozzle: "0.4", minutes: 12, grams: 3, filamentType: "PLA", filamentId: "GFA00", filament: "Generic PLA", layer: "0.2 mm", plate: "Textured PEI Plate" };
+		const file = addFile("hook-v1.gcode.3mf", zipFiles({ "Metadata/plate_1.gcode": "G28" }), facts);
+		const job = () => addJob({ fileId: file.id, printerId: 1, printerName: "Garage", tray: 0, trayName: "AMS A1" }).id;
+		const [ended, printing, held] = [job(), job(), job()];
+		claimJob(ended, "1");
+		setJob(ended, "1", "unknown", "Not clear whether it started");
+		claimJob(printing, "2");
+		setJob(printing, "2", "printing");
+		writeFileSync(join(data, "slices.json"), JSON.stringify([{ id: "a", file: "hook-v1.stl", status: "done", libraryFileId: file.id }]));
+		await start();
+		await until(({ step }) => step === "ready");
+		await printer.say({ mc_percent: 40, mc_remaining_time: 7 });
+
+		const board = (await (await fetch(`${STUDIO}/api/board`)).json()) as Board;
+		assert.deepEqual(board.planned.map(({ id, state }) => [id, state]), [[`queue-${held}`, "held"]]);
+		assert.deepEqual(board.printing.map(({ id, printer, minutes, progress }) => [id, printer, minutes, progress]), [[`queue-${printing}`, "Garage", 7, 40]]);
+		assert.deepEqual(board.done.map(({ id, state, note, grams }) => [id, state, note, grams]), [[`queue-${ended}`, "unknown", "Not clear whether it started", 3]]);
+		assert.equal(await (await fetch(`${STUDIO}/api/gcode/${file.id}`)).text(), "G28");
+		assert.equal((await fetch(`${STUDIO}/api/gcode/${file.id + 1}`)).status, 404);
+
+		const form = new FormData();
+		form.set("id", crypto.randomUUID());
+		form.append("files", new File(["solid"], "bracket.step"));
+		assert.equal((await fetch(`${STUDIO}/api/messages`, { method: "POST", headers: { origin: STUDIO }, body: form })).status, 200);
+		assert.equal(listFiles()[0]!.name, "bracket.step");
+		assert.deepEqual(printer.starts, []);
 	});
 
 	it("lists and removes printers where the studio runs, and never shows an access code", () => {
