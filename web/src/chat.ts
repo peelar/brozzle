@@ -5,7 +5,7 @@ import { AlertDialog, Button, type ButtonElement, Collapsible, FileDrop, Progres
 import type { AssistantPart, ChatEntry, Print } from "../../src/api.ts";
 import { Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, duration, Icon, IconButton, weight } from "./ui.ts";
-import { Specimen } from "./themes.ts";
+import { Specimen } from "./specimen.ts";
 
 type H = Html.H<typeof Message.Type>;
 type Call = Extract<AssistantPart, { type: "call" }>;
@@ -283,7 +283,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 							h.h2.class("tag").children("What are we ", h.span("making?")),
 							h.p("Describe a part, or attach a model."),
 						),
-						h.lazy(Specimen, model.theme),
+						h.lazy(Specimen),
 						h.div.class("starters").children(
 							STARTERS.map(({ text, icon }) => Button(h, { onPress: Message.UpdatedText({ text }) }).key(text).class("button").children(
 								Icon(h, icon), h.span(text), Icon(h, "next"),

@@ -7,7 +7,6 @@ import { designsView, designView } from "./designs.ts";
 import { printsView } from "./prints.ts";
 import { AppRoute, Decide, Designs, draft, events, Message, Navigation, Post, Prints, ReloadDesigns, ReloadPrints, type Result, SendMessage, StudioDef } from "./studio.ts";
 import { Blank, Icon } from "./ui.ts";
-import { initialTheme, SetTheme, themes } from "./themes.ts";
 
 export const complain = (title: string, description: string) =>
 	({ _tag: "RequestedAdd", toast: { id: title, title, description, type: "error", priority: "high", timeout: 10_000 } }) as const;
@@ -15,7 +14,6 @@ export const complain = (title: string, description: string) =>
 const StudioNoDeps = StudioDef.make({
 	init: ($) => ({
 		route: $.props.route,
-		theme: initialTheme(),
 		connected: false,
 		fresh: true,
 		entries: null,
@@ -32,7 +30,6 @@ const StudioNoDeps = StudioDef.make({
 		column: null,
 	}),
 	update: {
-		PickedTheme: ($, { theme }) => $.evolve({ theme }).run(SetTheme.make({ theme })),
 		ChangedRoute: ($, { route }) => $.evolve({ route }),
 		OpenedEvents: ($) => $.evolve({ connected: true, fresh: true }).run(ReloadDesigns.make()),
 		LostEvents: ($) => $.evolve({ connected: false }),
@@ -126,14 +123,6 @@ const StudioNoDeps = StudioDef.make({
 							),
 						),
 				}),
-				h.label.class("theme-picker").children(
-					Icon(h, "palette"),
-					h.span.class("hidden").children("Theme"),
-					h.select.value(model.theme).on("change", ({ value }) => {
-						const theme = themes.find((name) => name === value);
-						return theme && Message.PickedTheme({ theme });
-					}).children(themes.map((name) => h.option.key(name).attr("value", name).children(name))),
-				),
 			),
 			waiting > 0 &&
 				model.route._tag !== "Chat" &&

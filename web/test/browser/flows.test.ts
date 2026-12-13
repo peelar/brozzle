@@ -72,22 +72,15 @@ for (const [label, viewport, mobile] of [
 				return data;
 			}, name);
 
-		it("switches themes without losing the draft and remembers the selection", async () => {
+		it("shows the studio and fills the draft from a starter", async () => {
 			await page.emulateMedia({ reducedMotion: "reduce" });
 			await start("/", "reset?empty=1");
-			const picker = page.getByRole("combobox", { name: "Theme" });
-			await box.fill("A cable clip");
-			for (const theme of ["Overdrive", "Afterglow", "Block Party"]) {
-				await picker.selectOption({ label: theme });
-				await page.locator(`html[data-theme="${theme}"] .specimen`).waitFor();
-				await page.evaluate(() => document.fonts.ready);
-				assert.equal(await box.inputValue(), "A cable clip");
-				assert.equal(await page.locator(".log").evaluate((log) => log.scrollWidth <= log.clientWidth), true);
-				await shot(theme.toLowerCase().replace(" ", "-"));
-			}
-			await page.reload();
-			await page.locator('html[data-theme="Block Party"] .specimen').waitFor();
-			assert.equal(await picker.inputValue(), "Block Party");
+			await page.locator(".specimen").waitFor();
+			await page.evaluate(() => document.fonts.ready);
+			assert.ok(await page.locator(".log").evaluate((log) => log.scrollWidth <= log.clientWidth));
+			await shot("welcome");
+			await page.getByRole("button", { name: "Slice this file for PLA" }).click();
+			assert.equal(await box.inputValue(), "Slice this file for PLA");
 		});
 
 		it("streams an answer and stays at the end", async () => {

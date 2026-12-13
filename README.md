@@ -24,10 +24,6 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 - **Keeps going.** Close the browser or restart the server, and it picks up where it was.
 - **Keeps a record.** Designs by version, and a board of planned, running and finished prints.
 
-## Themes
-
-Choose Overdrive (the default), Afterglow or Block Party at the bottom of the sidebar. On a phone, tap the layers icon at the bottom right. The browser remembers your choice. All fonts are served locally and animations follow your device’s reduced motion setting.
-
 ## Why an agent can't start your printer
 
 A chat model that can heat a nozzle by mistake is a bad idea, so the limit isn't in the prompt. brozzle has two Bambuddy keys. The agent's key can queue a job, and Bambuddy refuses to start one with it. The second key starts jobs, and only the code behind the approval button uses it: for the one job on the card, only if it hasn't changed, and once, even if the server crashes in between.

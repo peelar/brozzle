@@ -14,9 +14,7 @@
 	},
 	"dependencies": {
 		"@fontsource-variable/archivo": "5.3.1",
-		"@fontsource/barlow-condensed": "5.3.1",
 		"@fontsource/bungee": "5.3.1",
-		"@fontsource/orbitron": "5.3.1",
 		"@fontsource/space-mono": "5.3.1",
 		"effect": "4.2.1"
 	},
