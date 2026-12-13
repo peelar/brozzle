@@ -1,9 +1,8 @@
 import { bool, obj, str } from "@earendil-works/pi-schema";
 import { configure, type ConversationId, defineExtension, defineTool, type EntryRecord, ResetEntry, section, type Tx } from "@earendil-works/pi-durable";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
-import type { SavedVersion } from "./api.ts";
 import { CHATGPT } from "./auth.ts";
-import { designTools } from "./draft.ts";
+import { designTools, type SaveDetails } from "./draft.ts";
 import { fitImages } from "./images.ts";
 
 const PROMPT = `You design parts for 3D printing on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). You get a task from an agent that talks to the user, and what the user wrote. You model in SolidCraft, through its tools. Read skill_reference {"skill":"solidcraft-modeling"} before your first build in a conversation, and "solidcraft-editing" before changing an existing design.
@@ -50,14 +49,7 @@ const contentOf = (entry: EntryRecord | undefined): (TextContent | ImageContent)
 };
 
 /** What a design call leaves for the page. `saved` is its newest version. */
-export type DesignDetails = { conversationId: ConversationId; saved?: SavedVersion & { size: number[] } };
-
-/** The version a `save_version` result names. */
-function savedVersion(part: TextContent | ImageContent | undefined): DesignDetails["saved"] {
-	if (part?.type !== "text") return undefined;
-	const { design_id: design, version, size_mm: size } = JSON.parse(part.text) as { design_id: string; version: number; size_mm: number[] };
-	return { design, version, size };
-}
+export type DesignDetails = { conversationId: ConversationId; saved?: SaveDetails };
 
 /** Each call is a conversation of its own, owned by the call: stopping the call stops it, and a restart finds it again. */
 export const design = defineTool({
@@ -116,7 +108,7 @@ export const design = defineTool({
 			const answer = settled.status === "done" && settled.answer !== undefined ? contentOf(await tx.entry(settled.answer)) : [];
 			const versions = saved.reverse().flatMap(contentOf);
 			const picture = versions.findLast(({ type }) => type === "image");
-			const newest = savedVersion(versions.findLast(({ type }) => type === "text"));
+			const newest = saved.at(-1)?.model?.[0] as { details?: SaveDetails } | undefined;
 			const texts = versions.flatMap((part) => (part.type === "text" ? [part.text] : []));
 			return {
 				output: [
@@ -126,7 +118,7 @@ export const design = defineTool({
 					...(picture ? [picture] : []),
 				],
 				isError: settled.status !== "done",
-				details: { conversationId: id, ...(newest ? { saved: newest } : {}) } satisfies DesignDetails,
+				details: { conversationId: id, ...(newest?.details ? { saved: newest.details } : {}) } satisfies DesignDetails,
 			};
 		}, context);
 	},

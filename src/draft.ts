@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Draft, DraftRequest } from "./api.ts";
+import type { Draft, DraftRequest, SavedVersion } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, openCad, run } from "./cad.ts";
 import { DESIGNS, listDesigns, listDesignsTool, oneAtATime, readJson, versionNumbers, writeVersion } from "./designs.ts";
@@ -149,6 +149,9 @@ async function openFile(path: string, base: Draft["base"]): Promise<Output> {
 	return callMcp(client, "inspect_design", {});
 }
 
+/** What a save leaves for the design call around it. */
+export type SaveDetails = SavedVersion & { size: number[] };
+
 const saveVersion = defineTool({
 	name: "save_version",
 	description:
@@ -176,6 +179,7 @@ const saveVersion = defineTool({
 				{ type: "text" as const, text: JSON.stringify({ design_id: design, version, library_file_id: libraryFileId, size_mm: size }) },
 				{ type: "image" as const, data: await readFile(join(DESIGNS, design, `v${version}`, "iso.png"), "base64"), mimeType: "image/png" },
 			],
+			details: { design, version, size } satisfies SaveDetails,
 		};
 	},
 });
