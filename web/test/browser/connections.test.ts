@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Page } from "playwright";
 import { close, open } from "./fake-server.ts";
-import { isWebkit, launch, reportPicker } from "./launch.ts";
+import { ELSEWHERE, isWebkit, launch, reportPicker } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 let browser: Browser;
@@ -98,18 +98,21 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.locator("main input, main textarea").count(), 0);
 		});
 
-		it("copies the code, over plain HTTP too", { skip: isWebkit && "Playwright can't allow the clipboard there" }, async () => {
+		it("copies the code and sends a message, over plain HTTP too", { skip: isWebkit && "Playwright can't allow the clipboard there" }, async () => {
 			await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
 			await account({ signedIn: false, code: { url: "https://example.com/device", value: "ABCD-12345" } });
-			for (const isSecure of [true, false]) {
-				if (!isSecure) await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
-				await page.goto(url);
+			for (const address of [url, url.replace("127.0.0.1", ELSEWHERE)]) {
+				await page.goto(address);
+				assert.equal(await page.evaluate(() => isSecureContext), address === url);
 				await button("Copy the code").click();
 				await button("Copied").waitFor();
 			}
 			await page.evaluate(() => document.querySelector("textarea")!.focus());
 			await page.keyboard.press("ControlOrMeta+V");
 			assert.equal(await message().inputValue(), "ABCD-12345");
+			await account({ signedIn: true });
+			await page.locator(".send").click();
+			await page.getByText("Right. The hook").waitFor();
 		});
 
 		it("says why a sign-in failed and starts another", async () => {

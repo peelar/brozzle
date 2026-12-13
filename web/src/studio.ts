@@ -2,6 +2,7 @@ import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Account, Board, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, Draft, DraftRequest, Engines, Events, Health, Print, Slice } from "../../src/api.ts";
+import { copy } from "./insecure.ts";
 import type { SliceSettings } from "./slicing/project.ts";
 import { slice } from "./slicing/slicer.ts";
 import { deleteLocal, localDesigns } from "./store.ts";
@@ -191,20 +192,6 @@ export const Post = Command.make(
 export const Check = Command.make("Check", { args: {} }, () =>
 	request("connection", {}).pipe(Effect.match({ onSuccess: () => Message.SettledCheck({ error: null }), onFailure: (error) => Message.SettledCheck({ error }) })),
 );
-
-/** The clipboard API needs HTTPS, which a studio at home may not have. */
-async function copy(text: string): Promise<boolean> {
-	if (navigator.clipboard) return navigator.clipboard.writeText(text).then(() => true, () => false);
-	const field = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
-	field.style.position = "fixed";
-	const focused = document.activeElement;
-	document.body.append(field);
-	field.select();
-	const isCopied = document.execCommand("copy");
-	field.remove();
-	if (focused instanceof HTMLElement) focused.focus();
-	return isCopied;
-}
 
 export const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ text }) =>
 	Effect.promise(async () => Message.Copied({ text: (await copy(text)) ? text : null })),

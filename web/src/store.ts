@@ -1,6 +1,7 @@
 // Designs kept in this browser. They look like the studio's own, with `blob:` addresses, so every view shows both.
 import type { Design, DesignVersion } from "../../src/api.ts";
 import { type DesignSource, portable } from "../../src/portable.ts";
+import { newId } from "./insecure.ts";
 
 /** Bytes, because a private window in Safari stores no `Blob`. */
 type StoredVersion = Pick<DesignVersion, "number" | "note" | "createdAt" | "size"> & { source: DesignSource; stl: Uint8Array<ArrayBuffer>; picture: Uint8Array<ArrayBuffer> | null };
@@ -80,7 +81,7 @@ export async function saveLocal({ design, base, anyway, name, kind, ...version }
 		const known = design === null ? undefined : await done<Stored | undefined>(store.get(design));
 		const newest = known?.versions.at(-1)?.number ?? 0;
 		if (known && newest !== base && !anyway) throw new StaleLocal(`v${newest} was saved since you opened v${base}.`);
-		const id = known?.id ?? `local-${crypto.randomUUID()}`;
+		const id = known?.id ?? `local-${newId()}`;
 		const stored: Stored = {
 			id,
 			name,

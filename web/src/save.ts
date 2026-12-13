@@ -11,6 +11,7 @@ import { stlCorners } from "./slicing/project.ts";
 import { isLocal, saveLocal, StaleLocal } from "./store.ts";
 import { Conflict, post, wire } from "./studio.ts";
 import { Icon } from "./ui.ts";
+import { copy, newId } from "./insecure.ts";
 
 /** What is being worked on. Without an id it isn't saved anywhere yet. */
 export type Origin = { id: string | null; version: number | null; name: string; kind: Design["kind"]; note: string };
@@ -102,7 +103,7 @@ export const SaveDialog = Html.component({
 		Failed: ($, error) => $.evolve({ saving: false, error }),
 	},
 	view: (h, { open, name, note, place, saving, error }) => {
-		const submit = (anyway: boolean) => DialogMessage.Submitted({ request: crypto.randomUUID(), anyway });
+		const submit = (anyway: boolean) => DialogMessage.Submitted({ request: newId(), anyway });
 		return Dialog(h, {
 			props: { open },
 			onEmit: {
@@ -171,7 +172,7 @@ const MakeShare = Command.make("MakeShare", { args: { origin: wire<Origin>(), so
 	}).pipe(Effect.match({ onSuccess: (ready) => ShareMessage.Ready(ready), onFailure: (reason) => ShareMessage.Failed({ reason }) })),
 );
 const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ text }) =>
-	Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(Effect.match({ onSuccess: () => ShareMessage.Copied({ ok: true }), onFailure: () => ShareMessage.Copied({ ok: false }) })),
+	Effect.promise(async () => ShareMessage.Copied({ ok: await copy(text) })),
 );
 
 /** The design itself goes into the link or file, so nobody needs this studio to open it. */
@@ -217,7 +218,7 @@ export const ShareDialog = Html.component({
 								dialog.description(h.p).children("Whoever gets it can change the design. It holds the shape, its name and note, and nothing about you or the studio."),
 								error && h.p.class("note-error").attr("role", "alert").children(error),
 								ready && ready.link === null && h.p("This design is too large for a link. Send the file."),
-								// Without a clipboard, such as on plain HTTP, the link can be selected here.
+								// Where copying fails, the link can be selected here.
 								ready?.link && copied === false && h.textarea.class("link").attrs({ readonly: "", rows: "4", "aria-label": "Link" }).value(ready.link),
 								h.div.class("actions").children(
 									ready && h.a.class("button").attrs({ href: ready.url, download: ready.name }).children(Icon(h, "download"), "File"),

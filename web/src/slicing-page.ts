@@ -8,6 +8,7 @@ import { FILAMENT_NAMES, type SliceSettings } from "./slicing/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { Blank, duration, Icon, IconLink, weight } from "./ui.ts";
+import { newId } from "./insecure.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -113,7 +114,7 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 			h.input.attrs({ type: "checkbox" }).checked(settings.supports).on("change", () => Message.ChangedSliceSettings({ settings: { supports: !settings.supports } })),
 			"Supports",
 		),
-		Button(h, { onPress: Message.ClickedSlice({ id: crypto.randomUUID(), design: design.id, version: version.number, name: design.name, stl: version.stl }) })
+		Button(h, { onPress: Message.ClickedSlice({ id: newId(), design: design.id, version: version.number, name: design.name, stl: version.stl }) })
 			.class("button primary")
 			.children(Icon(h, "slicing"), "Slice"),
 	);

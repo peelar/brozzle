@@ -2,7 +2,9 @@ import { type Browser, chromium, type Page, webkit } from "playwright";
 
 /** `BROWSER=webkit` runs the tests in Safari's engine. */
 export const isWebkit = process.env.BROWSER === "webkit";
-export const launch = (): Promise<Browser> => (isWebkit ? webkit.launch() : chromium.launch({ args: ["--enable-unsafe-swiftshader"] }));
+/** A name for the test server that browsers don't trust without HTTPS, unlike `localhost`. */
+export const ELSEWHERE = "studio.test";
+export const launch = (): Promise<Browser> => (isWebkit ? webkit.launch() : chromium.launch({ args: ["--enable-unsafe-swiftshader", `--host-resolver-rules=MAP ${ELSEWHERE} 127.0.0.1`] }));
 
 /** Playwright's WebKit reports a file picker opened with `click()` only. */
 export async function reportPicker(page: Page): Promise<void> {

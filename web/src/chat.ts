@@ -7,6 +7,7 @@ import { AppRoute, Message, type Result, StudioDef, type StudioModel, wire } fro
 import { duration, Icon, IconButton, IconLink, type IconName, size, weight } from "./ui.ts";
 import { printerStep, signIn } from "./connections.ts";
 import { Specimen } from "./specimen.ts";
+import { newId } from "./insecure.ts";
 
 type H = Html.H<typeof Message.Type>;
 type Call = Extract<AssistantPart, { type: "call" }>;
@@ -382,7 +383,7 @@ const roleSwitch = (h: H, role: StudioModel["live"]["role"]) =>
 const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 const composer = (h: H, model: StudioModel, attach: ButtonElement<typeof Message.Type>) => {
-	const submit = () => Message.SubmittedMessage({ id: crypto.randomUUID() });
+	const submit = () => Message.SubmittedMessage({ id: newId() });
 	const isSignedOut = model.account?.signedIn === false;
 	const isEmpty = model.text.trim() === "" && model.files.length === 0;
 	return h.form

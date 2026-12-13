@@ -51,7 +51,7 @@ npm start
 1. [Add the printer](https://wiki.bambuddy.cool/getting-started/first-printer/) to Bambuddy. Its access code stays there.
 2. In Bambuddy, turn on Settings > Authentication, the [MCP endpoint](https://wiki.bambuddy.cool/features/mcp/) under Settings > API Keys, and the Bambu Studio slicer API under Settings > Workflow > Slicer & Pipelines.
 3. Make two users who aren't admins, each in a group of its own, and an [API key](https://wiki.bambuddy.cool/features/api-keys/) while signed in as each. A key can do what its user may do.
-4. Run `npm run connect` where brozzle runs. It asks for the address and both keys, checks them and keeps them in `DATA_DIR`, readable by that user only. A running studio notices within half a minute.
+4. Run `npm run connect` where brozzle runs. It asks for the address and both keys, checks them and keeps them in `DATA_DIR`, readable by that user only. A running studio notices by itself, at once with "Check again" under Connections.
 
 | User | Permissions |
 |---|---|
@@ -60,7 +60,7 @@ npm start
 
 A user also needs `api_keys:create` while making the key. Take it away afterwards. brozzle refuses an agent key that may start prints (`queue:start_unreviewed` or `queue:update_all`).
 
-The web app never asks for a key. brozzle has no login of its own, so keep it on a network you trust. Browsers need HTTPS for it, except on `localhost`.
+The web app never asks for a key. brozzle has no login of its own, so keep it on a network you trust.
 
 ## Settings
 
