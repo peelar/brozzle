@@ -1,0 +1,249 @@
+import { bool, num, obj, opt } from "@earendil-works/pi-schema";
+import { type Context } from "@earendil-works/chord/context";
+import {
+	defineDoc,
+	defineSignal,
+	defineTask,
+	defineTool,
+	type SubmissionDraft,
+	type TaskRuntime,
+} from "@earendil-works/pi-durable";
+import type { Print } from "./api.ts";
+import { api, APPROVER_KEY, BambuddyError, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
+
+const MINUTE = 60_000;
+const POLL = Number(process.env.POLL_MS ?? 30_000);
+/** An approval says the plate is clear now, so a print that has not started by then is held again. */
+const APPROVAL_VALID = Number(process.env.APPROVAL_VALID_MS ?? 10 * MINUTE);
+const BUSY = new Set(["RUNNING", "PAUSE", "PREPARE", "SLICING"]);
+
+export const Decision = defineSignal({ name: "print.decision", version: 1, schema: obj({ allow: bool(), at: num() }) });
+export const DECISION_KEY = "decision";
+
+/** Print jobs by task id, for the UI and for `request_print`. */
+export const PrintsDoc = defineDoc<{ prints: Record<string, Print> }>({
+	kind: "studio.prints",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({ prints: {} }),
+	checkpointWhen: () => false,
+});
+
+/** An input from the system rather than the person. The UI shows it as an event. */
+export function event(text: string, requestId: string): SubmissionDraft {
+	return { type: "input", requestId, onAbort: "keep", content: `[Studio event] ${text}`, entry: { kind: "studio.event", data: { text } } };
+}
+
+type Input = { queueItemId: number; printerId: number; approves: string; name: string; ignoresFilamentCheck: boolean };
+type Watching = { phase: "watch"; approvedAt: number; pauses: number; paused: boolean };
+type State = { phase: "ask" } | { phase: "start" } | Watching;
+type Runtime = TaskRuntime<Input, State, null, object>;
+
+/** What the person sees on the card. A job that no longer matches needs a new approval. */
+function approves(item: QueueItem): string {
+	const { printer_id, target_model, library_file_id, archive_id, plate_id, ams_mapping, filament_overrides, scheduled_time } = item;
+	return JSON.stringify([printer_id, target_model, library_file_id, archive_id, plate_id, ams_mapping, filament_overrides, scheduled_time]);
+}
+
+async function confirmPlateIsClear(printerId: number, signal: AbortSignal): Promise<void> {
+	try {
+		await api(`/printers/${printerId}/clear-plate`, { method: "POST", key: APPROVER_KEY, signal });
+	} catch (error) {
+		// 400: Bambuddy was not waiting for the plate.
+		if (!(error instanceof BambuddyError && error.status === 400)) throw error;
+	}
+}
+
+const getItem = (id: number, signal?: AbortSignal) => api<QueueItem>(`/queue/${id}`, { key: APPROVER_KEY, signal });
+
+async function update(runtime: Runtime, change: Partial<Print>, context: Context): Promise<void> {
+	await runtime.commit(async (tx) => {
+		const doc = await tx.doc(PrintsDoc, runtime.conversationId);
+		Object.assign(doc.prints[String(runtime.taskId)]!, change);
+		return undefined;
+	}, context);
+}
+
+/** Ends the job and tells the agent, in one commit. */
+async function finish(runtime: Runtime, note: string, message: string, context: Context): Promise<void> {
+	const conversation = (await runtime.conversation(runtime.conversationId, context))!;
+	await runtime.commit(async (tx) => {
+		const doc = await tx.doc(PrintsDoc, runtime.conversationId);
+		Object.assign(doc.prints[String(runtime.taskId)]!, { status: "done", note });
+		await conversation.admit(tx, event(message, `print-${runtime.taskId}-end`));
+		return { status: "terminal", outcome: { status: "completed", result: null } };
+	}, context);
+}
+
+async function tell(runtime: Runtime, message: string, requestId: string, context: Context): Promise<void> {
+	await (await runtime.conversation(runtime.conversationId, context))!.submit(event(message, requestId), context);
+}
+
+/**
+ * One queued Bambuddy job, from approval to the end of the print.
+ *
+ * Every phase may run again after a crash. Starting is safe to repeat because it names one queue item: Bambuddy
+ * prints an item once, and this reads the item first and only releases one that is still held.
+ */
+export const PrintJob = defineTask<Input, State, null>({
+	name: "studio.print-job",
+	version: 1,
+	initial: () => ({ phase: "ask" }),
+	phases: {
+		ask: (_task, runtime, context) =>
+			runtime.commit(
+				() => ({ status: "sleeping", signals: [Decision.key(DECISION_KEY)], checkpoint: { phase: "start" } }),
+				context,
+			),
+
+		start: async (task, runtime, context) => {
+			const { queueItemId, printerId, name, ignoresFilamentCheck } = task.input;
+			const decision = await runtime.readSignal(Decision, DECISION_KEY, context);
+			if (decision?.kind !== "value" || !decision.value.allow) {
+				return finish(runtime, "Declined", `The user declined to print ${name} (queue item ${queueItemId}). It is still queued and will not start.`, context);
+			}
+			await update(runtime, { status: "starting", note: "Starting" }, context);
+			try {
+				const item = await getItem(queueItemId, runtime.signal);
+				if (item.status === "pending" && item.manual_start) {
+					if (approves(item) !== task.input.approves) {
+						return finish(runtime, "Changed after approval", `Queue item ${queueItemId} was changed after the user saw it, so it was not started. Ask for approval again.`, context);
+					}
+					if (runtime.now() > decision.value.at + APPROVAL_VALID) {
+						return finish(runtime, "Approval expired", `${name} could not be started in time after the approval, so it was not started. Ask for approval again.`, context);
+					}
+					const printer = await api<PrinterStatus>(`/printers/${printerId}/status`, { signal: runtime.signal });
+					if (printer.state !== null && BUSY.has(printer.state)) {
+						return finish(runtime, "Printer is busy", `${name} was not started because the printer is busy with another print. Ask for approval again once that print is done.`, context);
+					}
+					await confirmPlateIsClear(printerId, runtime.signal);
+					const query = ignoresFilamentCheck ? "?skip_filament_check=true" : "";
+					await api(`/queue/${queueItemId}/start${query}`, { method: "POST", key: APPROVER_KEY, signal: runtime.signal });
+				}
+			} catch (error) {
+				if (error instanceof BambuddyError && error.status < 500) {
+					return finish(runtime, "Not started", `Bambuddy refused to start ${name} (queue item ${queueItemId}): ${error.message}. Explain it to the user, fix it, then ask for approval again.`, context);
+				}
+				if (runtime.signal.aborted) throw error;
+				// Bambuddy is unreachable. This phase runs again; the approval's expiry ends it.
+				await update(runtime, { note: "Waiting for Bambuddy" }, context);
+				return runtime.sleepUntil(runtime.now() + POLL, { phase: "start" }, context);
+			}
+			await runtime.commit(
+				() => ({ status: "running", checkpoint: { phase: "watch", approvedAt: decision.value.at, pauses: 0, paused: false } }),
+				context,
+			);
+		},
+
+		watch: async (task, runtime, context) => {
+			const { queueItemId, name } = task.input;
+			let next = task.state.checkpoint;
+			const again = () => runtime.sleepUntil(runtime.now() + POLL, next, context);
+			let item: QueueItem;
+			let printer: PrinterStatus | undefined;
+			try {
+				item = await getItem(queueItemId, runtime.signal);
+				if (item.status === "printing" && item.printer_id !== null) {
+					printer = await api<PrinterStatus>(`/printers/${item.printer_id}/status`, { signal: runtime.signal });
+				}
+			} catch (error) {
+				if (error instanceof BambuddyError && error.status === 404) {
+					return finish(runtime, "Removed", `Queue item ${queueItemId} (${name}) was removed from Bambuddy.`, context);
+				}
+				if (runtime.signal.aborted) throw error;
+				return again();
+			}
+
+			if (item.status === "printing") {
+				await update(runtime, {
+					status: "printing",
+					progress: printer?.progress ?? null,
+					note: printer?.remaining_time ? `${printer.remaining_time} min left` : "Printing",
+				}, context);
+				if (printer?.state === "PAUSE" && !next.paused) {
+					next = { ...next, paused: true, pauses: next.pauses + 1 };
+					await tell(runtime, `${name} is paused on the printer. Find out why and tell the user.`, `print-${runtime.taskId}-pause-${next.pauses}`, context);
+				} else if (printer?.state === "RUNNING") {
+					next = { ...next, paused: false };
+				}
+				return again();
+			}
+			if (item.status === "pending") {
+				if (item.manual_start) {
+					return finish(runtime, "Held", `${name} (queue item ${queueItemId}) did not start and is held: ${item.waiting_reason ?? "no reason given"}. Once that is fixed, ask for approval again.`, context);
+				}
+				await update(runtime, { status: "waiting", note: item.waiting_reason ?? "Sending to the printer" }, context);
+				if (runtime.now() > next.approvedAt + APPROVAL_VALID) {
+					try {
+						await api(`/queue/${queueItemId}`, { method: "PATCH", body: { manual_start: true }, key: APPROVER_KEY, signal: runtime.signal });
+					} catch (error) {
+						// Refused: the job is on its way to the printer. Otherwise Bambuddy is unreachable. Look again either way.
+						if (!(error instanceof BambuddyError) && runtime.signal.aborted) throw error;
+					}
+				}
+				return again();
+			}
+			const result = { completed: "finished printing", failed: "failed", skipped: "was skipped", cancelled: "was cancelled" }[item.status];
+			return finish(runtime, result[0]!.toUpperCase() + result.slice(1), `${name} ${result}${item.error_message ? `: ${item.error_message}` : ""}. Tell the user${item.status === "completed" ? ", with a camera snapshot if you can" : ""}.`, context);
+		},
+	},
+	abort: (_task, runtime, context) =>
+		runtime.commit(async (tx) => {
+			const doc = await tx.doc(PrintsDoc, runtime.conversationId);
+			Object.assign(doc.prints[String(runtime.taskId)]!, { status: "done", note: "Stopped watching" });
+			return { status: "terminal", outcome: { status: "aborted" } };
+		}, context),
+});
+
+const requestPrintParameters = obj({
+	queue_item_id: num(),
+	ignore_filament_check: opt(bool({ description: "Start even if Bambuddy sees missing or too little filament. Only when the user said so." })),
+});
+
+export const requestPrint = defineTool({
+	name: "request_print",
+	description:
+		"Show the user an approval card for a job already in the queue (see add_to_queue). The print starts only when they approve it. Returns at once; you are told when the job is declined, finishes, fails or gets stuck. Don't wait or poll.",
+	parameters: requestPrintParameters,
+	replay: "safe",
+	execute: async ({ queue_item_id: queueItemId, ignore_filament_check: ignoresFilamentCheck = false }, tool, context) => {
+		const say = (text: string, isError = false) => ({ output: [{ type: "text" as const, text }], isError });
+		const item = await getItem(queueItemId);
+		if (item.status !== "pending") return say(`Queue item ${queueItemId} is already ${item.status}.`, true);
+		if (!item.manual_start) return say(`Queue item ${queueItemId} is already released and starts when its printer is free.`, true);
+		const printerId = item.printer_id;
+		if (printerId === null) return say("Queue it for one printer (printer_id), not for a printer model.", true);
+		if (item.scheduled_time !== null) return say("An approval starts the print now. Queue it without scheduled_time.", true);
+		const name = item.library_file_name ?? item.archive_name ?? `Queue item ${queueItemId}`;
+		const print: Print = {
+			queueItemId,
+			facts: {
+				file: name,
+				printer: item.printer_name ?? `Printer ${printerId}`,
+				minutes: item.print_time_seconds ? Math.round(item.print_time_seconds / 60) : null,
+				grams: item.filament_used_grams ?? null,
+				filament: item.filament_type ?? "Unknown",
+				layer: item.layer_height ? `${item.layer_height} mm` : "Unknown",
+				plate: item.bed_type ?? "Unknown",
+				ignoresFilamentCheck: ignoresFilamentCheck || item.skip_filament_check,
+			},
+			status: "awaiting_approval",
+			note: "Waiting for your approval",
+			progress: null,
+		};
+		const created = await tool.commit(async (tx) => {
+			const doc = await tx.doc(PrintsDoc, tool.conversationId);
+			if (Object.values(doc.prints).some((other) => other.queueItemId === queueItemId && other.status !== "done")) return false;
+			const id = await tx.createTask(
+				PrintJob,
+				{ queueItemId, printerId, approves: approves(item), name, ignoresFilamentCheck },
+				{ ownership: { kind: "conversation" }, conversationId: tool.conversationId, background: true },
+			);
+			doc.prints[String(id)] = print;
+			return true;
+		}, context);
+		return say(created ? "The approval card is showing. Nothing prints until the user approves." : "There is already an approval card or a running print for this queue item.");
+	},
+});

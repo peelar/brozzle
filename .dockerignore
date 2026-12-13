@@ -1,0 +1,6 @@
+node_modules
+data
+test
+web/node_modules
+web/dist
+web/test
