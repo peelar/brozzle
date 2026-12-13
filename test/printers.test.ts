@@ -1,0 +1,126 @@
+// Connecting simulated printers: what is saved, what the page and the agent get to know, and how it recovers.
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, before, describe, it } from "node:test";
+import type { Connection } from "../src/api.ts";
+import { createPrinter, type Simulated } from "./printer.ts";
+
+const PORT = 8134;
+const STUDIO = `http://localhost:${PORT}`;
+const data = mkdtempSync(join(tmpdir(), "printers-"));
+const env = { ...process.env, DATA_DIR: data, BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" };
+process.env.DATA_DIR = data;
+const { addPrinter, findPrinter, openProblems, savedPrinters } = await import("../src/printers.ts");
+const script = (...args: string[]) => spawnSync(process.execPath, ["scripts/connect.ts", ...args], { env, encoding: "utf8" });
+
+let printer: Simulated;
+let studio: ChildProcess | undefined;
+let output = "";
+before(async () => void (printer = await createPrinter("01P00A000000001")));
+after(async () => {
+	await printer.close();
+	rmSync(data, { recursive: true, force: true });
+});
+afterEach(() => studio?.kill("SIGKILL"));
+
+async function start() {
+	output = "";
+	studio = spawn(process.execPath, ["src/server.ts"], { env: { ...env, PORT: String(PORT), ORIGIN: STUDIO }, stdio: ["ignore", "pipe", "pipe"] });
+	await new Promise<void>((resolve, reject) => {
+		studio!.stdout!.on("data", (text) => (output += text).includes("Listening") && resolve());
+		studio!.stderr!.on("data", (text) => (output += text));
+		studio!.once("exit", (code) => reject(new Error(`The studio exited with ${code}: ${output}`)));
+	});
+}
+let seen = "";
+async function until(found: (connection: Connection) => boolean): Promise<Connection> {
+	const stop = new AbortController();
+	const timer = setTimeout(() => stop.abort(new Error("It didn't happen within 20 s")), 20_000);
+	let text = "";
+	try {
+		for await (const chunk of (await fetch(`${STUDIO}/api/events`, { signal: stop.signal })).body!.pipeThrough(new TextDecoderStream())) {
+			seen += chunk;
+			text += chunk;
+			const connection = [...text.matchAll(/event: connection\ndata: (.*)\n\n/g)].map(([, json]) => JSON.parse(json!) as Connection).find(found);
+			if (connection) return connection;
+		}
+		throw new Error("The event stream ended");
+	} finally {
+		clearTimeout(timer);
+		stop.abort();
+	}
+}
+const check = () => fetch(`${STUDIO}/api/connection`, { method: "POST", headers: { origin: STUDIO, "Content-Type": "application/json" }, body: "{}" });
+
+describe("the studio's own printers", () => {
+	it("finds a printer by its certificate and saves it only with the right access code", async () => {
+		const { address } = printer;
+		assert.deepEqual(await findPrinter(address), { serial: address.serial, model: "P1S" });
+		// Without the simulator's authority it is no Bambu Lab printer.
+		await assert.rejects(findPrinter({ host: address.host, ports: address.ports! }));
+		assert.match((await addPrinter({ ...address, code: "wrong" }, "Workshop") as { problem: string }).problem, /refuses the access code/);
+		assert.match((await addPrinter({ ...address, serial: "01P00A000000009" }, "Workshop") as { problem: string }).problem, /Another device/);
+		assert.deepEqual(savedPrinters(), []);
+
+		const result = await addPrinter(address, "Workshop");
+		assert.ok("status" in result);
+		assert.deepEqual(openProblems(result.status), []);
+		assert.match(openProblems({ ...result.status, isOpen: false }).join(), /Developer Mode/);
+		assert.equal(statSync(join(data, "printers.json")).mode & 0o777, 0o600);
+		// Connected again under another name, it stays the same printer.
+		await addPrinter(address, "Garage");
+		assert.deepEqual(savedPrinters().map(({ id, name }) => [id, name]), [[1, "Garage"]]);
+	});
+
+	it("shows the printers on the page without their address, serial number or access code", async () => {
+		await start();
+		const connection = await until(({ step }) => step === "ready");
+		assert.deepEqual({ ...connection, slicer: null }, { through: "lan", step: "ready", printers: [{ id: 1, name: "Garage", model: "P1S", state: "ready" }], slicer: null });
+		await printer.say({ fun: "20000000" });
+		assert.match((await until(({ printers }) => printers[0]?.problem !== undefined)).printers[0]!.problem!, /Developer Mode/);
+		await printer.say({ fun: "0", gcode_state: "RUNNING" });
+		await until(({ printers }) => printers[0]?.state === "busy");
+		await printer.say({ gcode_state: "IDLE" });
+
+		await printer.offline();
+		assert.match((await until(({ step }) => step === "unreachable")).printers[0]!.problem!, /doesn't answer/);
+		await printer.online();
+		await check();
+		await until(({ step }) => step === "ready");
+
+		// A new access code on the printer, then in the studio, without a restart.
+		const { code } = printer.address;
+		printer.address.code = "renewed-code";
+		await printer.offline();
+		await printer.online();
+		await check();
+		assert.match((await until(({ printers }) => /access code/.test(printers[0]?.problem ?? ""))).problem!, /isn't connected/);
+		await addPrinter(printer.address, "Garage");
+		await check();
+		await until(({ step }) => step === "ready");
+
+		const board = await (await fetch(`${STUDIO}/api/board`)).text();
+		assert.deepEqual(JSON.parse(board), { planned: [], printing: [], done: [] });
+		const kept = readdirSync(data, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name !== "printers.json").map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1")).join();
+		for (const secret of [code, "renewed-code", printer.address.serial, printer.address.host]) {
+			for (const [where, text] of Object.entries({ page: seen, log: output, board, data: kept })) assert.ok(!text.includes(secret), `${secret} is in the ${where}`);
+		}
+		assert.deepEqual(printer.starts, []);
+		assert.deepEqual(printer.commands, []);
+	});
+
+	it("lists and removes printers where the studio runs, and never shows an access code", () => {
+		const list = script("list");
+		assert.match(list.stdout, /^1 {2}Garage \(P1S\) at 127\.0\.0\.1$/m);
+		assert.ok(!list.stdout.includes(printer.address.code));
+		assert.match(script("bambuddy").stderr, /printers of its own/);
+		assert.equal(script("remove", "7").status, 1);
+		assert.equal(script("remove", "1").status, 0);
+		assert.match(script("list").stdout, /No printer/);
+		// The id isn't given away again, so a job of the old printer can't reach the next one.
+		assert.equal(JSON.parse(readFileSync(join(data, "printers.json"), "utf8")).next, 2);
+	});
+});
