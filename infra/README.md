@@ -38,4 +38,4 @@ npm run plan
 npm run deploy
 ```
 
-Check that the plan creates the intended Worker before the first deployment. No domain, DNS change or storage service is required. The deployment prints the Workers URL. To roll back, restore the previous application and engine versions and run the same deployment from the checkout holding the state. Keep the Worker name stable to preserve access to browser storage.
+Check that the plan creates the intended Worker before the first deployment. No domain, DNS change or storage service is required. Set `STUDIO_DOMAIN=studio.example.com` when planning or deploying to attach a custom domain in a Cloudflare zone of the same account; leaving it unset uses the `workers.dev` URL (and preserves any domain already attached). The deployment prints the URL. To roll back, restore the previous application and engine versions and run the same deployment from the checkout holding the state. Keep the Worker name and domain stable to preserve access to browser storage.
