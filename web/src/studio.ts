@@ -12,6 +12,7 @@ export const wire = <T>(): Schema.Codec<T> => Schema.Any;
 
 export const AppRoute = Route.union({
 	NewChat: Route.make("/"),
+	/** The chats are in the navigation. Their old address starts a new one. */
 	Chats: Route.make("/chats"),
 	Chat: Route.make("/chats/:id", { params: { id: Schema.String } }),
 	/** The design that is open in a chat. */
@@ -71,6 +72,8 @@ const StudioModel = Schema.Struct({
 	chat: ChatId,
 	/** Null until the first list. */
 	chats: Schema.NullOr(wire<readonly Chat[]>()),
+	/** The navigation is open, which a phone keeps in a drawer. */
+	menu: Schema.Boolean,
 	/** The connection broke off. */
 	lost: Schema.Boolean,
 	/** Each connection starts with the whole history, so its first update replaces what is here. */
@@ -113,6 +116,7 @@ export type DraftChange = { parameters: Record<string, string> } | { step: "undo
 
 export const Message = UiSchema.TaggedEnum({
 	ChangedRoute: { route: AppRoute },
+	ToggledMenu: { open: Schema.Boolean },
 	OpenedEvents: {},
 	LostEvents: {},
 	ReceivedChat: { chat: ChatId, update: wire<ChatUpdate | null>() },

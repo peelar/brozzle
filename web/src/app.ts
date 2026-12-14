@@ -2,10 +2,10 @@ import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { NavigationLinks, ToastProvider } from "effect/ui/kit";
+import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
 import { chatView, LogEnd } from "./chat.ts";
-import { awaiting, chatList, chatsView } from "./chats.ts";
+import { awaiting, chatList } from "./chats.ts";
 import { connectionsView, needsPrinterSetup } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
@@ -35,12 +35,13 @@ import {
 	slicing,
 	Stop,
 	StudioDef,
+	type StudioModel,
 	Surroundings,
 	wasPrinterPutOff,
 	withDraft,
 	withoutDraft,
 } from "./studio.ts";
-import { Blank, Icon, type IconName } from "./ui.ts";
+import { Blank, Icon, IconLink, type IconName } from "./ui.ts";
 
 export const complain = (title: string, description: string) =>
 	({ _tag: "RequestedAdd", toast: { id: title, title, description, type: "error", priority: "high", timeout: 10_000 } }) as const;
@@ -60,13 +61,102 @@ const openChat = (chat: string | null) => ({
 	atBottom: true,
 });
 /** The chat a route shows. Undefined for the other views, which leave it open. */
-const chatOf = (route: typeof AppRoute.Type) => (route._tag === "Chat" || route._tag === "Draft" ? route.params.id : route._tag === "NewChat" ? null : undefined);
+const chatOf = (route: typeof AppRoute.Type) => (route._tag === "Chat" || route._tag === "Draft" ? route.params.id : isNewChat(route) ? null : undefined);
+const isNewChat = ({ _tag }: typeof AppRoute.Type) => _tag === "NewChat" || _tag === "Chats";
+
+/** What goes on now, by the view that shows it. */
+const jobsOf = (model: StudioModel) => ({
+	isDesigning: model.live.progress !== undefined && (model.openDesign?.bodies ?? 0) > 0,
+	sliced: running(model),
+	printing: Object.values(model.prints).filter(({ status }) => status === "printing"),
+});
+
+/** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
+const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, place: "rail" | "menu") => {
+	const { _tag: here } = model.route;
+	const { isDesigning, sliced, printing } = jobsOf(model);
+	const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
+	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string };
+	const views: (View | false)[] = [
+		// The menu has a button for it.
+		!isAlone && place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
+		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
+		{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
+		!isAlone && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
+	];
+	return [
+		NavigationLinks(h, {
+			key: "views",
+			view: (links) =>
+				links.root(h.nav.attr("aria-label", "Views")).children(
+					links.list(h.ul).children(
+						views.filter((view) => view !== false).map(({ href, icon, label, active, badge, about }) =>
+							links.item(h.li.key(label)).children(
+								links.link({ element: h.a.attr("href", href).on("click", () => Message.ToggledMenu({ open: false })), active }).children(
+									Icon(h, icon),
+									h.span.class("label").children(label),
+									badge && h.span.class("badge").children(badge, h.span.class("hidden").children(` ${about}`)),
+								),
+							),
+						),
+					),
+				),
+		}),
+		!isAlone &&
+			(model.chats?.length ?? 0) > 0 &&
+			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
+	];
+});
+
+/** The one way around on a phone. A page below another one has its way back in the same place instead. */
+const menu = StudioDef.fragment((h, model: StudioModel, isAlone: boolean) => {
+	const { isDesigning, sliced, printing } = jobsOf(model);
+	const isBusy = isDesigning || sliced.length > 0 || printing.length > 0;
+	const close = () => Message.ToggledMenu({ open: false });
+	return Drawer(h, {
+		props: { open: model.menu, swipeDirection: "left" },
+		onEmit: {
+			RequestedOpen: () => Message.ToggledMenu({ open: true }),
+			RequestedClose: close,
+			Settled: () => undefined,
+			Snapped: () => undefined,
+		},
+		view: (drawer) =>
+			h.div.class("menu-place").children(
+				drawer.trigger(h.button.class("icon-button menu-button").attrs({ "aria-label": isBusy ? "Menu, a job is running" : "Menu", title: "Menu" })).children(
+					Icon(h, "menu"),
+					isBusy && h.span.class("menu-dot"),
+				),
+				drawer.portal(h.div)?.children(
+					drawer.backdrop(h.div.class("backdrop")),
+					drawer.viewport(h.div.class("menu-viewport")).children(
+						drawer.popup(h.div.class("side menu")).children(
+							h.header.children(
+								drawer.title(h.h2.class("hidden")).children("Menu"),
+								h.p.class("wordmark").children("Brozzle"),
+								drawer.close(h.button.class("icon-button").attrs({ "aria-label": "Close the menu", title: "Close" })).children(Icon(h, "close")),
+							),
+							h.div.class("menu-scroll").children(navigation(h, model, isAlone, "menu")),
+							!isAlone &&
+								h.footer.children(
+									h.a.class("button primary").attr("href", AppRoute.NewChat.href()).on("click", close).children(Icon(h, "compose"), "New chat"),
+									IconLink(h, { icon: "plug", label: "Connections", href: AppRoute.Connections.href() })
+										.attr("aria-current", model.route._tag === "Connections" ? "page" : undefined)
+										.on("click", close),
+								),
+						),
+					),
+				),
+			),
+	});
+});
 
 const StudioNoDeps = StudioDef.make({
 	init: ($) => ({
 		route: $.props.route,
 		...openChat(chatOf($.props.route) ?? null),
 		chats: null,
+		menu: false,
 		lost: false,
 		account: null,
 		connection: null,
@@ -84,8 +174,9 @@ const StudioNoDeps = StudioDef.make({
 	update: {
 		ChangedRoute: ($, { route }) => {
 			const chat = chatOf(route);
-			return $.evolve({ route, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
+			return $.evolve({ route, menu: false, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
 		},
+		ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
 		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make()),
 		LostEvents: ($) => $.evolve({ lost: true }),
 		ReceivedChat: ($, { chat, update }) => {
@@ -171,7 +262,7 @@ const StudioNoDeps = StudioDef.make({
 				// The cards of prints that ended leave with the next message.
 				decided: model.decided.filter((job) => model.prints[job]?.status !== "done" || model.prints[job].chat !== to),
 			});
-			return isStarted && model.route._tag === "NewChat" ? next.run(Navigation.Chat.replace({ params: { id: to } }).pipe(Command.asNoop)) : next;
+			return isStarted && isNewChat(model.route) ? next.run(Navigation.Chat.replace({ params: { id: to } }).pipe(Command.asNoop)) : next;
 		},
 		FailedSend: ($, { from, reason }) => $.evolve(withDraft($.model, from, { sending: false, error: reason })),
 
@@ -209,65 +300,22 @@ const StudioNoDeps = StudioDef.make({
 		const isAlone = setup?.connected === false;
 		const printer = model.connection !== null && !needsPrinterSetup(model.connection.step);
 		const waiting = awaiting(model);
-		const sliced = running(model);
-		const printing = Object.values(model.prints).filter(({ status }) => status === "printing");
-		const isDesigning = model.live.progress !== undefined && (model.openDesign?.bodies ?? 0) > 0;
 		const { _tag: here } = model.route;
-		const isChat = ["NewChat", "Chats", "Chat"].includes(here);
-		const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && isChat);
 		// The cards are in the chat itself, not on its other views. Those of the open chat go first.
 		const elsewhere = waiting.filter(({ chat }) => here !== "Chat" || chat !== model.chat);
 		const next = elsewhere.find(({ chat }) => chat === model.chat) ?? elsewhere[0];
-		type Tab = { href: string; icon: IconName; label: string; only?: string; active: boolean; badge?: string | false; about?: string };
-		const tabs: (Tab | false)[] = [
-			// A phone goes back to the open chat. With more room the chats have a list of their own, so this starts one.
-			!isAlone && {
-				href: model.chat === null ? AppRoute.NewChat.href() : AppRoute.Chat.href({ params: { id: model.chat } }),
-				icon: "chat",
-				label: "Chat",
-				only: "only-narrow",
-				active: isChat,
-				badge: waiting.length > 0 && String(waiting.length),
-				about: "waiting for your OK",
-			},
-			!isAlone && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", only: "only-wide", active: here === "NewChat" },
-			{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
-			{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
-			!isAlone && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
-		];
 		return h.div.class("shell").children(
-			h.div.class("side").children(
-				h.p.class("wordmark").children("Brozzle"),
-				NavigationLinks(h, {
-					view: (links) =>
-						links.root(h.nav.attr("aria-label", "Views")).children(
-							links.list(h.ul).children(
-								tabs.filter((tab) => tab !== false).map(({ href, icon, label, only, active, badge, about }) =>
-									links.item(h.li.key(label).class(only)).children(
-										links.link({ element: h.a.attr("href", href), active }).children(
-											Icon(h, icon),
-											h.span.class("label").children(label),
-											badge && h.span.class("badge").children(badge, h.span.class("hidden").children(` ${about}`)),
-										),
-									),
-								),
-							),
-						),
-				}),
-				!isAlone &&
-					(model.chats?.length ?? 0) > 0 &&
-					h.nav.class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
-			),
+			h.div.class("side rail").children(h.p.class("wordmark").children("Brozzle"), navigation(h, model, isAlone, "rail")),
 			next &&
-				here !== "Chats" &&
 				h.a.class("notice").attr("href", AppRoute.Chat.href({ params: { id: next.chat } })).children(
 					Icon(h, "prints"),
 					elsewhere.length === 1 ? "A print needs your OK" : `${elsewhere.length} prints need your OK`,
 					Icon(h, "next"),
 				),
+			menu(h, model, isAlone),
 			AppRoute.match(model.route, {
 				NewChat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
-				Chats: () => (isAlone ? designsView(h, model, setup) : chatsView(h, model)),
+				Chats: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Designs: () => designsView(h, model, setup),
 				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),

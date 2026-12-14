@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Locator, type Page } from "playwright";
 import { close, open } from "./fake-server.ts";
-import { launch, reportPicker } from "./launch.ts";
+import { launch, openMenu, reportPicker } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 let browser: Browser;
@@ -175,7 +175,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Starting").first().waitFor();
 			const before = await height();
 			await page.getByText("Sending to the printer").waitFor();
-			await page.getByText("62%").first().waitFor();
+			await page.locator(".approval").getByText("62%").waitFor();
 			await shot("approval-printing");
 			assert.ok((await log()).includes("GET /api/board"));
 			assert.equal(await height(), before);
@@ -245,11 +245,12 @@ for (const [label, viewport, mobile] of [
 			await shot("failure");
 		});
 
-		/** Opens a chat from the list, which a phone has on a page of its own. */
+		/** Opens a chat from the list, which a phone has in its menu. */
 		const openChat = async (title: string) => {
-			if (mobile) await page.getByLabel("All chats").click();
+			if (mobile) await openMenu(page);
 			await page.locator(".chat-link:visible").filter({ hasText: title }).click();
 			await page.waitForURL("**/chats/*");
+			await page.locator(".menu").waitFor({ state: "detached" });
 		};
 		const newChat = () => page.locator("a:visible").and(page.getByRole("link", { name: "New chat" })).first().click();
 
@@ -265,7 +266,7 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".entry.user").getByText("A box for my drill bits").waitFor();
 			assert.equal(await page.locator(".chat-title").innerText(), "A box for my drill bits");
 			assert.equal(await page.locator(".entry.user").count(), 1);
-			if (mobile) await page.getByLabel("All chats").click();
+			if (mobile) await openMenu(page);
 			assert.equal(await page.locator(".chat-link:visible").count(), 4);
 			assert.match(await page.locator(".chat-link:visible").first().innerText(), /A box for my drill bits/);
 			await page.waitForTimeout(200);
@@ -294,8 +295,6 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("If it wobbles").waitFor();
 			assert.equal(await page.locator(".entry.user").count(), 2);
 			assert.equal(await box.inputValue(), "Half a thought");
-			// A phone came here through the list.
-			if (mobile) await page.goBack();
 			await page.goBack();
 			await page.getByText("Version 3 is ready").waitFor();
 			await newChat();
@@ -318,8 +317,87 @@ for (const [label, viewport, mobile] of [
 		it("says when a chat doesn't exist", async () => {
 			await start("/chats/99");
 			await page.getByText("Chat missing").waitFor();
-			await page.getByRole("link", { name: "All chats" }).click();
-			assert.equal(await page.locator("main .chat-link").count(), 3);
+			await page.locator("main").getByRole("link", { name: "New chat" }).click();
+			await page.locator(".welcome").waitFor();
+		});
+
+		it("opens the old chat list address as a new chat", async () => {
+			await start("/chats");
+			await page.locator(".welcome").waitFor();
+		});
+
+		it("goes everywhere from one menu on a phone", { skip: !mobile }, async () => {
+			const menu = page.getByRole("dialog", { name: "Menu" });
+			const button = page.getByRole("button", { name: "Menu" });
+			const place = async () => JSON.stringify(await button.boundingBox());
+			await start("/chats/5");
+			const first = await place();
+			await openMenu(page);
+			assert.deepEqual(
+				await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))),
+				["Designs", "Slicing", "Prints", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Connections"],
+			);
+			assert.equal(await menu.locator("[aria-current]").innerText(), "Drawer dividers for the workshop");
+			assert.equal(await menu.locator(".menu-scroll").evaluate(el => el.scrollWidth - el.clientWidth), 0, "Long chat titles must leave status icons in view");
+			await shot("menu");
+			// It closes with Escape, its button and a tap next to it, and the chat is still there.
+			await page.keyboard.press("Escape");
+			await menu.waitFor({ state: "detached" });
+			assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Menu");
+			await openMenu(page);
+			await menu.getByRole("button", { name: "Close the menu" }).click();
+			await menu.waitFor({ state: "detached" });
+			await openMenu(page);
+			await page.touchscreen.tap(380, 400);
+			await menu.waitFor({ state: "detached" });
+			assert.equal(new URL(page.url()).pathname, "/chats/5");
+
+			for (const [name, path] of [["Designs", "/designs"], ["Prints", "/prints"], ["Connections", "/connections"]] as const) {
+				await openMenu(page);
+				await menu.getByRole("link", { name }).click();
+				await page.waitForURL(url + path);
+				await menu.waitFor({ state: "detached" });
+				await page.getByRole("heading", { level: 1, name }).waitFor();
+				await page.locator(".notice").waitFor();
+				if (name !== "Designs") continue;
+				// The page that is open closes it too.
+				await openMenu(page);
+				await menu.getByRole("link", { name }).click();
+				await menu.waitFor({ state: "detached" });
+			}
+			await openMenu(page);
+			await shot("menu-connections");
+			// Back leads through the views, not through the menu.
+			await page.goBack();
+			await page.waitForURL(`${url}/prints`);
+			await menu.waitFor({ state: "detached" });
+			await page.goBack();
+			await page.waitForURL(`${url}/designs`);
+			await page.goBack();
+			await page.waitForURL(`${url}/chats/5`);
+			assert.equal(await menu.count(), 0);
+			assert.equal(await place(), first);
+			// A page below another one has its way back there instead.
+			await page.goto(`${url}/designs/headphone-hook`);
+			await page.getByLabel("All designs").waitFor();
+			assert.equal(await button.count(), 0);
+			// And one without a bar still has the menu.
+			await page.goto(`${url}/zzz/y`);
+			await openMenu(page);
+		});
+
+		it("keeps the menu and the message box out of the way of the phone's edges", { skip: !mobile }, async () => {
+			await fake("reset");
+			await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.documentElement.setAttribute("style", "--safe-top: 59px; --safe-bottom: 34px")));
+			await page.goto(`${url}/chats/5`);
+			await page.locator(".entry.user").waitFor();
+			const edges = (selector: string) => page.locator(selector).evaluate((element) => [element.getBoundingClientRect().top, innerHeight - element.getBoundingClientRect().bottom]);
+			assert.ok((await edges(".menu-button"))[0]! >= 59);
+			assert.ok((await edges(".prompt"))[1]! >= 20);
+			await openMenu(page);
+			assert.ok((await edges(".menu header .icon-button"))[0]! >= 59);
+			assert.ok((await edges(".menu footer .button"))[1]! >= 20);
+			await shot("menu-safe-areas");
 		});
 
 		it("shows a design's views and versions, downloads it and takes it to the chat", async () => {
@@ -390,6 +468,7 @@ for (const [label, viewport, mobile] of [
 			const small: string[] = [];
 			for (const path of ["/", "/chats", "/chats/7", "/designs", "/designs/headphone-hook", "/slicing", "/prints", "/connections"]) {
 				await start(path);
+				if (mobile && path === "/prints") await openMenu(page);
 				small.push(
 					...(await page.evaluate(() =>
 						[...document.querySelectorAll("button, main a:not(:is(h2, h3) a), .side a")]

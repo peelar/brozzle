@@ -27,7 +27,7 @@ const ICONS = {
 		stroke: "M12.5 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h12a1.5 1.5 0 0 0 1.5-1.5v-6.5M18 3.8l2.2 2.2-8.2 8.2-3 .8.8-3z",
 		tint: "M18 3.8l2.2 2.2-8.2 8.2-3 .8.8-3z",
 	},
-	list: { stroke: "M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" },
+	menu: { stroke: "M4 8.5h16M4 15.5h10" },
 	plus: { stroke: "M12 5v14M5 12h14" },
 	close: { stroke: "M6.5 6.5l11 11M17.5 6.5l-11 11" },
 	down: { stroke: "M12 5v13.5M6.5 13L12 18.5 17.5 13" },
@@ -83,7 +83,7 @@ export const IconButton = <M>(
 		.children(Icon(h, icon));
 
 export const IconLink = <M>(h: Html.H<M>, { icon, label, href }: { icon: IconName; label: string; href: string }) =>
-	h.a.class("icon-button").attrs({ href, "aria-label": label, title: label }).children(Icon(h, icon));
+	h.a.class("icon-button", icon === "back" && "back").attrs({ href, "aria-label": label, title: label }).children(Icon(h, icon));
 
 export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, title: string, text: string, children?: C) =>
 	h.div.class("blank").children(h.p.class("tag").children(title), h.p(text), children);

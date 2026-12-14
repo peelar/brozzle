@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Page } from "playwright";
 import { close, open } from "./fake-server.ts";
-import { launch, reportPicker } from "./launch.ts";
+import { launch, openMenu, reportPicker } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 const FIXTURES = join(import.meta.dirname, "../../verify/fixtures");
@@ -60,16 +60,39 @@ for (const [label, viewport, mobile] of [
 			await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) });
 		};
 		const tab = (name: string) => page.getByRole("navigation", { name: "Views" }).getByRole("link", { name });
-		/** Those this screen shows. */
-		const tabs = () => page.getByRole("navigation", { name: "Views" }).locator("li:visible .label").allTextContents();
-		const cards = () => page.locator(".approval");
-		/** Opens a chat from the list, which a phone has on a page of its own. */
-		const openChat = async (title: string) => {
+		/** Goes to a view. On a phone by its menu, which a page below another one doesn't have. Says how many steps it took. */
+		const visit = async (name: string) => {
+			let steps = 1;
 			if (mobile) {
-				await tab("Chat").click();
-				await page.getByLabel("All chats").click();
+				for (; await page.locator(".bar .back:visible").count(); steps++) {
+					const from = page.url();
+					await page.locator(".bar .back:visible").click();
+					await page.waitForURL((url) => url.href !== from);
+				}
+				await openMenu(page);
 			}
+			await tab(name).click();
+			await page.locator(".menu").waitFor({ state: "detached" });
+			return steps;
+		};
+		const goBack = async (steps: number) => {
+			for (; steps > 0; steps--) await page.goBack();
+		};
+		/** What the navigation shows of `selector`. */
+		const shown = async (selector: string) => {
+			if (mobile) await openMenu(page);
+			const texts = await page.locator(`.side:visible ${selector}`).allTextContents();
+			if (mobile) await page.keyboard.press("Escape");
+			await page.locator(".menu").waitFor({ state: "detached" });
+			return texts;
+		};
+		const tabs = () => shown("nav[aria-label=Views] .label");
+		const cards = () => page.locator(".approval");
+		/** Opens a chat from the list, which a phone has in its menu. */
+		const openChat = async (title: string) => {
+			if (mobile) await openMenu(page);
 			await page.locator(".chat-link:visible").filter({ hasText: title }).click();
+			await page.locator(".menu").waitFor({ state: "detached" });
 			await page.locator(".log").waitFor();
 		};
 		const heading = (name: string) => page.getByRole("heading", { level: 1, name }).waitFor();
@@ -85,7 +108,7 @@ for (const [label, viewport, mobile] of [
 
 		it("carries one message to the approval card, and shows the same job on every tab", async () => {
 			await start();
-			assert.deepEqual(await tabs(), [mobile ? "Chat" : "New chat", "Designs", "Slicing", "Prints"]);
+			assert.deepEqual(await tabs(), [...(mobile ? [] : ["New chat"]), "Designs", "Slicing", "Prints"]);
 			const box = page.getByLabel("Message", { exact: true });
 			await box.fill("Design a cable hook and print it");
 			await page.locator(".send").click();
@@ -95,17 +118,17 @@ for (const [label, viewport, mobile] of [
 			await shot("job-designing");
 			await box.fill("and make it blue");
 
-			await tab("Designs").click();
+			await visit("Designs");
 			await page.locator(".job-link", { hasText: "Cable hook" }).click();
 			await page.waitForURL(`${chat}/draft`);
 			await model();
 			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "and make it blue");
 			await shot("job-draft");
 
-			await tab("Slicing").click();
+			await visit("Slicing");
 			await page.locator(".slice-detail", { hasText: "cable-hook_v1" }).getByText("Generating infill").waitFor();
 			await shot("job-slicing");
-			assert.match((await page.locator(".side .badge").allTextContents()).join(), /%/);
+			assert.match((await shown(".badge")).join(), /%/);
 			await page.getByText("24 min", { exact: true }).waitFor();
 			await page.getByText("Layer 11 of 20").waitFor();
 			await page.getByText("2 prints need your OK").click();
@@ -136,9 +159,9 @@ for (const [label, viewport, mobile] of [
 
 			await openChat("25 mm desk");
 			await page.getByText("Version 3 is ready").waitFor();
-			assert.equal(await page.locator(".side .badge", { hasText: "Live" }).count(), 0);
+			assert.doesNotMatch((await shown(".badge")).join(), /Live/);
 			assert.equal(await page.locator(".log .job-link", { hasText: /Live|Cable hook/ }).count(), 0);
-			await tab("Designs").click();
+			await visit("Designs");
 			assert.equal(await page.locator(".job-link", { hasText: "Cable hook" }).count(), 0);
 			await page.locator(".job-link", { hasText: "Wall plate" }).click();
 			await page.waitForURL("**/chats/7/draft");
@@ -214,8 +237,7 @@ for (const [label, viewport, mobile] of [
 			await shot("adjust");
 			assert.deepEqual(await small(), []);
 
-			await tab("Prints").click();
-			await page.goBack();
+			await goBack(await visit("Prints"));
 			await model();
 			assert.equal(await span.inputValue(), "32");
 			await span.fill("wide");
@@ -289,9 +311,9 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await small(), []);
 			await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice" }).click();
 			await page.waitForURL(/job=/);
-			await tab("Designs").click();
+			await visit("Designs");
 			await heading("Designs");
-			await tab("Slicing").click();
+			await visit("Slicing");
 			const own = page.locator(".jobs a", { hasText: "Headphone hook v2" });
 			await own.filter({ hasText: " g" }).waitFor({ timeout: 60_000 });
 			await own.click();
@@ -313,8 +335,7 @@ for (const [label, viewport, mobile] of [
 			assert.equal(name, "Headphone hook");
 			await page.waitForTimeout(2500);
 			await shot("solidcraft");
-			await tab("Prints").click();
-			await page.goBack();
+			await goBack(await visit("Prints"));
 			await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).click();
 			await page.locator(".popup").getByRole("button", { name: "Save" }).click();
 			await page.waitForURL("**/designs/headphone-hook?v=4");
@@ -354,7 +375,7 @@ for (const [label, viewport, mobile] of [
 				assert.equal(await page.getByRole("button", { name: "Ask to print" }).count(), 0);
 				await page.goto(`${url}/open`);
 			}
-			await tab("Designs").click();
+			await visit("Designs");
 			await page.getByText("Wall plate").click();
 			await page.getByRole("button", { name: "Delete" }).click();
 			await page.locator(".popup").getByRole("button", { name: "Delete" }).click();

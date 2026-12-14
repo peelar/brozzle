@@ -3,7 +3,7 @@ import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
 import type { AssistantPart, ChatEntry, Print, Progress as Step, Slice } from "../../src/api.ts";
-import { awaiting, NewChat } from "./chats.ts";
+import { awaiting } from "./chats.ts";
 import { printerStep, signIn } from "./connections.ts";
 import { AppRoute, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight } from "./ui.ts";
@@ -476,7 +476,7 @@ export const missingChat = (h: H, { missing }: StudioModel) =>
 	missing &&
 	h.main.class("page").children(
 		h.header.class("bar").children(h.h1.class("tag").children("Chat")),
-		Blank(h, "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.Chats.href()).children("All chats")]),
+		Blank(h, "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.NewChat.href()).children("New chat")]),
 	);
 
 /** A page with the message box of the open chat under it. The text and files are the same on each. */
@@ -506,11 +506,8 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 					isNew ? [h.span.class("only-wide").children(title), h.span.class("wordmark").children("Brozzle")] : title,
 				),
 				h.span.class("gap"),
-				h.div.class("chat-actions only-narrow").children(
-					h.a.class("icon-button").attrs({ href: AppRoute.Chats.href(), "aria-label": "All chats", title: "All chats" }).children(Icon(h, "list")),
-					NewChat(h),
-				),
-				IconLink(h, { icon: "plug", label: "Connections", href: AppRoute.Connections.href() }),
+				!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
+				IconLink(h, { icon: "plug", label: "Connections", href: AppRoute.Connections.href() }).class("only-wide"),
 			),
 			h.div.key("log").class("log-frame").children(
 				log(h, model),

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Page } from "playwright";
 import { close, open } from "./fake-server.ts";
-import { ELSEWHERE, isWebkit, launch, reportPicker } from "./launch.ts";
+import { ELSEWHERE, isWebkit, launch, openMenu, reportPicker } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 let browser: Browser;
@@ -59,6 +59,12 @@ for (const [label, viewport, mobile] of [
 		};
 		const button = (name: string) => page.getByRole("button", { name, exact: true });
 		const link = (name: string) => page.getByRole("link", { name, exact: true });
+		const openConnections = async () => {
+			if (mobile) await openMenu(page);
+			await link("Connections").click();
+			await page.waitForURL("**/connections");
+			await page.locator(".menu").waitFor({ state: "detached" });
+		};
 		const message = () => page.getByLabel("Message", { exact: true });
 		const primaries = () => page.locator(".log .primary").allTextContents();
 
@@ -92,7 +98,7 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".starters .button").first().click();
 			assert.match(await message().inputValue(), /^Design /);
 
-			await link("Connections").click();
+			await openConnections();
 			await button("Connect printer").waitFor();
 			await shot("connections-unconfigured");
 			assert.equal(await page.locator("main input, main textarea").count(), 0);
@@ -136,7 +142,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("What is the printer doing?").waitFor();
 			assert.equal(await page.locator(".first-step").count(), 0);
 			await shot("first-run-ready");
-			await link("Connections").click();
+			await openConnections();
 			await page.locator(".printers li", { hasText: "Workshop" }).getByText("Ready").waitFor();
 			await shot("connections-ready");
 			assert.deepEqual(await posts(), []);

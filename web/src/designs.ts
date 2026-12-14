@@ -58,7 +58,7 @@ const DesignPage = Html.component({
 			IconButton(h, { icon, label, disabled: !target, onPress: PageMessage.SelectedVersion({ number: target?.number ?? 0 }) });
 		return h.main.class("page design").children(
 			h.header.class("bar").children(
-				h.a.class("icon-button").attrs({ href: AppRoute.Designs.href(), "aria-label": "All designs", title: "All designs" }).children(Icon(h, "back")),
+				IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
 				h.h1.class("tag").children(design.name),
 				h.span.class("gap"),
 				isOwn &&
