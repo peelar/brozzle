@@ -1,4 +1,3 @@
-import "./printer-setup.css";
 import { Effect } from "effect";
 import { Mount } from "effect/ui";
 
