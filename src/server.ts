@@ -7,8 +7,10 @@ import { isDeepStrictEqual } from "node:util";
 import { type Conversation, type ConversationId, ConversationIdle, type ConversationView, type ConversationWatch, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
+import { rememberOwner } from "./auth.ts";
+import { printerSetup } from "./printer-setup.ts";
 import { createAccount } from "./account.ts";
-import { AGENT, checkConnection, context, getConnection, onConnectionChanged, openStudio } from "./agent.ts";
+import { AGENT, checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, MessageAnswer, Progress, RebuildRequest, SaveRequest, StopRequest } from "./api.ts";
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { picture } from "./bambuddy.ts";
@@ -28,6 +30,8 @@ const PORT = Number(process.env.PORT ?? 8080);
 const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
+rememberOwner();
+const setupPrinter = printerSetup(refreshPrinters);
 const { harness, chats, models } = await openStudio();
 const account = createAccount(models);
 await account.check();
@@ -368,6 +372,17 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== ORIGIN) return json(response, 403, { error: `Open the studio at ${ORIGIN}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
+	if (url.pathname.startsWith("/api/printer-setup/")) {
+		response.setHeader("Cache-Control", "no-store");
+		const origin = new URL(ORIGIN);
+		if (origin.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
+			return json(response, 403, { error: "Open the studio over HTTPS or on localhost to connect a printer." });
+		if (Number(request.headers["content-length"]) > 1024) return json(response, 413, { error: "Setup request too large." });
+		const token = request.headers.authorization?.match(/^Bearer ([\w-]+)$/)?.[1] ?? "";
+		const result = await setupPrinter(url.pathname.slice("/api/printer-setup/".length), token,
+			() => new Response(Readable.toWeb(request) as ReadableStream).json());
+		return json(response, "error" in result ? 403 : 200, result);
+	}
 	return json(response, 200, (await post(url.pathname, request)) ?? {});
 }
 

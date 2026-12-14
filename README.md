@@ -31,7 +31,7 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 
 A chat model that can heat a nozzle by mistake is a bad idea, so the limit isn't in the prompt. The agent has no tool that starts a print. It can slice, queue, and put up a card. Only the code behind the button on that card starts a print: for the one job on the card, only if the file, the printer and the spool are still the ones you saw, and once, even if the server crashes in between. When it isn't clear whether the printer took a job, brozzle asks you to look and doesn't send it again.
 
-The printers' access codes are held by the server. The agent, the designer and the web app never get them. The server itself has them and could start a print, so whoever can change its code or read its data can too. [With Bambuddy](#print-through-bambuddy), a second service enforces the limit.
+The printers' access codes are held by the server. The setup form sends the code to your server once. The server never returns stored codes to the browser, agent or designer. The server itself has them and could start a print, so whoever can change its code or read its data can too. [With Bambuddy](#print-through-bambuddy), a second service enforces the limit.
 
 ## Run it from source
 
@@ -51,15 +51,16 @@ npm start
 
 1. On the printer's screen, in its network settings, turn on LAN Only Mode and then [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode). Without both, the printer takes no prints from brozzle. Bambu's cloud and the Bambu Handy app don't reach the printer any more then.
 2. Put a memory card or USB stick into the printer if it has none. Prints are sent there, and stay there.
-3. Run `npm run connect` where brozzle runs. It asks for the IP address and the access code that the printer shows, checks them and keeps them in `DATA_DIR`, readable by that user only. With Docker: `docker exec -it <container> node scripts/connect.ts`.
+3. Open **Connections → Connect printer** over HTTPS or on localhost. Verify the studio owner’s ChatGPT account in the new tab and return to Brozzle. Enter the private IPv4 address and eight-character access code shown on the printer, optionally give it a name, and choose **Check and save**. The server checks its certificate and reads its status before saving. This does not start a print.
+4. Repeat for more printers, or to update a printer’s address or access code. The serial number identifies an existing printer. Give it a fixed address in your router.
 
-A running studio notices by itself, at once with "Check again" under Connections. Run it again for each further printer, or when an address or access code changed. `npm run connect -- list` shows the printers, and `npm run connect -- remove <id>` forgets one. Give the printer a fixed address in your router.
+The first ChatGPT account owns printer setup. On upgrade this is the account already saved on the server. Set up a new studio on a trusted network. Changing the chat account does not transfer ownership. Verification is private to the tab and expires in ten minutes or after a successful connection. To transfer ownership, sign in with the intended account, stop Brozzle, remove only `DATA_DIR/printer-owner` and restart. This verification protects adding or updating printers only. Anyone who can reach the studio can still use chat and approve jobs.
+
+For setup from the host, run `npm run connect` or `docker exec -it <container> node scripts/connect.ts`. Use `npm run connect -- list` to see the printers and `npm run connect -- remove <id>` to forget one.
 
 brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the printer, and the ones it opens for an upload. It only talks to a device with a certificate from Bambu Lab for that printer's serial number.
 
 What it can't do yet: print in more than one filament, print on printers with two nozzles, look through the camera of an X1, P2S, A2L or H2S, and open MakerWorld links.
-
-The web app never asks for an access code. brozzle has no login of its own, so keep it on a network you trust.
 
 ## Print through Bambuddy
 

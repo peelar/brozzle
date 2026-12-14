@@ -93,7 +93,7 @@ for (const [label, viewport, mobile] of [
 			assert.match(await message().inputValue(), /^Design /);
 
 			await link("Connections").click();
-			await page.getByText("npm run connect", { exact: true }).waitFor();
+			await button("Connect printer").waitFor();
 			await shot("connections-unconfigured");
 			assert.equal(await page.locator("main input, main textarea").count(), 0);
 		});
@@ -186,10 +186,10 @@ for (const [label, viewport, mobile] of [
 			await page.goto(url);
 			await link("Set it up").click();
 			await page.getByText("Connect your printer directly").waitFor();
-			await page.getByText("npm run connect", { exact: true }).waitFor();
+			await button("Connect printer").waitFor();
 			assert.doesNotMatch(await page.locator("main").innerText(), /Bambuddy/);
 			await shot("connections-no-printer");
-			assert.ok(await page.locator(".copy-row pre").evaluateAll(rows => rows.every(row => row.scrollWidth <= row.clientWidth)));
+			assert.doesNotMatch(await page.locator("main").innerText(), /npm run connect|docker exec/);
 			await page.getByText("Advanced settings").click();
 			await link("Add a printer in Bambuddy").waitFor();
 			await page.goto(`${url}/prints`, { waitUntil: "networkidle" });
@@ -248,7 +248,7 @@ for (const [label, viewport, mobile] of [
 			assert.ok(bar <= 0, `the bar is ${bar} px too wide`);
 			await connection({ step: "unconfigured" });
 			await page.goto(`${url}/connections`);
-			await page.getByText("npm run connect", { exact: true }).waitFor();
+			await page.getByText("Sign in with ChatGPT to connect a printer.").waitFor();
 			await shot("narrow-connections");
 		});
 	});

@@ -1,3 +1,4 @@
+import { isIPv4 } from "node:net";
 // The printers this studio works by itself, and their access codes. A code can do everything on its printer, also start
 // a print, so it is read and used here and nowhere else. `sendFile` and `startPrint` are for lan-print.ts alone, which
 // calls them for an approved job. test/boundaries.test.ts checks both.
@@ -132,7 +133,7 @@ export const sendFile = (id: number, data: Buffer, name: string, signal: AbortSi
 /** Only for lan-print.ts. */
 export const startPrint = (id: number, command: StartCommand): Promise<Answer | undefined> => linkOf(id).start(command);
 
-// What `npm run connect` does. The running studio never calls these.
+// Shared by the host command and the browser setup.
 
 export type Found = { serial: string; model: string };
 export async function findPrinter(where: Pick<Address, "host" | "ports" | "ca">): Promise<Found> {
@@ -164,3 +165,21 @@ export function forgetPrinter(id: number): void {
 }
 /** What is left to do on the printer before it takes a print. */
 export const openProblems = ({ isOpen, hasCard }: Status) => [...(isOpen === false ? [CLOSED] : []), ...(hasCard ? [] : [NO_CARD])];
+
+/** Accept only LAN addresses. The browser cannot choose ports, a trust root, serial number or printer id. */
+export async function connectFromBrowser(input: unknown, address: (host: string) => Pick<Address, "host" | "ports" | "ca"> = host => ({ host })) {
+	const { host, code, name } = input as Record<string, unknown> ?? {};
+	if (typeof host !== "string" || !isIPv4(host) || !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host))
+		return { problem: "Enter the private IPv4 address shown on the printer." };
+	if (typeof code !== "string" || !/^[a-zA-Z0-9]{8}$/.test(code))
+		return { problem: "Enter the eight letters or digits shown on the printer." };
+	if (typeof name !== "string" || name.length > 48 || /[\p{C}]/u.test(name) || name.includes(code))
+		return { problem: "Choose a short printer name without the access code." };
+	const target = address(host);
+	const found = await findPrinter(target).catch(() => undefined);
+	if (!found) return { problem: "No supported Bambu printer answered. Check the address, power and LAN Only Mode." };
+	const known = savedPrinters().find((printer) => printer.serial === found.serial);
+	const label = name.trim() || known?.name || found.model;
+	const result = await addPrinter({ ...target, serial: found.serial, code }, label);
+	return "problem" in result ? result : { name: label };
+}

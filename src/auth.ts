@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { InMemoryCredentialStore, type Credential } from "@earendil-works/pi-ai";
@@ -46,6 +47,7 @@ export class FileCredentialStore extends InMemoryCredentialStore {
 			async () => {
 				const stored = load();
 				const next = await fn(stored.credentials[providerId]);
+				if (providerId === CHATGPT && next) rememberOwner(stored.credentials[providerId] ?? next);
 				if (next !== undefined) save({ credentials: { ...stored.credentials, [providerId]: next } });
 				return next;
 			},
@@ -58,4 +60,34 @@ export class FileCredentialStore extends InMemoryCredentialStore {
 		delete stored.credentials[providerId];
 		save(stored);
 	}
+}
+
+// A workspace can have many members. Only compare individual identities from
+// credentials obtained by the server directly from the sign-in provider.
+export function identity(credential?: Credential): string | undefined {
+	if (credential?.type !== "oauth") return;
+	try {
+		const claims = JSON.parse(Buffer.from(credential.access.split(".")[1], "base64url").toString());
+		const auth = claims["https://api.openai.com/auth"];
+		const id = auth?.chatgpt_user_id || auth?.user_id || claims.sub;
+		if (typeof id === "string" && id) return createHash("sha256").update(id).digest("hex");
+	} catch {
+		// An unknown credential format must never authorize setup.
+	}
+}
+
+const OWNER = join(DATA_DIR, "printer-owner");
+export function printerOwner(): string | undefined {
+	try {
+		return readFileSync(OWNER, "utf8").trim();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+	}
+}
+
+/** Enrol the existing installation before accepting requests, or the first account on a fresh install. */
+export function rememberOwner(credential = load().credentials[CHATGPT]) {
+	if (!credential || printerOwner() !== undefined) return;
+	mkdirSync(DATA_DIR, { recursive: true });
+	writeFileSync(OWNER, identity(credential) ?? "unknown", { flag: "wx", mode: 0o600 });
 }

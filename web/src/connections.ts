@@ -2,6 +2,7 @@ import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { Account, Connection } from "../../src/api.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
+import { PrinterSetup } from "./printer-setup.ts";
 import { Blank, IconButton } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -48,7 +49,7 @@ const THROUGH_BAMBUDDY = { npm: `${DIRECT.npm} -- bambuddy`, docker: `${DIRECT.d
 /** Keys are entered where the studio runs. Anyone who can open this page could read or replace them here. */
 const enter = (h: H, copied: string | null, { npm, docker }: typeof DIRECT, what: string) =>
 	h.div.class("step").children(
-		h.p(`On the computer that runs Brozzle, ${what}. Codes and keys are never entered on this page.`),
+		h.p(`On the computer that runs Brozzle, ${what}. Bambuddy keys stay on the server.`),
 		command(h, npm, copied),
 		h.p("For Docker, use your container’s name in this command."),
 		command(h, docker, copied),
@@ -69,17 +70,11 @@ const help = (h: H, { step, through }: Connection, copied: string | null) => {
 			return [
 				h.ol.class("guide").children(
 					h.li("In the printer’s network settings, turn on LAN Only Mode, then ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". This disconnects the printer from Bambu Cloud and the Handy app."),
-					h.li(enter(h, copied, DIRECT, "run the command below and enter the IP address and access code shown on the printer")),
-				),
-				h.details.children(
-					h.summary("Advanced settings"),
-					step === "no-printer"
-						? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
-						: h.p(outside(h, BAMBUDDY, "Print through Bambuddy")),
+					h.li("Find the IP address and access code on the printer."),
 				),
 			];
 		case "unreachable":
-			if (through === "lan") return enter(h, copied, DIRECT, "you can also enter a new address or access code");
+			if (through === "lan") return h.p("Connect again to enter a new address or access code.");
 			return [h.p("Check that Bambuddy is running."), enter(h, copied, THROUGH_BAMBUDDY, "you can also enter another address")];
 		case "agent-key":
 		case "approver-key":
@@ -138,6 +133,15 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 							: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
 					),
 					connection && printer(h, connection, copied),
+					connection && (account?.signedIn
+						? h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({}))
+						: h.p("Sign in with ChatGPT to connect a printer.")),
+					connection && needsPrinterSetup(connection.step) && h.details.children(
+						h.summary("Advanced settings"),
+						connection.step === "no-printer"
+							? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
+							: h.p(outside(h, BAMBUDDY, "Print through Bambuddy")),
+					),
 				),
 			),
 );

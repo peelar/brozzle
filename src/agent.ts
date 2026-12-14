@@ -188,3 +188,9 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 	harness.resume();
 	return { harness, chats, models };
 }
+
+/** A check already in progress may have read the old printer list. */
+export async function refreshPrinters() {
+	if (checking) await checking;
+	await checkConnection();
+}
