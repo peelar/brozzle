@@ -34,7 +34,7 @@ export default {
 			return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
 		// Never forward requests to a user's studio, even if a link contains a private address.
 		if (/^\/api(?:\/|$)/.test(pathname)) return new Response(null, { status: 404 });
-		const file = files[pathname] ?? (request.headers.get("Accept")?.includes("text/html") &&
+		const file = files[pathname === "/" ? "/index.html" : pathname] ?? (request.headers.get("Accept")?.includes("text/html") &&
 			!/^\/(engines|assets)(\/|$)/.test(pathname) ? files["/index.html"] : undefined);
 		if (!file) return new Response(null, { status: 404 });
 		const headers = new Headers({

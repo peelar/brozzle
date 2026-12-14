@@ -14,6 +14,8 @@ try {
 	const origin = (await mf.ready).origin;
 	for (const name of await readdir("public")) assert.ok((await stat("public/" + name)).size <= 25 * 1024 ** 2);
 	const get = (path, init) => fetch(origin + path, init);
+	assert.equal((await get("/", { method: "HEAD" })).status, 200);
+	assert.match((await get("/")).headers.get("content-type"), /^text\/html/);
 	for (const path of ["/api/health", "/api/events", "/engines/missing", "/assets/missing"]) {
 		assert.equal((await get(path, { headers: { Accept: "text/html" } })).status, 404, path);
 	}
