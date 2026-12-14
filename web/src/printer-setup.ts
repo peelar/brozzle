@@ -75,7 +75,15 @@ function install(root: HTMLDivElement) {
 			link.textContent = "Verify with ChatGPT";
 			const actions = document.createElement("div");
 			actions.className = "actions";
-			actions.append(link, cancel());
+			const copy = button("Copy code", async () => {
+				try {
+					await navigator.clipboard.writeText(data.code.value);
+					copy.textContent = "Copied";
+				} catch {
+					copy.textContent = "Select the code to copy it";
+				}
+			});
+			actions.append(copy, link, cancel());
 			root.replaceChildren(note("Enter this code in ChatGPT with the studio owner’s account. Then come back here."), code, actions);
 		}
 		timer = window.setTimeout(poll, 1800);
@@ -86,7 +94,7 @@ function install(root: HTMLDivElement) {
 		el.autocomplete = "off";
 		el.innerHTML = `
 			<p>Only your studio server saves the access code.</p>
-			<label>Printer IP address<input required inputmode="decimal" spellcheck="false" maxlength="15" placeholder="192.168.1.25"></label>
+			<label>Printer IP address<input required inputmode="url" autocapitalize="off" spellcheck="false" maxlength="15" placeholder="192.168.1.25"></label>
 			<label>Access code<input type="password" required autocomplete="off" minlength="8" maxlength="8" pattern="[a-zA-Z0-9]{8}" placeholder="8 letters or digits"></label>
 			<label>Printer name (optional)<input maxlength="48" placeholder="Workshop"></label>
 			<div class="actions"><button type="submit" class="button primary">Check and save</button></div>`;
