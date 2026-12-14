@@ -347,8 +347,8 @@ for (const [label, viewport, mobile] of [
 			page.setDefaultTimeout(60_000);
 			await start("/", "alone");
 			await heading("Designs");
-			assert.deepEqual(await tabs(), ["Designs", "Slicing"]);
 			await shot("alone");
+			assert.deepEqual(await tabs(), ["Designs", "Slicing"]);
 			await page.getByRole("link", { name: "Open a file" }).first().click();
 			for (const format of ["plate.json", "block.sc", "block.step", "block.stl", "block.3mf"]) {
 				const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose a file" }).click()]);

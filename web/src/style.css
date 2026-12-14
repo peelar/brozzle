@@ -1610,7 +1610,7 @@ code {
 		position: sticky;
 		top: var(--safe-top);
 		z-index: 2;
-		padding-left: 56px;
+		padding-left: 60px;
 		background: linear-gradient(#f4f0e5aa, #f4f0e5aa), url("/concrete.svg"), var(--wall);
 		/* Nothing shows above it when the page is scrolled. */
 		box-shadow: 0 calc(-1 * var(--safe-top)) var(--wall);
