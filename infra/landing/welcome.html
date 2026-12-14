@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f3e9">
+<title>Brozzle — 3D print studio</title>
+<meta name="description" content="Edit 3D models and preview print layers in your browser. Open STEP, STL, 3MF and SolidCraft files.">
+<link rel="icon" href="/icon.svg">
+<link rel="preload" href="/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/welcome.css">
+<script type="module" src="/welcome.js"></script>
+</head>
+<body>
+<header>
+ <a href="/" class="logo">Brozzle</a>
+ <nav aria-label="Account">
+  <button id="login">Log in</button><button class="dark" id="join">Create account</button>
+  <span hidden id="username"></span><button hidden id="logout">Log out</button>
+ </nav>
+</header>
+<main>
+ <section>
+  <h1>3D print<br><span>studio<span class="dot">.</span></span></h1>
+  <p>Edit 3D models and preview every print layer in your browser.</p>
+  <a class="cta" href="/designs">Open studio <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg></a>
+  <div class="formats">STL <i></i> STEP <i></i> 3MF <i></i> SolidCraft</div>
+ </section>
+ <figure>
+  <canvas width="1200" height="1000" role="img" aria-label="A ribbed pink pencil cup on a build plate. Adjust the twist below."></canvas>
+  <figcaption>
+   <label for="twist">Twist</label><input id="twist" type="range" min="0" max="120" value="65" step="5"><output for="twist">65°</output>
+   <button id="stl" title="Download the cup as an STL" aria-label="Download STL"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>STL</button>
+  </figcaption>
+ </figure>
+</main>
+<dialog aria-labelledby="heading">
+ <button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+ <form method="post">
+  <h2 id="heading">Log in</h2>
+  <label>Username<input name="username" required minlength="3" maxlength="30" autocomplete="username" spellcheck="false" autocapitalize="off" pattern="[a-zA-Z0-9_\-]{3,30}" title="3–30 letters, numbers, underscores or hyphens"></label>
+  <label>Password<span class="password"><input name="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128"><button type="button" id="show">Show</button></span></label>
+  <small id="hint">At least 12 characters. Designs stay in this browser.</small>
+  <p role="alert" hidden></p>
+  <button class="cta" type="submit">Log in</button>
+  <button type="button" id="switch">Create account</button>
+ </form>
+</dialog>
+<p id="notice" role="alert" hidden></p>
+</body></html>

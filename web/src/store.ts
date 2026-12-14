@@ -18,7 +18,8 @@ const done = <T>(request: IDBRequest<T>) =>
 let opening: Promise<IDBDatabase> | undefined;
 function database(): Promise<IDBDatabase> {
 	opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open("brozzle", 1);
+		const library = document.documentElement.dataset.library;
+		const request = indexedDB.open(library && library !== "guest" ? "brozzle-" + library : "brozzle", 1);
 		request.onupgradeneeded = () => void request.result.createObjectStore("designs", { keyPath: "id" });
 		request.onsuccess = () => resolve(request.result);
 		request.onerror = () => reject(new Error("This browser keeps no designs, maybe because the window is private."));

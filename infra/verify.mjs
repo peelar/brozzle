@@ -1,3 +1,4 @@
+import { verifyAccounts } from "./verify-accounts.mjs";
 import assert from "node:assert/strict";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
@@ -7,6 +8,7 @@ import { build } from "rolldown";
 
 const { output } = await build({ input: "worker.ts", write: false, output: { format: "esm" } });
 const mf = new Miniflare(convertV4MiniflareOptions({
+	durableObjects: { ACCOUNTS: { className: "Accounts", useSQLite: true } },
 	modules: true, script: output[0].code, compatibilityDate: "2026-11-17",
 	assets: { directory: "./public", binding: "ASSETS", run_worker_first: true, routerConfig: { has_user_worker: true } },
 }));
@@ -34,6 +36,7 @@ try {
 	}
 	const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 	try {
+		await verifyAccounts(browser, origin);
 		const page = await browser.newPage();
 		page.setDefaultTimeout(30000);
 		const errors = [];

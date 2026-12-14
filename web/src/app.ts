@@ -74,6 +74,7 @@ const jobsOf = (model: StudioModel) => ({
 /** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
 const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, place: "rail" | "menu") => {
 	const { _tag: here } = model.route;
+	const library = typeof document === "undefined" ? undefined : document.documentElement.dataset.library;
 	const { isDesigning, sliced, printing } = jobsOf(model);
 	const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
 	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string };
@@ -102,6 +103,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 					),
 				),
 		}),
+		library && h.a.class("cloud-account").attrs({ href: library === "guest" ? "/#login" : "/", rel: "external" }).children(Icon(h, "back"), library === "guest" ? "Log in" : "Account"),
 		!isAlone &&
 			(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),

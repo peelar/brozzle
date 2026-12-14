@@ -1,8 +1,14 @@
 # Brozzle on Cloudflare
 
-This optional Alchemy v2 stack publishes a browser-only studio at the root of a new Worker named `brozzle-studio`. Visitors can open models, adjust them, share them and preview slices. Saved projects live in the browser's storage for that origin. Clearing site data removes them. Export a file to move a design between origins.
+This optional Alchemy v2 stack publishes a landing page and browser studio on a Worker named `brozzle-studio`. Visitors can open models, adjust them, share them and preview slices. Saved projects live in the browser's storage for that origin. Clearing site data removes them. Export a file to move a design between origins.
 
-Chat, account connections, the print queue, approvals and LAN printer controls stay on the self-hosted studio. There is no public bridge into a home network. A self-hosted install needs neither Cloudflare nor this package. The Worker has no database, upload endpoint or printer settings. Cloudflare sees normal web requests. Share links keep the design in the URL fragment.
+Chat, ChatGPT connections, the print queue, approvals and LAN printer controls stay on the self-hosted studio. There is no public bridge into a home network. A self-hosted install needs neither Cloudflare nor this package. The Worker has no model upload endpoint or printer settings. Share links keep the design in the URL fragment.
+
+## Accounts
+
+Open the studio as a guest or create a username and password. A guest keeps the original local library. Signing in selects a separate library on this device. Existing guest files stay in the guest library. Use **Account → Log out** to return to it. Libraries do not sync across browsers or devices. They are stored in IndexedDB and anyone with access to the browser profile can inspect them.
+
+The Worker binds a SQLite-backed Durable Object called `Accounts`. It stores usernames, random account IDs, salted password verifiers, hashes of 30-day session tokens and short-lived attempt counters. Passwords must be 12–128 characters. There is no email, password recovery or connection to a ChatGPT subscription. Preserve the Durable Object binding and class when updating the deployment.
 
 ## Build and test
 
@@ -21,7 +27,7 @@ npm test
 
 Run `npm run dev` to start the Alchemy stack locally without a Cloudflare login.
 
-The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. It checks API isolation, all three WASM binaries, caching and a Chromium edit, save, reload and slice. The manual Browser engines workflow runs this check without deploying.
+The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. It checks the downloadable cup mesh, registration, login, session revocation, guest access, API isolation, all three WASM binaries, caching and a Chromium edit, save, reload and slice. The manual Browser engines workflow runs this check without deploying.
 
 Cloudflare [limits individual assets to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). The packer splits compressed files into content-addressed 20 MiB pieces. The Worker streams each piece in order with the original MIME type and content security policy. The client can revalidate unchanged files by ETag. Every request runs the Worker, so account request limits apply.
 
@@ -38,4 +44,4 @@ npm run plan
 npm run deploy
 ```
 
-Check that the plan creates the intended Worker before the first deployment. No domain, DNS change or storage service is required. Set `STUDIO_DOMAIN=studio.example.com` when planning or deploying to attach a custom domain in a Cloudflare zone of the same account; leaving it unset uses the `workers.dev` URL (and preserves any domain already attached). The deployment prints the URL. To roll back, restore the previous application and engine versions and run the same deployment from the checkout holding the state. Keep the Worker name and domain stable to preserve access to browser storage.
+Check that the plan creates the intended Worker before the first deployment. The stack provisions its own account storage. A custom domain is optional. Set `STUDIO_DOMAIN=studio.example.com` when planning or deploying to attach a custom domain in a Cloudflare zone of the same account. Leaving it unset uses the `workers.dev` URL (and preserves any domain already attached). The deployment prints the URL. To roll back, restore the previous application and engine versions and run the same deployment from the checkout holding the state. Keep the Worker name and domain stable to preserve access to browser storage.

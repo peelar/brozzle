@@ -9,3 +9,10 @@ BrowserHost.mount(App, Router.props(AppRoute), document.getElementById("app")!).
 	Layer.launch,
 	Effect.runFork,
 );
+
+// Switch the local library in other tabs when a cloud session changes.
+if (document.documentElement.dataset.library) {
+	const accounts = new BroadcastChannel("brozzle-account");
+	accounts.onmessage = () => location.reload();
+	window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+}

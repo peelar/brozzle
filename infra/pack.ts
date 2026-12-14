@@ -33,6 +33,9 @@ async function tree(dir: string, prefix: string) {
 await rm(out, { recursive: true, force: true });
 await mkdir(out);
 await tree(".web", "/");
+await tree("landing", "/");
+await add("/archivo.woff2", await readFile("../web/node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2"));
+await add("/marker.woff2", await readFile("../web/node_modules/@fontsource/sedgwick-ave-display/files/sedgwick-ave-display-latin-400-normal.woff2"));
 const engines = await installed();
 for (const [id, pin] of Object.entries(pins)) {
 	const dir = join(ENGINES, id);
