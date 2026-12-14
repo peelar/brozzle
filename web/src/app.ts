@@ -6,7 +6,7 @@ import { NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList, chatsView } from "./chats.ts";
-import { connectionsView } from "./connections.ts";
+import { connectionsView, needsPrinterSetup } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { OpenPage } from "./open.ts";
@@ -207,7 +207,7 @@ const StudioNoDeps = StudioDef.make({
 	view: (h, model) => {
 		const setup = AsyncResult.getOrElse(h.queries.setup, () => undefined);
 		const isAlone = setup?.connected === false;
-		const printer = model.connection !== null && model.connection.step !== "unconfigured";
+		const printer = model.connection !== null && !needsPrinterSetup(model.connection.step);
 		const waiting = awaiting(model);
 		const sliced = running(model);
 		const printing = Object.values(model.prints).filter(({ status }) => status === "printing");

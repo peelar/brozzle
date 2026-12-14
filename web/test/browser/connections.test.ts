@@ -172,12 +172,31 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Bambuddy's slicer is off").waitFor();
 			await button("Check again").waitFor();
 			assert.deepEqual(await posts(), ["POST /api/connection"]);
-			for (const [step, text] of [["agent-key", "Change the permissions"], ["approver-key", "Change the permissions"], ["mcp", "In Bambuddy, turn on"], ["no-printer", "Add your printer"]] as const) {
-				await connection({ step, problem: step === "no-printer" ? undefined : `Problem with ${step}` });
+			for (const [step, text] of [["agent-key", "Change the permissions"], ["approver-key", "Change the permissions"], ["mcp", "In Bambuddy, turn on"]] as const) {
+				await connection({ step, problem: `Problem with ${step}` });
 				await page.getByText(text).first().waitFor();
 				// The other command would replace Bambuddy.
 				assert.equal(await page.getByText("npm run connect", { exact: true }).count(), 0);
 			}
+		});
+
+		it("offers direct setup when Bambuddy has no active printers", async () => {
+			await account({ signedIn: true });
+			await connection({ step: "no-printer", slicer: false });
+			await page.goto(url);
+			await link("Set it up").click();
+			await page.getByText("Connect your printer directly").waitFor();
+			await page.getByText("npm run connect", { exact: true }).waitFor();
+			assert.doesNotMatch(await page.locator("main").innerText(), /Bambuddy/);
+			await shot("connections-no-printer");
+			assert.ok(await page.locator(".copy-row pre").evaluateAll(rows => rows.every(row => row.scrollWidth <= row.clientWidth)));
+			await page.getByText("Advanced settings").click();
+			await link("Add a printer in Bambuddy").waitFor();
+			await page.goto(`${url}/prints`, { waitUntil: "networkidle" });
+			await link("Connect a printer").waitFor();
+			assert.doesNotMatch(await page.locator("main").innerText(), /Bambuddy/);
+			await connection(ready);
+			await link("Connect a printer").waitFor({ state: "hidden" });
 		});
 
 		it("says for each of the studio's own printers what is in the way", async () => {

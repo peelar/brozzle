@@ -2554,6 +2554,8 @@ code {
 }
 .copy-row .code { font-size: clamp(30px, 10vw, 48px); white-space: nowrap; }
 .copy-row pre {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 	min-width: 0;
 	padding: 11px 14px;
 	border-radius: 6px;
@@ -2575,6 +2577,7 @@ code {
 	width: 100%;
 	min-height: 44px;
 }
+.connections summary { cursor: pointer; padding-block: 12px; font-weight: 650; }
 .connections .problem { width: 100%; }
 .guide {
 	display: grid;
