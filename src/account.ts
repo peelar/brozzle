@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { Models } from "@earendil-works/pi-ai";
+import type { Credential, Models } from "@earendil-works/pi-ai";
 import type { Account } from "./api.ts";
 import { CHATGPT } from "./auth.ts";
 import { Refused } from "./portable.ts";
@@ -17,9 +17,10 @@ function plan(token = ""): string | undefined {
 const VALID = 15 * 60_000;
 
 /** The ChatGPT sign-in. It runs here, so it finishes even if the page that asked for it is closed. */
-export function createAccount(models: Pick<Models, "getAuth" | "login">, valid = VALID) {
+export function createAccount(models: Pick<Models, "getAuth" | "login">, valid = VALID, onLogin?: (browser: string, credential: Credential) => void) {
 	const changes = new EventEmitter().setMaxListeners(0);
 	let state: Account = { signedIn: true };
+	let initiator = "";
 	let starting: Promise<void> | undefined;
 	const set = (next: Account) => {
 		if (JSON.stringify(next) === JSON.stringify(state)) return;
@@ -38,8 +39,10 @@ export function createAccount(models: Pick<Models, "getAuth" | "login">, valid =
 	};
 
 	/** Resolves when there is a code to enter. */
-	const signIn = () =>
-		(starting ??= new Promise<void>((resolve, reject) => {
+	const signIn = (browser = "") => {
+		if (starting && browser !== initiator) throw new Refused("Sign-in is in progress on another browser.");
+		initiator = browser;
+		return (starting ??= new Promise<void>((resolve, reject) => {
 			const expiry = AbortSignal.timeout(valid);
 			const login = models.login(CHATGPT, "oauth", {
 				signal: expiry,
@@ -53,7 +56,12 @@ export function createAccount(models: Pick<Models, "getAuth" | "login">, valid =
 			});
 			login
 				.then(
-					async () => {
+					async (credential) => {
+						try {
+							if (browser) onLogin?.(browser, credential);
+						} catch {
+							console.error("Could not save the browser session.");
+						}
 						set({ signedIn: false });
 						await check();
 					},
@@ -68,9 +76,13 @@ export function createAccount(models: Pick<Models, "getAuth" | "login">, valid =
 				)
 				.finally(() => (starting = undefined));
 		}));
+	};
 
 	return {
-		get: () => state,
+		get: (browser = "") => {
+			if (!state.code || initiator === browser) return state;
+			return { signedIn: state.signedIn } as Account;
+		},
 		check,
 		signIn,
 		onChange: (listener: () => void) => {

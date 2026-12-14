@@ -1,10 +1,8 @@
 import { Effect } from "effect";
 import { Mount } from "effect/ui";
 
-// Keep the ticket and password out of the studio model, history, clipboard and browser storage.
+// Keep the printer password out of the studio model, history, clipboard and browser storage.
 function install(root: HTMLDivElement) {
-	let ticket = "";
-	let timer: number | undefined;
 	let controller = new AbortController();
 	const button = (text: string, click: () => void, primary = false) => {
 		const el = document.createElement("button");
@@ -22,12 +20,7 @@ function install(root: HTMLDivElement) {
 		return el;
 	};
 	const stop = () => {
-		clearTimeout(timer);
 		controller.abort();
-		if (ticket) void fetch("/api/printer-setup/cancel", {
-			method: "POST", headers: { Authorization: "Bearer " + ticket }, keepalive: true, redirect: "error", body: "{}",
-		}).catch(() => {});
-		ticket = "";
 		root.replaceChildren();
 	};
 	const reset = (error?: string) => {
@@ -37,56 +30,22 @@ function install(root: HTMLDivElement) {
 		root.append(button("Connect printer", begin, true));
 	};
 	const cancel = () => button("Cancel", () => reset());
-	async function request(action: string, body = "{}") {
+	async function request(body: string) {
 		const { signal } = controller;
 		try {
 			const headers = new Headers({ "Content-Type": "application/json" });
-			if (ticket) headers.set("Authorization", "Bearer " + ticket);
-			const response = await fetch("/api/printer-setup/" + action, { method: "POST", headers, body, signal, redirect: "error" });
+			const response = await fetch("/api/printer-setup/connect", { method: "POST", headers, body, signal, redirect: "error" });
 			const data = await response.json();
 			if (signal.aborted) return;
 			if (response.ok && !data.error) return data;
-			reset(data.error || "Verification expired. Try again.");
+			reset(data.error || "Couldn’t save the printer. Try again.");
 		} catch {
 			if (!signal.aborted) reset("Couldn’t reach the studio. Check your connection and try again.");
 		}
 	}
-	async function begin() {
+	function begin() {
 		if (!window.isSecureContext) return reset("Open the studio over HTTPS or on localhost to connect a printer.");
-		root.replaceChildren(note("Getting a private verification code…"), cancel());
-		const data = await request("begin");
-		if (!data) return;
-		ticket = data.token;
-		await poll();
-	}
-	async function poll() {
-		const data = await request("status");
-		if (!data) return;
-		if (data.state === "verified") return form();
-		if (data.code && !root.querySelector("a")) {
-			const code = document.createElement("strong");
-			code.className = "code stencil";
-			code.textContent = data.code.value;
-			const link = document.createElement("a");
-			link.href = data.code.url;
-			link.target = "_blank";
-			link.rel = "noopener noreferrer";
-			link.className = "button primary";
-			link.textContent = "Verify with ChatGPT";
-			const actions = document.createElement("div");
-			actions.className = "actions";
-			const copy = button("Copy code", async () => {
-				try {
-					await navigator.clipboard.writeText(data.code.value);
-					copy.textContent = "Copied";
-				} catch {
-					copy.textContent = "Select the code to copy it";
-				}
-			});
-			actions.append(copy, link, cancel());
-			root.replaceChildren(note("Enter this code in ChatGPT with the studio owner’s account. Then come back here."), code, actions);
-		}
-		timer = window.setTimeout(poll, 1800);
+		form();
 	}
 	function form() {
 		const el = document.createElement("form");
@@ -110,7 +69,7 @@ function install(root: HTMLDivElement) {
 			save.disabled = back.disabled = true;
 			save.textContent = "Checking printer…";
 			el.querySelector('[role="alert"]')?.remove();
-			const result = await request("connect", body);
+			const result = await request(body);
 			if (!result) return;
 			if (result.problem) {
 				save.disabled = back.disabled = false;
@@ -118,7 +77,6 @@ function install(root: HTMLDivElement) {
 				save.parentElement!.before(note(result.problem, true));
 				return;
 			}
-			ticket = "";
 			root.replaceChildren(note(result.name + " connected."), button("Connect another printer", begin));
 		};
 		root.replaceChildren(el);

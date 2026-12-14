@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { close, open } from "./fake-server.ts";
 import { launch } from "./launch.ts";
 
-test("printer setup verifies privately, clears rejected codes and allows a second printer", async t => {
+test("printer setup uses the chat sign-in, clears rejected codes and allows a second printer", async t => {
 	const url = await open();
 	t.after(close);
 	const browser = await launch();
@@ -12,30 +12,27 @@ test("printer setup verifies privately, clears rejected codes and allows a secon
 	mkdirSync("screenshots", { recursive: true });
 	for (const width of [390, 320, 1440]) {
 		await fetch(url + "/fake/reset?empty=1");
-		await fetch(url + "/fake/account?is=" + encodeURIComponent(JSON.stringify({ signedIn: true })));
+		await fetch(url + "/fake/account?is=" + encodeURIComponent(JSON.stringify({ signedIn: true, signedInHere: false })));
 		await fetch(url + "/fake/connection?is=" + encodeURIComponent(JSON.stringify({ step: "no-printer", printers: [] })));
 		const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: width < 400, hasTouch: width < 400 });
 		page.setDefaultTimeout(6000);
-		let verified = false;
 		let attempts = 0;
 		await page.route("**/api/printer-setup/*", async route => {
 			const req = route.request();
 			const action = req.url().split("/").pop();
 			assert.equal(req.method(), "POST");
-			if (action !== "begin") assert.equal(req.headers().authorization, "Bearer private");
-			if (action === "connect") {
-				assert.deepEqual(req.postDataJSON(), { host: "192.168.1.25", code: "abcd1234", name: "Desk" });
-				return route.fulfill({ json: ++attempts === 1 ? { problem: "Check the code." } : { name: "Desk" } });
-			}
-			return route.fulfill({ json: action === "begin" ? { token: "private" } : verified ? { state: "verified" }
-				: { state: "waiting", code: { value: "TEST-1234", url: "https://example.com/device" } } });
+			assert.equal(action, "connect");
+			assert.equal(req.headers().authorization, undefined);
+			assert.deepEqual(req.postDataJSON(), { host: "192.168.1.25", code: "abcd1234", name: "Desk" });
+			return route.fulfill({ json: ++attempts === 1 ? { problem: "Check the code." } : { name: "Desk" } });
 		});
 		await page.goto(url + "/connections");
 		const button = (name: string) => page.getByRole("button", { name, exact: true });
+		await button("Sign in on this browser").click();
+		await page.getByText("ABCD-12345").waitFor();
+		assert.equal(await button("Connect printer").count(), 0);
+		await fetch(url + "/fake/account?is=" + encodeURIComponent(JSON.stringify({ signedIn: true, signedInHere: true })));
 		await button("Connect printer").click();
-		await page.getByText("TEST-1234").waitFor();
-		assert.equal(await page.locator("input[type=password]").count(), 0);
-		verified = true;
 		await page.getByLabel("Printer IP address").fill("192.168.1.25");
 		await page.getByLabel("Printer name").fill("Desk");
 		const code = page.getByLabel("Access code", { exact: true });

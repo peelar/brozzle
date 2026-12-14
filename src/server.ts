@@ -8,7 +8,7 @@ import { type Conversation, type ConversationId, ConversationIdle, type Conversa
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { rememberOwner } from "./auth.ts";
-import { printerSetup } from "./printer-setup.ts";
+import { printerSetup, rememberBrowser, signedInHere, studioBrowsers } from "./printer-setup.ts";
 import { createAccount } from "./account.ts";
 import { AGENT, checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, MessageAnswer, Progress, RebuildRequest, SaveRequest, StopRequest } from "./api.ts";
@@ -33,7 +33,8 @@ const MAX_BODY = 100 * 1024 * 1024;
 rememberOwner();
 const setupPrinter = printerSetup(refreshPrinters);
 const { harness, chats, models } = await openStudio();
-const account = createAccount(models);
+const browsers = studioBrowsers(ORIGIN);
+const account = createAccount(models, undefined, rememberBrowser);
 await account.check();
 harness.closed.then((end) => {
 	console.error("The agent stopped:", end);
@@ -210,17 +211,19 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 		for (const stop of stops) stop();
 	});
 
+	const browser = browsers.open(request, response);
+	const accountView = () => ({ ...account.get(browser), signedInHere: signedInHere(browser) });
 	response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
 	const send: Send = (name, data) => void response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
 	const ping = setInterval(() => response.write(":\n\n"), 20_000);
 	untilClosed(() => clearInterval(ping));
 	untilClosed(onDesignsChanged(() => send("designs", null)));
-	untilClosed(account.onChange(() => send("account", account.get())));
+	untilClosed(account.onChange(() => send("account", accountView())));
 	untilClosed(onConnectionChanged(() => send("connection", getConnection())));
 	untilClosed(onSlicesChanged(() => send("slices", getSlices())));
 
 	await account.check();
-	send("account", account.get());
+	send("account", accountView());
 	send("connection", getConnection());
 	send("slices", getSlices());
 	if (id !== null) {
@@ -358,7 +361,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		case "/api/stop":
 			return (await chatOf(((await body.json()) as StopRequest).chat)).abort(context);
 		case "/api/sign-in":
-			return account.signIn();
+			if (!browsers.read(request)) throw new Refused("Enable cookies and reload the studio to sign in.");
+			return account.signIn(browsers.read(request));
 		case "/api/connection":
 			return checkConnection();
 		default:
@@ -372,14 +376,13 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== ORIGIN) return json(response, 403, { error: `Open the studio at ${ORIGIN}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
-	if (url.pathname.startsWith("/api/printer-setup/")) {
+	if (url.pathname === "/api/printer-setup/connect") {
 		response.setHeader("Cache-Control", "no-store");
 		const origin = new URL(ORIGIN);
 		if (origin.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
 			return json(response, 403, { error: "Open the studio over HTTPS or on localhost to connect a printer." });
 		if (Number(request.headers["content-length"]) > 1024) return json(response, 413, { error: "Setup request too large." });
-		const token = request.headers.authorization?.match(/^Bearer ([\w-]+)$/)?.[1] ?? "";
-		const result = await setupPrinter(url.pathname.slice("/api/printer-setup/".length), token,
+		const result = await setupPrinter(browsers.read(request),
 			() => new Response(Readable.toWeb(request) as ReadableStream).json());
 		return json(response, "error" in result ? 403 : 200, result);
 	}

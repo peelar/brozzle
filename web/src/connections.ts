@@ -16,7 +16,7 @@ const PROBLEM = {
 } as const;
 
 /** The one step to an agent that answers. */
-export const signIn = (h: H, { code, error, signedIn }: Account, copied: string | null) =>
+export const signIn = (h: H, { code, error, signedIn, signedInHere }: Account, copied: string | null) =>
 	code
 		? h.div.key("code").class("step").children(
 				h.p("Enter this code at ChatGPT. Use an account on a paid plan."),
@@ -34,7 +34,7 @@ export const signIn = (h: H, { code, error, signedIn }: Account, copied: string 
 				h.div.class("actions").children(
 					Button(h, { onPress: Message.ClickedSignIn() })
 						.class("button", !signedIn && "primary")
-						.children(error === "expired" ? "Get a new code" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
+						.children(error === "expired" ? "Get a new code" : signedIn && signedInHere === false ? "Sign in on this browser" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
 				),
 			);
 
@@ -120,7 +120,9 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 				h.header.class("bar").children(h.h1.class("tag").children("Connections")),
 				h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
 					h.header(h.h2.attr("id", "chatgpt").children("ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
-					!account?.code && h.p("The agent runs on your ChatGPT plan."),
+					!account?.code && h.p(account?.signedIn && account.signedInHere === false
+						? "Chat is connected. To manage printers, sign in once on this browser with the studio owner’s account."
+						: "The agent runs on your ChatGPT plan."),
 					account && signIn(h, account, copied),
 				),
 				h.section.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" }).children(
@@ -133,7 +135,7 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 							: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
 					),
 					connection && printer(h, connection, copied),
-					connection && (account?.signedIn
+					connection && (account?.signedIn && account.signedInHere === false ? false : account?.signedIn
 						? h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({}))
 						: h.p("Sign in with ChatGPT to connect a printer.")),
 					connection && needsPrinterSetup(connection.step) && h.details.children(

@@ -26,6 +26,8 @@ export type Health = { signedIn: boolean };
 
 /** The ChatGPT sign-in. Without it the agent can't answer. */
 export type Account = {
+	/** The owner signed in on this browser. */
+	signedInHere?: boolean;
 	signedIn: boolean;
 	/** Set while a sign-in waits for this code to be entered at the URL. */
 	code?: { url: string; value: string };

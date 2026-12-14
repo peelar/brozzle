@@ -658,7 +658,7 @@ const server = createServer(async (request, response) => {
 			);
 		}
 		if (name === "sign-in") {
-			s.account = { signedIn: s.account.signedIn, code: { url: "https://example.com/device", value: "ABCD-12345" } };
+			s.account = { ...s.account, code: { url: "https://example.com/device", value: "ABCD-12345" } };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
 		if (name === "connection") {

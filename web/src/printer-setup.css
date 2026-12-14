@@ -6,7 +6,3 @@
 	width: 100%;
 	min-width: 0;
 }
-.printer-setup .code {
-	font-size: clamp(24px, 8vw, 36px);
-	user-select: all;
-}

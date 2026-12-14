@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), "setup-"));
 process.env.DATA_DIR = dir;
 after(() => rmSync(dir, { recursive: true, force: true }));
 const { rememberOwner, identity, printerOwner } = await import("../src/auth.ts");
-const { printerSetup } = await import("../src/printer-setup.ts");
+const { printerSetup, rememberBrowser, signedInHere, studioBrowsers } = await import("../src/printer-setup.ts");
 const { connectFromBrowser, savedPrinters } = await import("../src/printers.ts");
 
 const account = (user: string) => ({
@@ -27,55 +27,56 @@ test("printer ownership survives switching chat accounts within a workspace", as
 	assert.equal(statSync(join(dir, "printer-owner")).mode & 0o777, 0o600);
 });
 
-test("only a fresh private verification can save a printer, once", async (t) => {
+test("one owner sign-in authorizes repeated printer setup only in the initiating browser", async (t) => {
 	const printer = await createPrinter("01P00A000000003");
 	t.after(() => printer.close());
 	printer.address.code = "abc12345";
 	const { host, ports, ca } = printer.address;
-	let finish!: (value: typeof owner) => void;
-	let refreshed = 0;
-	const setup = printerSetup(async () => refreshed++, () => ({
+	const { createAccount } = await import("../src/account.ts");
+	const login = Promise.withResolvers<typeof owner>();
+	const auth = createAccount({
 		login: async (_provider, _type, interaction) => {
 			interaction.notify!({ type: "device_code", verificationUri: "https://example.com", userCode: "TEST" } as never);
-			return new Promise<typeof owner>(resolve => { finish = resolve; });
+			return login.promise;
 		},
-	}), 60_000, input => connectFromBrowser(input, () => ({ host, ports, ca })));
-	const empty = async () => ({});
-	const begin = async () => {
-		const result = await setup("begin", "", empty);
-		assert.ok("token" in result && result.token);
-		return result.token;
-	};
-	const bad = await begin();
-	assert.match(JSON.stringify(await setup("status", bad, empty)), /TEST/);
-	assert.doesNotMatch(JSON.stringify(await setup("status", "wrong", empty)), /TEST/);
-	assert.ok("error" in await setup("connect", bad, empty));
-	finish(account("other"));
+		getAuth: async () => ({ auth: { apiKey: owner.access } }) as never,
+	}, 60000, rememberBrowser);
+	const browsers = studioBrowsers("https://studio.example");
+	let cookie = "";
+	const token = browsers.open({ headers: {} } as never, { setHeader: (_key: string, value: string) => { cookie = value; } } as never);
+	assert.match(cookie, /^__Host-brozzle=.*HttpOnly; SameSite=Strict;.*Secure$/);
+	assert.equal(browsers.read({ headers: { cookie: cookie.split(";")[0] } } as never), token);
+	let refreshed = 0;
+	const setup = printerSetup(async () => refreshed++, input => connectFromBrowser(input, () => ({ host, ports, ca })));
+	await auth.signIn(token);
+	assert.equal(auth.get(token).code?.value, "TEST");
+	assert.equal(auth.get("another").code, undefined);
+	assert.throws(() => auth.signIn("another"), /in progress/);
+	assert.ok("error" in await setup(token, async () => assert.fail()));
+	login.resolve(owner);
 	await wait(0);
-	assert.ok("error" in await setup("status", bad, empty));
-	const token = await begin();
-	finish(owner);
-	await wait(0);
-	const connect = (code: string) => setup("connect", token, async () => ({ host: "192.168.1.25", code, name: "Desk" }));
-	assert.doesNotMatch(JSON.stringify(await setup("connect", token, async () => { throw Error("secret"); })), /secret/);
+	assert.ok(signedInHere(token));
+	assert.ok("error" in await setup("another", async () => assert.fail()));
+	const connect = (code: string) => setup(token, async () => ({ host: "192.168.1.25", code, name: "Desk" }));
+	assert.doesNotMatch(JSON.stringify(await setup(token, async () => { throw Error("secret"); })), /secret/);
 	assert.ok("problem" in await connect("rejected"));
 	assert.deepEqual(savedPrinters(), []);
 	assert.deepEqual(await connect(printer.address.code), { name: "Desk" });
 	assert.equal(refreshed, 1);
 	assert.equal(savedPrinters().length, 1);
+	assert.deepEqual(await connect(printer.address.code), { name: "Desk" });
+	assert.equal(savedPrinters().length, 1);
+	rememberBrowser(token, account("other"));
 	assert.ok("error" in await connect(printer.address.code));
 });
 
-test("expired and cancelled tickets cannot be used", async () => {
-	const setup = printerSetup(async () => {}, () => ({ login: async () => owner }), 20);
-	for (const cancel of [true, false]) {
-		const empty = async () => ({});
-		const start = await setup("begin", "", empty);
-		assert.ok("token" in start && start.token);
-		if (cancel) await setup("cancel", start.token, empty);
-		else await wait(40);
-		assert.ok("error" in await setup("status", start.token, empty));
-	}
+test("expired sessions and other accounts cannot configure printers", t => {
+	const now = Date.now();
+	rememberBrowser("known", owner);
+	rememberBrowser("visitor", account("other"));
+	assert.equal(signedInHere("visitor"), false);
+	t.mock.method(Date, "now", () => now + 31 * 86400_000);
+	assert.equal(signedInHere("known"), false);
 });
 
 test("rejects public, loopback and malformed addresses before discovery", async () => {
