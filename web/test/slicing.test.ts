@@ -42,7 +42,7 @@ test("a project names the profile and presets it is sliced with", () => {
 test("what doesn't fit or isn't known is refused before the slicer starts", () => {
 	const huge = Buffer.from(block);
 	huge.writeFloatLE(400, 84 + 12);
-	assert.throws(() => project(huge, settings), /larger than the 256 mm/);
+	assert.throws(() => project(huge, settings), /larger than the 256 x 256 x 250 mm/);
 	assert.throws(() => project(block, { ...settings, profile: "Some other printer" }), /can't slice for Some other printer/);
 	assert.throws(() => project(block.subarray(0, 100), settings), /no triangles/);
 });

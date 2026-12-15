@@ -104,18 +104,27 @@ function mesh(corners: Float32Array, space: Space): string {
 export const FILAMENT_NAMES = ["PLA", "PETG", "ABS", "TPU"] as const;
 export type Filament = (typeof FILAMENT_NAMES)[number];
 
-/** Printers the browser can slice for, by profile name: the edge of the plate in mm, and what the engine calls its presets. */
-const PROFILES: Record<string, { plate: number; process: string; filaments: Record<Filament, string> }> = {
-	[PRINTER]: {
-		plate: 256,
-		process: "@BBL X1C",
-		filaments: {
-			PLA: "Bambu PLA Basic @BBL P1S 0.4 nozzle",
-			PETG: "Bambu PETG Basic @BBL X1C",
-			ABS: "Bambu ABS @BBL P1S 0.4 nozzle",
-			TPU: "Bambu TPU 95A @BBL X1C",
-		},
-	},
+// A small index of the installed slicer's presets. Keep the full profiles.tar out of onboarding.
+type Profile = { space: Space; process: string; filaments: Partial<Record<Filament, string>>; draft?: string };
+const x1: Space = [256, 256, 250];
+const cube: Space = [256, 256, 256];
+const draft = "0.24mm Standard";
+const materials = (id: string) => ({
+	PLA: `Bambu PLA Basic @BBL ${id}`, PETG: `Bambu PETG Basic @BBL ${id}`,
+	ABS: `Bambu ABS @BBL ${id}`, TPU: `Bambu TPU 95A @BBL ${id}`,
+});
+const standard = materials("X1C");
+export const PROFILES: Record<string, Profile> = {
+	[PRINTER]: { space: x1, process: "X1C", filaments: { ...standard, PLA: "Bambu PLA Basic @BBL P1S 0.4 nozzle", ABS: "Bambu ABS @BBL P1S 0.4 nozzle" } },
+	"Bambu Lab P1P 0.4 nozzle": { space: x1, process: "P1P", filaments: { PLA: "Bambu PLA Lite @BBL P1P", PETG: standard.PETG, TPU: "Bambu TPU 95A HF @BBL P1P" } },
+	"Bambu Lab P2S 0.4 nozzle": { space: cube, process: "P2S", draft, filaments: { ...materials("P2S"), PETG: "Bambu PETG Basic @BBL P2S 0.4 nozzle" } },
+	"Bambu Lab A1 0.4 nozzle": { space: cube, process: "A1", filaments: materials("A1") },
+	"Bambu Lab A1 mini 0.4 nozzle": { space: [180, 180, 180], process: "A1M", filaments: { PLA: "Bambu PLA Basic @BBL A1M", PETG: "Bambu PETG Basic @BBL A1M 0.4 nozzle", TPU: "Bambu TPU 95A @BBL A1M" } },
+	"Bambu Lab A2L 0.4 nozzle": { space: [330, 320, 325], process: "A2L", draft, filaments: { PLA: "Bambu PLA Basic @BBL A2L 0.4 nozzle", PETG: "Bambu PETG Basic @BBL A2L 0.4 nozzle", TPU: "Bambu TPU 95A @BBL A2L" } },
+	"Bambu Lab X1 Carbon 0.4 nozzle": { space: x1, process: "X1C", filaments: standard },
+	"Bambu Lab X1 0.4 nozzle": { space: x1, process: "X1C", filaments: { ...standard, PLA: "Bambu PLA Basic @BBL X1", TPU: "Bambu TPU 95A @BBL X1" } },
+	"Bambu Lab X1E 0.4 nozzle": { space: x1, process: "X1C", filaments: { ...standard, ABS: "Bambu ABS @BBL X1E" } },
+	"Bambu Lab H2S 0.4 nozzle": { space: [340, 320, 340], process: "H2S", draft, filaments: materials("H2S") },
 };
 
 /** Chosen for each slicing. */
@@ -150,14 +159,16 @@ export function pack(stl: Uint8Array, { printer, model, nozzle, space, process, 
 export function project(stl: Uint8Array, { profile, mode, filament, supports }: SliceSettings): Uint8Array<ArrayBuffer> {
 	const printer = PROFILES[profile];
 	if (!printer) throw new Error(`The browser can't slice for ${profile}`);
+	const material = printer.filaments[filament];
+	if (!material) throw new Error(`No ${filament} preset for ${profile}`);
 	const { process, settings } = MODES[mode];
 	return pack(stl, {
 		printer: profile,
 		model: profile.replace(/ [\d.]+ nozzle$/, ""),
 		nozzle: "0.4",
-		space: [printer.plate, printer.plate, printer.plate],
-		process: `${process} ${printer.process}`,
-		filament: printer.filaments[filament],
+		space: printer.space,
+		process: `${mode === "prototype" && printer.draft || process} @BBL ${printer.process}`,
+		filament: material,
 		filamentType: filament,
 		plate: "Textured PEI Plate",
 		settings: { enable_support: supports ? "1" : "0", ...Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, String(value)])) },

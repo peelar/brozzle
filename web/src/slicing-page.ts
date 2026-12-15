@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { Design, Mode } from "../../src/api.ts";
 import { Layers } from "./layers.ts";
-import { FILAMENT_NAMES, type SliceSettings } from "../../src/project.ts";
+import { PROFILES, FILAMENT_NAMES, type SliceSettings } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { Blank, duration, Icon, IconLink, weight } from "./ui.ts";
@@ -78,6 +78,8 @@ export const running = (model: StudioModel) => jobs(model).filter(({ status }) =
 const form = (h: H, designs: readonly Design[], id: string, v: number | undefined, settings: SliceSettings) => {
 	const design = designs.find((design) => design.id === id);
 	if (!design) return Blank(h, "Design missing", "This design is gone.");
+	const printer = PROFILES[settings.profile];
+	const materials = FILAMENT_NAMES.filter((name) => printer.filaments[name]);
 	const version = design.versions.find(({ number }) => number === v) ?? design.versions[0]!;
 	return h.section.class("slice-form").attr("aria-label", "Slice a design").children(
 		h.label.class("field").children(
@@ -87,6 +89,7 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 				.on("change", ({ value }) => Message.SelectedSliceDesign({ design: value }))
 				.children(designs.map((other) => h.option.key(other.id).attrs({ value: other.id, selected: other === design ? "" : undefined }).children(`${other.name} v${other === design ? version.number : other.versions[0]!.number}`))),
 		),
+		h.p.class("meta").children(settings.profile, " · ", printer.filaments[settings.filament]!.split(" @")[0]),
 		h.div.class("field").children(
 			h.span.attr("id", "quality").children("Quality"),
 			ToggleGroup(h, {
@@ -97,17 +100,17 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 				},
 				view: (group) => group.root(h.div.class("choice").attr("aria-labelledby", "quality")).children(MODES.map(({ value, label }) => group.item({ element: h.button.key(value), value }).children(label))),
 			}),
-			h.p.class("meta").children(MODES.find(({ value }) => value === settings.mode)!.about),
+			h.p.class("meta").children(settings.mode === "prototype" && printer.draft ? "0.24 mm layers, light infill" : MODES.find(({ value }) => value === settings.mode)!.about),
 		),
 		h.div.class("field").children(
 			h.span.attr("id", "filament").children("Filament"),
 			ToggleGroup(h, {
-				props: { value: [settings.filament], items: FILAMENT_NAMES.map((value) => ({ value })) },
+				props: { value: [settings.filament], items: materials.map((value) => ({ value })) },
 				onEmit: ({ value: [value] }) => {
-					const filament = FILAMENT_NAMES.find((name) => name === value);
+					const filament = materials.find((name) => name === value);
 					return filament && Message.ChangedSliceSettings({ settings: { filament } });
 				},
-				view: (group) => group.root(h.div.class("choice").attr("aria-labelledby", "filament")).children(FILAMENT_NAMES.map((value) => group.item({ element: h.button.key(value), value }).children(value))),
+				view: (group) => group.root(h.div.class("choice").attr("aria-labelledby", "filament")).children(materials.map((value) => group.item({ element: h.button.key(value), value }).children(value))),
 			}),
 		),
 		h.label.class("check").children(
