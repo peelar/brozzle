@@ -45,6 +45,8 @@ try {
 			if (response.status() >= 400 && new URL(response.url()).pathname !== "/api/health") errors.push(response.url());
 		});
 		await page.goto(origin + "/open");
+		const desktop = await page.getByRole("link", { name: "Download for Mac" }).getAttribute("href");
+		assert.equal(desktop, "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip");
 		const [picker] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose a file" }).click()]);
 		await picker.setFiles("../web/verify/fixtures/plate.json");
 		await page.locator(".model-view canvas[data-triangles]").waitFor();

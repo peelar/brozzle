@@ -27,13 +27,25 @@ npm test
 
 Run `npm run dev` to start the Alchemy stack locally without a Cloudflare login.
 
-The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. It checks the downloadable cup mesh, registration, login, session revocation, guest access, API isolation, all three WASM binaries, caching and a Chromium edit, save, reload and slice. The manual Browser engines workflow runs this check without deploying.
+The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. It checks the downloadable cup mesh, registration, login, session revocation, guest access, API isolation, all three WASM binaries, caching, the Mac download link and a Chromium edit, save, reload and slice. The manual Browser engines workflow runs this check without deploying.
 
 Cloudflare [limits individual assets to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). The packer splits compressed files into content-addressed 20 MiB pieces. The Worker streams each piece in order with the original MIME type and content security policy. The client can revalidate unchanged files by ETag. Every request runs the Worker, so account request limits apply.
 
 ## Deploy
 
-Use the same checkout for subsequent deployments. Alchemy keeps deployment state in the ignored `.alchemy/` directory. Back it up privately. Never commit it or use a second checkout to manage the same production Worker without moving the state first.
+GitHub Actions deploys the current `main` commit after CI passes. The Cloudflare studio workflow uses the existing production Worker's state in `brozzle-deploy-state`. The self-hosted Docker image has its own release workflow.
+
+To enable automation on an existing installation, back up `infra/.alchemy/state/Brozzle/prod` privately. From the checkout holding that state, bootstrap the shared store with a Cloudflare account API token and then seed it:
+
+```sh
+CI=true npx alchemy state bootstrap --backend cloudflare --name brozzle-deploy-state --profile brozzle
+CI=true node seed-production-state.ts
+CI=true BROZZLE_REMOTE_STATE=1 npm run plan
+```
+
+These commands use `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` from the environment. Use the Edit Cloudflare Workers token template scoped to the production account, with Secrets Store Write for Alchemy. Check that the plan keeps the existing `Studio` and `Studio/ACCOUNTS`. Set the token as `CLOUDFLARE_API_TOKEN` in the `cloudflare-production` GitHub Actions environment, then set the repository variable `BROZZLE_CLOUDFLARE_ACCOUNT_ID`. The workflow stays disabled until that variable exists.
+
+After enabling automation, set `BROZZLE_REMOTE_STATE=1` for any manual production plan or deploy so it uses the same state as CI. Before migration, keep deploying from the checkout that owns the ignored `.alchemy/` state.
 
 From `infra/`, run the following commands. Choose OAuth in the Alchemy prompt and confirm the intended account. The optional `npm run account` checks the separate Cloudflare CLI login with `cf auth whoami`. Alchemy manages the Worker directly and uses its own profile.
 
@@ -44,4 +56,4 @@ npm run plan
 npm run deploy
 ```
 
-Check that the plan creates the intended Worker before the first deployment. The stack provisions its own account storage. A custom domain is optional. Set `STUDIO_DOMAIN=studio.example.com` when planning or deploying to attach a custom domain in a Cloudflare zone of the same account. Leaving it unset uses the `workers.dev` URL (and preserves any domain already attached). The deployment prints the URL. To roll back, restore the previous application and engine versions and run the same deployment from the checkout holding the state. Keep the Worker name and domain stable to preserve access to browser storage.
+Check that subsequent plans preserve the existing Worker and `Accounts` binding. A custom domain is optional. Set `STUDIO_DOMAIN=studio.example.com` when planning or deploying to attach a custom domain in a Cloudflare zone of the same account. Leaving it unset uses the `workers.dev` URL for a new studio and preserves any domain already attached. Keep the Worker name and domain stable to preserve access to browser storage.
