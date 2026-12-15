@@ -35,7 +35,7 @@ The printers' access codes are held by the server. The setup form sends the code
 
 ## Run it from source
 
-There is no packaged release yet. You need:
+To run the self-hosted studio from source, you need:
 
 - Node 24 and `solidcraft-cli` 0.63.0
 - a paid ChatGPT plan, which you sign in to from the app
@@ -46,6 +46,33 @@ npm ci && (cd web && npm ci && npm run build)
 npm run engines   # the slicer, and SolidCraft's editor for the browser
 npm start
 ```
+
+## Desktop app
+
+Brozzle Desktop opens the same self-hosted studio as your browser. Open a chat on either device and follow the same work, use **Adjust** or **Edit in SolidCraft** on either client, and save to **Studio** to put the version in the shared design library. **Prints** shows the host's queue and history. Unsaved edits, browser-local copies and manual slice previews belong to the client that made them.
+
+On an Apple silicon Mac, [download Brozzle](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip), unzip it, and move `Brozzle.app` to Applications. The app is ad-hoc signed.
+
+To launch it from source with a studio already running, use the repository root:
+
+```sh
+npm ci --prefix desktop
+npm start --prefix desktop
+```
+
+On first launch, enter the studio address you use in the browser. Setup suggests `http://localhost:8080` for a studio on this computer and remembers the address after connecting. Choose **Studio → Change Studio…** to switch. The app accepts HTTPS or HTTP on loopback. Keep the studio on a trusted network. The desktop app uses the host's access and print approval rules. The **Studio** menu also opens local models through the studio's file picker and hands the current chat or design link to your browser.
+
+On Apple silicon, `npm run package --prefix desktop` builds `Brozzle.app` in `desktop/dist/Brozzle-darwin-arm64/`. Launch it from Finder, or override the address for one launch with `open -na desktop/dist/Brozzle-darwin-arm64/Brozzle.app --args --studio=https://studio.example.com`. Source launches also accept `BROZZLE_STUDIO_URL`.
+
+**Download for Mac** in the browser studio points to the latest desktop release. Use `VITE_DESKTOP_DOWNLOAD_URL` at build time to point a custom build to another HTTPS installer URL.
+
+To try both clients without a printer or account, build the web app with `npm run build --prefix web`, run `node web/test/browser/fake-server.ts` in one terminal, and open the printed address in the browser and in Desktop with `--studio`. This simulator resets when stopped. `npm run test --prefix desktop` checks the same two-client flow after the web build. Install Chromium with `npx --prefix web playwright install chromium` if needed and use `npm run engines -- solidcraft` to include the full editor check.
+
+### Desktop release
+
+Run `npm run release:mac --prefix desktop` on macOS to build the Apple silicon release. It creates `brozzle-macos-arm64.zip` and its SHA-256 checksum in `desktop/dist/v<version>/`, using the version in `desktop/package.json`. The ZIP preserves the ad-hoc signature and the app bundle's symlinks. The self-hosted studio is installed separately using the existing container or source setup.
+
+Attach the ZIP and its checksum to the versioned GitHub release. Keep the asset filename `brozzle-macos-arm64.zip` so the studio can link directly to the latest download.
 
 ## Connect a printer
 

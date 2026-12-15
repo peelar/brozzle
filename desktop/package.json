@@ -1,0 +1,18 @@
+{
+  "name": "brozzle-desktop",
+  "productName": "Brozzle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-packager . Brozzle --platform=darwin --arch=arm64 --app-bundle-id=io.github.peelar.brozzle --out=dist --overwrite --ignore='^/dist($|/)'",
+    "release:mac": "npm run package && sh release-mac.sh",
+    "test": "node --test ../web/test/desktop/*.test.ts"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.7.0"
+  }
+}

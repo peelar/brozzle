@@ -7,3 +7,4 @@ web/screenshots
 cad/.solidcraft
 cad/target
 /standalone
+/desktop/dist

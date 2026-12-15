@@ -335,8 +335,10 @@ for (const [label, viewport, mobile] of [
 			await openMenu(page);
 			assert.deepEqual(
 				await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))),
-				["Designs", "Slicing", "Prints", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Connections"],
+				["Designs", "Slicing", "Prints", "Download for Ma", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Connections"],
 			);
+			assert.equal(await menu.getByRole("link", { name: "Download for Mac" }).getAttribute("href"),
+				"https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip");
 			assert.equal(await menu.locator("[aria-current]").innerText(), "Drawer dividers for the workshop");
 			assert.equal(await menu.locator(".menu-scroll").evaluate(el => el.scrollWidth - el.clientWidth), 0, "Long chat titles must leave status icons in view");
 			await shot("menu");

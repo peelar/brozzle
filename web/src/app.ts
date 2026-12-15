@@ -44,6 +44,16 @@ import {
 } from "./studio.ts";
 import { Blank, Icon, IconLink, type IconName } from "./ui.ts";
 
+const officialDesktopDownload = "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip";
+const desktopDownload = (() => {
+	try {
+		const url = new URL(import.meta.env.VITE_DESKTOP_DOWNLOAD_URL ?? officialDesktopDownload);
+		if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+	} catch {
+		// An invalid override leaves the download link hidden.
+	}
+})();
+
 export const complain = (title: string, description: string) =>
 	({ _tag: "RequestedAdd", toast: { id: title, title, description, type: "error", priority: "high", timeout: 10_000 } }) as const;
 
@@ -79,6 +89,7 @@ const newChatHref = () => inCloud() ? AppRoute.ChatStart.href() : AppRoute.NewCh
 const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, place: "rail" | "menu") => {
 	const { _tag: here } = model.route;
 	const library = typeof document === "undefined" ? undefined : document.documentElement.dataset.library;
+	const showDesktopDownload = desktopDownload && !globalThis.navigator?.userAgent.includes("Electron/");
 	const { isDesigning, sliced, printing } = jobsOf(model);
 	const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
 	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string };
@@ -108,6 +119,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 				),
 		}),
 		library && h.a.class("cloud-account").attrs({ href: library === "guest" ? "/#login" : "/", rel: "external" }).children(Icon(h, "back"), library === "guest" ? "Log in" : "Account"),
+		showDesktopDownload && h.a.attrs({ href: desktopDownload, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
 		!isAlone &&
 			(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),

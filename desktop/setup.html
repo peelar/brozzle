@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+	<title>Set up Brozzle</title>
+	<link rel="stylesheet" href="setup.css">
+	<script defer src="setup.js"></script>
+</head>
+<body>
+	<main>
+		<h1>Connect to your studio</h1>
+		<p>Use the address you open in your browser. Your designs, chats and prints will be there when you switch devices.</p>
+		<form>
+			<label for="address">Studio address</label>
+			<input id="address" type="url" required maxlength="2048" autocomplete="url" spellcheck="false" aria-describedby="error" autofocus>
+			<p id="error" role="alert" hidden></p>
+			<button type="submit">Connect</button>
+		</form>
+		<a href="https://github.com/peelar/brozzle#run-it-from-source" target="_blank" rel="noopener noreferrer">Set up a Brozzle studio</a>
+	</main>
+</body>
+</html>
