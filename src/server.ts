@@ -1,472 +1,222 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join } from "node:path";
-import { Readable } from "node:stream";
-import { isDeepStrictEqual } from "node:util";
-import { type Conversation, type ConversationId, ConversationIdle, type ConversationView, type ConversationWatch, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
-import { fitImage } from "@earendil-works/pi-durable/images/fit";
-import { imageLimits } from "@earendil-works/pi-durable/tools";
-import { API, FileCredentialStore, identity, printerOwner, rememberOwner, savedToken, storeToken } from "./auth.ts";
-import { printerSetup, rememberBrowser, signedInHere, studioBrowsers } from "./printer-setup.ts";
-import { apiSettings, checkToken } from "./api-provider.ts";
-import { createAccount } from "./account.ts";
-import { AGENT, checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
-import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, MessageAnswer, Progress, RebuildRequest, SaveRequest, StopRequest } from "./api.ts";
-import { gcode, hasPrinter, keepFile } from "./backend.ts";
-import { picture } from "./bambuddy.ts";
-import { board } from "./board.ts";
-import { ChatsDoc, listChats, titleOf } from "./chats.ts";
-import { design, type DesignDetails } from "./designer.ts";
-import { DESIGNS, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
-import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
-import { serveMcp } from "./external.ts";
-import { images } from "./images.ts";
-import { Refused } from "./portable.ts";
-import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
-import { getSlices, onSlicesChanged } from "./slices.ts";
-import { FOREVER, sendFile, serveWeb } from "./web.ts";
+import { readFile } from "node:fs/promises";
+import { accounts, db, digest, invite, workspaceFor } from "./accounts.ts";
+import { forward, resume, shutdown } from "./gateway.ts";
+import { PAGE, serveWeb } from "./web.ts";
+import { shares } from "./shares.ts";
 
-const PORT = Number(process.env.PORT ?? 8080);
-/** Where the page is served. Nothing else may post here, since a post can start a print. */
 const desktop = process.env.BROZZLE_DESKTOP === "1" && !!process.send;
-let ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
-const MAX_BODY = 100 * 1024 * 1024;
-
-rememberOwner();
-const setupPrinter = printerSetup(refreshPrinters);
-const { harness, chats, models } = await openStudio();
-const browsers = studioBrowsers(ORIGIN);
-const account = createAccount(models, undefined, async (browser, credential) => {
-	if (savedToken() && (signedInHere(browser) || identity(credential) === printerOwner())) {
-		await new FileCredentialStore().delete(API);
-		await chats.configure();
+const port = Number(process.env.PORT ?? 8080);
+let origin = process.env.ORIGIN ?? `http://localhost:${port}`;
+let api: Awaited<ReturnType<typeof accounts>>;
+const attempts = new Map<string, number>();
+setInterval(() => attempts.clear(), 60000).unref();
+const activeAgents = new Map<ServerResponse, string>();
+const streams = new Map<ServerResponse, { id: string; headers: Headers }>();
+async function checkStreams() {
+	for (const [res, stream] of streams) {
+		const session = await api.getSession({ headers: stream.headers }).catch(() => null);
+		if (session?.session.id !== stream.id) res.end();
 	}
-	rememberBrowser(browser, credential);
-});
-await account.check();
-harness.closed.then((end) => {
-	console.error("The agent stopped:", end);
-	process.exit(end.kind === "failed" ? 1 : 0);
-});
-if (desktop) {
-	// A crash or force quit closes the parent IPC channel.
-	process.once("disconnect", () => void harness.close(context));
-	if (!process.connected) await harness.close(context);
 }
-for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => void harness.close(context));
+setInterval(() => void checkStreams(), 15000).unref();
 
-type MessageData = { text: string; files: string[] };
-type Content = readonly { type: string; text?: string; id?: string; name?: string; arguments?: unknown }[];
-
-function assistantParts(content: Content): AssistantPart[] {
-	return content.flatMap((part): AssistantPart[] => {
-		if (part.type === "text") return [{ type: "text", text: part.text ?? "" }];
-		if (part.type === "toolCall") return [{ type: "call", id: part.id!, name: part.name!, args: part.arguments }];
-		return [];
-	});
+function json(res: ServerResponse, value: unknown, status = 200) {
+	res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
 }
-
-// Compatible providers can include the submitted token in an error response.
-const apiFailure = "The API request failed. Check the token and model in Connections.";
-
-/** A transcript entry as the page shows it, or nothing for bookkeeping. Pictures are loaded separately. */
-function chatEntry(entry: EntryRecord): ChatEntry | undefined {
-	const { kind } = entry;
-	const id = String(entry.id);
-	const message = entry.model?.[0];
-	const pictures = Array.isArray(message?.content)
-		? message.content.flatMap((part, index) => (part.type === "image" ? [`api/images/${id}/${index}`] : []))
-		: [];
-	if (kind === "studio.message") return { id, type: "user", ...(entry.data as MessageData), pictures };
-	if (kind === "studio.event") return { id, type: "event", text: (entry.data as { text: string }).text };
-	if (kind === "pi.reset") return { id, type: "topic" };
-	if (message?.role === "assistant") {
-		return { id, type: "assistant", parts: assistantParts(message.content), ...(message.errorMessage ? { error: message.provider.startsWith("studio-api-") ? apiFailure : message.errorMessage } : {}) };
-	}
-	if (message?.role === "toolResult") {
-		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-		const saved = message.toolName === design.name ? (message.details as DesignDetails | undefined)?.saved : undefined;
-		return { id, type: "result", callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
-	}
-	return undefined;
+function error(res: ServerResponse, status: number, message: string) {
+	json(res, { error: message }, status);
 }
-
-type Live = {
-	run?: unknown;
-	generation?: { message?: { content: Content } };
-	tools?: { callId: string; name: string; status: string; details?: unknown }[];
-	runFailure?: { reason: string; detail?: string };
-};
-const liveOf = (docs: ConversationView["docs"]) => docs["pi.live"] as unknown as Live | undefined;
-
-/** What goes on in a chat now. */
-async function docsOf(chat: Conversation): Promise<ConversationView["docs"]> {
-	const view = await chat.watch(context, { min: 1 });
-	const { docs } = view.value;
-	await view.stop();
-	return docs;
+async function page(res: ServerResponse) {
+	res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": PAGE });
+	res.end(await readFile(new URL("portal.html", import.meta.url)));
 }
-
-/** The design being made now, in a conversation of its own. */
-function designing(docs: ConversationView["docs"]): { callId: string; id: ConversationId } | undefined {
-	const call = liveOf(docs)?.tools?.find(({ name, status, details }) => name === design.name && status !== "done" && details);
-	return call && { callId: call.callId, id: (call.details as DesignDetails).conversationId };
-}
-
-function progressOf(callId: string, { conversation, entries, docs }: ConversationView): Progress {
-	const live = liveOf(docs);
-	const drafted = assistantParts(live?.generation?.message?.content ?? []).findLast((part) => part.type === "call");
-	// Ids ascend over all conversations. Older entries belong to the design this one goes on from.
-	const pictures = entries.filter(({ id }) => id > conversation.id).flatMap((entry) => {
-		const shown = chatEntry(entry);
-		return shown?.type === "result" ? shown.pictures : [];
-	});
-	return { callId, step: drafted?.name ?? live?.tools?.find(({ status }) => status !== "done")?.name ?? null, picture: pictures.at(-1) ?? null };
-}
-
-type Send = <Name extends keyof Events>(name: Name, data: Events[Name]) => void;
-
-/** Sends a chat and what changes in it. Returns how to stop. */
-async function showChat(chat: Conversation, send: Send): Promise<() => void> {
-	const view = await chat.watch(context, { min: 300, max: 600 });
-	let progress: Progress | undefined;
-	let closed = false;
-	let followed: { id: ConversationId; watch: Promise<ConversationWatch | undefined> } | undefined;
-	const follow = (call: ReturnType<typeof designing>) => {
-		if (call?.id === followed?.id) return;
-		void followed?.watch.then((watch) => watch?.stop());
-		followed = undefined;
-		progress = undefined;
-		if (!call || closed) return;
-		const { callId, id } = call;
-		const watch = harness.conversation(id, context).then((conversation) => conversation?.watch(context));
-		followed = { id, watch };
-		void watch.then((watch) => {
-			if (!watch) return;
-			const show = (value: ConversationView) => {
-				const next = progressOf(callId, value);
-				if (followed?.id !== id || isDeepStrictEqual(next, progress)) return;
-				progress = next;
-				sendChat(view.value);
-			};
-			show(watch.value);
-			watch.start(async (call) => {
-				if (call.kind === "value") show(call.value);
-			});
+async function handle(req: IncomingMessage, res: ServerResponse) {
+	res.setHeader("cache-control", "private, no-store");
+	res.setHeader("referrer-policy", "no-referrer");
+	res.setHeader("x-content-type-options", "nosniff");
+	if (!api) return error(res, 503, "Starting");
+	const url = new URL(req.url!, origin);
+	const path = url.pathname;
+	const post = req.method === "POST";
+	if (req.headers.host !== new URL(origin).host || url.origin !== origin || path.startsWith("//")) return error(res, 403, "Unexpected studio host");
+	if (!post && req.method !== "GET") return error(res, 405, "Use GET or POST");
+	if (post && req.headers.origin !== origin && (path !== "/mcp" || req.headers.origin !== undefined)) return error(res, 403, "Unexpected origin");
+	if (path === "/mcp") {
+		if (!post) return error(res, 405, "Use POST");
+		if (Number(req.headers["content-length"]) > 1024 * 1024) return error(res, 413, "Request too large");
+		const key = /^Bearer ([\w-]{16,256})$/.exec(req.headers.authorization ?? "")?.[1];
+		const v = key && (await api.verifyApiKey({ body: { key } }));
+		if (!v || !v.valid || !v.key || !v.key.permissions?.studio?.includes("model")) return error(res, 401, "Invalid or expired agent key");
+		activeAgents.set(res, v.key.id);
+		res.once("close", () => activeAgents.delete(res));
+		return forward(req, res, origin, workspaceFor(v.key.referenceId), "", {
+			id: v.key.id,
+			name: v.key.name ?? "Agent",
+			print: v.key.permissions.studio.includes("print"),
 		});
-	};
-
-	const sent = new Set<string>();
-	const sendChat = ({ entries, docs }: ConversationView) => {
-		const added = entries.filter(({ id }) => !sent.has(String(id)));
-		for (const { id } of added) sent.add(String(id));
-		const live = liveOf(docs);
-		const inbox = docs["pi.inbox"] as unknown as { items: { entry?: { kind?: string; data?: MessageData } }[] } | undefined;
-		const failure = live?.runFailure && live.runFailure.reason !== "aborted" ? (savedToken() ? apiFailure : live.runFailure.detail ?? live.runFailure.reason) : undefined;
-		// The sign-in may be what failed.
-		if (failure) void account.check();
-		const update: ChatUpdate = {
-			entries: added.flatMap((entry) => chatEntry(entry) ?? []),
-			draft: assistantParts(live?.generation?.message?.content ?? []),
-			busy: live?.run !== undefined,
-			...(progress ? { progress } : {}),
-			...(failure ? { failure } : {}),
-			queued: inbox?.items.flatMap(({ entry }) => (entry?.kind === "studio.message" ? [entry.data!] : [])) ?? [],
-		};
-		send("chat", update);
-	};
-	const show = (value: ConversationView) => {
-		follow(designing(value.docs));
-		sendChat(value);
-	};
-	show(view.value);
-	view.start(async (call) => {
-		if (call.kind === "value") show(call.value);
-	});
-	return () => {
-		closed = true;
-		void view.stop();
-		follow(undefined);
-	};
-}
-
-/** Sends the list of chats and its changes. Returns how to stop. */
-async function showChats(send: Send): Promise<() => void> {
-	const stored = (await harness.watchDoc(ChatsDoc, context))!;
-	const tasks = await harness.watchTaskGraph(context);
-	let last: Chat[] | undefined;
-	const show = async () => {
-		const list = listChats(stored.value.chats, tasks.value);
-		if (!isDeepStrictEqual(list, last)) send("chats", (last = list));
-	};
-	await show();
-	stored.start(show);
-	tasks.start(show);
-	return () => {
-		void stored.stop();
-		void tasks.stop();
-	};
-}
-
-async function showPrints(send: Send): Promise<() => void> {
-	const prints = (await harness.watchDoc(PrintsDoc, context))!;
-	send("prints", prints.value.prints);
-	prints.start(async (call) => {
-		if (call.kind === "value") send("prints", call.value.prints);
-	});
-	return () => void prints.stop();
-}
-
-async function events(id: string | null, request: IncomingMessage, response: ServerResponse): Promise<void> {
-	// The page opens a connection for each chat it shows, so it may be gone before everything here has begun.
-	const stops: (() => void)[] = [];
-	let closed = false;
-	const untilClosed = (stop: () => void) => void (closed ? stop() : stops.push(stop));
-	request.on("close", () => {
-		closed = true;
-		for (const stop of stops) stop();
-	});
-
-	const browser = browsers.open(request, response);
-	const accountView = () => ({ ...account.get(browser), api: apiSettings, tokenOwner: printerOwner()?.startsWith("token:") ?? false, signedInHere: signedInHere(browser) });
-	response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
-	const send: Send = (name, data) => void response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
-	const ping = setInterval(() => response.write(":\n\n"), 20_000);
-	untilClosed(() => clearInterval(ping));
-	untilClosed(onDesignsChanged(() => send("designs", null)));
-	untilClosed(account.onChange(() => send("account", accountView())));
-	untilClosed(onConnectionChanged(() => send("connection", getConnection())));
-	untilClosed(onSlicesChanged(() => send("slices", getSlices())));
-
-	await account.check();
-	send("account", accountView());
-	send("connection", getConnection());
-	send("slices", getSlices());
-	if (id !== null) {
-		const chat = await chats.find(id);
-		if (chat) {
-			send("draft", getDraft(id));
-			untilClosed(onDraftChanged((chat) => chat === id && send("draft", getDraft(id))));
-			untilClosed(await showChat(chat, send));
-		} else send("chat", null);
 	}
-	untilClosed(await showPrints(send));
-	untilClosed(await showChats(send));
-}
+	if (req.headers.authorization) return error(res, 403, "Agent keys only work on /mcp");
+	if (!post && path === "/api/health") return json(res, { signedIn: false });
+	if (!post && path === "/portal.js")
+		return res.writeHead(200, { "content-type": "text/javascript" }).end(await readFile(new URL("portal.js", import.meta.url)));
+	if (!post && (path.startsWith("/assets/") || path.startsWith("/engines/") || path === "/icon.svg")) return serveWeb(path, req, res);
 
-async function chatOf(id: unknown): Promise<Conversation> {
-	const chat = await chats.find(String(id));
-	if (!chat) throw new BadRequest("There is no such chat");
-	return chat;
-}
-
-async function message(form: FormData): Promise<MessageAnswer> {
-	const requestId = String(form.get("id"));
-	const text = String(form.get("text") ?? "").trim();
-	const known = form.has("chat") ? await chatOf(form.get("chat")) : undefined;
-	const limits = imageLimits(models.getModel(AGENT.model.provider, AGENT.model.modelId));
-	const notes: string[] = [];
-	const files: string[] = [];
-	const pictures = [];
-	for (const file of form.getAll("files")) {
-		if (typeof file === "string") continue;
-		files.push(file.name);
-		if (file.type.startsWith("image/")) {
-			const fitted = await fitImage(new Uint8Array(await file.arrayBuffer()), file.type, limits, images);
-			if (fitted.kind === "fitted") pictures.push(fitted.image);
-			else notes.push(fitted.note);
-			continue;
-		}
-		const extension = extname(file.name).toLowerCase();
-		if (![".stl", ".step", ".stp", ".3mf"].includes(extension)) throw new BadRequest(`${file.name}: attach STL, STEP, 3MF or pictures`);
-		const path = join(UPLOADS, `${randomUUID()}${extension}`);
-		await mkdir(UPLOADS, { recursive: true });
-		await writeFile(path, new Uint8Array(await file.arrayBuffer()));
-		const library = hasPrinter() ? `library file ${await keepFile(file)} for slicing, ` : "";
-		notes.push(`Attached model ${JSON.stringify(file.name)}: ${library}${path} for changing it.`);
-	}
-	if (!text && !notes.length && !pictures.length) throw new BadRequest("Write something or attach a file");
-	const content = [text, ...notes, known && (await takeNews(String(known.id)))].filter(Boolean).join("\n\n");
-	const input: InputSubmissionDraft = {
-		type: "input",
-		requestId,
-		content: [{ type: "text", text: content || "See the picture." }, ...pictures],
-		entry: { kind: "studio.message", data: { text, files } },
-		whenBusy: "steer",
-	};
-	const chat = known ?? (await chats.start(requestId, titleOf({ text, files })));
-	await chats.send(chat, input);
-
-	// The agent reads it only once the design is done, so the design hears it too.
-	const call = designing(await docsOf(chat));
-	const conversation = call && (await harness.conversation(call.id, context));
-	await conversation?.submit({ ...input, whenIdle: "reject" }, context).catch((error) => {
-		if (!(error instanceof ConversationIdle)) throw error;
-	});
-	return { chat: String(chat.id) };
-}
-
-async function decide({ job, allow }: DecisionRequest): Promise<void> {
-	const { prints } = (await harness.snapshot(PrintsDoc, context))!;
-	if (!prints[job] || typeof allow !== "boolean") throw new BadRequest("There is no such print");
-	// Only the first answer counts. A second one is "duplicate" or "closed" and changes nothing.
-	await harness.signal(job as never, Decision, DECISION_KEY, { allow, at: Date.now() }, context);
-}
-
-async function chatPicture(entryId: number, index: number) {
-	const entry = await harness.commit((tx) => tx.entry(entryId as never), context);
-	const content = entry?.model?.[0]?.content;
-	const part = Array.isArray(content) ? content[index] : undefined;
-	return part?.type === "image" ? { data: Buffer.from(part.data, "base64"), mimeType: part.mimeType } : undefined;
-}
-
-/** A change the person made to the design that is open in a chat. */
-async function changeOpenDesign(request: DraftRequest): Promise<void> {
-	if (liveOf(await docsOf(await chatOf(request.chat)))?.run !== undefined) throw new BadRequest("The agent is changing this design. Wait for it, or stop it.");
-	return changeDraft(request);
-}
-
-class BadRequest extends Error {}
-
-const json = (response: ServerResponse, status: number, body: unknown) =>
-	void response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
-
-async function get({ pathname, searchParams }: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
-	if (pathname === "/api/events") return events(searchParams.get("chat"), request, response);
-	if (pathname === "/api/designs") return json(response, 200, await listDesigns());
-	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
-	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn } satisfies Health);
-
-	const [, entry, index] = /^\/api\/images\/(\d+)\/(\d+)$/.exec(pathname) ?? [];
-	const [, source, id] = /^\/api\/thumbnails\/(library|archive)\/(\d+)$/.exec(pathname) ?? [];
-	const found = entry
-		? await chatPicture(Number(entry), Number(index))
-		: source
-			? await picture(source === "library" ? `/library/files/${id}/thumbnail` : `/archives/${id}/thumbnail`)
-			: undefined;
-	if (found) return void response.writeHead(200, { "Content-Type": found.mimeType, "Cache-Control": FOREVER }).end(found.data);
-
-	const [, design] = /^\/api\/designs\/([a-z0-9-]+\/v\d+\/(?:[a-z]+\.png|model\.(?:stl|sc)))$/.exec(pathname) ?? [];
-	const [, chat, revision, draft] = /^\/api\/draft\/(\d+)\/(\d+)\/(model\.(?:stl|json))$/.exec(pathname) ?? [];
-	const exported = draft && (await draftFile(chat!, Number(revision), draft));
-	if (exported) return sendFile(response, draft, exported, FOREVER);
-	const [, sliced] = /^\/api\/gcode\/(\d+)$/.exec(pathname) ?? [];
-	// Only what was sliced here, not the rest of the library.
-	const slice = sliced && getSlices().find(({ libraryFileId }) => libraryFileId === Number(sliced));
-	if (slice) return sendFile(response, `${slice.file.replace(/(?:\.gcode)?\.\w+$/, "")}.gcode`, await gcode(Number(sliced)), FOREVER);
-	if (design) return sendFile(response, design, await readFile(join(DESIGNS, design)), FOREVER);
-	if (pathname.startsWith("/api/")) return json(response, 404, { error: "Not found" });
-
-	return serveWeb(pathname, request, response);
-}
-
-/** Answers with what the browser gets back, if anything. */
-async function post(pathname: string, request: IncomingMessage): Promise<unknown> {
-	const body = new Response(Readable.toWeb(request) as ReadableStream, { headers: { "Content-Type": request.headers["content-type"] ?? "" } });
-	switch (pathname) {
-		case "/api/messages":
-			return message(await body.formData());
-		case "/api/decisions":
-			return decide((await body.json()) as DecisionRequest);
-		case "/api/draft":
-			return changeOpenDesign((await body.json()) as DraftRequest);
-		case "/api/designs":
-			return saveFromBrowser((await body.json()) as SaveRequest);
-		case "/api/cad":
-			return rebuild((await body.json()) as RebuildRequest);
-		case "/api/stop":
-			return (await chatOf(((await body.json()) as StopRequest).chat)).abort(context);
-		case "/api/sign-in":
-			if (checkingToken) throw new Refused("Another sign-in is in progress.");
-			if (!browsers.read(request)) throw new Refused("Enable cookies and reload the studio to sign in.");
-			return account.signIn(browsers.read(request));
-		case "/api/connection":
-			return checkConnection();
-		default:
-			throw new BadRequest("Not found");
-	}
-}
-
-let checkingToken = false;
-async function connectToken(browser: string, request: IncomingMessage) {
-	if (!browser) throw new Refused("Enable cookies and reload the studio.");
-	if (checkingToken || account.busy()) throw new Refused("Another sign-in is in progress.");
-	checkingToken = true;
-	try {
-		const input = await new Response(Readable.toWeb(request) as ReadableStream).json().catch(() => null);
-		const key = typeof input?.key === "string" ? input.key.trim() : "";
-		if (!key || /\s/.test(key)) throw new Refused("Enter an API token.");
-		const owner = printerOwner();
-		const sameOwner = identity({ type: "api_key", key }) === owner;
-		if (owner && !sameOwner && !signedInHere(browser)) throw new Refused("Verify the studio owner on this browser first.");
-		await checkToken(key);
-		const credential = storeToken(key);
-		if (printerOwner() === identity(credential)) rememberBrowser(browser, credential);
-		await chats.configure();
-		account.tokenConnected();
-	} finally {
-		checkingToken = false;
-	}
-}
-
-async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-	const url = new URL(request.url ?? "/", ORIGIN);
-	if (url.pathname === "/mcp") {
-		if (!process.env.BROZZLE_MCP_TOKEN) return json(response, 404, { error: "MCP is disabled" });
-		if (request.headers.origin && request.headers.origin !== ORIGIN) return json(response, 403, { error: "Unexpected origin" });
-		if (request.headers.authorization !== `Bearer ${process.env.BROZZLE_MCP_TOKEN}`) return json(response, 401, { error: "Invalid MCP token" });
-		if (request.method !== "POST") return json(response, 405, { error: "Use POST" });
-		return serveMcp(request, response, ORIGIN, chats, harness);
-	}
-	if (request.method === "GET") return get(url, request, response);
-	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
-	if (request.headers.origin !== ORIGIN) return json(response, 403, { error: `Open the studio at ${ORIGIN}` });
-	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
-	if (url.pathname === "/api/printer-setup/connect" || url.pathname === "/api/token") {
-		response.setHeader("Cache-Control", "no-store");
-		const origin = new URL(ORIGIN);
-		if (origin.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
-			return json(response, 403, { error: "Open the studio over HTTPS or on localhost to send credentials." });
-		if (Number(request.headers["content-length"]) > 1024) return json(response, 413, { error: "Setup request too large." });
-		if (url.pathname === "/api/token") {
+	const headers = new Headers({ cookie: req.headers.cookie ?? "", origin });
+	const session = await api.getSession({ headers });
+	const user = session?.user;
+	const workspace = user && workspaceFor(user.id);
+	if (!post && path === "/access")
+		return json(res, {
+			name: user?.name,
+			email: user?.email,
+			workspace,
+			open: process.env.OPEN_REGISTRATION === "1" && !!db.prepare("SELECT id FROM user LIMIT 1").get(),
+		});
+	if (post && path.startsWith("/access/")) {
+		const address = req.socket.remoteAddress ?? "";
+		const count = (attempts.get(address) ?? 0) + 1;
+		attempts.set(address, count);
+		if (count > 40) return error(res, 429, "Wait a minute and try again.");
+		if (Number(req.headers["content-length"] ?? Infinity) > 8192) return error(res, 413, "Request too large");
+		let raw = "";
+		req.setEncoding("utf8");
+		for await (const chunk of req) raw += chunk;
+		const data = JSON.parse(raw);
+		const email = String(data.email ?? "")
+			.trim()
+			.toLowerCase();
+		const password = String(data.password ?? "");
+		if (path === "/access/signup" || path === "/access/login") {
+			const signup = path.endsWith("signup");
+			const required = signup && (process.env.OPEN_REGISTRATION !== "1" || !db.prepare("SELECT id FROM user LIMIT 1").get());
+			const code = digest(String(data.code ?? "").trim());
+			if (required && !db.prepare("DELETE FROM invitations WHERE digest=? AND expires>?").run(code, Date.now()).changes)
+				return error(res, 403, "Enter a valid invitation from the studio host.");
 			try {
-				await connectToken(browsers.read(request), request);
-				return json(response, 200, {});
-			} catch (error) {
-				return json(response, 400, { error: error instanceof Refused ? error.message : "Couldn’t save the API token." });
+				const result = signup
+					? await api.signUpEmail({ body: { email, password, name: String(data.name || email.split("@")[0]).slice(0, 80) }, returnHeaders: true })
+					: await api.signInEmail({ body: { email, password }, returnHeaders: true });
+				res.setHeader("set-cookie", result.headers.getSetCookie());
+				return json(res, { workspace: workspaceFor(result.response.user.id) });
+			} catch {
+				if (required) db.prepare("INSERT OR IGNORE INTO invitations VALUES (?,?)").run(code, Date.now() + 600000);
+				return error(
+					res,
+					400,
+					signup ? "Couldn’t create account. Check the email and use at least 12 password characters." : "Check your email and password.",
+				);
 			}
 		}
-		const result = await setupPrinter(browsers.read(request),
-			() => new Response(Readable.toWeb(request) as ReadableStream).json());
-		return json(response, "error" in result ? 403 : 200, result);
+		if (path === "/access/reset") {
+			await api.resetPassword({ body: { token: String(data.code), newPassword: password } });
+			await checkStreams();
+			return json(res, {});
+		}
+		if (!session || !user) return error(res, 401, "Sign in first.");
+		switch (path) {
+			case "/access/logout": {
+				const result = await api.signOut({ headers, returnHeaders: true });
+				res.setHeader("set-cookie", result.headers.getSetCookie());
+				break;
+			}
+			case "/access/password":
+				await api.changePassword({ headers, body: { currentPassword: String(data.current), newPassword: password, revokeOtherSessions: false } });
+				await api.revokeSessions({ headers });
+				break;
+			case "/access/revoke": {
+				const match = (await api.listSessions({ headers })).find((s) => s.id === data.id);
+				if (!match) return error(res, 404, "Session not found");
+				await api.revokeSession({ headers, body: { token: match.token } });
+				break;
+			}
+			case "/access/key": {
+				const days = Number(data.days ?? 0);
+				if (![0, 1, 30, 90].includes(days) || typeof data.name !== "string" || !data.name.trim()) return error(res, 400, "Check the name and expiry.");
+				const expiresIn = days * 86400;
+				const key = await api.createApiKey({
+					body: {
+						userId: user.id,
+						name: String(data.name).trim().slice(0, 32),
+						permissions: { studio: data.print ? ["model", "print"] : ["model"] },
+						...(expiresIn ? { expiresIn } : {}),
+					},
+				});
+				return json(res, { key: key.key });
+			}
+			case "/access/remove-key":
+				await api.deleteApiKey({ headers, body: { keyId: String(data.id) } });
+				for (const [response, id] of activeAgents) if (id === data.id) response.destroy();
+				break;
+			default:
+				return error(res, 404, "Unknown account action");
+		}
+		await checkStreams();
+		return json(res, {});
 	}
-	return json(response, 200, (await post(url.pathname, request)) ?? {});
+	if (path.startsWith("/shared/") || path === "/links") return shares(req, res, url, workspace, json);
+	if (!post && (path === "/login" || /^\/s\/[\w-]+$/.test(path))) return page(res);
+	if (!session || !workspace) {
+		if (post || path.startsWith("/api/") || path === "/settings") return error(res, 401, "Sign in first.");
+		return res.writeHead(302, { location: "/login?next=" + encodeURIComponent(path + url.search) }).end();
+	}
+	if (!post && path === "/settings") {
+		const keys = await api.listApiKeys({ headers, query: { limit: 100 } });
+		return json(res, {
+			keys: keys.apiKeys.map(({ id, name, expiresAt, lastRequest, permissions }) => ({ id, name, expiresAt, lastRequest, permissions })),
+			sessions: (await api.listSessions({ headers })).map(({ id, createdAt, userAgent }) => ({
+				id,
+				createdAt,
+				userAgent,
+				current: session.session.id === id,
+			})),
+		});
+	}
+	if (!post && (["/account", "/welcome", "/agents", "/sharing"].includes(path) || /^\/prints\/[a-f0-9-]{36}$/.test(path))) return page(res);
+	if (path.startsWith("/api/")) {
+		if (path === "/api/events") {
+			streams.set(res, { headers, id: session.session.id });
+			res.once("close", () => streams.delete(res));
+		}
+		return forward(req, res, origin, workspace, session.session.id);
+	}
+	if (post) return error(res, 404, "Not found");
+	return serveWeb(path, req, res, workspace);
 }
 
-const server = createServer((request, response) => {
-	if (desktop && request.headers.host !== new URL(ORIGIN).host) return json(response, 403, { error: "Unexpected studio host" });
-	handle(request, response).catch((error) => {
-		if (response.headersSent) return void response.end();
-		const status = error instanceof Stale ? 409 : error instanceof BadRequest || error instanceof Refused ? 400 : 500;
-		if (status === 500) console.error(error);
-		json(response, status, { error: error instanceof Error ? error.message : String(error) });
-	});
+const server = createServer(
+	(req, res) =>
+		void handle(req, res).catch(() => {
+			if (res.headersSent) res.end();
+			else error(res, 400, "Couldn’t complete that request. Check the details and try again.");
+		}),
+);
+server.once("listening", async () => {
+	const address = server.address();
+	if (!address || typeof address === "string") throw new Error("Missing address");
+	if (desktop) origin = `http://127.0.0.1:${address.port}`;
+	const url = new URL(origin);
+	if (url.origin !== origin || (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+		throw new Error("Set ORIGIN to an HTTPS origin or loopback HTTP address.");
+	api = await accounts(origin);
+	resume(origin);
+	if (desktop) {
+		if (!db.prepare("SELECT id FROM user LIMIT 1").get()) process.send!({ invitation: invite() });
+		process.send!(address.port);
+	} else console.log("Listening on " + origin);
 });
-
-if (desktop) {
-	// Bind before handing the origin to Electron. Never open a different service on a reused port.
-	server.once("error", (error: NodeJS.ErrnoException) => {
-		if (error.code !== "EADDRINUSE" || !PORT) throw error;
+if (desktop)
+	server.once("error", (e: NodeJS.ErrnoException) => {
+		if (e.code !== "EADDRINUSE" || !port) throw e;
 		server.listen(0, "127.0.0.1");
 	});
-	server.once("listening", () => {
-		const address = server.address();
-		if (!address || typeof address === "string") throw new Error("Missing desktop address");
-		ORIGIN = `http://127.0.0.1:${address.port}`;
-		if (process.connected) process.send!(address.port);
-	});
-	server.listen(PORT, "127.0.0.1");
-} else {
-	server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => console.log(`Listening on ${ORIGIN}`));
+server.listen(port, desktop ? "127.0.0.1" : (process.env.HOST ?? "127.0.0.1"));
+let closing = false;
+async function close() {
+	if (closing) return;
+	closing = true;
+	server.close();
+	await shutdown();
+	process.exit(0);
 }
+for (const signal of ["SIGINT", "SIGTERM", "disconnect"] as const) process.once(signal, close);

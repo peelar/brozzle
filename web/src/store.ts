@@ -18,7 +18,7 @@ const done = <T>(request: IDBRequest<T>) =>
 let opening: Promise<IDBDatabase> | undefined;
 function database(): Promise<IDBDatabase> {
 	opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-		const library = document.documentElement.dataset.library;
+		const library = document.documentElement.dataset.workspace ?? document.documentElement.dataset.library;
 		const request = indexedDB.open(library && library !== "guest" ? "brozzle-" + library : "brozzle", 1);
 		request.onupgradeneeded = () => void request.result.createObjectStore("designs", { keyPath: "id" });
 		request.onsuccess = () => resolve(request.result);

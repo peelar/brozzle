@@ -17,7 +17,7 @@ const PROBLEM = {
 } as const;
 
 /** The one step to an agent that answers. */
-export const signIn = (h: H, { code, error, signedIn, signedInHere, api, usingToken, tokenOwner }: Account, copied: string | null) =>
+export const signIn = (h: H, { code, error, signedIn, api, usingToken }: Account, copied: string | null) =>
 	code
 		? h.div.key("code").class("step").children(
 				h.p("Enter this code at ChatGPT. Use an account on a paid plan."),
@@ -33,13 +33,13 @@ export const signIn = (h: H, { code, error, signedIn, signedInHere, api, usingTo
 		: h.div.key("start").class("step").children(
 				error && h.p.class("note-error").attr("role", "alert").children(PROBLEM[error]),
 				h.div.class("actions").children(
-					!(usingToken && tokenOwner && !signedInHere) && Button(h, { onPress: Message.ClickedSignIn() })
+					Button(h, { onPress: Message.ClickedSignIn() })
 						.class("button", !signedIn && "primary")
-						.children(usingToken ? "Sign in with ChatGPT" : error === "expired" ? "Get a new code" : signedIn && signedInHere === false ? "Sign in on this browser" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
+						.children(usingToken ? "Sign in with ChatGPT" : error === "expired" ? "Get a new code" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
 				),
-				api && (!signedIn || signedInHere || tokenOwner) && h.details.class("api-token").children(
-					h.summary(usingToken ? signedInHere ? "Update API token" : "Verify API token" : "Use an API token"),
-					h.p("The studio saves your token on the server. Anyone with studio access can use it. A short test request may incur a charge."),
+				api && h.details.class("api-token").children(
+					h.summary(usingToken ? "Update API token" : "Use an API token"),
+					h.p("The studio saves your token on the server. A short test request may incur a charge."),
 					h.p.class("meta").children(api.modelId, " · ", api.baseUrl),
 					h.form.class("fields").attrs({ autocomplete: "off" }).onMount(ApiToken({})).children(
 						h.label.children("API token", h.input.attrs({ type: "password", required: "", autocomplete: "off", maxlength: "900" })),
@@ -55,8 +55,8 @@ const command = (h: H, text: string, copied: string | null) =>
 		IconButton(h, { icon: copied === text ? "check" : "copy", label: copied === text ? "Copied" : `Copy ${text}`, onPress: Message.ClickedCopy({ text }) }),
 	);
 
-const DIRECT = { npm: "npm run connect", docker: "docker exec -it brozzle node scripts/connect.ts" };
-const THROUGH_BAMBUDDY = { npm: `${DIRECT.npm} -- bambuddy`, docker: `${DIRECT.docker} bambuddy` };
+const DIRECT = { npm: "npm run connect -- ACCOUNT_EMAIL", docker: "docker exec -it brozzle npm run connect -- ACCOUNT_EMAIL" };
+const THROUGH_BAMBUDDY = { npm: `${DIRECT.npm} bambuddy`, docker: `${DIRECT.docker} bambuddy` };
 /** Keys are entered where the studio runs. Anyone who can open this page could read or replace them here. */
 const enter = (h: H, copied: string | null, { npm, docker }: typeof DIRECT, what: string) =>
 	h.div.class("step").children(
@@ -122,9 +122,7 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 };
 
 function accountHelp(account: Account | null) {
-	if (account?.tokenOwner && !account.signedInHere) return "Verify the studio’s API token on this browser to manage printers.";
 	if (!account?.signedIn) return "Use ChatGPT or an OpenAI-compatible API token.";
-	if (account.signedInHere === false) return "Chat is connected. To manage printers, sign in once on this browser with the studio owner’s account.";
 	return account.usingToken ? "Chat and design use the studio’s API token." : "The agent runs on your ChatGPT plan.";
 }
 
@@ -135,6 +133,11 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 			)
 		: h.main.class("page connections").children(
 				h.header.class("bar").children(h.h1.class("tag").children("Connections")),
+				document.documentElement.dataset.workspace && h.section.children(
+					h.h2("External agents"),
+					h.p("Use Brozzle from Codex, Claude Code or another MCP client. You approve every print."),
+					h.div.class("actions").children(h.a.class("button primary").attr("rel", "external").attr("href","/agents").children("Connect an agent"), h.a.class("button").attr("rel", "external").attr("href","/account").children("Account")),
+				),
 				h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
 					h.header(h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
 					!account?.code && h.p(accountHelp(account)),
@@ -150,9 +153,7 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 							: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
 					),
 					connection && printer(h, connection, copied),
-					connection && (account?.signedIn && account.signedInHere === false ? false : account?.signedIn
-						? h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({}))
-						: h.p("Connect AI first to set up a printer.")),
+					connection && h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({})),
 					connection && needsPrinterSetup(connection.step) && h.details.children(
 						h.summary("Advanced settings"),
 						connection.step === "no-printer"

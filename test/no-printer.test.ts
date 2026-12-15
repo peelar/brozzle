@@ -9,7 +9,7 @@ import type { Design, MessageAnswer, Rebuilt, SaveRequest } from "../src/api.ts"
 
 const PORT = 8131;
 const URL_ = `http://localhost:${PORT}`;
-const MAIN = new URL("../src/server.ts", import.meta.url).pathname;
+const MAIN = new URL("../test/workspace-server.ts", import.meta.url).pathname;
 const fixture = (name: string) => readFileSync(new URL(`../web/verify/fixtures/${name}`, import.meta.url));
 const plate = JSON.parse(fixture("plate.json").toString());
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;

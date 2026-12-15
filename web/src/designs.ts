@@ -87,6 +87,7 @@ const DesignPage = Html.component({
 								),
 							),
 					}),
+				!isOwn && document.documentElement.dataset.workspace && h.a.class("button").attr("rel", "external").attr("href", `/sharing?design=${design.id}&v=${version.number}`).children("Share link"),
 				ShareDialog(h, {
 					key: `${version.number}`,
 					props: {

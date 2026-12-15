@@ -10,6 +10,12 @@ BrowserHost.mount(App, Router.props(AppRoute), document.getElementById("app")!).
 	Effect.runFork,
 );
 
+if (document.documentElement.dataset.workspace) {
+	const sessions = new BroadcastChannel("brozzle-session");
+	sessions.onmessage = () => location.reload();
+	window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+}
+
 // Switch the local library in other tabs when a cloud session changes.
 if (document.documentElement.dataset.library) {
 	const accounts = new BroadcastChannel("brozzle-account");

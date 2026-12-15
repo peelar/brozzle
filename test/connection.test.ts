@@ -63,7 +63,7 @@ afterEach(() => {
 
 async function start(settings: Record<string, string>) {
 	data = mkdtempSync(join(tmpdir(), "brozzle-"));
-	studio = spawn(process.execPath, [new URL("../src/server.ts", import.meta.url).pathname], {
+	studio = spawn(process.execPath, [new URL("../test/workspace-server.ts", import.meta.url).pathname], {
 		env: { ...env, DATA_DIR: data, PORT: String(PORT), ORIGIN: STUDIO, ...settings },
 		stdio: ["ignore", "pipe", "pipe"],
 	});

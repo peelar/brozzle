@@ -15,7 +15,7 @@ let quitting = false;
 async function localAddress() {
 	local ??= startLocal((url) => {
 		local = undefined;
-		if (quitting || !studioWindow || !studioWindow.webContents.getURL().startsWith(url.href)) return;
+		if (quitting || !studioWindow || !studioWindow.webContents.getURL().startsWith(url.origin + "/")) return;
 		showSetup("", "The studio on this Mac stopped. Start it again to resume your work.");
 		studioWindow.close();
 	}).catch((error) => {
@@ -203,7 +203,7 @@ function openStudio(studio, checked = false, embedded = false) {
 		{ label: "View", submenu: [{ role: "reload" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
 		{ role: "windowMenu" },
 	]));
-	void show("/");
+	void show(embedded && studio.hash ? "/login" + studio.hash : "/");
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();

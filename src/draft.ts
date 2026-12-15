@@ -173,7 +173,8 @@ export async function draftFile(chat: string, revision: number, name: string): P
 	if (!session || !isCurrent() || session.notes.draft.bodies === 0) return undefined;
 	const path = join(FOLDER, `${randomUUID()}-${name}`);
 	try {
-		await run(await cad(session), "export", { path });
+		if (name === "preview.png") await run(await cad(session), "screenshot", { view:"iso", source:"model", grid:false, width:640, height:480, path });
+		else await run(await cad(session), "export", { path });
 		return isCurrent() ? await readFile(path) : undefined;
 	} finally {
 		closeWhenIdle(session);
@@ -314,3 +315,11 @@ const saveVersion = defineTool({
 			};
 		}),
 });
+
+/** Scratch calculations work on a copy of the last checkpoint. They never enter the undo history. */
+export async function copyDraft(designer: ConversationId, target: string) {
+	const file = fileOf(designer);
+	if (!existsSync(file)) return false;
+	await copyFile(file, target);
+	return true;
+}

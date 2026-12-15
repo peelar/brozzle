@@ -17,7 +17,7 @@ const EditorEvents = UiSchema.TaggedEnum({ Saved: { design: Schema.String, versi
 
 /** The design in the frame now. There is one at a time. */
 let exportDesign: (() => Promise<Exported>) | undefined;
-const keyOf = (id: string, version: number) => `editor/${id}/${version}`;
+const keyOf = (id: string, version: number) => `editor/${document.documentElement.dataset.workspace ?? "local"}/${id}/${version}`;
 
 async function waitFor(frame: HTMLIFrameElement, signal: AbortSignal): Promise<SolidCraft> {
 	for (const end = Date.now() + 120_000; Date.now() < end; ) {

@@ -659,7 +659,7 @@ const server = createServer(async (request, response) => {
 		}
 		if (name === "token") {
 			if (data.key !== "test-only") return json(400, { error: "Check your token." });
-			s.account = { signedIn: true, usingToken: true, signedInHere: true };
+			s.account = { signedIn: true, usingToken: true };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
 		if (name === "sign-in") {

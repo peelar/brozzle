@@ -232,7 +232,7 @@ export const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ t
 	Effect.promise(async () => Message.Copied({ text: (await copy(text)) ? text : null })),
 );
 
-const LATER = "printer-later";
+const LATER = "printer-later" + (typeof document === "undefined" ? "" : document.documentElement.dataset.workspace ?? "");
 export const wasPrinterPutOff = () => typeof localStorage !== "undefined" && localStorage.getItem(LATER) !== null;
 export const PutPrinterOff = Command.make("PutPrinterOff", { args: {} }, () => Effect.sync(() => localStorage.setItem(LATER, "")));
 
@@ -321,6 +321,9 @@ export const events = (chat: string | null) => Subscription.make("events", chat,
 					source.onopen = () => send(Message.OpenedEvents());
 					source.onerror = () => {
 						send(Message.LostEvents());
+						if (document.documentElement.dataset.workspace) void fetch("/access").then(r => r.json()).then(access => {
+							if (access.workspace !== document.documentElement.dataset.workspace) location.reload();
+						}).catch(() => {});
 						// After an error response, such as a 502 during a deploy, the browser doesn't try again.
 						if (source.readyState === EventSource.CLOSED) timer = setTimeout(open, 3000);
 					};

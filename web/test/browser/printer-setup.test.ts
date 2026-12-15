@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { close, open } from "./fake-server.ts";
 import { launch } from "./launch.ts";
 
-test("printer setup uses the chat sign-in, clears rejected codes and allows a second printer", async t => {
+test("printer setup works without AI, clears rejected codes and allows a second printer", async t => {
 	const url = await open();
 	t.after(close);
 	const browser = await launch();
@@ -12,7 +12,7 @@ test("printer setup uses the chat sign-in, clears rejected codes and allows a se
 	mkdirSync("screenshots", { recursive: true });
 	for (const width of [390, 320, 1440]) {
 		await fetch(url + "/fake/reset?empty=1");
-		await fetch(url + "/fake/account?is=" + encodeURIComponent(JSON.stringify({ signedIn: true, signedInHere: false })));
+		await fetch(url + "/fake/account?is=" + encodeURIComponent(JSON.stringify({ signedIn: false })));
 		await fetch(url + "/fake/connection?is=" + encodeURIComponent(JSON.stringify({ step: "no-printer", printers: [] })));
 		const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: width < 400, hasTouch: width < 400 });
 		page.setDefaultTimeout(6000);
@@ -28,10 +28,6 @@ test("printer setup uses the chat sign-in, clears rejected codes and allows a se
 		});
 		await page.goto(url + "/connections");
 		const button = (name: string) => page.getByRole("button", { name, exact: true });
-		await button("Sign in on this browser").click();
-		await page.getByText("ABCD-12345").waitFor();
-		assert.equal(await button("Connect printer").count(), 0);
-		await fetch(url + "/fake/account?is=" + encodeURIComponent(JSON.stringify({ signedIn: true, signedInHere: true })));
 		await button("Connect printer").click();
 		await page.getByLabel("Printer IP address").fill("192.168.1.25");
 		await page.getByLabel("Printer name").fill("Desk");

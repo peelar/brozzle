@@ -28,9 +28,6 @@ export type Health = { signedIn: boolean };
 export type Account = {
 	api?: { baseUrl: string; modelId: string };
 	usingToken?: boolean;
-	tokenOwner?: boolean;
-	/** The owner signed in on this browser. */
-	signedInHere?: boolean;
 	signedIn: boolean;
 	/** Set while a sign-in waits for this code to be entered at the URL. */
 	code?: { url: string; value: string };
@@ -105,6 +102,8 @@ export type AssistantPart =
 	| { type: "call"; id: string; name: string; args: unknown };
 
 export type Print = {
+	review?: string;
+	agent?: string;
 	/** The chat that asked for it. */
 	chat: string;
 	queueItemId: number;
@@ -181,6 +180,7 @@ export type Draft = {
 export type Mode = "prototype" | "standard" | "production";
 
 export type Slice = {
+	agent?: string;
 	id: string;
 	/** The chat it was sliced in. */
 	chat: string;

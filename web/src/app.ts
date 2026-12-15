@@ -123,6 +123,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 				),
 		}),
 		accountLink(h, cloudLibrary()),
+		!isAlone && typeof document !== "undefined" && document.documentElement.dataset.workspace && h.a.class("button").attr("rel", "external").attr("href","/account").children("Account"),
 		!isAlone &&
 			(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
@@ -334,7 +335,7 @@ const StudioNoDeps = StudioDef.make({
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
 		const hasDesigns = AsyncResult.getOrElse(h.queries.designs, () => []).length > 0;
-		if (here === "NewChat" && inDesktop() && !isAlone && !model.lost && !waiting.length) {
+		if (here === "NewChat" && inDesktop() && !document.documentElement.dataset.workspace && !isAlone && !model.lost && !waiting.length) {
 			const { account, connection } = model;
 			if (!account) return h.main.attr("aria-busy", "true");
 			if (!account.signedIn || (connection && needsPrinterSetup(connection.step) && !model.printerLater)) {
@@ -369,7 +370,7 @@ const StudioNoDeps = StudioDef.make({
 		return h.div.class("shell").children(
 			h.div.class("side rail").children(Wordmark(h), navigation(h, model, isAlone, "rail")),
 			next &&
-				h.a.class("notice").attr("href", AppRoute.Chat.href({ params: { id: next.chat } })).children(
+				h.a.class("notice").attr("rel", next.agent ? "external" : "").attr("href", next.agent ? `/prints/${next.review}` : AppRoute.Chat.href({ params: { id: next.chat } })).children(
 					Icon(h, "prints"),
 					elsewhere.length === 1 ? "A print needs your OK" : `${elsewhere.length} prints need your OK`,
 					Icon(h, "next"),

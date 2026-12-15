@@ -30,7 +30,7 @@ afterEach(() => studio?.kill("SIGKILL"));
 
 async function start() {
 	output = "";
-	studio = spawn(process.execPath, ["src/server.ts"], { env: { ...env, PORT: String(PORT), ORIGIN: STUDIO }, stdio: ["ignore", "pipe", "pipe"] });
+	studio = spawn(process.execPath, ["test/workspace-server.ts"], { env: { ...env, PORT: String(PORT), ORIGIN: STUDIO }, stdio: ["ignore", "pipe", "pipe"] });
 	await new Promise<void>((resolve, reject) => {
 		studio!.stdout!.on("data", (text) => (output += text).includes("Listening") && resolve());
 		studio!.stderr!.on("data", (text) => (output += text));

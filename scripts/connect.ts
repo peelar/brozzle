@@ -1,9 +1,9 @@
 // Connects the studio to printers. Run it where the studio runs, as the same user: what it asks for is checked without
 // changing anything on the printer, and kept in DATA_DIR where only that user can read it.
-//   npm run connect                  add a printer, or enter its new address or access code
-//   npm run connect -- list
-//   npm run connect -- remove <id>
-//   npm run connect -- bambuddy      print through Bambuddy instead
+//   npm run connect -- <email>       add a printer, or enter its new address or access code
+//   npm run connect -- <email> list
+//   npm run connect -- <email> remove <id>
+//   npm run connect -- <email> bambuddy      print through Bambuddy instead
 import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
@@ -62,7 +62,7 @@ async function connectPrinter() {
 }
 
 async function connectBambuddy() {
-	if (savedPrinters().length) fail("The studio has printers of its own, and doesn't use Bambuddy while it has. Remove them first: npm run connect -- list");
+	if (savedPrinters().length) fail("The studio has printers of its own, and doesn't use Bambuddy while it has. Remove them first: npm run connect -- <email> list");
 	const set = ["BAMBUDDY_URL", "BAMBUDDY_KEY", "BAMBUDDY_APPROVER_KEY"].filter((name) => process.env[name]);
 	if (set.length) {
 		console.error(`${set.join(" and ")} ${set.length === 1 ? "is" : "are"} set in the environment, which goes before what is entered here. Change ${set.length === 1 ? "it" : "them"} there, or remove ${set.length === 1 ? "it" : "them"} first.`);
@@ -115,4 +115,4 @@ else if (command === "list") {
 	forgetPrinter(Number(argument));
 	console.log("Removed. A print it has running goes on.");
 	process.exit();
-} else fail("Use: npm run connect [-- list | remove <id> | bambuddy]");
+} else fail("Use: npm run connect -- <email> [list | remove <id> | bambuddy]");

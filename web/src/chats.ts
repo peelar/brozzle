@@ -7,7 +7,7 @@ type H = Html.H<typeof Message.Type>;
 
 /** The prints that wait for an answer. */
 export const awaiting = ({ prints, decided }: StudioModel) =>
-	Object.entries(prints).flatMap(([job, print]) => (print.status === "awaiting_approval" && !decided.includes(job) ? [print] : []));
+	Object.entries(prints).flatMap(([job, print]) => (print.status === "awaiting_approval" && !decided.includes(job) ? [{ ...print, job }] : []));
 
 const chatLink = (h: H, model: StudioModel, { id, title, busy }: Chat) => {
 	const isCurrent = model.route._tag === "Chat" && model.chat === id;

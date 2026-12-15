@@ -1,0 +1,107 @@
+import { fork, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { request, type IncomingMessage, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { db, root } from "./accounts.ts";
+
+export const directory = (id: string) => join(root, "workspaces", id);
+
+// One process owns the studio SQLite handle, print tasks and live CAD documents of each workspace.
+// Socket names are short for macOS. Their parent has mode 0700 and is never served over HTTP.
+const sockets = mkdtempSync(join(tmpdir(), "br-"));
+const workers = new Map<string, { child: ChildProcess; ready: Promise<string> }>();
+let stopping = false;
+let next = 0;
+export function worker(id: string, origin: string): Promise<string> {
+	const running = workers.get(id);
+	if (running) return running.ready;
+	if (stopping) throw new Error("Closing");
+	const socket = join(sockets, String(++next));
+	const env: NodeJS.ProcessEnv = { WORKSPACE_SOCKET: socket, DATA_DIR: directory(id), ORIGIN: origin };
+	for (const key of [
+		"PATH",
+		"TMPDIR",
+		"ENGINES_DIR",
+		"SOLIDCRAFT",
+		"OPENAI_BASE_URL",
+		"OPENAI_MODEL",
+		"AGENT_MODEL",
+		"DESIGNER_MODEL",
+		"POLL_MS",
+		"CONFIRM_MS",
+		"APPROVAL_VALID_MS",
+	]) {
+		if (process.env[key]) env[key] = process.env[key];
+	}
+	env.HOME = directory(id);
+	const child = fork(new URL("workspace.ts", import.meta.url), [], { env, execArgv: [] });
+	const ready = new Promise<string>((resolve, reject) => {
+		const timer = setTimeout(() => child.kill(), 60000);
+		child.once("message", () => {
+			clearTimeout(timer);
+			resolve(socket);
+		});
+		child.once("error", reject);
+		child.once("exit", () => {
+			clearTimeout(timer);
+			workers.delete(id);
+			reject(new Error("Workspace stopped"));
+			if (!stopping) setTimeout(() => void worker(id, origin).catch(() => {}), 5000).unref();
+		});
+	});
+	workers.set(id, { child, ready });
+	return ready;
+}
+
+export function resume(origin: string) {
+	for (const row of db.prepare("SELECT id FROM workspaces").all()) {
+		const id = String(row.id);
+		if (existsSync(join(directory(id), "studio.sqlite"))) void worker(id, origin).catch(() => {});
+	}
+}
+
+export async function shutdown() {
+	stopping = true;
+	await Promise.all(
+		[...workers.values()].map(async ({ child }) => {
+			const closed = once(child, "exit");
+			child.kill();
+			await closed;
+		}),
+	);
+	rmSync(sockets, { recursive: true, force: true });
+}
+
+export async function forward(
+	req: IncomingMessage,
+	res: ServerResponse,
+	origin: string,
+	id: string,
+	session: string,
+	agent?: { id: string; name: string; print: boolean },
+) {
+	const socketPath = await worker(id, origin);
+	if (res.destroyed) return;
+	const path = new URL(req.url!, origin);
+	const headers: Record<string, string> = { host: new URL(origin).host, "x-brozzle-session": session };
+	for (const key of ["accept", "content-type", "content-length", "origin", "mcp-protocol-version"]) {
+		const value = req.headers[key];
+		if (typeof value === "string") headers[key] = value;
+	}
+	if (agent) headers["x-brozzle-agent"] = Buffer.from(JSON.stringify(agent)).toString("base64url");
+	const stream = request(
+		{ socketPath, path: agent ? "/mcp" : path.pathname + path.search, method: req.method, headers, agent: false },
+		(upstream) => {
+			res.writeHead(upstream.statusCode!, { ...upstream.headers, "cache-control": "private, no-store" });
+			upstream.on("error", () => res.destroy()).pipe(res);
+		},
+	);
+	stream.on("error", () => {
+		if (res.headersSent) res.destroy();
+		else res.writeHead(503).end('{"error":"Workspace unavailable"}');
+	});
+	res.once("close", () => stream.destroy());
+	req.pipe(stream);
+}

@@ -34,7 +34,7 @@ function load(): Store {
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { next: 1, printers: [] };
 		// The parser quotes the file, and so the code, in its message.
-		throw new Error(`${FILE} can't be read. Run npm run connect again.`);
+		throw new Error(`${FILE} can't be read. Run npm run connect -- <email> again.`);
 	}
 }
 

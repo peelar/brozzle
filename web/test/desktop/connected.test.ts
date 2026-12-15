@@ -76,12 +76,18 @@ it("starts locally, shares a saved design with the browser and recovers when its
 	try {
 		instance = await launchDesktop(clean);
 		const first = await instance.firstWindow();
-		await first.getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		const email = crypto.randomUUID() + "@example.org";
+		const password = crypto.randomUUID();
+		await first.getByLabel("Name", {exact:true}).fill("Desktop");
+		await first.getByLabel("Email").fill(email);
+		await first.getByLabel(/New password/).fill(password);
+		await first.getByRole("button", { name: "Create account" }).click();
+		await first.waitForURL(/welcome/);
 		const origin = new URL(first.url()).origin;
 		assert.equal(new URL(origin).hostname, "127.0.0.1");
 		assert.equal(await first.locator(".shell").count(), 0);
 		assert.equal((await fetch(origin + "/api/messages", { method: "POST", headers: { origin: "https://example.test" } })).status, 403);
-		await first.getByText("Open a design instead").click();
+		await first.getByRole("link",{name:"Open a design"}).click();
 		const [picker] = await Promise.all([first.waitForEvent("filechooser"), first.getByText("Choose a file").click()]);
 		await picker.setFiles(join(root, "web/verify/fixtures/plate.json"));
 		await first.getByLabel("More span").click();
@@ -90,6 +96,9 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		await first.locator(".popup").getByRole("button", { name: "Save", exact: true }).click();
 		await first.waitForURL(/designs\/.*v=1/);
 		await tab.goto(origin + "/designs");
+		await tab.getByLabel("Email").fill(email);
+		await tab.getByLabel("Password").fill(password);
+		await tab.getByRole("button", {name:"Sign in",exact:true}).click();
 		await tab.getByText("Studio sample", { exact: true }).waitFor();
 		await instance.close();
 		instance = undefined;
@@ -97,7 +106,7 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		await new Promise<void>((resolve, reject) => occupied.once("error", reject).listen(Number(new URL(origin).port), "127.0.0.1", resolve));
 		instance = await launchDesktop(clean);
 		const reopened = await instance.firstWindow();
-		await reopened.getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		await reopened.locator(".shell").waitFor();
 		assert.notEqual(new URL(reopened.url()).origin, origin);
 		await reopened.goto(new URL("/designs", reopened.url()).href);
 		await reopened.getByText("Studio sample", { exact: true }).waitFor();
@@ -115,7 +124,7 @@ it("remembers a remote address and can switch back to this Mac", { timeout: 90_0
 	try {
 		instance = await launchDesktop(cleanProfile);
 		const local = await instance.firstWindow();
-		await local.getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		await local.getByRole("button", { name: "Create account" }).waitFor();
 		const setup = await changeStudio(instance);
 		const address = setup.getByLabel("Studio address");
 		await address.fill("http://example.test");
@@ -135,10 +144,10 @@ it("remembers a remote address and can switch back to this Mac", { timeout: 90_0
 		assert.equal(await settings.getByLabel("Studio address").inputValue(), url);
 		const switched = instance.waitForEvent("window");
 		await settings.getByRole("button", { name: "Use this Mac" }).click();
-		await (await switched).getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		await (await switched).getByRole("button", { name: "Create account" }).waitFor();
 		await instance.close();
 		instance = await launchDesktop(cleanProfile);
-		await (await instance.firstWindow()).getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		await (await instance.firstWindow()).getByRole("button", { name: "Create account" }).waitFor();
 	} finally {
 		await instance?.close();
 		await rm(cleanProfile, { recursive: true, force: true });
