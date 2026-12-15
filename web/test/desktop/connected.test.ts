@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,14 +57,67 @@ async function saveVersion(page: Page, note: string, version: number) {
 	await page.waitForURL(`${url}${design}?v=${version}`);
 }
 
-it("checks a first-launch studio address, remembers it, and can open setup again", { timeout: 45_000 }, async () => {
+async function changeStudio(instance: ElectronApplication) {
+	const changed = instance.waitForEvent("window");
+	await instance.evaluate(({ Menu, BrowserWindow }) => {
+		const menu = Menu.getApplicationMenu()?.items.find(({ label }: { label: string }) => label === "Studio")?.submenu;
+		const item = menu?.items.find(({ label }: { label: string }) => label === "Change Studio…");
+		if (!item) throw new Error("Change Studio menu item is missing");
+		item.click(item, BrowserWindow.getAllWindows()[0]!, {} as never);
+	});
+	return changed;
+}
+
+it("starts locally, shares a saved design with the browser and recovers when its port is busy", { timeout: 120_000 }, async () => {
+	const clean = await mkdtemp(join(tmpdir(), "brozzle-local-"));
+	const occupied = createServer((_, response) => response.writeHead(500).end());
+	let instance: ElectronApplication | undefined;
+	const tab = await browser.newPage();
+	try {
+		instance = await launchDesktop(clean);
+		const first = await instance.firstWindow();
+		await first.getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		const origin = new URL(first.url()).origin;
+		assert.equal(new URL(origin).hostname, "127.0.0.1");
+		assert.equal(await first.locator(".shell").count(), 0);
+		assert.equal((await fetch(origin + "/api/messages", { method: "POST", headers: { origin: "https://example.test" } })).status, 403);
+		await first.getByText("Open a design instead").click();
+		const [picker] = await Promise.all([first.waitForEvent("filechooser"), first.getByText("Choose a file").click()]);
+		await picker.setFiles(join(root, "web/verify/fixtures/plate.json"));
+		await first.getByLabel("More span").click();
+		await save(first).and(first.locator(":enabled")).click();
+		await first.getByLabel("Name", { exact: true }).fill("Studio sample");
+		await first.locator(".popup").getByRole("button", { name: "Save", exact: true }).click();
+		await first.waitForURL(/designs\/.*v=1/);
+		await tab.goto(origin + "/designs");
+		await tab.getByText("Studio sample", { exact: true }).waitFor();
+		await instance.close();
+		instance = undefined;
+		await assert.rejects(fetch(origin + "/api/health"));
+		await new Promise<void>((resolve, reject) => occupied.once("error", reject).listen(Number(new URL(origin).port), "127.0.0.1", resolve));
+		instance = await launchDesktop(clean);
+		const reopened = await instance.firstWindow();
+		await reopened.getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		assert.notEqual(new URL(reopened.url()).origin, origin);
+		await reopened.goto(new URL("/designs", reopened.url()).href);
+		await reopened.getByText("Studio sample", { exact: true }).waitFor();
+	} finally {
+		occupied.close();
+		await tab.close();
+		await instance?.close();
+		await rm(clean, { recursive: true, force: true });
+	}
+});
+
+it("remembers a remote address and can switch back to this Mac", { timeout: 90_000 }, async () => {
 	const cleanProfile = await mkdtemp(join(tmpdir(), "brozzle-first-launch-"));
 	let instance: ElectronApplication | undefined;
 	try {
 		instance = await launchDesktop(cleanProfile);
-		const setup = await instance.firstWindow();
+		const local = await instance.firstWindow();
+		await local.getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		const setup = await changeStudio(instance);
 		const address = setup.getByLabel("Studio address");
-		assert.equal(await address.inputValue(), "http://localhost:8080");
 		await address.fill("http://example.test");
 		await setup.getByRole("button", { name: "Connect", exact: true }).click();
 		await setup.getByRole("alert").getByText(/Use an HTTPS studio address/).waitFor();
@@ -77,21 +131,14 @@ it("checks a first-launch studio address, remembers it, and can open setup again
 		instance = await launchDesktop(cleanProfile);
 		const reopened = await instance.firstWindow();
 		await reopened.waitForURL(`${url}/`);
-		const changed = instance.waitForEvent("window");
-		await instance.evaluate(({ Menu, BrowserWindow }) => {
-			const menu = Menu.getApplicationMenu()?.items.find(({ label }: { label: string }) => label === "Studio")?.submenu;
-			const item = menu?.items.find(({ label }: { label: string }) => label === "Change Studio…");
-			if (!item) throw new Error("Change Studio menu item is missing");
-			item.click(item, BrowserWindow.getAllWindows()[0]!, {} as never);
-		});
-		const settings = await changed;
+		const settings = await changeStudio(instance);
 		assert.equal(await settings.getByLabel("Studio address").inputValue(), url);
-		const next = new URL(url);
-		next.hostname = "localhost";
-		await settings.getByLabel("Studio address").fill(next.origin);
 		const switched = instance.waitForEvent("window");
-		await settings.getByRole("button", { name: "Connect", exact: true }).click();
-		await (await switched).waitForURL(next.href);
+		await settings.getByRole("button", { name: "Use this Mac" }).click();
+		await (await switched).getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		await instance.close();
+		instance = await launchDesktop(cleanProfile);
+		await (await instance.firstWindow()).getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
 	} finally {
 		await instance?.close();
 		await rm(cleanProfile, { recursive: true, force: true });

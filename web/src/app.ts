@@ -8,7 +8,7 @@ import { BrowserPrinter, browserDefaults, RememberPrinter } from "./browser-prin
 import { accountLink, chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
-import { connectionsView, needsPrinterSetup } from "./connections.ts";
+import { connectionsView, needsPrinterSetup, printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { OpenPage } from "./open.ts";
@@ -85,7 +85,8 @@ const jobsOf = (model: StudioModel) => ({
 
 const cloudLibrary = () => typeof document === "undefined" ? undefined : document.documentElement.dataset.library;
 const inCloud = () => !!cloudLibrary();
-const downloadUrl = () => globalThis.navigator?.userAgent.includes("Electron/") ? undefined : desktopDownload;
+const inDesktop = () => globalThis.navigator?.userAgent.includes("Electron/");
+const downloadUrl = () => inDesktop() ? undefined : desktopDownload;
 const newChatHref = () => inCloud() ? AppRoute.ChatStart.href() : AppRoute.NewChat.href();
 
 /** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
@@ -332,6 +333,24 @@ const StudioNoDeps = StudioDef.make({
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
 		const hasDesigns = AsyncResult.getOrElse(h.queries.designs, () => []).length > 0;
+		if (here === "NewChat" && inDesktop() && !isAlone && !model.lost && !waiting.length) {
+			const { account, connection } = model;
+			if (!account) return h.main.attr("aria-busy", "true");
+			if (!account.signedIn || (connection && needsPrinterSetup(connection.step) && !model.printerLater)) {
+				return h.main.class("onboarding").children(
+					h.div.class("studio-choice").children(
+						h.header.children(Wordmark(h)),
+						h.section.children(
+							h.h1("Welcome to Brozzle"),
+							!account.signedIn
+								? [h.p("Sign in with your ChatGPT plan to design parts with AI. You can connect a printer next."), signIn(h, account, model.copied)]
+								: connection && printerStep(h, connection),
+						),
+						h.footer.children(h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead")),
+					),
+				);
+			}
+		}
 		if (here === "BrowserPrinter" && inCloud()) {
 			return BrowserPrinter(h, {
 				props: { settings: model.sliceSettings, hasDesigns },

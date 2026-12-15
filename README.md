@@ -6,7 +6,7 @@
 
 <p align="center"><strong>Your bro with a 3D printer.</strong></p>
 
-Tell it what you need. It designs the part, slices it and queues it. Nothing prints until you say so. brozzle is a self-hosted web app, made for your phone, that works your Bambu Lab printers over the local network.
+Tell it what you need. It designs the part, slices it and queues it. Nothing prints until you say so. Brozzle runs on your Mac or a server you host and works with Bambu Lab printers over the local network.
 
 > **Experimental.** It has not finished a print on a real printer yet, only on simulated ones, and it has no login. Keep it on a private network.
 
@@ -35,7 +35,7 @@ The printers' access codes are held by the server. The setup form sends the code
 
 ## Try it in the browser
 
-[Open Brozzle](https://brozzle.peelar.dev/chat) and choose **Continue in browser**. Pick a printer profile and filament or skip to an editable key tag or your own file. Browser slicing defaults to a Bambu Lab P1S with a 0.4 mm nozzle, textured PEI plate and Bambu PLA Basic. Change the defaults under **Printer profile**. The browser keeps designs and settings locally. To connect a printer or design with AI, run your own studio.
+[Open Brozzle](https://brozzle.peelar.dev/chat) and choose **Continue in browser**. Pick a printer profile and filament or skip to an editable key tag or your own file. Browser slicing defaults to a Bambu Lab P1S with a 0.4 mm nozzle, textured PEI plate and Bambu PLA Basic. Change the defaults under **Printer profile**. The browser keeps designs and settings locally. To connect a printer or design with AI, [get the Mac app](#desktop-app) or run your own server.
 
 ## Run it from source
 
@@ -53,20 +53,24 @@ npm start
 
 ## Desktop app
 
-Brozzle Desktop opens the same self-hosted studio as your browser. Open a chat on either device and follow the same work, use **Adjust** or **Edit in SolidCraft** on either client, and save to **Studio** to put the version in the shared design library. **Prints** shows the host's queue and history. Unsaved edits, browser-local copies and manual slice previews belong to the client that made them.
+On an Apple silicon Mac, [download Brozzle](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip), unzip it, and move `Brozzle.app` to Applications. The app is ad-hoc signed. It includes Node, SolidCraft, the slicer and a local Brozzle server.
 
-On an Apple silicon Mac, [download Brozzle](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip), unzip it, and move `Brozzle.app` to Applications. The app is ad-hoc signed.
+1. Open Brozzle. Sign in with a paid ChatGPT plan to design with AI, or choose **Open a design instead** to work with a file.
+2. Connect a Bambu printer after sign-in or choose **Do this later**. You still approve each print.
+3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. Save to **Studio** to share a version. Chats, saved studio designs, the queue and print history belong to the same server. Unsaved changes, browser-only saves and manual slice previews stay in that client.
 
-To launch it from source with a studio already running, use the repository root:
+The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac’s loopback interface and remembers its port when available. Anyone on this Mac who can reach the address can access the studio. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway. The public web app has its own browser library.
+
+**Studio → Change Studio…** switches between **Use this Mac** and an existing server. A previously saved server still opens on upgrade. Switching keeps each studio’s data separate. Remote servers need HTTPS, with HTTP also allowed on loopback. Keep them on a trusted network.
+
+For development, install the source prerequisites above and build the web app, then run:
 
 ```sh
 npm ci --prefix desktop
 npm start --prefix desktop
 ```
 
-On first launch, enter the studio address you use in the browser. Setup suggests `http://localhost:8080` for a studio on this computer and remembers the address after connecting. Choose **Studio → Change Studio…** to switch. The app accepts HTTPS or HTTP on loopback. Keep the studio on a trusted network. The desktop app uses the host's access and print approval rules. The **Studio** menu also opens local models through the studio's file picker and hands the current chat or design link to your browser.
-
-On Apple silicon, `npm run package --prefix desktop` builds `Brozzle.app` in `desktop/dist/Brozzle-darwin-arm64/`. Launch it from Finder, or override the address for one launch with `open -na desktop/dist/Brozzle-darwin-arm64/Brozzle.app --args --studio=https://studio.example.com`. Source launches also accept `BROZZLE_STUDIO_URL`.
+To use an existing server for one launch, pass `--studio=https://studio.example.com` or set `BROZZLE_STUDIO_URL`. To package locally, install the engines with `npm run engines` and `npm run cad`, then run `npm run package --prefix desktop` on Apple silicon. The app is in `desktop/dist/Brozzle-darwin-arm64/`.
 
 **Download for Mac** in the browser studio points to the latest desktop release. Use `VITE_DESKTOP_DOWNLOAD_URL` at build time to point a custom build to another HTTPS installer URL.
 
@@ -74,7 +78,7 @@ To try both clients without a printer or account, build the web app with `npm ru
 
 ### Desktop release
 
-Run `npm run release:mac --prefix desktop` on macOS to build the Apple silicon release. It creates `brozzle-macos-arm64.zip` and its SHA-256 checksum in `desktop/dist/v<version>/`, using the version in `desktop/package.json`. The ZIP preserves the ad-hoc signature and the app bundle's symlinks. The self-hosted studio is installed separately using the existing container or source setup.
+Run `npm run release:mac --prefix desktop` on macOS to build the Apple silicon release. It creates `brozzle-macos-arm64.zip` and its SHA-256 checksum in `desktop/dist/v<version>/`, using the version in `desktop/package.json`. The ZIP preserves the ad-hoc signature and the app bundle's symlinks. The build checks the Node and SolidCraft downloads against pinned SHA-256 digests and installs the server’s production dependencies from the root lockfile. Test the extracted app by setting `BROZZLE_DESKTOP_BINARY` to the absolute path of `Brozzle.app/Contents/MacOS/Brozzle` when running `npm test --prefix desktop`.
 
 Attach the ZIP and its checksum to the versioned GitHub release. Keep the asset filename `brozzle-macos-arm64.zip` so the studio can link directly to the latest download.
 

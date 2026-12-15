@@ -1,12 +1,41 @@
 import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell } from "electron";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { startLocal } from "./local.js";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const DEFAULT_STUDIO = "http://localhost:8080";
-const SETUP_GUIDE = "https://github.com/peelar/brozzle#run-it-from-source";
+
 const sandbox = { sandbox: true, contextIsolation: true, nodeIntegration: false };
 let setupWindow;
 let studioWindow;
+let local;
+let quitting = false;
+
+async function localAddress() {
+	local ??= startLocal((url) => {
+		local = undefined;
+		if (quitting || !studioWindow || !studioWindow.webContents.getURL().startsWith(url.href)) return;
+		showSetup("", "The studio on this Mac stopped. Start it again to resume your work.");
+		studioWindow.close();
+	}).catch((error) => {
+		local = undefined;
+		throw error;
+	});
+	return (await local).url;
+}
+
+async function stopLocal() {
+	const running = local;
+	local = undefined;
+	if (running) await running.then((host) => host.stop(), () => {});
+}
+
+app.on("before-quit", (event) => {
+	if (quitting || !local) return;
+	event.preventDefault();
+	quitting = true;
+	void stopLocal().finally(() => app.quit());
+});
+app.on("second-instance", () => (setupWindow ?? studioWindow)?.focus());
 
 function studioAddress(address) {
 	const url = URL.parse(address);
@@ -36,12 +65,12 @@ async function checkStudio(studio) {
 	if (!health.ok || typeof (await health.json())?.signedIn !== "boolean") throw new Error("Expected a self-hosted studio");
 }
 
-function showSetup(address = DEFAULT_STUDIO) {
+function showSetup(address = "", error = "") {
 	if (setupWindow) return setupWindow.focus();
 	const win = new BrowserWindow({
 		title: "Set up Brozzle",
 		width: 580,
-		height: 510,
+		height: 570,
 		minWidth: 420,
 		minHeight: 450,
 		backgroundColor: "#f6f3e9",
@@ -55,14 +84,11 @@ function showSetup(address = DEFAULT_STUDIO) {
 	win.on("closed", () => { setupWindow = undefined; });
 	win.webContents.on("will-frame-navigate", (event) => event.preventDefault());
 	win.webContents.on("will-redirect", (event) => event.preventDefault());
-	win.webContents.setWindowOpenHandler(({ url }) => {
-		if (url === SETUP_GUIDE) void shell.openExternal(url).catch((error) => console.error(error.message));
-		return { action: "deny" };
-	});
-	void win.loadFile(join(import.meta.dirname, "setup.html"), { query: { address } });
+	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+	void win.loadFile(join(import.meta.dirname, "setup.html"), { query: { address, error } });
 }
 
-function openStudio(studio, checked = false) {
+function openStudio(studio, checked = false, embedded = false) {
 	const win = new BrowserWindow({
 		title: "Brozzle",
 		width: 1280,
@@ -129,14 +155,14 @@ function openStudio(studio, checked = false) {
 			const { response } = await dialog.showMessageBox(win, {
 				type: "warning",
 				message: "Brozzle couldn’t open your studio",
-				detail: `Check that ${studio.origin} is a reachable self-hosted Brozzle studio.`,
+				detail: embedded ? "Try opening the studio on this Mac again." : `Check that ${studio.origin} is a reachable self-hosted Brozzle studio.`,
 				buttons: ["Close", "Try Again", "Change Studio…"],
 				defaultId: 1,
 				cancelId: 0,
 			});
 			if (win.isDestroyed()) return;
 			if (response === 1) return show(path);
-			if (response === 2) showSetup(studio.origin);
+			if (response === 2) showSetup(embedded ? "" : studio.origin);
 			win.close();
 		}
 	};
@@ -151,7 +177,7 @@ function openStudio(studio, checked = false) {
 				{ label: "Design Library", click: () => void show("/designs") },
 				{ label: "Prints", click: () => void show("/prints") },
 				{ type: "separator" },
-				{ label: "Change Studio…", click: () => showSetup(studio.origin) },
+				{ label: "Change Studio…", click: () => showSetup(embedded ? "" : studio.origin) },
 				{
 					label: "Copy Studio Page Link",
 					click: () => {
@@ -177,38 +203,46 @@ function openStudio(studio, checked = false) {
 	void show("/");
 }
 
-app.whenReady().then(async () => {
+if (!app.requestSingleInstanceLock()) app.quit();
+else app.whenReady().then(async () => {
 	let connecting = false;
 	ipcMain.handle("setup:connect", async (event, address) => {
 		const win = setupWindow;
-		if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || typeof address !== "string")
+		if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || (address !== null && typeof address !== "string"))
 			return "Open Brozzle’s setup window to change studios.";
 		if (connecting) return "Brozzle is already checking a studio.";
-		let studio;
-		try {
-			studio = studioAddress(address.trim());
-		} catch (error) {
-			return error.message;
-		}
 		connecting = true;
+		const embedded = address === null;
 		try {
+			let studio;
 			try {
-				await checkStudio(studio);
-			} catch {
-				return "Brozzle couldn’t reach a self-hosted studio at this address. Check the address and try again.";
+				studio = embedded ? await localAddress() : studioAddress(address.trim());
+			} catch (error) {
+				return error.message;
+			}
+			if (!embedded) {
+				try {
+					await checkStudio(studio);
+				} catch {
+					return "Brozzle couldn’t reach a self-hosted studio at this address. Check the address and try again.";
+				}
 			}
 			if (win.isDestroyed()) return;
 			const file = preferenceFile();
-			const pending = `${file}.${process.pid}.tmp`;
 			try {
-				await writeFile(pending, studio.origin, { mode: 0o600 });
-				await rename(pending, file);
+				if (embedded) await rm(file, { force: true });
+				else {
+					const pending = `${file}.${process.pid}.tmp`;
+					await writeFile(pending, studio.origin, { mode: 0o600 });
+					await rename(pending, file);
+				}
 			} catch {
 				return "Brozzle couldn’t save the studio address on this Mac.";
 			}
 			if (win.isDestroyed()) return;
-			openStudio(studio, true);
+			openStudio(studio, true, embedded);
 			win.close();
+			if (!embedded) await stopLocal();
 		} finally {
 			connecting = false;
 		}
@@ -217,7 +251,14 @@ app.whenReady().then(async () => {
 	const override = app.commandLine.getSwitchValue("studio") || process.env.BROZZLE_STUDIO_URL;
 	const studio = override ? studioAddress(override) : await savedStudio();
 	if (studio) openStudio(studio);
-	else showSetup();
+	else {
+		try {
+			const address = await localAddress();
+			if (!quitting) openStudio(address, true, true);
+		} catch (error) {
+			if (!quitting) showSetup("", error.message);
+		}
+	}
 }).catch((error) => {
 	dialog.showErrorBox("Brozzle couldn’t start", error.message);
 	app.exit(1);

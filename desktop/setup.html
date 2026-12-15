@@ -10,15 +10,16 @@
 </head>
 <body>
 	<main>
-		<h1>Connect to your studio</h1>
-		<p>Use the address you open in your browser. Your designs, chats and prints will be there when you switch devices.</p>
+		<h1>Where should Brozzle run?</h1>
+		<p>Keep your designs, chats and print history on this Mac. Brozzle starts the studio for you.</p>
+		<button id="local" type="button">Use this Mac</button>
+		<p id="error" role="alert" hidden></p>
+		<h2>Connect to an existing studio</h2>
 		<form>
 			<label for="address">Studio address</label>
-			<input id="address" type="url" required maxlength="2048" autocomplete="url" spellcheck="false" aria-describedby="error" autofocus>
-			<p id="error" role="alert" hidden></p>
+			<input id="address" type="url" required maxlength="2048" placeholder="https://studio.example.com" autocomplete="url" spellcheck="false" aria-describedby="error">
 			<button type="submit">Connect</button>
 		</form>
-		<a href="https://github.com/peelar/brozzle#run-it-from-source" target="_blank" rel="noopener noreferrer">Set up a Brozzle studio</a>
 	</main>
 </body>
 </html>

@@ -27,7 +27,8 @@ import { FOREVER, sendFile, serveWeb } from "./web.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
 /** Where the page is served. Nothing else may post here, since a post can start a print. */
-const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
+const desktop = process.env.BROZZLE_DESKTOP === "1" && !!process.send;
+let ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
 rememberOwner();
@@ -40,6 +41,11 @@ harness.closed.then((end) => {
 	console.error("The agent stopped:", end);
 	process.exit(end.kind === "failed" ? 1 : 0);
 });
+if (desktop) {
+	// A crash or force quit closes the parent IPC channel.
+	process.once("disconnect", () => void harness.close(context));
+	if (!process.connected) await harness.close(context);
+}
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => void harness.close(context));
 
 type MessageData = { text: string; files: string[] };
@@ -389,11 +395,29 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	return json(response, 200, (await post(url.pathname, request)) ?? {});
 }
 
-createServer((request, response) => {
+const server = createServer((request, response) => {
+	if (desktop && request.headers.host !== new URL(ORIGIN).host) return json(response, 403, { error: "Unexpected studio host" });
 	handle(request, response).catch((error) => {
 		if (response.headersSent) return void response.end();
 		const status = error instanceof Stale ? 409 : error instanceof BadRequest || error instanceof Refused ? 400 : 500;
 		if (status === 500) console.error(error);
 		json(response, status, { error: error instanceof Error ? error.message : String(error) });
 	});
-}).listen(PORT, process.env.HOST ?? "127.0.0.1", () => console.log(`Listening on ${ORIGIN}`));
+});
+
+if (desktop) {
+	// Bind before handing the origin to Electron. Never open a different service on a reused port.
+	server.once("error", (error: NodeJS.ErrnoException) => {
+		if (error.code !== "EADDRINUSE" || !PORT) throw error;
+		server.listen(0, "127.0.0.1");
+	});
+	server.once("listening", () => {
+		const address = server.address();
+		if (!address || typeof address === "string") throw new Error("Missing desktop address");
+		ORIGIN = `http://127.0.0.1:${address.port}`;
+		if (process.connected) process.send!(address.port);
+	});
+	server.listen(PORT, "127.0.0.1");
+} else {
+	server.listen(PORT, process.env.HOST ?? "127.0.0.1", () => console.log(`Listening on ${ORIGIN}`));
+}
