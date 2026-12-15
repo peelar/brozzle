@@ -56,7 +56,7 @@ export const chatEntry = StudioDef.fragment((h, library: string | undefined, dow
 			h.header.children(Wordmark(h), accountLink(h, library)),
 			h.section.children(
 				h.h1("Get started"),
-				h.p("Edit and slice models in your browser. For AI design and direct printing, download Brozzle for Mac."),
+				h.p("Edit and slice models in your browser. Connect a studio for AI design and direct printing."),
 				h.a.class("button primary").attr("href", start).children(Icon(h, "designs"), "Continue in browser", Icon(h, "next")),
 				h.details.children(
 					h.summary.children(Icon(h, "plug"), "Connect to an existing studio", Icon(h, "next")),
@@ -73,7 +73,7 @@ export const chatEntry = StudioDef.fragment((h, library: string | undefined, dow
 			),
 			h.footer.children(
 				h.a.attr("href", "https://github.com/peelar/brozzle#run-it-from-source").children("Set up a studio"),
-				download && h.a.attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
+				download && h.a.class("only-wide mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
 			),
 		),
 	),

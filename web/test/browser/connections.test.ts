@@ -262,6 +262,9 @@ for (const [label, viewport, mobile] of [
 
 		it("offers no sign-in without a studio", async () => {
 			await fake("alone");
+			await page.goto(url + "/chat");
+			await page.getByRole("heading", { name: "Get started" }).waitFor();
+			assert.equal(await link("Download for Mac").isVisible(), !mobile);
 			const streams: string[] = [];
 			page.on("request", (request) => {
 				if (new URL(request.url()).pathname === "/api/events") streams.push(request.url());

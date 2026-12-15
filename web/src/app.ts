@@ -123,10 +123,11 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 				),
 		}),
 		accountLink(h, cloudLibrary()),
-		download && h.a.attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
 		!isAlone &&
 			(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
+		place === "rail" && download &&
+			h.a.class("mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
 	];
 });
 

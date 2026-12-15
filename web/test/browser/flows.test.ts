@@ -327,6 +327,14 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".welcome").waitFor();
 		});
 
+		it("keeps the Mac download at the foot of the desktop sidebar", { skip: mobile }, async () => {
+			await start();
+			const link = page.getByRole("link", { name: "Download for Mac" });
+			assert.equal(await link.getAttribute("href"), "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip");
+			assert.ok(await link.evaluate(el => el === el.closest(".rail")?.lastElementChild && innerHeight - el.getBoundingClientRect().bottom < 32));
+			await shot("sidebar");
+		});
+
 		it("goes everywhere from one menu on a phone", { skip: !mobile }, async () => {
 			const menu = page.getByRole("dialog", { name: "Menu" });
 			const button = page.getByRole("button", { name: "Menu" });
@@ -336,10 +344,8 @@ for (const [label, viewport, mobile] of [
 			await openMenu(page);
 			assert.deepEqual(
 				await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))),
-				["Designs", "Slicing", "Prints", "Download for Ma", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Connections"],
+				["Designs", "Slicing", "Prints", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Connections"],
 			);
-			assert.equal(await menu.getByRole("link", { name: "Download for Mac" }).getAttribute("href"),
-				"https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip");
 			assert.equal(await menu.locator("[aria-current]").innerText(), "Drawer dividers for the workshop");
 			assert.equal(await menu.locator(".menu-scroll").evaluate(el => el.scrollWidth - el.clientWidth), 0, "Long chat titles must leave status icons in view");
 			await shot("menu");

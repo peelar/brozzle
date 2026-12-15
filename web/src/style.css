@@ -2744,7 +2744,18 @@ code {
 .studio-choice .field + .meta { margin-top: -10px; }
 
 .rail > .desktop-restart { margin-top: auto; flex: none; }
-.rail:has(.desktop-restart) .side-chats { margin-bottom: 0; }
+.rail:has(.desktop-restart, .mac-download) .side-chats { margin-bottom: 0; }
+.rail .mac-download {
+	margin-top: auto;
+	flex: none;
+	min-height: 44px;
+	gap: 8px;
+	color: #b7b4ad;
+	font-size: 13px;
+	font-weight: 400;
+}
+.mac-download .icon { width: 16px; height: 16px; }
+.studio-choice footer .mac-download { color: var(--dust); font-size: 13px; font-weight: 400; }
 .menu > .desktop-restart, .studio-choice > .desktop-restart { margin: 0 16px 16px; }
 
 .api-token { width: 100%; max-width: 460px; overflow-wrap: anywhere; }
