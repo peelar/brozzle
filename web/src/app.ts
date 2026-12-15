@@ -341,12 +341,13 @@ const StudioNoDeps = StudioDef.make({
 					h.div.class("studio-choice").children(
 						h.header.children(Wordmark(h)),
 						h.section.children(
-							h.h1("Welcome to Brozzle"),
 							!account.signedIn
-								? [h.p("Sign in with your ChatGPT plan to design parts with AI. You can connect a printer next."), signIn(h, account, model.copied)]
-								: connection && printerStep(h, connection),
+								? [h.p.class("eyebrow").children("Step 1 of 2"), h.h1("Welcome to Brozzle"),
+									h.p("Connect AI to design parts in chat. Choose a paid ChatGPT plan or an OpenAI-compatible API token."),
+									signIn(h, account, model.copied)]
+								: printerStep(h),
 						),
-						h.footer.children(h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead")),
+						!account.signedIn && h.footer.children(h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead")),
 					),
 				);
 			}

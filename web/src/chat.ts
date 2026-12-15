@@ -4,7 +4,7 @@ import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
 import type { AssistantPart, ChatEntry, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { awaiting } from "./chats.ts";
-import { printerStep, signIn } from "./connections.ts";
+import { needsPrinterSetup, printerStep, signIn } from "./connections.ts";
 import { AppRoute, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
@@ -350,9 +350,8 @@ const Greeting = Html.component({
 const welcome = (h: H, { account, connection, printerLater, copied }: StudioModel) => {
 	const isReady = connection?.step === "ready";
 	const next = () => {
-		if (account?.signedIn === false) return h.div.class("first-step").children(!account.code && h.p("The agent runs on your ChatGPT plan."), signIn(h, account, copied));
-		if (connection === null || (connection.step === "checking" && !printerLater)) return h.div.class("starters").attr("aria-busy", "true");
-		if (!isReady && !printerLater) return printerStep(h, connection);
+		if (account?.signedIn === false) return h.div.class("first-step").children(h.h3("Step 1 of 2 · Connect AI"), !account.code && h.p("Use a paid ChatGPT plan or an OpenAI-compatible API token."), signIn(h, account, copied));
+		if (needsPrinterSetup(connection?.step) && !printerLater) return printerStep(h);
 		return h.div.class("starters").children(
 			(isReady ? STARTERS : PRINTERLESS_STARTERS).map(({ text, icon }) =>
 				Button(h, { onPress: Message.UpdatedText({ text }) }).key(text).class("button").children(Icon(h, icon), h.span(text), Icon(h, "next")),
@@ -363,7 +362,9 @@ const welcome = (h: H, { account, connection, printerLater, copied }: StudioMode
 		h.div.class("intro").children(
 			h.p.class("eyebrow").children("Brozzle / Print studio"),
 			Greeting(h, { props: {} }),
-			h.p("Describe a part or attach a model. Brozzle designs it, slices it and queues it. Only you start a print."),
+			h.p(isReady
+				? "Describe a part or attach a model. Brozzle designs it, slices it and queues it. Only you start a print."
+				: "Describe a part or attach a model. Save your design, slice it and download the files to print yourself."),
 		),
 		h.lazy(Specimen),
 		next(),
@@ -410,7 +411,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 				),
 				failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
 				cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
-				isSignedOut && !isBlank && model.account && h.section.class("first-step").attr("aria-label", "Sign in").children(h.h3("Sign in to go on"), !model.account.code && h.p("The agent runs on your ChatGPT plan."), signIn(h, model.account, model.copied)),
+				isSignedOut && !isBlank && model.account && h.section.class("first-step").attr("aria-label", "Sign in").children(h.h3("Sign in to go on"), signIn(h, model.account, model.copied)),
 				h.div.ref(LogEnd),
 			),
 		);

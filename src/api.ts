@@ -24,8 +24,11 @@ export type Events = {
 /** `GET /api/health`. An address that answers anything else is the web app without a studio behind it. */
 export type Health = { signedIn: boolean };
 
-/** The ChatGPT sign-in. Without it the agent can't answer. */
+/** Studio AI access. Only public settings reach the browser. */
 export type Account = {
+	api?: { baseUrl: string; modelId: string };
+	usingToken?: boolean;
+	tokenOwner?: boolean;
 	/** The owner signed in on this browser. */
 	signedInHere?: boolean;
 	signedIn: boolean;

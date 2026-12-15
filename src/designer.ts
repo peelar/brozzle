@@ -1,7 +1,7 @@
 import { bool, obj, str } from "@earendil-works/pi-schema";
 import { configure, type ConversationId, defineExtension, defineTool, type EntryRecord, ResetEntry, section, type Tx } from "@earendil-works/pi-durable";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
-import { CHATGPT } from "./auth.ts";
+import { studioModel } from "./api-provider.ts";
 import { printerLines } from "./backend.ts";
 import { designTools, openDraft, restDraft, type SaveDetails } from "./draft.ts";
 import { fitImages } from "./images.ts";
@@ -89,7 +89,7 @@ export const design = defineTool({
 			const at = from && (await tx.latestEntryId(from.id));
 			const { id } = from && at ? await tx.forkConversation(from.id, at, { ownership }) : await tx.createConversation({ ownership });
 			await configure(tx, id, {
-				model: { provider: CHATGPT, modelId: process.env.DESIGNER_MODEL ?? "gpt-6.3-astra" },
+				model: studioModel(process.env.DESIGNER_MODEL ?? "gpt-6.3-astra"),
 				thinkingLevel: "medium",
 				extensions: [designer, fitImages],
 				maxTurns: 60,

@@ -7,8 +7,9 @@ import { isDeepStrictEqual } from "node:util";
 import { type Conversation, type ConversationId, ConversationIdle, type ConversationView, type ConversationWatch, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
-import { rememberOwner } from "./auth.ts";
+import { API, FileCredentialStore, identity, printerOwner, rememberOwner, savedToken, storeToken } from "./auth.ts";
 import { printerSetup, rememberBrowser, signedInHere, studioBrowsers } from "./printer-setup.ts";
+import { apiSettings, checkToken } from "./api-provider.ts";
 import { createAccount } from "./account.ts";
 import { AGENT, checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, MessageAnswer, Progress, RebuildRequest, SaveRequest, StopRequest } from "./api.ts";
@@ -35,7 +36,13 @@ rememberOwner();
 const setupPrinter = printerSetup(refreshPrinters);
 const { harness, chats, models } = await openStudio();
 const browsers = studioBrowsers(ORIGIN);
-const account = createAccount(models, undefined, rememberBrowser);
+const account = createAccount(models, undefined, async (browser, credential) => {
+	if (savedToken() && (signedInHere(browser) || identity(credential) === printerOwner())) {
+		await new FileCredentialStore().delete(API);
+		await chats.configure();
+	}
+	rememberBrowser(browser, credential);
+});
 await account.check();
 harness.closed.then((end) => {
 	console.error("The agent stopped:", end);
@@ -59,6 +66,9 @@ function assistantParts(content: Content): AssistantPart[] {
 	});
 }
 
+// Compatible providers can include the submitted token in an error response.
+const apiFailure = "The API request failed. Check the token and model in Connections.";
+
 /** A transcript entry as the page shows it, or nothing for bookkeeping. Pictures are loaded separately. */
 function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	const { kind } = entry;
@@ -71,7 +81,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	if (kind === "studio.event") return { id, type: "event", text: (entry.data as { text: string }).text };
 	if (kind === "pi.reset") return { id, type: "topic" };
 	if (message?.role === "assistant") {
-		return { id, type: "assistant", parts: assistantParts(message.content), ...(message.errorMessage ? { error: message.errorMessage } : {}) };
+		return { id, type: "assistant", parts: assistantParts(message.content), ...(message.errorMessage ? { error: message.provider.startsWith("studio-api-") ? apiFailure : message.errorMessage } : {}) };
 	}
 	if (message?.role === "toolResult") {
 		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
@@ -152,7 +162,7 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 		for (const { id } of added) sent.add(String(id));
 		const live = liveOf(docs);
 		const inbox = docs["pi.inbox"] as unknown as { items: { entry?: { kind?: string; data?: MessageData } }[] } | undefined;
-		const failure = live?.runFailure && live.runFailure.reason !== "aborted" ? (live.runFailure.detail ?? live.runFailure.reason) : undefined;
+		const failure = live?.runFailure && live.runFailure.reason !== "aborted" ? (savedToken() ? apiFailure : live.runFailure.detail ?? live.runFailure.reason) : undefined;
 		// The sign-in may be what failed.
 		if (failure) void account.check();
 		const update: ChatUpdate = {
@@ -218,7 +228,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	});
 
 	const browser = browsers.open(request, response);
-	const accountView = () => ({ ...account.get(browser), signedInHere: signedInHere(browser) });
+	const accountView = () => ({ ...account.get(browser), api: apiSettings, tokenOwner: printerOwner()?.startsWith("token:") ?? false, signedInHere: signedInHere(browser) });
 	response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
 	const send: Send = (name, data) => void response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
 	const ping = setInterval(() => response.write(":\n\n"), 20_000);
@@ -367,6 +377,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		case "/api/stop":
 			return (await chatOf(((await body.json()) as StopRequest).chat)).abort(context);
 		case "/api/sign-in":
+			if (checkingToken) throw new Refused("Another sign-in is in progress.");
 			if (!browsers.read(request)) throw new Refused("Enable cookies and reload the studio to sign in.");
 			return account.signIn(browsers.read(request));
 		case "/api/connection":
@@ -376,18 +387,48 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 	}
 }
 
+let checkingToken = false;
+async function connectToken(browser: string, request: IncomingMessage) {
+	if (!browser) throw new Refused("Enable cookies and reload the studio.");
+	if (checkingToken || account.busy()) throw new Refused("Another sign-in is in progress.");
+	checkingToken = true;
+	try {
+		const input = await new Response(Readable.toWeb(request) as ReadableStream).json().catch(() => null);
+		const key = typeof input?.key === "string" ? input.key.trim() : "";
+		if (!key || /\s/.test(key)) throw new Refused("Enter an API token.");
+		const owner = printerOwner();
+		const sameOwner = identity({ type: "api_key", key }) === owner;
+		if (owner && !sameOwner && !signedInHere(browser)) throw new Refused("Verify the studio owner on this browser first.");
+		await checkToken(key);
+		const credential = storeToken(key);
+		if (printerOwner() === identity(credential)) rememberBrowser(browser, credential);
+		await chats.configure();
+		account.tokenConnected();
+	} finally {
+		checkingToken = false;
+	}
+}
+
 async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
 	const url = new URL(request.url ?? "/", ORIGIN);
 	if (request.method === "GET") return get(url, request, response);
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== ORIGIN) return json(response, 403, { error: `Open the studio at ${ORIGIN}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
-	if (url.pathname === "/api/printer-setup/connect") {
+	if (url.pathname === "/api/printer-setup/connect" || url.pathname === "/api/token") {
 		response.setHeader("Cache-Control", "no-store");
 		const origin = new URL(ORIGIN);
 		if (origin.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
-			return json(response, 403, { error: "Open the studio over HTTPS or on localhost to connect a printer." });
+			return json(response, 403, { error: "Open the studio over HTTPS or on localhost to send credentials." });
 		if (Number(request.headers["content-length"]) > 1024) return json(response, 413, { error: "Setup request too large." });
+		if (url.pathname === "/api/token") {
+			try {
+				await connectToken(browsers.read(request), request);
+				return json(response, 200, {});
+			} catch (error) {
+				return json(response, 400, { error: error instanceof Refused ? error.message : "Couldn’t save the API token." });
+			}
+		}
 		const result = await setupPrinter(browsers.read(request),
 			() => new Response(Readable.toWeb(request) as ReadableStream).json());
 		return json(response, "error" in result ? 403 : 200, result);

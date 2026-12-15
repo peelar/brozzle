@@ -66,10 +66,10 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".menu").waitFor({ state: "detached" });
 		};
 		const message = () => page.getByLabel("Message", { exact: true });
-		const primaries = () => page.locator(".log .primary").allTextContents();
+		const primaries = () => page.locator(".log .primary:visible").allTextContents();
 
-		it("leads from nothing to the first prompt, one step at a time", async () => {
-			await account({ signedIn: false });
+		it("keeps the draft through sign-in and remembers skipping the optional printer", async () => {
+			await account({ signedIn: false, api: { baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1" } });
 			await connection({ step: "unconfigured" });
 			await page.goto(url);
 			await button("Sign in with ChatGPT").waitFor();
@@ -86,13 +86,12 @@ for (const [label, viewport, mobile] of [
 			await message().fill("A hook for my headphones");
 
 			await account({ signedIn: true });
-			await page.getByRole("heading", { name: "Connect your printer" }).waitFor();
-			assert.deepEqual(await primaries(), ["Set it up"]);
-			assert.equal(await message().inputValue(), "A hook for my headphones");
-			await shot("first-run-printer");
-
-			await button("Do this later").click();
+			await button("Skip for now").waitFor();
+			await shot("optional-printer");
+			await button("Skip for now").click();
 			await page.locator(".starters .button").first().waitFor();
+			assert.equal(await message().inputValue(), "A hook for my headphones");
+			await shot("first-run-no-printer");
 			assert.equal(await page.getByText("What is the printer doing?").count(), 0);
 			await page.reload();
 			await page.locator(".starters .button").first().click();
@@ -102,6 +101,34 @@ for (const [label, viewport, mobile] of [
 			await button("Connect printer").waitFor();
 			await shot("connections-unconfigured");
 			assert.equal(await page.locator("main input, main textarea").count(), 0);
+		});
+
+		it("checks an API token in desktop onboarding and keeps chat usable when the printer goes offline", async () => {
+			await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: navigator.userAgent + " Electron/1" }));
+			await account({ signedIn: false, api: { baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1" } });
+			await connection({ step: "unconfigured" });
+			await page.goto(url);
+			await page.getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
+			await shot("onboarding-ai");
+			await page.getByText("Use an API token", { exact: true }).click();
+			await shot("onboarding-token");
+			const token = page.getByLabel("API token", { exact: true });
+			await token.fill("invalid");
+			await button("Check and save").click();
+			await page.getByText("Check your token.").waitFor();
+			assert.equal(await token.inputValue(), "");
+			await token.fill("test-only");
+			await button("Check and save").click();
+			await button("Skip for now").waitFor();
+			await shot("onboarding-printer");
+			await button("Skip for now").click();
+			await button("Design a stand for a phone").waitFor();
+			await shot("onboarding-studio");
+			await connection({ step: "unreachable", problem: "Printer offline" });
+			await page.reload();
+			await button("Design a stand for a phone").click();
+			await page.locator(".send").click();
+			await page.getByText("Right. The hook").waitFor();
 		});
 
 		it("copies the code and sends a message, over plain HTTP too", { skip: isWebkit && "Playwright can't allow the clipboard there" }, async () => {
@@ -190,7 +217,7 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: true });
 			await connection({ step: "no-printer", slicer: false });
 			await page.goto(url);
-			await link("Set it up").click();
+			await link("Set up printer").click();
 			await page.getByText("Connect your printer directly").waitFor();
 			await button("Connect printer").waitFor();
 			assert.doesNotMatch(await page.locator("main").innerText(), /Bambuddy/);
@@ -254,7 +281,7 @@ for (const [label, viewport, mobile] of [
 			assert.ok(bar <= 0, `the bar is ${bar} px too wide`);
 			await connection({ step: "unconfigured" });
 			await page.goto(`${url}/connections`);
-			await page.getByText("Sign in with ChatGPT to connect a printer.").waitFor();
+			await page.getByText("Connect AI first to set up a printer.").waitFor();
 			await shot("narrow-connections");
 		});
 	});

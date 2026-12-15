@@ -1,0 +1,44 @@
+import { createProvider, envApiKeyAuth } from "@earendil-works/pi-ai";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { API, apiBase as baseUrl, CHATGPT, savedToken } from "./auth.ts";
+import { Refused } from "./portable.ts";
+
+// The host chooses where credentials and design conversations may go.
+const endpoint = new URL(baseUrl);
+if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
+	throw new Error("OPENAI_BASE_URL must not contain credentials, a query or a fragment.");
+const modelId = process.env.OPENAI_MODEL ?? "gpt-4.1";
+export const apiSettings = { baseUrl, modelId };
+
+export const apiProvider = () => createProvider({
+	id: API,
+	name: "OpenAI compatible",
+	baseUrl,
+	auth: { apiKey: envApiKeyAuth("API token", []) },
+	models: [{
+		id: modelId, name: modelId, provider: API, api: "openai-completions", baseUrl,
+		input: ["text", "image"], reasoning: false, contextWindow: 128000, maxTokens: 16384,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	}],
+	api: openAICompletionsApi(),
+});
+
+export const studioModel = (chatgptModel: string) => savedToken()
+	? { provider: API, modelId }
+	: { provider: CHATGPT, modelId: chatgptModel };
+
+export async function checkToken(key: string) {
+	const url = endpoint;
+	if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+		throw new Refused("The API needs HTTPS or a loopback address.");
+	// Never relay a provider error: it can contain the submitted credential.
+	try {
+		const response = await fetch(baseUrl + "/chat/completions", {
+			method: "POST", redirect: "error", signal: AbortSignal.timeout(20000),
+			headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+			body: JSON.stringify({ model: modelId, messages: [{ role: "user", content: "Reply OK." }], max_completion_tokens: 8 }),
+		});
+		if (response.ok && (await response.json()).choices?.[0]?.message) return;
+	} catch { /* Treat transport and invalid response errors alike. */ }
+	throw new Refused("Couldn’t verify the token. Check the token, API address and model.");
+}

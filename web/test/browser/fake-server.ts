@@ -657,6 +657,11 @@ const server = createServer(async (request, response) => {
 					: { undo: open.undo + 1, redo: 0, parameters: open.parameters.map(({ name, expression }) => parameter(name, data.parameters[name] ?? expression)) },
 			);
 		}
+		if (name === "token") {
+			if (data.key !== "test-only") return json(400, { error: "Check your token." });
+			s.account = { signedIn: true, usingToken: true, signedInHere: true };
+			clients.forEach((client) => emit(client, "account", s.account));
+		}
 		if (name === "sign-in") {
 			s.account = { ...s.account, code: { url: "https://example.com/device", value: "ABCD-12345" } };
 			clients.forEach((client) => emit(client, "account", s.account));

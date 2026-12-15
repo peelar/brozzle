@@ -2743,3 +2743,10 @@ code {
 .rail > .desktop-restart { margin-top: auto; flex: none; }
 .rail:has(.desktop-restart) .side-chats { margin-bottom: 0; }
 .menu > .desktop-restart, .studio-choice > .desktop-restart { margin: 0 16px 16px; }
+
+.api-token { width: 100%; max-width: 460px; overflow-wrap: anywhere; }
+.api-token summary { cursor: pointer; font-weight: 650; padding-block: 10px; }
+.api-token > p { margin-block: 12px; }
+.api-token .fields { text-align: left; }
+.api-token .note-error:empty { display: none; }
+.api-token input { width: 100%; min-width: 0; }

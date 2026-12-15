@@ -2,6 +2,7 @@ import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { Account, Connection } from "../../src/api.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
+import { ApiToken } from "./api-token.ts";
 import { PrinterSetup } from "./printer-setup.ts";
 import { Blank, IconButton } from "./ui.ts";
 
@@ -16,7 +17,7 @@ const PROBLEM = {
 } as const;
 
 /** The one step to an agent that answers. */
-export const signIn = (h: H, { code, error, signedIn, signedInHere }: Account, copied: string | null) =>
+export const signIn = (h: H, { code, error, signedIn, signedInHere, api, usingToken, tokenOwner }: Account, copied: string | null) =>
 	code
 		? h.div.key("code").class("step").children(
 				h.p("Enter this code at ChatGPT. Use an account on a paid plan."),
@@ -32,9 +33,19 @@ export const signIn = (h: H, { code, error, signedIn, signedInHere }: Account, c
 		: h.div.key("start").class("step").children(
 				error && h.p.class("note-error").attr("role", "alert").children(PROBLEM[error]),
 				h.div.class("actions").children(
-					Button(h, { onPress: Message.ClickedSignIn() })
+					!(usingToken && tokenOwner && !signedInHere) && Button(h, { onPress: Message.ClickedSignIn() })
 						.class("button", !signedIn && "primary")
-						.children(error === "expired" ? "Get a new code" : signedIn && signedInHere === false ? "Sign in on this browser" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
+						.children(usingToken ? "Sign in with ChatGPT" : error === "expired" ? "Get a new code" : signedIn && signedInHere === false ? "Sign in on this browser" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
+				),
+				api && (!signedIn || signedInHere || tokenOwner) && h.details.class("api-token").children(
+					h.summary(usingToken ? signedInHere ? "Update API token" : "Verify API token" : "Use an API token"),
+					h.p("The studio saves your token on the server. Anyone with studio access can use it. A short test request may incur a charge."),
+					h.p.class("meta").children(api.modelId, " · ", api.baseUrl),
+					h.form.class("fields").attrs({ autocomplete: "off" }).onMount(ApiToken({})).children(
+						h.label.children("API token", h.input.attrs({ type: "password", required: "", autocomplete: "off", maxlength: "900" })),
+						h.p.class("note-error").attr("role", "alert"),
+						h.button.class("button primary").attr("type", "submit").children("Check and save"),
+					),
 				),
 			);
 
@@ -61,7 +72,6 @@ const DEVELOPER_MODE = "https://wiki.bambulab.com/en/knowledge-sharing/enable-de
 
 /** Bambuddy credentials alone do not mean a printer has been set up. */
 export const needsPrinterSetup = (step: Connection["step"] | undefined) => step === "unconfigured" || step === "no-printer";
-const INTRO = "Brozzle prints on Bambu Lab printers on your network. You can design without one.";
 
 const help = (h: H, { step, through }: Connection, copied: string | null) => {
 	switch (step) {
@@ -111,6 +121,13 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 	);
 };
 
+function accountHelp(account: Account | null) {
+	if (account?.tokenOwner && !account.signedInHere) return "Verify the studio’s API token on this browser to manage printers.";
+	if (!account?.signedIn) return "Use ChatGPT or an OpenAI-compatible API token.";
+	if (account.signedInHere === false) return "Chat is connected. To manage printers, sign in once on this browser with the studio owner’s account.";
+	return account.usingToken ? "Chat and design use the studio’s API token." : "The agent runs on your ChatGPT plan.";
+}
+
 export const connectionsView = StudioDef.fragment((h, { account, connection, checkingConnection, copied }: StudioModel, setup: Setup | undefined) =>
 	setup?.connected === false
 		? h.main.class("page").children(
@@ -119,10 +136,8 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 		: h.main.class("page connections").children(
 				h.header.class("bar").children(h.h1.class("tag").children("Connections")),
 				h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
-					h.header(h.h2.attr("id", "chatgpt").children("ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
-					!account?.code && h.p(account?.signedIn && account.signedInHere === false
-						? "Chat is connected. To manage printers, sign in once on this browser with the studio owner’s account."
-						: "The agent runs on your ChatGPT plan."),
+					h.header(h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
+					!account?.code && h.p(accountHelp(account)),
 					account && signIn(h, account, copied),
 				),
 				h.section.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" }).children(
@@ -137,7 +152,7 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 					connection && printer(h, connection, copied),
 					connection && (account?.signedIn && account.signedInHere === false ? false : account?.signedIn
 						? h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({}))
-						: h.p("Sign in with ChatGPT to connect a printer.")),
+						: h.p("Connect AI first to set up a printer.")),
 					connection && needsPrinterSetup(connection.step) && h.details.children(
 						h.summary("Advanced settings"),
 						connection.step === "no-printer"
@@ -148,15 +163,17 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 			),
 );
 
-/** In the empty chat, until the printer works or the person leaves it for later. */
-export const printerStep = (h: H, { step, problem }: Connection) =>
+export const printerStep = (h: H) =>
 	h.div.class("step first-step").children(
-		h.h3(needsPrinterSetup(step) ? "Connect your printer" : "The printer isn't connected"),
-		h.p(problem ?? INTRO),
+		h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
+		h.h3("Connect a printer?"),
+		h.p("Connect a Bambu printer to check its status, queue jobs and start prints after you approve them."),
+		h.p("Without one, you can still design, save and slice. Download STL or G-code to print manually."),
 		h.div.class("actions").children(
-			h.a.class("button primary").attr("href", AppRoute.Connections.href()).children(needsPrinterSetup(step) ? "Set it up" : "Fix it"),
-			Button(h, { onPress: Message.ClickedPrinterLater() }).class("button").children("Do this later"),
+			h.a.class("button").attr("href", AppRoute.Connections.href()).children("Set up printer"),
+			Button(h, { onPress: Message.ClickedPrinterLater() }).class("button primary").children("Skip for now"),
 		),
+		h.p.class("meta").children("You can add a printer later in Connections."),
 	);
 
 /** Connected once, and something is in the way now. */

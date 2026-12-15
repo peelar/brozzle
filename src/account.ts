@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Credential, Models } from "@earendil-works/pi-ai";
 import type { Account } from "./api.ts";
-import { CHATGPT } from "./auth.ts";
+import { CHATGPT, savedToken } from "./auth.ts";
 import { Refused } from "./portable.ts";
 
 /** The account's plan, as the access token says it. */
@@ -17,7 +17,7 @@ function plan(token = ""): string | undefined {
 const VALID = 15 * 60_000;
 
 /** The ChatGPT sign-in. It runs here, so it finishes even if the page that asked for it is closed. */
-export function createAccount(models: Pick<Models, "getAuth" | "login">, valid = VALID, onLogin?: (browser: string, credential: Credential) => void) {
+export function createAccount(models: Pick<Models, "getAuth" | "login">, valid = VALID, onLogin?: (browser: string, credential: Credential) => void | Promise<void>) {
 	const changes = new EventEmitter().setMaxListeners(0);
 	let state: Account = { signedIn: true };
 	let initiator = "";
@@ -30,6 +30,7 @@ export function createAccount(models: Pick<Models, "getAuth" | "login">, valid =
 
 	/** Reads the stored sign-in again and renews it if it expired. */
 	const check = async (error?: Account["error"]) => {
+		if (savedToken()) return set({ ...state, usingToken: true, signedIn: true, ...(error && { error }) });
 		const auth = await models.getAuth(CHATGPT).catch(() => undefined);
 		if (!auth) return set({ ...state, signedIn: false, ...(error && { error }) });
 		// OpenAI signs a free account in and then refuses the models used here.
@@ -58,7 +59,7 @@ export function createAccount(models: Pick<Models, "getAuth" | "login">, valid =
 				.then(
 					async (credential) => {
 						try {
-							if (browser) onLogin?.(browser, credential);
+							if (browser) await onLogin?.(browser, credential);
 						} catch {
 							console.error("Could not save the browser session.");
 						}
@@ -81,10 +82,15 @@ export function createAccount(models: Pick<Models, "getAuth" | "login">, valid =
 	return {
 		get: (browser = "") => {
 			if (!state.code || initiator === browser) return state;
-			return { signedIn: state.signedIn } as Account;
+			return { signedIn: state.signedIn, ...(state.usingToken && { usingToken: true }) } as Account;
 		},
 		check,
 		signIn,
+		busy: () => !!starting,
+		tokenConnected() {
+			state = { signedIn: true, usingToken: true };
+			changes.emit("change");
+		},
 		onChange: (listener: () => void) => {
 			changes.on("change", listener);
 			return () => void changes.off("change", listener);

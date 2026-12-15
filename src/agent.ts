@@ -8,6 +8,7 @@ import { type AgentChange, createRegistry, defineExtension, Harness, section } f
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Connection } from "./api.ts";
+import { apiProvider, studioModel } from "./api-provider.ts";
 import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { hasPrinter, printerLines } from "./backend.ts";
 import { inspectConnection } from "./connection.ts";
@@ -162,7 +163,7 @@ export const checkConnection = () =>
 
 /** What every chat runs with. Only the names of the extensions are stored, so all chats gain and lose the printer's tools at once. */
 export const AGENT = {
-	model: { provider: CHATGPT, modelId: process.env.AGENT_MODEL ?? "gpt-6.1-terra" },
+	get model() { return studioModel(process.env.AGENT_MODEL ?? "gpt-6.1-terra"); },
 	thinkingLevel: "low",
 	extensions: [studio(), fitImages],
 	maxTurns: 60,
@@ -170,6 +171,7 @@ export const AGENT = {
 
 export async function openStudio(models = createModels({ credentials: new FileCredentialStore() })) {
 	mkdirSync(DATA_DIR, { recursive: true });
+	models.setProvider(apiProvider());
 	if (!models.getProvider(CHATGPT)) models.setProvider(openaiCodexProvider());
 	const harness = await Harness.open(
 		await openNodeSqliteStorage(join(DATA_DIR, "studio.sqlite")),

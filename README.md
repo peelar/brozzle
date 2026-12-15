@@ -42,7 +42,7 @@ The printers' access codes are held by the server. The setup form sends the code
 To run the self-hosted studio from source, you need:
 
 - Node 24 and `solidcraft-cli` 0.63.0
-- a paid ChatGPT plan, which you sign in to from the app
+- a paid ChatGPT plan or an [OpenAI-compatible API token](#api-tokens) for AI design
 - a Bambu Lab X1C, X1, X1E, P1P, P1S, P2S, A1, A1 mini, A2L or H2S to print; designing works without one
 
 ```sh
@@ -51,12 +51,20 @@ npm run engines   # the slicer, and SolidCraft's editor for the browser
 npm start
 ```
 
+## API tokens
+
+Choose **Use an API token** over HTTPS or on localhost. Brozzle shows the model and destination before you submit. **Check and save** sends a short test request that may incur a charge. The studio saves the token on the server. Anyone who can reach the studio can use your API quota.
+
+For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle. Use a model with streaming Chat Completions, tool calls and image input. Chat and design use the same API model. Changing the endpoint requires entering a token for that endpoint.
+
+If you set up the studio with a token, verify it again in **Connections** on each browser you use to manage printers. Updating the token there revokes other browsers’ printer setup sessions. A studio originally set up with ChatGPT keeps its original owner.
+
 ## Desktop app
 
 On an Apple silicon Mac, [download Brozzle](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip), unzip it, and move `Brozzle.app` to Applications. The app is ad-hoc signed. It includes Node, SolidCraft, the slicer and a local Brozzle server.
 
-1. Open Brozzle. Sign in with a paid ChatGPT plan to design with AI, or choose **Open a design instead** to work with a file.
-2. Connect a Bambu printer after sign-in or choose **Do this later**. You still approve each print.
+1. Open Brozzle. Sign in with ChatGPT or use an API token to design with AI. Choose **Open a design instead** to work with a file.
+2. Choose **Set up printer** or **Skip for now**. You can save designs, download an STL for your own slicer or export G-code from **Slicing**. To print directly from Brozzle, add a Bambu printer under **Connections**. You still approve each print.
 3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. Save to **Studio** to share a version. Chats, saved studio designs, the queue and print history belong to the same server. Unsaved changes, browser-only saves and manual slice previews stay in that client.
 
 The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac’s loopback interface and remembers its port when available. Anyone on this Mac who can reach the address can access the studio. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway. The public web app has its own browser library.
@@ -96,10 +104,10 @@ Attach the ZIP and its checksum to the versioned GitHub release. Keep the asset 
 
 1. On the printer's screen, in its network settings, turn on LAN Only Mode and then [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode). Without both, the printer takes no prints from brozzle. Bambu's cloud and the Bambu Handy app don't reach the printer any more then.
 2. Put a memory card or USB stick into the printer if it has none. Prints are sent there, and stay there.
-3. Open **Connections** over HTTPS or on localhost. Sign in with the studio owner’s ChatGPT account once on this browser, then choose **Connect printer**. Enter the private IPv4 address and eight-character access code shown on the printer, optionally give it a name, and choose **Check and save**. The server checks its certificate and reads its status before saving. This does not start a print.
+3. Open **Connections** over HTTPS or on localhost. Verify the owner’s ChatGPT account or API token once on this browser, then choose **Connect printer**. Enter the private IPv4 address and eight-character access code shown on the printer, optionally give it a name, and choose **Check and save**. The server checks its certificate and reads its status before saving. This does not start a print.
 4. Repeat for more printers, or to update a printer’s address or access code. The serial number identifies an existing printer. Give it a fixed address in your router.
 
-The first ChatGPT account owns printer setup. On upgrade this is the account already saved on the server. Set up a new studio on a trusted network. Changing the chat account does not transfer ownership. The same ChatGPT sign-in enables printer setup for up to 30 days in that browser. Older installs have no browser session, so sign in once on each device you want to use for setup. To revoke all browser sessions, remove `DATA_DIR/printer-sessions.json` on the host. To transfer ownership, sign in with the intended account, stop Brozzle, remove only `DATA_DIR/printer-owner` and restart. This verification protects adding or updating printers only. Anyone who can reach the studio can still use chat and approve jobs.
+The first ChatGPT account or API token owns printer setup. On upgrade this is the account already saved on the server. Set up a new studio on a trusted network. Changing the chat account does not transfer ownership. The same verification enables printer setup for up to 30 days in that browser. Older installs have no browser session, so sign in once on each device you want to use for setup. To revoke all browser sessions, remove `DATA_DIR/printer-sessions.json` on the host. To transfer ownership, sign in with the intended account, stop Brozzle, remove only `DATA_DIR/printer-owner` and restart. This verification protects adding or updating printers only. Anyone who can reach the studio can still use chat and approve jobs.
 
 For setup from the host, run `npm run connect` or `docker exec -it <container> node scripts/connect.ts`. Use `npm run connect -- list` to see the printers and `npm run connect -- remove <id>` to forget one.
 
@@ -132,9 +140,11 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 | `BAMBUDDY_APPROVER_KEY` | | Starts an approved job |
 | `ORIGIN` | `http://localhost:8080` | The address you open it at |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | |
-| `DATA_DIR` | `./data` | Chats, designs, the library and print queue, the ChatGPT sign-in, the printers with their access codes, and the saved Bambuddy keys |
+| `DATA_DIR` | `./data` | Chats, designs, the library and print queue, AI credentials, the printers with their access codes, and the saved Bambuddy keys |
 | `ENGINES_DIR` | `./engines` | The slicer, and the engines for the browser |
 | `SOLIDCRAFT` | `solidcraft-cli` | Path to the CAD program |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | API base URL for token access. Use HTTPS or loopback HTTP |
+| `OPENAI_MODEL` | `gpt-4.1` | Chat and design with a token |
 | `AGENT_MODEL` | `gpt-6.1-terra` | Talks to you, slices, queues and watches the printer |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | Models the part |
 
