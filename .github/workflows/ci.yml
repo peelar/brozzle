@@ -61,6 +61,11 @@ jobs:
           echo "$(sed -n 's/^ARG SHA256=//p' Dockerfile)  solidcraft.tar.gz" | sha256sum --check
           sudo tar -xzf solidcraft.tar.gz --strip-components=1 -C /usr/local/bin --wildcards '*/solidcraft-cli'
       - run: npm run engines -- slicer
+      - run: npm ci --prefix web && npm run build --prefix web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run test:e2e
+      - run: npm run benchmark
       - name: Prepare Bambuddy
         run: |
           docker run -d --name bambuddy-test -p 127.0.0.1:8100:8000 ghcr.io/maziggy/bambuddy:1.4.0

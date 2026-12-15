@@ -8,7 +8,7 @@
 
 Tell it what you need. It designs the part, slices it and queues it. Nothing prints until you say so. Brozzle runs on your Mac or a server you host and works with Bambu Lab printers over the local network.
 
-> **Experimental.** It has not finished a print on a real printer yet, only on simulated ones, and it has no login. Keep it on a private network.
+> **Experimental.** It has not finished a print on a real printer yet, only on simulated ones. Keep the studio on a trusted network and use HTTPS for remote access.
 
 <p align="center">
   <img src="docs/demo.gif" width="320" alt="Asking for a name plate, looking at the design and approving the print">
@@ -48,51 +48,54 @@ To run the self-hosted studio from source, you need:
 ```sh
 npm ci && (cd web && npm ci && npm run build)
 npm run engines   # the slicer, and SolidCraft's editor for the browser
+npm run access -- invite
 npm start
 ```
 
+Open `http://localhost:8080`, choose **Create account** and enter the invitation. It works once and expires in 24 hours. In Docker, run `docker exec -it brozzle npm run access -- invite` in the running container. For a remote server set `HOST=0.0.0.0` and `ORIGIN` to the exact public HTTPS origin without a trailing slash. Preserve the Host header at your reverse proxy and disable buffering for event streams.
+
+## Accounts and private workspaces
+
+Brozzle uses Better Auth with email and a password of at least 12 characters. Each user gets one workspace. Chats, printer setup, AI credentials, agent keys, drafts, saved designs and queues belong to that workspace. An AI subscription is optional. Only invite people you trust with access to the studio host’s network and compute resources. Email is a login name. Brozzle does not send or verify email.
+
+- Run `npm run access -- invite` for each additional account. Leave open registration off on shared networks.
+- **Account** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
+- To recover access, verify the person’s identity, run `npm run access -- recover ACCOUNT_EMAIL` on the host and give them the single-use code privately. Choose **Forgot password?** on the login screen.
+- Stop the studio before backing up all of `DATA_DIR`. Keep the account database, session secret and workspace folders together and private. Use `npm run access -- workspace ACCOUNT_EMAIL` to find the folder ID.
+
+**Upgrade from the single-user server**. Back up the old data first. This release creates fresh workspaces under `DATA_DIR/workspaces`. It leaves old files in place and does not adopt previous credentials, queue entries, chats or designs. Export designs you need before upgrading. Finish pending jobs first, then register, reconnect printers and create new agent keys. Global printer and MCP credentials no longer configure the server.
+
 ## Use your own AI client over MCP
 
-Run Brozzle as a design and printing backend. Your MCP client uses its own model and subscription. You can leave Brozzle signed out. The studio keeps the designs, runs SolidCraft and the slicer, and shows the approval card.
-
-After installing the dependencies and engines above, run these commands from the repository root. This example uses Codex and starts Brozzle in the background.
+Sign in to Brozzle, open **Account → External agents**, name the client and choose an expiry. Clear **Allow printer status and held jobs** for design-only access. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
 
 ```sh
-export BROZZLE_MCP_TOKEN="$(openssl rand -hex 32)"
-codex mcp add brozzle --url http://127.0.0.1:8080/mcp --bearer-token-env-var BROZZLE_MCP_TOKEN
-mkdir -p data
-nohup node src/server.ts >data/brozzle.log 2>&1 </dev/null &
-echo $!  # save this PID to stop the server with kill
-codex
+codex mcp add brozzle --url http://localhost:8080/mcp --bearer-token-env-var BROZZLE_MCP_TOKEN
 ```
 
-Codex remembers the variable name. Keep the same secret available to both processes on future launches. For other clients, use Streamable HTTP at `/mcp` with `Authorization: Bearer <token>`. To revoke access, unset or rotate the token and restart Brozzle. This token is separate from all AI and printer credentials.
+The client supplies the AI model and subscription. No ChatGPT or API connection in Brozzle is required. Other clients use Streamable HTTP at `/mcp` with `Authorization: Bearer <key>`. The Agents page has setup snippets, live draft previews, last-use times and revocation. A key works only on MCP. Keep keys out of prompts and source control.
 
-Try asking **“Design a 30 × 20 × 5 mm block in Brozzle. Show me the preview and STL, then estimate a prototype in PLA for a P1S with a 0.4 mm nozzle. Don't queue it.”**
+Ask the client to search the API, model and measure a part, then save a version. Review prints in a signed-in browser, even after the client disconnects. See [the agent guide](docs/agents.md) for executable examples, limits, retries and the benchmark.
 
-- Use `find_commands` and `build_design` to model a part. Each successful build saves a version. To revise one, use `list_designs` and `inspect_design`, then supply its `design_id` and latest `version` with the changes. A stale edit fails.
-- Use `design_file` to get an STL's library ID, `find_presets` to choose compatible profiles and `slice_model` to get time, filament and a G-code link. Without a printer, specify the printer profile explicitly.
-- To print without signing in to Brozzle, use `npm run connect` on the host. Refresh your client's tools after changing the printer connection. Check `get_printer_status`, then use `add_to_queue` and `request_print`. Open the returned studio link to review and approve or decline. Use `print_status` to check the outcome. Closing your client leaves the queue and approval cards in Brozzle.
+## Share a design
 
-**Keep the studio private.** The token protects only `/mcp`. Anyone with access to the full studio can approve prints. For a remote client, expose only the exact `/mcp` path through HTTPS and keep the studio and its download links on a network you trust. Set `ORIGIN` to the studio address you open for approval. The client can read the shared library and queue and add versions and held jobs. Give it access only if you trust it.
+Choose **Share link** on a saved version or **Account → Shared designs**. Anyone with the link can see that version, download its STL and editable model, or sign in to save an independent copy. The link excludes chats, version notes, credentials and later edits. Check model and parameter names before sharing. Expiry or revocation blocks future downloads. Copies already saved stay with their recipients. Portable files and self-contained links made in the editor cannot be revoked.
 
 ## API tokens
 
-Choose **Use an API token** over HTTPS or on localhost. Brozzle shows the model and destination before you submit. **Check and save** sends a short test request that may incur a charge. The studio saves the token on the server. Anyone who can reach the studio can use your API quota.
+Choose **Use an API token** over HTTPS or on localhost. Brozzle shows the model and destination before you submit. **Check and save** sends a short test request that may incur a charge. The studio saves the token on the server. Built-in chat in this workspace can use your API quota.
 
 For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle. Use a model with streaming Chat Completions, tool calls and image input. Chat and design use the same API model. Changing the endpoint requires entering a token for that endpoint.
-
-If you set up the studio with a token, verify it again in **Connections** on each browser you use to manage printers. Updating the token there revokes other browsers’ printer setup sessions. A studio originally set up with ChatGPT keeps its original owner.
 
 ## Desktop app
 
 On an Apple silicon Mac, [download Brozzle](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip), unzip it, and move `Brozzle.app` to Applications. The app is ad-hoc signed. It includes Node, SolidCraft, the slicer and a local Brozzle server.
 
-1. Open Brozzle. Sign in with ChatGPT or use an API token to design with AI. Choose **Open a design instead** to work with a file.
-2. Choose **Set up printer** or **Skip for now**. You can save designs, download an STL for your own slicer or export G-code from **Slicing**. To print directly from Brozzle, add a Bambu printer under **Connections**. You still approve each print.
+1. Open Brozzle and create your local account. The first invitation is filled in for you. Connect an external agent, set up built-in chat or open a file.
+2. You can save designs, download an STL for your own slicer or export G-code from **Slicing**. To print directly from Brozzle, add a Bambu printer under **Connections**. You still approve each print.
 3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. Save to **Studio** to share a version. Chats, saved studio designs, the queue and print history belong to the same server. Unsaved changes, browser-only saves and manual slice previews stay in that client.
 
-The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac’s loopback interface and remembers its port when available. Anyone on this Mac who can reach the address can access the studio. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway. The public web app has its own browser library.
+The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac’s loopback interface and remembers its port when available. Sign in separately in each browser. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway. The public web app has its own browser library.
 
 **Studio → Change Studio…** switches between **Use this Mac** and an existing server. A previously saved server still opens on upgrade. Switching keeps each studio’s data separate. Remote servers need HTTPS, with HTTP also allowed on loopback. Keep them on a trusted network.
 
@@ -129,12 +132,10 @@ Attach the ZIP and its checksum to the versioned GitHub release. Keep the asset 
 
 1. On the printer's screen, in its network settings, turn on LAN Only Mode and then [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode). Without both, the printer takes no prints from brozzle. Bambu's cloud and the Bambu Handy app don't reach the printer any more then.
 2. Put a memory card or USB stick into the printer if it has none. Prints are sent there, and stay there.
-3. Open **Connections** over HTTPS or on localhost. Verify the owner’s ChatGPT account or API token once on this browser, then choose **Connect printer**. Enter the private IPv4 address and eight-character access code shown on the printer, optionally give it a name, and choose **Check and save**. The server checks its certificate and reads its status before saving. This does not start a print.
+3. Open **Connections** over HTTPS or on localhost. Sign in to your Brozzle account and choose **Connect printer**. Enter the private IPv4 address and eight-character access code shown on the printer, optionally give it a name, and choose **Check and save**. The server checks its certificate and reads its status before saving. This does not start a print.
 4. Repeat for more printers, or to update a printer’s address or access code. The serial number identifies an existing printer. Give it a fixed address in your router.
 
-The first ChatGPT account or API token owns printer setup. On upgrade this is the account already saved on the server. Set up a new studio on a trusted network. Changing the chat account does not transfer ownership. The same verification enables printer setup for up to 30 days in that browser. Older installs have no browser session, so sign in once on each device you want to use for setup. To revoke all browser sessions, remove `DATA_DIR/printer-sessions.json` on the host. To transfer ownership, sign in with the intended account, stop Brozzle, remove only `DATA_DIR/printer-owner` and restart. This verification protects adding or updating printers only. Anyone who can reach the studio can still use chat and approve jobs.
-
-For setup from the host, run `npm run connect` or `docker exec -it <container> node scripts/connect.ts`. Use `npm run connect -- list` to see the printers and `npm run connect -- remove <id>` to forget one.
+For setup on the host use `npm run connect -- ACCOUNT_EMAIL`. Add `list` to see the printers or `remove ID` to forget one. In Docker prefix the command with `docker exec -it brozzle`. Replace ACCOUNT_EMAIL with the owner’s Brozzle email.
 
 brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the printer, and the ones it opens for an upload. It only talks to a device with a certificate from Bambu Lab for that printer's serial number.
 
@@ -147,7 +148,7 @@ brozzle can also print through [Bambuddy](https://github.com/maziggy/bambuddy) 1
 1. [Add the printer](https://wiki.bambuddy.cool/getting-started/first-printer/) to Bambuddy.
 2. In Bambuddy, turn on Settings > Authentication, the [MCP endpoint](https://wiki.bambuddy.cool/features/mcp/) under Settings > API Keys, and the Bambu Studio slicer API under Settings > Workflow > Slicer & Pipelines.
 3. Make two users who aren't admins, each in a group of its own, and an [API key](https://wiki.bambuddy.cool/features/api-keys/) while signed in as each. A key can do what its user may do.
-4. Run `npm run connect -- bambuddy` where brozzle runs. It asks for the address and both keys.
+4. Run `npm run connect -- ACCOUNT_EMAIL bambuddy` where brozzle runs. It asks for the address and both keys.
 
 | User | Permissions |
 |---|---|
@@ -160,10 +161,7 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 
 | Variable | Default | |
 |---|---|---|
-| `BAMBUDDY_URL` | `http://127.0.0.1:8000` | |
-| `BAMBUDDY_KEY` | | Queues jobs. Goes before what `npm run connect -- bambuddy` saved, and so do the address and the other key |
-| `BAMBUDDY_APPROVER_KEY` | | Starts an approved job |
-| `BROZZLE_MCP_TOKEN` | Unset (disabled) | Shared bearer token for external MCP clients |
+| `OPEN_REGISTRATION` | Unset | Set to `1` to allow signup without an invitation after the first account |
 | `ORIGIN` | `http://localhost:8080` | The address you open it at |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | |
 | `DATA_DIR` | `./data` | Chats, designs, the library and print queue, AI credentials, the printers with their access codes, and the saved Bambuddy keys |
