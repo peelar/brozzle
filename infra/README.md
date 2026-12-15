@@ -4,6 +4,10 @@ This optional Alchemy v2 stack publishes a landing page and browser studio on a 
 
 Visitors see a standalone welcome screen after they select **Open studio** or sign in. Visitors can continue in the browser or open their self-hosted studio by URL. Chat, ChatGPT connections, the print queue, approvals and LAN printer controls stay on the self-hosted studio. There is no public bridge into a home network. A self-hosted install needs neither Cloudflare nor this package. The Worker has no model upload endpoint or printer settings. Share links keep the design in the URL fragment.
 
+## Browser setup
+
+On first use, choose a Bambu printer profile and filament or skip ahead. The browser remembers these slicing defaults separately for each local library. Change them under **Printer profile**. An empty library opens the file picker page with an editable key tag to try. The profile only sets up slicing. Connect a physical printer through the self-hosted studio.
+
 ## Accounts
 
 Open the studio as a guest or create a username and password. A guest keeps the original local library. Signing in selects a separate library on this device. Existing guest files stay in the guest library. Use **Account → Log out** to return to it. Libraries do not sync across browsers or devices. They are stored in IndexedDB and anyone with access to the browser profile can inspect them.

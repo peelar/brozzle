@@ -4,6 +4,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FileDrop } from "effect/ui/kit";
 import { Bench } from "./bench.ts";
+import keyTag from "./key-tag.json" with { type: "json" };
 import { MODEL_FILES } from "./cad.ts";
 import { AppRoute, type Setup, wire } from "./studio.ts";
 import { Icon, IconLink } from "./ui.ts";
@@ -42,6 +43,7 @@ export const OpenPage = Html.component({
 								Icon(h, "open"),
 								h.p("SolidCraft and shared designs keep their dimensions. STEP, STL and 3MF open as a plain shape."),
 								drop.trigger(h.button.class("button primary")).children("Choose a file"),
+								!h.props.setup.connected && h.button.class("button").on("click", () => OpenMessage.Picked({ file: new File([JSON.stringify(keyTag)], "Key tag.json") })).children("Try an editable key tag"),
 								rejected && h.p.class("note-error").attr("role", "alert").children(`Open one of ${MODEL_FILES.join(", ")}.`),
 							),
 						),

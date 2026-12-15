@@ -2702,7 +2702,7 @@ code {
 	color: var(--dust);
 	margin-bottom: 6px;
 }
-.studio-choice section > a, .studio-choice summary {
+.studio-choice section > .button, .studio-choice summary {
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -2727,3 +2727,6 @@ code {
 	font-size: 14px;
 	gap: 0 12px;
 }
+
+.studio-choice .field select { width: 100%; min-width: 0; }
+.studio-choice .field + .meta { margin-top: -10px; }

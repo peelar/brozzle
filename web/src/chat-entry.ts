@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { Mount } from "effect/ui";
-import { AppRoute, StudioDef } from "./studio.ts";
+import { StudioDef } from "./studio.ts";
 import { Icon } from "./ui.ts";
 
 const addressKey = "brozzle.chat-studio";
@@ -50,14 +50,14 @@ export const accountLink = StudioDef.fragment((h, library: string | undefined) =
 	library && h.a.class("cloud-account").attrs({ href: library === "guest" ? "/#login" : "/", rel: "external" }).children(Icon(h, "back"), library === "guest" ? "Log in" : "Account"),
 );
 
-export const chatEntry = StudioDef.fragment((h, library: string | undefined, download?: string) =>
+export const chatEntry = StudioDef.fragment((h, library: string | undefined, download: string | undefined, start: string) =>
 	h.main.class("onboarding").children(
 		h.div.class("studio-choice").children(
 			h.header.children(h.p.class("wordmark").children("Brozzle"), accountLink(h, library)),
 			h.section.children(
 				h.h1("Choose your studio"),
 				h.p("Edit and slice models in this browser, or connect your own studio for AI design and printing."),
-				h.a.class("button primary").attr("href", AppRoute.Designs.href()).children(Icon(h, "designs"), "Continue in browser", Icon(h, "next")),
+				h.a.class("button primary").attr("href", start).children(Icon(h, "designs"), "Continue in browser", Icon(h, "next")),
 				h.details.children(
 					h.summary.children(Icon(h, "plug"), "Use a self-hosted studio", Icon(h, "next")),
 					h.p("Enter the address of your Brozzle server to open your chats, designs and print history."),

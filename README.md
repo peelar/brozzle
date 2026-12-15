@@ -33,6 +33,10 @@ A chat model that can heat a nozzle by mistake is a bad idea, so the limit isn't
 
 The printers' access codes are held by the server. The setup form sends the code to your server once. The server never returns stored codes to the browser, agent or designer. The server itself has them and could start a print, so whoever can change its code or read its data can too. [With Bambuddy](#print-through-bambuddy), a second service enforces the limit.
 
+## Try it in the browser
+
+[Open Brozzle](https://brozzle.peelar.dev/chat) and choose **Continue in browser**. Pick a printer profile and filament or skip to an editable key tag or your own file. Browser slicing defaults to a Bambu Lab P1S with a 0.4 mm nozzle, textured PEI plate and Bambu PLA Basic. Change the defaults under **Printer profile**. The browser keeps designs and settings locally. To connect a printer or design with AI, run your own studio.
+
 ## Run it from source
 
 To run the self-hosted studio from source, you need:

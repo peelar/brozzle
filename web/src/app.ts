@@ -4,6 +4,7 @@ import { Command, Component, Router } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
+import { BrowserPrinter, browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { accountLink, chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
@@ -99,6 +100,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 		(!isAlone || inCloud()) && (place === "rail" || isAlone) && { href: newChatHref(), icon: "compose", label: isAlone ? "Choose studio" : "New chat", active: isNewChat(model.route) },
 		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
 		{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
+		isAlone && inCloud() && { href: AppRoute.BrowserPrinter.href(), icon: "prints", label: "Printer profile", active: here === "BrowserPrinter" },
 		!isAlone && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
 	];
 	return [
@@ -171,25 +173,29 @@ const menu = StudioDef.fragment((h, model: StudioModel, isAlone: boolean) => {
 });
 
 const StudioNoDeps = StudioDef.make({
-	init: ($) => ({
-		route: $.props.route,
-		...openChat(chatOf($.props.route) ?? null),
-		chats: null,
-		menu: false,
-		lost: false,
-		account: null,
-		connection: null,
-		checkingConnection: false,
-		printerLater: wasPrinterPutOff(),
-		copied: null,
-		prints: {},
-		decided: [],
-		drafts: {},
-		column: null,
-		slices: [],
-		ownSlices: [],
-		sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false },
-	}),
+	init: ($) => {
+		const defaults = inCloud() ? browserDefaults() : undefined;
+		return {
+			route: $.props.route,
+			...openChat(chatOf($.props.route) ?? null),
+			chats: null,
+			menu: false,
+			lost: false,
+			account: null,
+			connection: null,
+			checkingConnection: false,
+			printerLater: wasPrinterPutOff(),
+			copied: null,
+			prints: {},
+			decided: [],
+			drafts: {},
+			column: null,
+			slices: [],
+			ownSlices: [],
+			browserPrinterChosen: defaults !== undefined,
+			sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false, ...defaults },
+		};
+	},
 	update: {
 		ChangedRoute: ($, { route }) => {
 			const chat = chatOf(route);
@@ -232,6 +238,11 @@ const StudioNoDeps = StudioDef.make({
 			$.run(ReloadDesigns.make(), Navigation.Design.replace({ params: { id: design }, search: { v: version } }).pipe(Command.asNoop)),
 		ClickedDelete: ($, { design }) => $.run(DeleteDesign.make({ design }), Navigation.Designs.replace().pipe(Command.asNoop)),
 
+		SelectedPrinter: ($, { defaults, hasDesigns }) =>
+			$.evolve({ browserPrinterChosen: true, sliceSettings: (now) => ({ ...now, ...defaults }) }).run(
+				RememberPrinter.make({ defaults }).pipe(Command.asNoop),
+				(hasDesigns ? Navigation.Designs.push() : Navigation.Open.push()).pipe(Command.asNoop),
+			),
 		ChangedSliceSettings: ($, { settings }) => $.evolve({ sliceSettings: (now) => ({ ...now, ...settings }) }),
 		SelectedSliceDesign: ($, { design }) => $.run(Navigation.Slicing.replace({ search: { design } }).pipe(Command.asNoop)),
 		ClickedSlice: ($, { id, design, version, name, stl }) =>
@@ -320,8 +331,16 @@ const StudioNoDeps = StudioDef.make({
 		const printer = model.connection !== null && !needsPrinterSetup(model.connection.step);
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
+		const hasDesigns = AsyncResult.getOrElse(h.queries.designs, () => []).length > 0;
+		if (here === "BrowserPrinter" && inCloud()) {
+			return BrowserPrinter(h, {
+				props: { settings: model.sliceSettings, hasDesigns },
+				onEmit: { Selected: ({ defaults }) => Message.SelectedPrinter({ defaults, hasDesigns }) },
+			});
+		}
 		if (here === "ChatStart" && !setup?.connected) {
-			return setup || inCloud() ? chatEntry(h, cloudLibrary(), downloadUrl()) : h.main.attr("aria-busy", "true");
+			const start = inCloud() && !model.browserPrinterChosen ? AppRoute.BrowserPrinter : hasDesigns ? AppRoute.Designs : AppRoute.Open;
+			return setup || inCloud() ? chatEntry(h, cloudLibrary(), downloadUrl(), start.href()) : h.main.attr("aria-busy", "true");
 		}
 		// The cards are in the chat itself, not on its other views. Those of the open chat go first.
 		const elsewhere = waiting.filter(({ chat }) => here !== "Chat" || chat !== model.chat);
@@ -338,6 +357,7 @@ const StudioNoDeps = StudioDef.make({
 			AppRoute.match(model.route, {
 				NewChat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Chats: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
+				BrowserPrinter: () => connectionsView(h, model, setup),
 				ChatStart: () => chatView(h, model),
 				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Designs: () => designsView(h, model, setup),

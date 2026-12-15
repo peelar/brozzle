@@ -1,0 +1,117 @@
+{
+  "format": "solidcraft/90",
+  "name": "Key tag",
+  "units": "mm",
+  "params": [
+    {
+      "name": "length",
+      "expr": "45 mm",
+      "unit": "mm",
+      "model": false
+    },
+    {
+      "name": "width",
+      "expr": "18 mm",
+      "unit": "mm",
+      "model": false
+    },
+    {
+      "name": "thickness",
+      "expr": "3 mm",
+      "unit": "mm",
+      "model": false
+    }
+  ],
+  "features": [
+    {
+      "id": 1,
+      "name": "Tag",
+      "suppressed": false,
+      "body_names": [
+        "Tag"
+      ],
+      "requested_body_names": [
+        "Tag"
+      ],
+      "param_names": [
+        "d1",
+        "d2",
+        "d3"
+      ],
+      "type": "box",
+      "corner": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "length": "length",
+      "width": "width",
+      "height": "thickness",
+      "operation": "new_body"
+    },
+    {
+      "id": 2,
+      "name": "Hole",
+      "suppressed": false,
+      "type": "sketch",
+      "plane": {
+        "type": "origin",
+        "name": "XY"
+      },
+      "sketch": {
+        "points": [
+          {
+            "id": "origin",
+            "pos": [
+              0.0,
+              0.0
+            ],
+            "fixed": true
+          },
+          {
+            "id": "c1.center",
+            "pos": [
+              6,
+              9
+            ],
+            "fixed": false
+          }
+        ],
+        "curves": [
+          {
+            "id": "c1",
+            "type": "circle",
+            "c": 1,
+            "r": 3.0,
+            "construction": false
+          }
+        ],
+        "constraints": [],
+        "counters": {
+          "c": 1
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "Extrude1",
+      "suppressed": false,
+      "param_names": [
+        "d4"
+      ],
+      "type": "extrude",
+      "sketch": 2,
+      "profiles": {
+        "type": "all"
+      },
+      "extent": {
+        "distance": "thickness",
+        "convention": "total_distance",
+        "direction": "positive"
+      },
+      "operation": "cut"
+    }
+  ],
+  "next_id": 4,
+  "next_component_color_index": 0
+}

@@ -69,6 +69,12 @@ export async function verifyAccounts(browser, origin) {
 	assert.equal(await scope(),"guest");
 	await phone.getByRole("heading", { name: "Choose your studio", exact: true }).waitFor();
 	await chooseServer();
+	await phone.getByRole("link", { name: "Continue in browser" }).click();
+	await phone.getByRole("link", { name: "Skip for now" }).click();
+	await phone.getByRole("button", { name: "Try an editable key tag" }).waitFor();
+	await phone.goto(origin + "/chat");
+	await phone.locator(".onboarding").waitFor();
+	await chooseServer();
 	await phone.getByLabel("Studio URL").fill("javascript:alert(1)");
 	await phone.getByRole("button", { name: "Open studio" }).click();
 	await phone.getByText("Enter a studio URL", { exact: false }).waitFor();
