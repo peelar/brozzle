@@ -76,9 +76,19 @@ To use an existing server for one launch, pass `--studio=https://studio.example.
 
 To try both clients without a printer or account, build the web app with `npm run build --prefix web`, run `node web/test/browser/fake-server.ts` in one terminal, and open the printed address in the browser and in Desktop with `--studio`. This simulator resets when stopped. `npm run test --prefix desktop` checks the same two-client flow after the web build. Install Chromium with `npx --prefix web playwright install chromium` if needed and use `npm run engines -- solidcraft` to include the full editor check.
 
+### Automatic Mac updates
+
+If you use v0.2.0 or earlier, download a newer build once. Put `Brozzle.app` in `/Applications` or `~/Applications` and launch it. Use a folder where your user can replace the app. A copy running from Downloads or a development checkout leaves background updates off.
+
+Brozzle installs a per-user launchd agent at `~/Library/LaunchAgents/io.github.peelar.brozzle.updater.plist`. It checks GitHub for a newer stable release at login and hourly. While Brozzle runs, it stages the download under `~/Library/Application Support/Brozzle/updates`. Save your changes and choose **Restart for v…** when ready. If Brozzle is closed at the next check, the agent replaces it without opening it. The studio data directory stays in place.
+
+Use **Brozzle → Check for Updates…** to check immediately. Turn off **Brozzle → Automatically Check for Updates** to remove the background agent, including before uninstalling. With automatic checks off, the manual command opens the GitHub release page.
+
+The updater checks the ZIP size and SHA-256 digest published by GitHub, validates the bundle ID, version, architecture and macOS code signature, and swaps the bundles atomically. Distribution trusts the GitHub repository and release metadata. The ad-hoc signature checks integrity and does not establish an Apple-verified publisher identity.
+
 ### Desktop release
 
-Run `npm run release:mac --prefix desktop` on macOS to build the Apple silicon release. It creates `brozzle-macos-arm64.zip` and its SHA-256 checksum in `desktop/dist/v<version>/`, using the version in `desktop/package.json`. The ZIP preserves the ad-hoc signature and the app bundle's symlinks. The build checks the Node and SolidCraft downloads against pinned SHA-256 digests and installs the server’s production dependencies from the root lockfile. Test the extracted app by setting `BROZZLE_DESKTOP_BINARY` to the absolute path of `Brozzle.app/Contents/MacOS/Brozzle` when running `npm test --prefix desktop`.
+With Xcode Command Line Tools installed, run `npm run release:mac --prefix desktop` on macOS to build the Apple silicon release. It creates `brozzle-macos-arm64.zip` and its SHA-256 checksum in `desktop/dist/v<version>/`, using the version in `desktop/package.json`. The ZIP preserves the ad-hoc signature and the app bundle's symlinks. The build checks the Node and SolidCraft downloads against pinned SHA-256 digests and installs the server’s production dependencies from the root lockfile. Test the extracted app by setting `BROZZLE_DESKTOP_BINARY` to the absolute path of `Brozzle.app/Contents/MacOS/Brozzle` when running `npm test --prefix desktop`.
 
 Attach the ZIP and its checksum to the versioned GitHub release. Keep the asset filename `brozzle-macos-arm64.zip` so the studio can link directly to the latest download.
 

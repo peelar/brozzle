@@ -2739,3 +2739,7 @@ code {
 
 .studio-choice .field select { width: 100%; min-width: 0; }
 .studio-choice .field + .meta { margin-top: -10px; }
+
+.rail > .desktop-restart { margin-top: auto; flex: none; }
+.rail:has(.desktop-restart) .side-chats { margin-bottom: 0; }
+.menu > .desktop-restart, .studio-choice > .desktop-restart { margin: 0 16px 16px; }

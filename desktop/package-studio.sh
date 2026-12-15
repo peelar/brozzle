@@ -18,6 +18,8 @@ fetch "dist/cache/$cad.zip" 191e03544b96ff9bdd127057c7ad8fa6e1fe395c4f76c395fe4f
 rm -rf "$out"
 mkdir -p "$out/web" "$out/engines"
 tar -xzf "dist/cache/$node.tar.gz" -C "$out" --strip-components=1 "$node/bin/node" "$node/LICENSE"
+cp update.mjs "$out/"
+xcrun clang -Os -arch arm64 -mmacosx-version-min=13.0 -Wall -Werror swap.c -o "$out/bin/swap"
 mv "$out/LICENSE" "$out/LICENSE.node"
 unzip -q "dist/cache/$cad.zip" -d "$out"
 mv "$out/$cad" "$out/solidcraft"

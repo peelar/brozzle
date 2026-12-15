@@ -145,6 +145,22 @@ it("remembers a remote address and can switch back to this Mac", { timeout: 90_0
 	}
 });
 
+it("shows a staged version in the sidebar without giving web pages an update API", async () => {
+	await app.waitForURL(`${url}/`);
+	await app.locator(".rail").waitFor();
+	const check = await desktopApp.evaluate(({ Menu, BrowserWindow }) => {
+		const menu = Menu.getApplicationMenu()?.items[0]?.submenu;
+		BrowserWindow.getAllWindows()[0]!.webContents.send("updates:ready", "2.3.4");
+		return menu?.items.some(({ label }: { label: string }) => label === "Check for Updates…");
+	});
+	assert.ok(check);
+	const button = app.getByRole("button", { name: "Restart for v2.3.4" });
+	await button.waitFor();
+	assert.equal(await app.evaluate(() => "ipcRenderer" in window || "studioSetup" in window), false);
+	await desktopApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("updates:ready", ""));
+	await button.waitFor({ state: "detached" });
+});
+
 it("keeps the renderer sandboxed and opens the studio file picker from the desktop menu", { timeout: 30_000 }, async () => {
 	await app.waitForURL(`${url}/`);
 	assert.deepEqual(await app.evaluate(() => [typeof window.require, typeof window.process]), ["undefined", "undefined"]);

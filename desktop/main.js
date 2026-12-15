@@ -1,10 +1,12 @@
 import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell } from "electron";
+import { desktopUpdates } from "./updates.js";
 import { startLocal } from "./local.js";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 
 const sandbox = { sandbox: true, contextIsolation: true, nodeIntegration: false };
+let updates;
 let setupWindow;
 let studioWindow;
 let local;
@@ -93,8 +95,9 @@ function openStudio(studio, checked = false, embedded = false) {
 		title: "Brozzle",
 		width: 1280,
 		height: 850,
-		webPreferences: sandbox,
+		webPreferences: { ...sandbox, preload: join(import.meta.dirname, "update-preload.cjs") },
 	});
+	updates.attach(win);
 	const previous = studioWindow;
 	studioWindow = win;
 	previous?.close();
@@ -168,7 +171,7 @@ function openStudio(studio, checked = false, embedded = false) {
 	};
 
 	Menu.setApplicationMenu(Menu.buildFromTemplate([
-		...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
+		...(process.platform === "darwin" ? [updates.menu()] : []),
 		{
 			label: "Studio",
 			submenu: [
@@ -205,6 +208,7 @@ function openStudio(studio, checked = false, embedded = false) {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(async () => {
+	updates = desktopUpdates();
 	let connecting = false;
 	ipcMain.handle("setup:connect", async (event, address) => {
 		const win = setupWindow;
