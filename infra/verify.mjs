@@ -44,9 +44,19 @@ try {
 		page.on("response", response => {
 			if (response.status() >= 400 && new URL(response.url()).pathname !== "/api/health") errors.push(response.url());
 		});
-		await page.goto(origin + "/open");
+		await page.goto(origin + "/chat");
+		await page.getByRole("heading", { name: "Choose your studio" }).waitFor();
+		assert.equal(await page.locator(".shell").count(), 0);
+		const header = await page.locator(".onboarding header").boundingBox();
+		const content = await page.locator(".onboarding section").boundingBox();
+		assert.ok(content.y >= header.y + header.height - 1);
+		await page.getByRole("link", { name: "Continue in browser" }).click();
+		await page.waitForURL(origin + "/designs");
+		await page.getByRole("link", { name: "Choose studio" }).click();
+		await page.waitForURL(origin + "/chat");
 		const desktop = await page.getByRole("link", { name: "Download for Mac" }).getAttribute("href");
 		assert.equal(desktop, "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip");
+		await page.goto(origin + "/open");
 		const [picker] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose a file" }).click()]);
 		await picker.setFiles("../web/verify/fixtures/plate.json");
 		await page.locator(".model-view canvas[data-triangles]").waitFor();

@@ -33,7 +33,6 @@ export async function verifyAccounts(browser, origin) {
 	assert.equal(file.suggestedFilename(), "brozzle-cup-45.stl");
 	assert.deepEqual(await readFile(await file.path()), Buffer.from(stl(45)));
 	const openAccount = async () => {
-		await phone.getByRole("button", {name:"Menu"}).click();
 		await phone.getByRole("link", {name:"Account"}).click();
 		await phone.locator("#logout").waitFor();
 	};
@@ -42,12 +41,18 @@ export async function verifyAccounts(browser, origin) {
 		await phone.fill("[name=password]", pass);
 		await phone.locator("[type=submit]").click();
 	};
+	const chooseServer = async () => {
+		assert.equal(await phone.locator(".shell").count(), 0);
+		assert.equal(await phone.getByLabel("Studio URL").isVisible(), false);
+		await phone.getByText("Use a self-hosted studio").click();
+		assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+	};
 	const scope = () => phone.locator("html").getAttribute("data-library");
 	const password = crypto.randomUUID();
 	await phone.locator("#join").click();
 	await fill(password);
 	await phone.waitForURL(origin+"/chat");
-	await phone.getByRole("heading", { name: "New chat", exact: true }).waitFor();
+	await phone.getByRole("heading", { name: "Choose your studio", exact: true }).waitFor();
 	const id = await scope();
 	assert.match(id,/^[a-f0-9]{64}$/);
 	await phone.reload();
@@ -62,11 +67,12 @@ export async function verifyAccounts(browser, origin) {
 	await phone.locator(".cta").first().click();
 	await phone.waitForURL(origin+"/chat");
 	assert.equal(await scope(),"guest");
-	await phone.getByRole("heading", { name: "New chat", exact: true }).waitFor();
+	await phone.getByRole("heading", { name: "Choose your studio", exact: true }).waitFor();
+	await chooseServer();
 	await phone.getByLabel("Studio URL").fill("javascript:alert(1)");
-	await phone.getByRole("button", { name: "Open chat" }).click();
+	await phone.getByRole("button", { name: "Open studio" }).click();
 	await phone.getByText("Enter a studio URL", { exact: false }).waitFor();
-	await phone.getByRole("button",{name:"Menu"}).click();
+
 	await phone.getByRole("link",{name:"Log in"}).click();
 	await fill(crypto.randomUUID());
 	await phone.getByText("Check your username and password.").waitFor();
@@ -75,11 +81,12 @@ export async function verifyAccounts(browser, origin) {
 	assert.equal(await scope(),id);
 	await openAccount();
 	await phone.getByRole("link", { name: "Open studio" }).click();
-	await phone.getByRole("heading", { name: "New chat", exact: true }).waitFor();
+	await phone.getByRole("heading", { name: "Choose your studio", exact: true }).waitFor();
 	const studio = "https://studio.example.com/";
 	await phone.route(studio, (route) => route.fulfill({ contentType: "text/html", body: "<h1>New chat in self-hosted studio</h1>" }));
+	await chooseServer();
 	await phone.getByLabel("Studio URL").fill(studio);
-	await phone.getByRole("button", { name: "Open chat" }).click();
+	await phone.getByRole("button", { name: "Open studio" }).click();
 	await phone.waitForURL(studio);
 	await phone.getByRole("heading", { name: "New chat in self-hosted studio" }).waitFor();
 	assert.equal((await fetch(origin+"/account/logout",{method:"POST", headers:{Origin:"https://example.com"}})).status,403);

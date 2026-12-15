@@ -2307,9 +2307,6 @@ code {
 	display: grid;
 	gap: 14px;
 }
-.studio-address {
-	max-width: 460px;
-}
 .fields label,
 .field {
 	display: grid;
@@ -2653,4 +2650,80 @@ code {
 	background-position: right 20px center, right 14px center;
 	background-size: 6px 6px;
 	background-repeat: no-repeat;
+}
+
+.onboarding {
+	min-height: 100dvh;
+	display: grid;
+	place-items: center;
+	padding: max(24px, var(--safe-top)) 16px max(24px, var(--safe-bottom));
+}
+.studio-choice {
+	width: min(100%, 480px);
+	min-width: 0;
+	background: var(--slab);
+	border: 2px solid var(--ink);
+	border-radius: 14px;
+	box-shadow: 5px 5px var(--ink);
+	--pad: clamp(18px, 5vw, 36px);
+}
+.studio-choice :is(header, footer) {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	padding: 10px var(--pad);
+}
+.studio-choice header {
+	background: var(--charcoal) url("/concrete.svg");
+	color: var(--paper);
+	border-radius: 11px 11px 0 0;
+	padding-block: 16px;
+}
+.studio-choice :is(header, footer) a {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 44px;
+	font-weight: 600;
+	text-underline-offset: 3px;
+}
+.studio-choice section {
+	padding: var(--pad);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
+}
+.studio-choice h1 {
+	font: var(--display);
+	font-size: clamp(22px, 5.8vw, 32px);
+}
+.studio-choice section > p, .studio-choice details > p {
+	color: var(--dust);
+	margin-bottom: 6px;
+}
+.studio-choice section > a, .studio-choice summary {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 52px;
+	padding: 10px 14px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+.studio-choice summary {
+	cursor: pointer;
+	list-style: none;
+	border: 2px solid;
+	border-radius: 6px;
+}
+.studio-choice summary::-webkit-details-marker { display: none; }
+.studio-choice :is(summary, .button) > :last-child { margin-left: auto; }
+.studio-choice details[open] summary > :last-child { transform: rotate(90deg); }
+.studio-choice details > p { margin-block: 16px; }
+.studio-choice .fields input { width: 100%; min-width: 0; }
+.studio-choice footer {
+	border-top: 1px solid var(--wall-dark);
+	font-size: 14px;
+	gap: 0 12px;
 }

@@ -4,7 +4,7 @@ import { Command, Component, Router } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
-import { chatEntry } from "./chat-entry.ts";
+import { accountLink, chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { connectionsView, needsPrinterSetup } from "./connections.ts";
@@ -82,20 +82,21 @@ const jobsOf = (model: StudioModel) => ({
 	printing: Object.values(model.prints).filter(({ status }) => status === "printing"),
 });
 
-const inCloud = () => typeof document !== "undefined" && !!document.documentElement.dataset.library;
+const cloudLibrary = () => typeof document === "undefined" ? undefined : document.documentElement.dataset.library;
+const inCloud = () => !!cloudLibrary();
+const downloadUrl = () => globalThis.navigator?.userAgent.includes("Electron/") ? undefined : desktopDownload;
 const newChatHref = () => inCloud() ? AppRoute.ChatStart.href() : AppRoute.NewChat.href();
 
 /** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
 const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, place: "rail" | "menu") => {
 	const { _tag: here } = model.route;
-	const library = typeof document === "undefined" ? undefined : document.documentElement.dataset.library;
-	const showDesktopDownload = desktopDownload && !globalThis.navigator?.userAgent.includes("Electron/");
+	const download = downloadUrl();
 	const { isDesigning, sliced, printing } = jobsOf(model);
 	const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
 	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string };
 	const views: (View | false)[] = [
 		// The menu has a button for it.
-		(!isAlone || inCloud()) && (place === "rail" || isAlone) && { href: newChatHref(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
+		(!isAlone || inCloud()) && (place === "rail" || isAlone) && { href: newChatHref(), icon: "compose", label: isAlone ? "Choose studio" : "New chat", active: isNewChat(model.route) },
 		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
 		{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
 		!isAlone && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
@@ -118,8 +119,8 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 					),
 				),
 		}),
-		library && h.a.class("cloud-account").attrs({ href: library === "guest" ? "/#login" : "/", rel: "external" }).children(Icon(h, "back"), library === "guest" ? "Log in" : "Account"),
-		showDesktopDownload && h.a.attrs({ href: desktopDownload, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
+		accountLink(h, cloudLibrary()),
+		download && h.a.attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
 		!isAlone &&
 			(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
@@ -319,6 +320,9 @@ const StudioNoDeps = StudioDef.make({
 		const printer = model.connection !== null && !needsPrinterSetup(model.connection.step);
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
+		if (here === "ChatStart" && !setup?.connected) {
+			return setup || inCloud() ? chatEntry(h, cloudLibrary(), downloadUrl()) : h.main.attr("aria-busy", "true");
+		}
 		// The cards are in the chat itself, not on its other views. Those of the open chat go first.
 		const elsewhere = waiting.filter(({ chat }) => here !== "Chat" || chat !== model.chat);
 		const next = elsewhere.find(({ chat }) => chat === model.chat) ?? elsewhere[0];
@@ -334,7 +338,7 @@ const StudioNoDeps = StudioDef.make({
 			AppRoute.match(model.route, {
 				NewChat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Chats: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
-				ChatStart: () => (!setup ? h.main.class("page").attr("aria-busy", "true") : isAlone ? chatEntry(h) : chatView(h, model)),
+				ChatStart: () => chatView(h, model),
 				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Designs: () => designsView(h, model, setup),
 				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),
