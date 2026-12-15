@@ -108,10 +108,13 @@ onPrintersChanged(() => {
 
 /** What is behind the printer's tools: a connection to Bambuddy, or the studio's own printers. Undefined while the agent has none. */
 let printer: Client | "lan" | undefined;
+let available: Tool[] = [];
+export const printerTools = (): readonly Tool[] => available;
 /** Gives the agent the printer's tools, or takes them away. Designing stays. */
 function usePrinter(next?: Client | "lan", tools: Tool[] = []): void {
 	const before = printer;
 	printer = next;
+	available = tools;
 	registry.install(studio(tools));
 	if (before !== "lan") void before?.close().catch(() => undefined);
 }

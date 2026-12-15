@@ -20,6 +20,7 @@ import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { design, type DesignDetails } from "./designer.ts";
 import { DESIGNS, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
+import { serveMcp } from "./external.ts";
 import { images } from "./images.ts";
 import { Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
@@ -411,6 +412,13 @@ async function connectToken(browser: string, request: IncomingMessage) {
 
 async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
 	const url = new URL(request.url ?? "/", ORIGIN);
+	if (url.pathname === "/mcp") {
+		if (!process.env.BROZZLE_MCP_TOKEN) return json(response, 404, { error: "MCP is disabled" });
+		if (request.headers.origin && request.headers.origin !== ORIGIN) return json(response, 403, { error: "Unexpected origin" });
+		if (request.headers.authorization !== `Bearer ${process.env.BROZZLE_MCP_TOKEN}`) return json(response, 401, { error: "Invalid MCP token" });
+		if (request.method !== "POST") return json(response, 405, { error: "Use POST" });
+		return serveMcp(request, response, ORIGIN, chats, harness);
+	}
 	if (request.method === "GET") return get(url, request, response);
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== ORIGIN) return json(response, 403, { error: `Open the studio at ${ORIGIN}` });

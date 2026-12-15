@@ -5,6 +5,7 @@ import type { Chat } from "./api.ts";
 type Stored = Pick<Chat, "title" | "at"> & {
 	/** The message that started it. */
 	messageId: string | null;
+	external?: boolean;
 };
 
 /** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
@@ -39,14 +40,14 @@ export function createChats(harness: Harness, agent: AgentChange) {
 		},
 
 		/** A first message that is sent again finds the chat it started. */
-		async start(messageId: string, title: string): Promise<Conversation> {
+		async start(messageId: string, title: string, external = false): Promise<Conversation> {
 			const id = await harness.commit(async (tx) => {
 				const { chats } = await tx.doc(ChatsDoc);
-				const started = Object.keys(chats).find((id) => chats[id]!.messageId === messageId);
+				const started = Object.keys(chats).find((id) => chats[id]!.messageId === messageId && !!chats[id]!.external === external);
 				if (started) return conversationOf(started);
 				const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
 				await configure(tx, id, agent);
-				chats[String(id)] = { title, at: Date.now(), messageId };
+				chats[String(id)] = { title, at: Date.now(), messageId, ...(external ? { external } : {}) };
 				return id;
 			}, context);
 			return (await harness.conversation(id, context))!;

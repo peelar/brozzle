@@ -158,7 +158,7 @@ export const designFile = defineTool({
 });
 
 /** Runs the CAD program for one job, apart from the designs that are open. */
-async function withCad<T>(work: (client: Client, folder: string) => Promise<T>): Promise<T> {
+export async function withCad<T>(work: (client: Client, folder: string) => Promise<T>): Promise<T> {
 	await mkdir(DESIGNS, { recursive: true });
 	const folder = join(DESIGNS, `.${randomUUID()}`);
 	await mkdir(folder);

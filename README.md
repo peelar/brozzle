@@ -42,7 +42,7 @@ The printers' access codes are held by the server. The setup form sends the code
 To run the self-hosted studio from source, you need:
 
 - Node 24 and `solidcraft-cli` 0.63.0
-- a paid ChatGPT plan or an [OpenAI-compatible API token](#api-tokens) for AI design
+- a paid ChatGPT plan or an [OpenAI-compatible API token](#api-tokens) for built-in chat, or [your own AI client over MCP](#use-your-own-ai-client-over-mcp)
 - a Bambu Lab X1C, X1, X1E, P1P, P1S, P2S, A1, A1 mini, A2L or H2S to print; designing works without one
 
 ```sh
@@ -50,6 +50,31 @@ npm ci && (cd web && npm ci && npm run build)
 npm run engines   # the slicer, and SolidCraft's editor for the browser
 npm start
 ```
+
+## Use your own AI client over MCP
+
+Run Brozzle as a design and printing backend. Your MCP client uses its own model and subscription. You can leave Brozzle signed out. The studio keeps the designs, runs SolidCraft and the slicer, and shows the approval card.
+
+After installing the dependencies and engines above, run these commands from the repository root. This example uses Codex and starts Brozzle in the background.
+
+```sh
+export BROZZLE_MCP_TOKEN="$(openssl rand -hex 32)"
+codex mcp add brozzle --url http://127.0.0.1:8080/mcp --bearer-token-env-var BROZZLE_MCP_TOKEN
+mkdir -p data
+nohup node src/server.ts >data/brozzle.log 2>&1 </dev/null &
+echo $!  # save this PID to stop the server with kill
+codex
+```
+
+Codex remembers the variable name. Keep the same secret available to both processes on future launches. For other clients, use Streamable HTTP at `/mcp` with `Authorization: Bearer <token>`. To revoke access, unset or rotate the token and restart Brozzle. This token is separate from all AI and printer credentials.
+
+Try asking **“Design a 30 × 20 × 5 mm block in Brozzle. Show me the preview and STL, then estimate a prototype in PLA for a P1S with a 0.4 mm nozzle. Don't queue it.”**
+
+- Use `find_commands` and `build_design` to model a part. Each successful build saves a version. To revise one, use `list_designs` and `inspect_design`, then supply its `design_id` and latest `version` with the changes. A stale edit fails.
+- Use `design_file` to get an STL's library ID, `find_presets` to choose compatible profiles and `slice_model` to get time, filament and a G-code link. Without a printer, specify the printer profile explicitly.
+- To print without signing in to Brozzle, use `npm run connect` on the host. Refresh your client's tools after changing the printer connection. Check `get_printer_status`, then use `add_to_queue` and `request_print`. Open the returned studio link to review and approve or decline. Use `print_status` to check the outcome. Closing your client leaves the queue and approval cards in Brozzle.
+
+**Keep the studio private.** The token protects only `/mcp`. Anyone with access to the full studio can approve prints. For a remote client, expose only the exact `/mcp` path through HTTPS and keep the studio and its download links on a network you trust. Set `ORIGIN` to the studio address you open for approval. The client can read the shared library and queue and add versions and held jobs. Give it access only if you trust it.
 
 ## API tokens
 
@@ -138,6 +163,7 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 | `BAMBUDDY_URL` | `http://127.0.0.1:8000` | |
 | `BAMBUDDY_KEY` | | Queues jobs. Goes before what `npm run connect -- bambuddy` saved, and so do the address and the other key |
 | `BAMBUDDY_APPROVER_KEY` | | Starts an approved job |
+| `BROZZLE_MCP_TOKEN` | Unset (disabled) | Shared bearer token for external MCP clients |
 | `ORIGIN` | `http://localhost:8080` | The address you open it at |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | |
 | `DATA_DIR` | `./data` | Chats, designs, the library and print queue, AI credentials, the printers with their access codes, and the saved Bambuddy keys |

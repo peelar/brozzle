@@ -115,12 +115,15 @@ export async function finish<Input, State>(runtime: TaskRuntime<Input, State, nu
 	await runtime.commit(async (tx) => {
 		const doc = await tx.doc(PrintsDoc);
 		Object.assign(doc.prints[String(runtime.taskId)]!, { status: "done", note });
-		await conversation.admit(tx, event(message, `print-${runtime.taskId}-end`));
+		if (!(await tx.doc(ChatsDoc)).chats[String(runtime.conversationId)]?.external) {
+			await conversation.admit(tx, event(message, `print-${runtime.taskId}-end`));
+		}
 		return { status: "terminal", outcome: { status: "completed", result: null } };
 	}, context);
 }
 
 export async function tell<Input, State>(runtime: TaskRuntime<Input, State, null, object>, message: string, requestId: string, context: Context): Promise<void> {
+	if ((await runtime.snapshot(ChatsDoc, context))?.chats[String(runtime.conversationId)]?.external) return;
 	await (await runtime.conversation(runtime.conversationId, context))!.submit(event(message, requestId), context);
 }
 

@@ -48,7 +48,7 @@ test("a token connects a printerless studio, survives restart and stays on the s
 	assert.ok(address && typeof address !== "string");
 	const start = async () => {
 		const child = fork(new URL("../src/server.ts", import.meta.url), [], {
-			env: { ...process.env, HOST: "127.0.0.1", PORT: "0", DATA_DIR: data, BROZZLE_DESKTOP: "1",
+			env: { ...process.env, HOST: "127.0.0.1", PORT: "0", BROZZLE_MCP_TOKEN: "", DATA_DIR: data, BROZZLE_DESKTOP: "1",
 				BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "", OPENAI_BASE_URL: `http://127.0.0.1:${address.port}/v1`, OPENAI_MODEL: "test-model" },
 		});
 		const [port] = await Promise.race([
@@ -63,6 +63,7 @@ test("a token connects a printerless studio, survives restart and stays on the s
 		rmSync(data, { recursive: true, force: true });
 	});
 	let studio = await start();
+	assert.equal((await fetch(studio.origin + "/mcp", { method: "POST" })).status, 404);
 	t.after(async () => {
 		if (studio.child.exitCode !== null) return;
 		const exit = once(studio.child, "exit");
