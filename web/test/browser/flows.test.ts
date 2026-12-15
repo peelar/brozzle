@@ -95,12 +95,13 @@ for (const [label, viewport, mobile] of [
 			await start("/", "reset?empty=1");
 			await box.fill("How is it going?");
 			await send.click();
-			await page.getByText("Brozzle at work").waitFor();
+			await page.getByText("Working…").waitFor();
+			assert.equal(await page.locator(".entry.assistant").first().evaluate(el => getComputedStyle(el, "::before").content), "none");
 			await shot("busy");
 			await page.waitForTimeout(2800);
 			assert.ok((await gap()) < 4);
 			await shot("streaming");
-			await page.getByText("Brozzle at work").waitFor({ state: "detached", timeout: 9000 });
+			await page.getByText("Working…").waitFor({ state: "detached", timeout: 9000 });
 			assert.equal(await box.inputValue(), "");
 			assert.equal(await page.locator(".entry.user").count(), 1);
 		});
@@ -125,8 +126,8 @@ for (const [label, viewport, mobile] of [
 			await start("/", "reset?empty=1");
 			await box.fill("hi");
 			await send.click();
-			await page.getByText("Brozzle at work").waitFor();
-			await page.getByText("Brozzle at work").waitFor({ state: "detached", timeout: 9000 });
+			await page.getByText("Working…").waitFor();
+			await page.getByText("Working…").waitFor({ state: "detached", timeout: 9000 });
 			await page.waitForTimeout(300);
 			const call = page.locator(".call-trigger").last();
 			const { y } = (await call.boundingBox())!;
@@ -229,7 +230,7 @@ for (const [label, viewport, mobile] of [
 			await fake("design?chat=5&done");
 			await call.getByText("prints on its side").waitFor();
 			assert.ok((await page.locator(".pictures img").getAttribute("src"))!.endsWith("/b"));
-			await page.getByText("Brozzle at work").waitFor({ state: "detached" });
+			await page.getByText("Working…").waitFor({ state: "detached" });
 		});
 
 		it("queues, stops and shows a failure", async () => {
@@ -238,7 +239,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Next up").waitFor();
 			await shot("queued");
 			await page.getByLabel("Stop the answer").click();
-			await page.getByText("Brozzle at work").waitFor({ state: "detached" });
+			await page.getByText("Working…").waitFor({ state: "detached" });
 			await box.fill("fail please");
 			await send.click();
 			await page.getByText("The model is overloaded").waitFor();
@@ -277,13 +278,13 @@ for (const [label, viewport, mobile] of [
 			await start("/chats/5");
 			await box.fill("How is it going?");
 			await send.click();
-			await page.getByText("Brozzle at work").waitFor();
+			await page.getByText("Working…").waitFor();
 			await box.fill("Half a thought");
 			await newChat();
 			await page.locator(".welcome").waitFor();
 			if (!mobile) assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
 			assert.equal(await box.inputValue(), "");
-			assert.equal(await page.getByText("Brozzle at work").count(), 0);
+			assert.equal(await page.getByText("Working…").count(), 0);
 			await box.fill("Another thought");
 			await openChat("25 mm desk");
 			await page.getByText("Version 3 is ready").waitFor();

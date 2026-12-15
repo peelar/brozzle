@@ -1868,10 +1868,6 @@ code {
 	letter-spacing: 0.12em;
 	color: var(--dust);
 }
-.entry.assistant:not(.assistant + .assistant)::before {
-	content: "Brozzle";
-	font: 400 20px/1 var(--marker);
-}
 .rattle {
 	height: 19px;
 	background: repeating-linear-gradient(to top, var(--accent) 0 3px, transparent 3px 5px);

@@ -407,7 +407,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 				busy &&
 					h.div.class("entry assistant").attr("aria-live", "off").children(
 						assistantParts(h, draft, model.results),
-						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), "Brozzle at work"),
+						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), "Working…"),
 					),
 				working(h, model),
 				queued.map((message, index) =>
