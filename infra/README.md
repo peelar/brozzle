@@ -2,7 +2,7 @@
 
 This optional Alchemy v2 stack publishes a landing page and browser studio on a Worker named `brozzle-studio`. Visitors can open models, adjust them, share them and preview slices. Saved projects live in the browser's storage for that origin. Clearing site data removes them. Export a file to move a design between origins.
 
-Chat, ChatGPT connections, the print queue, approvals and LAN printer controls stay on the self-hosted studio. There is no public bridge into a home network. A self-hosted install needs neither Cloudflare nor this package. The Worker has no model upload endpoint or printer settings. Share links keep the design in the URL fragment.
+Open studio and account sign-in go to **New chat**, where visitors can open their self-hosted studio by URL or browse designs. Chat, ChatGPT connections, the print queue, approvals and LAN printer controls stay on the self-hosted studio. There is no public bridge into a home network. A self-hosted install needs neither Cloudflare nor this package. The Worker has no model upload endpoint or printer settings. Share links keep the design in the URL fragment.
 
 ## Accounts
 

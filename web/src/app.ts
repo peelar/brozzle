@@ -4,6 +4,7 @@ import { Command, Component, Router } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
+import { chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { connectionsView, needsPrinterSetup } from "./connections.ts";
@@ -62,7 +63,7 @@ const openChat = (chat: string | null) => ({
 });
 /** The chat a route shows. Undefined for the other views, which leave it open. */
 const chatOf = (route: typeof AppRoute.Type) => (route._tag === "Chat" || route._tag === "Draft" ? route.params.id : isNewChat(route) ? null : undefined);
-const isNewChat = ({ _tag }: typeof AppRoute.Type) => _tag === "NewChat" || _tag === "Chats";
+const isNewChat = ({ _tag }: typeof AppRoute.Type) => _tag === "NewChat" || _tag === "Chats" || _tag === "ChatStart";
 
 /** What goes on now, by the view that shows it. */
 const jobsOf = (model: StudioModel) => ({
@@ -70,6 +71,9 @@ const jobsOf = (model: StudioModel) => ({
 	sliced: running(model),
 	printing: Object.values(model.prints).filter(({ status }) => status === "printing"),
 });
+
+const inCloud = () => typeof document !== "undefined" && !!document.documentElement.dataset.library;
+const newChatHref = () => inCloud() ? AppRoute.ChatStart.href() : AppRoute.NewChat.href();
 
 /** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
 const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, place: "rail" | "menu") => {
@@ -80,7 +84,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string };
 	const views: (View | false)[] = [
 		// The menu has a button for it.
-		!isAlone && place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
+		(!isAlone || inCloud()) && (place === "rail" || isAlone) && { href: newChatHref(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
 		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
 		{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
 		!isAlone && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
@@ -318,6 +322,7 @@ const StudioNoDeps = StudioDef.make({
 			AppRoute.match(model.route, {
 				NewChat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Chats: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
+				ChatStart: () => (!setup ? h.main.class("page").attr("aria-busy", "true") : isAlone ? chatEntry(h) : chatView(h, model)),
 				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Designs: () => designsView(h, model, setup),
 				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),

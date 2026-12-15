@@ -12,6 +12,7 @@ export const wire = <T>(): Schema.Codec<T> => Schema.Any;
 
 export const AppRoute = Route.union({
 	NewChat: Route.make("/"),
+	ChatStart: Route.make("/chat"),
 	/** The chats are in the navigation. Their old address starts a new one. */
 	Chats: Route.make("/chats"),
 	Chat: Route.make("/chats/:id", { params: { id: Schema.String } }),

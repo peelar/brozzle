@@ -2307,6 +2307,9 @@ code {
 	display: grid;
 	gap: 14px;
 }
+.studio-address {
+	max-width: 460px;
+}
 .fields label,
 .field {
 	display: grid;

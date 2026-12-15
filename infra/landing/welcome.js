@@ -63,7 +63,7 @@ async function account(action, body, alert) {
 		const result = await response.json();
 		if (response.ok) {
 			channel.postMessage("changed");
-			location.replace(action === "logout" ? "/" : "/designs");
+			location.replace(action === "logout" ? "/" : "/chat");
 			return;
 		}
 		alert.textContent = result.error || "Try again.";
