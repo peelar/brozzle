@@ -2575,7 +2575,14 @@ code {
 	justify-items: start;
 }
 .step, .first-step { width: 100%; }
-.welcome .first-step { grid-column: 1 / -1; }
+.welcome.setup {
+	width: min(100%, 440px);
+	margin-inline: auto;
+	padding: 24px 8px;
+	grid-template-columns: minmax(0, 1fr);
+}
+.welcome.setup .first-step { gap: 20px; }
+.welcome.setup h3 { font: var(--display); font-size: clamp(20px, 5.6vw, 28px); }
 @media (max-width: 699px) {
 	.welcome :is(.first-step, .step) { justify-items: center; text-align: center; }
 	.welcome .step .actions { justify-content: center; }

@@ -87,10 +87,13 @@ for (const [label, viewport, mobile] of [
 
 			await account({ signedIn: true });
 			await button("Skip for now").waitFor();
+			assert.equal(await page.locator(".intro, .specimen").count(), 0);
+			assert.ok(await page.locator(".log").evaluate(el => el.scrollHeight <= el.clientHeight));
 			await shot("optional-printer");
 			await button("Skip for now").click();
 			await page.locator(".starters .button").first().waitFor();
 			assert.equal(await message().inputValue(), "A hook for my headphones");
+			await page.locator(".intro").waitFor();
 			await shot("first-run-no-printer");
 			assert.equal(await page.getByText("What is the printer doing?").count(), 0);
 			await page.reload();

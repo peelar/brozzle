@@ -349,15 +349,18 @@ const Greeting = Html.component({
 /** The empty chat: what this is, and the one thing to do next. */
 const welcome = (h: H, { account, connection, printerLater, copied }: StudioModel) => {
 	const isReady = connection?.step === "ready";
-	const next = () => {
-		if (account?.signedIn === false) return h.div.class("first-step").children(h.h3("Step 1 of 2 · Connect AI"), !account.code && h.p("Use a paid ChatGPT plan or an OpenAI-compatible API token."), signIn(h, account, copied));
-		if (needsPrinterSetup(connection?.step) && !printerLater) return printerStep(h);
-		return h.div.class("starters").children(
-			(isReady ? STARTERS : PRINTERLESS_STARTERS).map(({ text, icon }) =>
-				Button(h, { onPress: Message.UpdatedText({ text }) }).key(text).class("button").children(Icon(h, icon), h.span(text), Icon(h, "next")),
-			),
+	if (account?.signedIn === false || (needsPrinterSetup(connection?.step) && !printerLater)) {
+		return h.div.class("welcome setup").children(
+			account?.signedIn === false
+				? h.div.class("first-step").children(
+					h.p.class("eyebrow").children("Step 1 of 2"),
+					h.h3("Connect AI"),
+					!account.code && h.p("Design in chat with a paid ChatGPT plan or an OpenAI-compatible API token."),
+					signIn(h, account, copied),
+				)
+				: printerStep(h),
 		);
-	};
+	}
 	return h.div.class("welcome").children(
 		h.div.class("intro").children(
 			h.p.class("eyebrow").children("Brozzle / Print studio"),
@@ -367,7 +370,11 @@ const welcome = (h: H, { account, connection, printerLater, copied }: StudioMode
 				: "Describe a part or attach a model. Save your design, slice it and download the files to print yourself."),
 		),
 		h.lazy(Specimen),
-		next(),
+		h.div.class("starters").children(
+			(isReady ? STARTERS : PRINTERLESS_STARTERS).map(({ text, icon }) =>
+				Button(h, { onPress: Message.UpdatedText({ text }) }).key(text).class("button").children(Icon(h, icon), h.span(text), Icon(h, "next")),
+			),
+		),
 	);
 };
 

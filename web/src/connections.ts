@@ -167,13 +167,13 @@ export const printerStep = (h: H) =>
 	h.div.class("step first-step").children(
 		h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
 		h.h3("Connect a printer?"),
-		h.p("Connect a Bambu printer to check its status, queue jobs and start prints after you approve them."),
-		h.p("Without one, you can still design, save and slice. Download STL or G-code to print manually."),
+		h.p("Check printer status, queue jobs and approve prints from Brozzle."),
+		h.p("Without one, you can still design, save, slice and download STL or G-code."),
 		h.div.class("actions").children(
 			h.a.class("button").attr("href", AppRoute.Connections.href()).children("Set up printer"),
 			Button(h, { onPress: Message.ClickedPrinterLater() }).class("button primary").children("Skip for now"),
 		),
-		h.p.class("meta").children("You can add a printer later in Connections."),
+		h.p.class("meta").children("Add a Bambu printer anytime in Connections."),
 	);
 
 /** Connected once, and something is in the way now. */
