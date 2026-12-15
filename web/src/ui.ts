@@ -2,6 +2,9 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 
+export const Wordmark = <M>(h: Html.H<M>) =>
+	h.span.class("wordmark").children(h.span.children("Brozz", h.span.class("wordmark-l").children("l"), "e"));
+
 type Glyph = { readonly stroke: string; readonly tint?: string; readonly fill?: string };
 
 // Drawn on a 24 px grid with a blunt workshop marker.

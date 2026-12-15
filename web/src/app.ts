@@ -43,7 +43,7 @@ import {
 	withDraft,
 	withoutDraft,
 } from "./studio.ts";
-import { Blank, Icon, IconLink, type IconName } from "./ui.ts";
+import { Blank, Icon, IconLink, type IconName, Wordmark } from "./ui.ts";
 
 const officialDesktopDownload = "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip";
 const desktopDownload = (() => {
@@ -154,7 +154,7 @@ const menu = StudioDef.fragment((h, model: StudioModel, isAlone: boolean) => {
 						drawer.popup(h.div.class("side menu")).children(
 							h.header.children(
 								drawer.title(h.h2.class("hidden")).children("Menu"),
-								h.p.class("wordmark").children("Brozzle"),
+								Wordmark(h),
 								drawer.close(h.button.class("icon-button").attrs({ "aria-label": "Close the menu", title: "Close" })).children(Icon(h, "close")),
 							),
 							h.div.class("menu-scroll").children(navigation(h, model, isAlone, "menu")),
@@ -346,7 +346,7 @@ const StudioNoDeps = StudioDef.make({
 		const elsewhere = waiting.filter(({ chat }) => here !== "Chat" || chat !== model.chat);
 		const next = elsewhere.find(({ chat }) => chat === model.chat) ?? elsewhere[0];
 		return h.div.class("shell").children(
-			h.div.class("side rail").children(h.p.class("wordmark").children("Brozzle"), navigation(h, model, isAlone, "rail")),
+			h.div.class("side rail").children(Wordmark(h), navigation(h, model, isAlone, "rail")),
 			next &&
 				h.a.class("notice").attr("href", AppRoute.Chat.href({ params: { id: next.chat } })).children(
 					Icon(h, "prints"),

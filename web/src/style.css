@@ -385,6 +385,15 @@ code {
 .rail {
 	display: none;
 }
+.wordmark-l {
+	display: inline-block;
+	width: .46em;
+	height: .85em;
+	vertical-align: -.05em;
+	overflow: hidden;
+	text-indent: -2em;
+	background: url("/wordmark-l.svg") center / contain no-repeat;
+}
 .wordmark {
 	display: inline-block;
 	position: relative;

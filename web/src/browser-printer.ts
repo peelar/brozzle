@@ -3,7 +3,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FILAMENT_NAMES, PROFILES, type SliceSettings } from "../../src/project.ts";
 import { AppRoute, wire } from "./studio.ts";
-import { Icon } from "./ui.ts";
+import { Icon, Wordmark } from "./ui.ts";
 
 type Defaults = Pick<SliceSettings, "profile" | "filament">;
 const storageKey = () => `brozzle.slicing.${document.documentElement.dataset.library}`;
@@ -57,7 +57,7 @@ export const BrowserPrinter = Html.component({
 		const { space, filaments } = PROFILES[profile];
 		return h.main.class("onboarding").children(
 			h.div.class("studio-choice").children(
-				h.header.children(h.p.class("wordmark").children("Brozzle"), h.a.attr("href", AppRoute.ChatStart.href()).children(Icon(h, "back"), "Back")),
+				h.header.children(Wordmark(h), h.a.attr("href", AppRoute.ChatStart.href()).children(Icon(h, "back"), "Back")),
 				h.section.children(
 					h.h1("Choose a printer"),
 					h.p("Set the defaults for slicing in this browser. To connect a real printer, use a self-hosted studio."),

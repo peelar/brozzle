@@ -11,6 +11,15 @@ button:hover,a:hover{text-decoration:underline;text-underline-offset:4px}
 header,main{width:min(89%,1400px);margin-inline:auto}
 header,nav,figcaption{display:flex;align-items:center}
 header{height:clamp(84px,12vh,110px);justify-content:space-between;border-bottom:1.6px solid}
+.wordmark-l {
+	display: inline-block;
+	width: .46em;
+	height: .85em;
+	vertical-align: -.05em;
+	overflow: hidden;
+	text-indent: -2em;
+	background: url("/wordmark-l.svg") center / contain no-repeat;
+}
 .logo{font:44px/1 Marker;color:var(--pink);transform:rotate(-5deg);-webkit-text-stroke:3px var(--ink);paint-order:stroke;text-shadow:1px 2px var(--ink);position:relative}
 .logo:after{content:"";position:absolute;inset:auto -3% -4px 3%;height:8px;clip-path:polygon(0 60%,35% 12%,97% 5%,100% 50%,35% 70%,4% 100%);background:var(--gold);z-index:-1}
 .logo:hover,.dark:hover,.cta:hover,#stl:hover{text-decoration:none}

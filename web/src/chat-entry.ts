@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { Mount } from "effect/ui";
 import { StudioDef } from "./studio.ts";
-import { Icon } from "./ui.ts";
+import { Icon, Wordmark } from "./ui.ts";
 
 const addressKey = "brozzle.chat-studio";
 
@@ -53,7 +53,7 @@ export const accountLink = StudioDef.fragment((h, library: string | undefined) =
 export const chatEntry = StudioDef.fragment((h, library: string | undefined, download: string | undefined, start: string) =>
 	h.main.class("onboarding").children(
 		h.div.class("studio-choice").children(
-			h.header.children(h.p.class("wordmark").children("Brozzle"), accountLink(h, library)),
+			h.header.children(Wordmark(h), accountLink(h, library)),
 			h.section.children(
 				h.h1("Choose your studio"),
 				h.p("Edit and slice models in this browser, or connect your own studio for AI design and printing."),

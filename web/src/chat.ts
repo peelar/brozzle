@@ -6,7 +6,7 @@ import type { AssistantPart, ChatEntry, Print, Progress as Step, Slice } from ".
 import { awaiting } from "./chats.ts";
 import { printerStep, signIn } from "./connections.ts";
 import { AppRoute, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight } from "./ui.ts";
+import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 
@@ -503,7 +503,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 		withComposer(h, model, [
 			h.header.key("bar").class("bar").children(
 				h.h1.class("chat-title").attr("title", title).children(
-					isNew ? [h.span.class("only-wide").children(title), h.span.class("wordmark").children("Brozzle")] : title,
+					isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title,
 				),
 				h.span.class("gap"),
 				!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
