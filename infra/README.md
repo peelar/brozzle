@@ -2,11 +2,11 @@
 
 This optional Alchemy v2 stack publishes a landing page and browser studio on a Worker named `brozzle-studio`. Visitors can open models, adjust them, share them and preview slices. Saved projects live in the browser's storage for that origin. Clearing site data removes them. Export a file to move a design between origins.
 
-Visitors see a standalone welcome screen after they select **Open studio** or sign in. Visitors can continue in the browser or open their self-hosted studio by URL. Chat, ChatGPT connections, the print queue, approvals and LAN printer controls stay on the self-hosted studio. There is no public bridge into a home network. A self-hosted install needs neither Cloudflare nor this package. The Worker has no model upload endpoint or printer settings. Share links keep the design in the URL fragment.
+Visitors see a standalone welcome screen after they select **Open studio** or sign in. Visitors can continue in the browser, download the Mac app or open an existing studio by URL. Chat, ChatGPT connections, the print queue, approvals and LAN printer controls run on the Mac or a separately hosted server. There is no public bridge into a home network. A self-hosted install needs neither Cloudflare nor this package. The Worker has no model upload endpoint or printer settings. Share links keep the design in the URL fragment.
 
 ## Browser setup
 
-On first use, choose a Bambu printer profile and filament or skip ahead. The browser remembers these slicing defaults separately for each local library. Change them under **Printer profile**. An empty library opens the file picker page with an editable key tag to try. The profile only sets up slicing. Connect a physical printer through the self-hosted studio.
+On first use, choose a Bambu printer profile and filament or skip ahead. The browser remembers these slicing defaults separately for each local library. Change them under **Printer profile**. An empty library opens the file picker page with an editable key tag to try. The profile only sets up slicing. Connect a physical printer through the Mac app or a separately hosted server.
 
 ## Accounts
 

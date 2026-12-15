@@ -87,18 +87,18 @@ const cloudLibrary = () => typeof document === "undefined" ? undefined : documen
 const inCloud = () => !!cloudLibrary();
 const inDesktop = () => globalThis.navigator?.userAgent.includes("Electron/");
 const downloadUrl = () => inDesktop() ? undefined : desktopDownload;
-const newChatHref = () => inCloud() ? AppRoute.ChatStart.href() : AppRoute.NewChat.href();
 
 /** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
 const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, place: "rail" | "menu") => {
 	const { _tag: here } = model.route;
 	const download = downloadUrl();
 	const { isDesigning, sliced, printing } = jobsOf(model);
-	const isDesigns = ["Designs", "Design", "Adjust", "Editor", "Draft", "Open"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
+	const isDesigns = (here === "Open" && !inCloud()) || ["Designs", "Design", "Adjust", "Editor", "Draft"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
 	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string };
 	const views: (View | false)[] = [
 		// The menu has a button for it.
-		(!isAlone || inCloud()) && (place === "rail" || isAlone) && { href: newChatHref(), icon: "compose", label: isAlone ? "Choose studio" : "New chat", active: isNewChat(model.route) },
+		!isAlone && place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
+		isAlone && inCloud() && { href: AppRoute.Open.href(), icon: "open", label: "Open a design", active: here === "Open" },
 		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
 		{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
 		isAlone && inCloud() && { href: AppRoute.BrowserPrinter.href(), icon: "prints", label: "Printer profile", active: here === "BrowserPrinter" },

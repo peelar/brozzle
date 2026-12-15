@@ -45,7 +45,7 @@ try {
 			if (response.status() >= 400 && new URL(response.url()).pathname !== "/api/health") errors.push(response.url());
 		});
 		await page.goto(origin + "/chat");
-		await page.getByRole("heading", { name: "Choose your studio" }).waitFor();
+		await page.getByRole("heading", { name: "Get started" }).waitFor();
 		assert.equal(await page.locator(".shell").count(), 0);
 		const header = await page.locator(".onboarding header").boundingBox();
 		const content = await page.locator(".onboarding section").boundingBox();
@@ -89,7 +89,9 @@ try {
 		const gcode = await page.getByRole("link", { name: "G-code" }).evaluate(async link => (await fetch(link.href)).text());
 		assert.ok(/^; printer_model = Bambu Lab A1 mini$/m.test(gcode));
 		assert.ok(/^; filament_type = PETG$/m.test(gcode));
-		await page.getByRole("link", { name: "Choose studio" }).click();
+		await page.getByRole("link", { name: "Open a design" }).click();
+		await page.waitForURL(origin + "/open");
+		await page.goto(origin + "/chat");
 		await page.getByRole("link", { name: "Continue in browser" }).click();
 		await page.waitForURL(origin + "/designs");
 		await page.getByText("Worker plate", { exact: true }).waitFor();

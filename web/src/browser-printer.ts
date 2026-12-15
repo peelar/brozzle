@@ -60,7 +60,7 @@ export const BrowserPrinter = Html.component({
 				h.header.children(Wordmark(h), h.a.attr("href", AppRoute.ChatStart.href()).children(Icon(h, "back"), "Back")),
 				h.section.children(
 					h.h1("Choose a printer"),
-					h.p("Set the defaults for slicing in this browser. To connect a real printer, use a self-hosted studio."),
+					h.p("Set the defaults for slicing in this browser. To connect a printer, use Brozzle for Mac or your own server."),
 					h.label.class("field").children(
 						"Printer model",
 						h.select.value(profile).on("change", ({ value }) => Change.Printer({ value })).children(

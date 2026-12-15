@@ -55,11 +55,11 @@ export const chatEntry = StudioDef.fragment((h, library: string | undefined, dow
 		h.div.class("studio-choice").children(
 			h.header.children(Wordmark(h), accountLink(h, library)),
 			h.section.children(
-				h.h1("Choose your studio"),
-				h.p("Edit and slice models in this browser, or connect your own studio for AI design and printing."),
+				h.h1("Get started"),
+				h.p("Edit and slice models in your browser. For AI design and direct printing, download Brozzle for Mac."),
 				h.a.class("button primary").attr("href", start).children(Icon(h, "designs"), "Continue in browser", Icon(h, "next")),
 				h.details.children(
-					h.summary.children(Icon(h, "plug"), "Use a self-hosted studio", Icon(h, "next")),
+					h.summary.children(Icon(h, "plug"), "Connect to an existing studio", Icon(h, "next")),
 					h.p("Enter the address of your Brozzle server to open your chats, designs and print history."),
 					h.form.class("fields").attrs({ novalidate: "" }).onMount(OpenStudio({})).children(
 						h.label.children(

@@ -44,7 +44,7 @@ export async function verifyAccounts(browser, origin) {
 	const chooseServer = async () => {
 		assert.equal(await phone.locator(".shell").count(), 0);
 		assert.equal(await phone.getByLabel("Studio URL").isVisible(), false);
-		await phone.getByText("Use a self-hosted studio").click();
+		await phone.getByText("Connect to an existing studio").click();
 		assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	};
 	const scope = () => phone.locator("html").getAttribute("data-library");
@@ -52,7 +52,7 @@ export async function verifyAccounts(browser, origin) {
 	await phone.locator("#join").click();
 	await fill(password);
 	await phone.waitForURL(origin+"/chat");
-	await phone.getByRole("heading", { name: "Choose your studio", exact: true }).waitFor();
+	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
 	const id = await scope();
 	assert.match(id,/^[a-f0-9]{64}$/);
 	await phone.reload();
@@ -67,7 +67,7 @@ export async function verifyAccounts(browser, origin) {
 	await phone.locator(".cta").first().click();
 	await phone.waitForURL(origin+"/chat");
 	assert.equal(await scope(),"guest");
-	await phone.getByRole("heading", { name: "Choose your studio", exact: true }).waitFor();
+	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
 	await chooseServer();
 	await phone.getByRole("link", { name: "Continue in browser" }).click();
 	await phone.getByRole("link", { name: "Skip for now" }).click();
@@ -87,7 +87,7 @@ export async function verifyAccounts(browser, origin) {
 	assert.equal(await scope(),id);
 	await openAccount();
 	await phone.getByRole("link", { name: "Open studio" }).click();
-	await phone.getByRole("heading", { name: "Choose your studio", exact: true }).waitFor();
+	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
 	const studio = "https://studio.example.com/";
 	await phone.route(studio, (route) => route.fulfill({ contentType: "text/html", body: "<h1>New chat in self-hosted studio</h1>" }));
 	await chooseServer();
