@@ -28,6 +28,7 @@ First version: the simplest shape that answers the question, quickly. After each
 A design that is hard to change is no reason to stop: model it again with new_design, with parameters this time, and save it as the next version of the same design_id.
 End with two or three sentences: key dimensions, print orientation, whether it needs supports, the choice you are least sure about.`;
 
+export const modeling = await designTools();
 export const designer = defineExtension({
 	name: "designer",
 	sections: [
@@ -37,7 +38,7 @@ export const designer = defineExtension({
 			return printers ? `The user's printers are these, not a P1S. The part has to fit one of them, the one named in the task if any:\n${printers}` : undefined;
 		}),
 	],
-	tools: await designTools(),
+	tools: modeling,
 });
 
 const MAX_MESSAGES = 10;

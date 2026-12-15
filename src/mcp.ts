@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
@@ -5,7 +6,8 @@ import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
 export type Tool = ReturnType<typeof defineTool<any>>;
 export type Output = { output: (TextContent | ImageContent)[]; isError: boolean };
 
-const MAX_TEXT = 30_000;
+// Programs need intact JSON for topology and inspection. Keep the smaller text budget for chat.
+export const programOutput = new AsyncLocalStorage<boolean>();
 
 export const text = (value: unknown, isError = false): Output => ({
 	output: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }],
@@ -18,6 +20,7 @@ export async function callMcp(client: Client, name: string, args: unknown, signa
 		undefined,
 		{ timeout: 10 * 60_000, ...(signal ? { signal } : {}) },
 	);
+	const MAX_TEXT = programOutput.getStore() ? 1_000_000 : 30_000;
 	const output = (result.content as (TextContent | ImageContent)[]).map((part) =>
 		part.type === "text" && part.text.length > MAX_TEXT
 			? { ...part, text: `${part.text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters]` }

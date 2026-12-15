@@ -24,7 +24,7 @@ function readSettings(): Settings {
 	try {
 		saved = JSON.parse(readFileSync(ACCESS_FILE, "utf8"));
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${ACCESS_FILE} can't be read. Run npm run connect -- bambuddy again.`);
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${ACCESS_FILE} can't be read. Run npm run connect -- <email> bambuddy again.`);
 	}
 	return {
 		url: (process.env.BAMBUDDY_URL || saved.url || "http://127.0.0.1:8000").replace(/\/+$/, ""),
@@ -295,7 +295,8 @@ export const requestPrint = defineTool({
 				{ server, queueItemId, printerId, approves: approves(item), name, ignoresFilamentCheck },
 				{ ownership: { kind: "conversation" }, conversationId: tool.conversationId, background: true },
 			);
-			doc.prints[String(id)] = print;
+			const owner = (await tx.doc(ChatsDoc)).chats[print.chat];
+			doc.prints[String(id)] = owner?.external ? { ...print, agent: owner.title, review: crypto.randomUUID() } : print;
 			return undefined;
 		}, context);
 		return say(asked ? `There is already an approval card or a running print for this queue item, ${asked}.` : "The approval card is showing. Nothing prints until the user approves.");

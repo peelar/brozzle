@@ -27,6 +27,7 @@ const conversationOf = (id: string) => Number(id) as ConversationId;
 export function listChats(stored: Readonly<Record<string, Stored>>, { tasks }: TaskGraph): Chat[] {
 	const busy = new Set(Object.values(tasks).flatMap(({ background, conversationId }) => (background ? [] : [String(conversationId)])));
 	return Object.entries(stored)
+		.filter(([, chat]) => !chat.external)
 		.map(([id, { title, at }]) => ({ id, title, at, busy: busy.has(id) }))
 		.sort((a, b) => b.at - a.at);
 }
@@ -36,7 +37,7 @@ export function createChats(harness: Harness, agent: AgentChange) {
 		/** Nothing for a conversation that is not a chat. */
 		async find(id: string): Promise<Conversation | undefined> {
 			const { chats } = (await harness.snapshot(ChatsDoc, context))!;
-			return Object.hasOwn(chats, id) ? harness.conversation(conversationOf(id), context) : undefined;
+			return Object.hasOwn(chats, id) && !chats[id].external ? harness.conversation(conversationOf(id), context) : undefined;
 		},
 
 		/** A first message that is sent again finds the chat it started. */

@@ -74,6 +74,7 @@ const sliceModel = defineTool({
 		const printer = pickProfile(args.printer);
 		let slice: Slice = {
 			id: tool.callId,
+			...("agentName" in tool ? { agent: String(tool.agentName) } : {}),
 			chat: String(tool.conversationId),
 			file: file.name,
 			design: designOf(file.name, await listDesigns()),

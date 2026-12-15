@@ -64,7 +64,7 @@ const jobs = ({ slices, ownSlices }: StudioModel): Job[] => [
 	...slices.map(
 		({ error, libraryFileId, ...slice }): Job => ({
 			...slice,
-			title: slice.file,
+			title: slice.agent ? `${slice.file} · ${slice.agent}` : slice.file,
 			gcode: libraryFileId === null ? null : `api/gcode/${libraryFileId}`,
 			warnings: [],
 			error,

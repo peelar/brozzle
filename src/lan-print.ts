@@ -251,7 +251,8 @@ export const requestLanPrint = defineTool({
 				{ jobId, approves: approves(job, file, tray), dispatch: String(randomInt(1, 2 ** 31 - 1)), name: file.name, ignoresFilamentCheck },
 				{ ownership: { kind: "conversation" }, conversationId: tool.conversationId, background: true },
 			);
-			doc.prints[String(id)] = print;
+			const owner = (await tx.doc(ChatsDoc)).chats[print.chat];
+			doc.prints[String(id)] = owner?.external ? { ...print, agent: owner.title, review: crypto.randomUUID() } : print;
 			return undefined;
 		}, context);
 		return text(asked ? `There is already an approval card or a running print for this queue item, ${asked}.` : "The approval card is showing. Nothing prints until the user approves.");
