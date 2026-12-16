@@ -91,6 +91,12 @@ The Linux x86-64 Docker image runs Cohere on CPU. On startup it checks `DATA_DIR
 
 If measurements are missing, Brozzle can pause and show a small sketch with editable dimensions in millimetres. Suggested sizes are estimates. Check the fit and choose **Use dimensions**, or **Skip** to leave the choices to the designer. The sketch illustrates proportions. Inspect the finished CAD before printing.
 
+### Measure from a photo
+
+In the dimensions form, choose **Measure from photo**. Place a white paper square of known size beside the object on a darker surface. Keep the square and the edge you want to measure in the same plane. Enter the square’s side in millimetres. Check the four highlighted corners or mark them in order, then mark the two ends of the edge. Drag to refine. **Use estimate** fills one field. You can still edit it.
+
+The measurement photo stays on this device. The agent receives the submitted sizes and which ones are estimates. Check critical dimensions by hand.
+
 ## Check a design
 
 New versions saved to the studio show **Design checks** for wall thickness, overhangs in the saved orientation and overlap between bodies. The designer can also specify overall dimensions and vertical hole locations and diameters to check on each revision. Select **Locate on model** where a finding has a position. Incomplete checks leave the result unknown.

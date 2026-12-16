@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { DimensionRequest } from "../../src/api.ts";
+import { mountPhoto, photoMeasure } from "./photo.ts";
 import { type Message, post, wire } from "./studio.ts";
 
 type Axis = DimensionRequest["fields"][number]["axis"];
@@ -109,9 +110,9 @@ function sketch(canvas: HTMLCanvasElement, part: DimensionRequest, values: numbe
 
 const Measure = Mount.make("Measure", { args: { chat: Schema.String, part: wire<DimensionRequest>() } }, (form: HTMLFormElement, { chat, part }) =>
 	Effect.gen(function* () {
-		const inputs = Array.from(form.querySelectorAll("input"));
-		const buttons = Array.from(form.querySelectorAll("button"));
-		const error = form.querySelector('[role="alert"]')!;
+		const inputs = Array.from(form.querySelectorAll<HTMLInputElement>(":scope > .sizes input"));
+		const buttons = Array.from(form.querySelectorAll<HTMLButtonElement>(":scope > .actions button, :scope > .photo-open"));
+		const error = form.querySelector(':scope > [role="alert"]')!;
 		const canvas = form.querySelector("canvas")!;
 		const values = () => inputs.map((field) => field.valueAsNumber);
 		const draw = () => {
@@ -120,6 +121,7 @@ const Measure = Mount.make("Measure", { args: { chat: Schema.String, part: wire<
 		};
 		const controller = new AbortController();
 		const { signal } = controller;
+		const photoEstimates = mountPhoto(form, inputs, signal);
 		const submit = async (e: SubmitEvent) => {
 			e.preventDefault();
 			if (buttons[0]!.disabled) return;
@@ -134,7 +136,7 @@ const Measure = Mount.make("Measure", { args: { chat: Schema.String, part: wire<
 			}
 			for (const b of buttons) b.disabled = true;
 			try {
-				await post("dimensions", { chat, task: part.task, values: skip ? [] : sizes, skip }, signal);
+				await post("dimensions", { chat, task: part.task, values: skip ? [] : sizes, photoEstimates: skip ? [] : photoEstimates, skip }, signal);
 			} catch (reason) {
 				error.textContent = (reason as Error).message;
 				for (const b of buttons) b.disabled = false;
@@ -166,7 +168,7 @@ export const dimensionForm = (h: Html.H<typeof Message.Type>, chat: string, part
 						h.label
 							.key(String(i))
 							.children(
-								h.span(label),
+								h.span.children(label, h.small.class("photo-label").attr("hidden", "").children(" · Estimate")),
 								h.input.attrs({
 									type: "number",
 									min: "0.01",
@@ -179,6 +181,7 @@ export const dimensionForm = (h: Html.H<typeof Message.Type>, chat: string, part
 							),
 					),
 				),
+			...photoMeasure(h, part),
 			h.p.class("note-error").attr("role", "alert"),
 			h.div
 				.class("actions")

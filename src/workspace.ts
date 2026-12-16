@@ -117,18 +117,20 @@ function pendingDimensions(live: Live | undefined) {
 	return live?.tools?.find(tool => tool.name === askDimensions.name && tool.status !== "done" && tool.details)?.details as DimensionRequest | undefined;
 }
 
-async function answerDimensions({ chat, task, values, skip }: { chat: string; task: string; values: number[]; skip: boolean }) {
+async function answerDimensions({ chat, task, values, skip, photoEstimates }: { chat: string; task: string; values: number[]; skip: boolean; photoEstimates?: boolean[] }) {
 	const pending = pendingDimensions(liveOf(await docsOf(await chatOf(chat))));
 	if (!pending || pending.task !== task) throw new BadRequest("This form is no longer waiting for an answer.");
 	if (typeof skip !== "boolean" || !Array.isArray(values) || values.length !== (skip ? 0 : pending.fields.length) ||
 		values.some(value => !Number.isFinite(value) || value < 0.01 || value > 100000))
 		throw new BadRequest("Enter a size from 0.01 to 100000 mm for each measurement.");
+	if (photoEstimates !== undefined && (!Array.isArray(photoEstimates) || photoEstimates.length !== values.length || photoEstimates.some(v => typeof v !== "boolean")))
+		throw new BadRequest("Invalid photo measurements.");
 	const size = (axis: string) => values[pending.fields.findIndex(field => field.axis === axis)];
 	const bore = size("bore");
 	const diameter = size("diameter");
 	if (bore !== undefined && diameter !== undefined && bore >= diameter)
 		throw new BadRequest("The bore must be smaller than the outside diameter.");
-	const result = await harness.signal(task as never, Measurements, "fit", { skip, values }, context);
+	const result = await harness.signal(task as never, Measurements, "fit", { skip, values, ...(photoEstimates && { photoEstimates }) }, context);
 	if (result !== "delivered") throw new BadRequest("This form has already been answered.");
 }
 

@@ -1,0 +1,49 @@
+.photo-measure {
+	margin: auto;
+	width: min(620px, calc(100% - 24px));
+	max-width: none;
+	max-height: calc(100dvh - 36px);
+	padding: 12px 16px 16px;
+	border: 2px solid var(--ink);
+	border-radius: 10px;
+	color: var(--ink);
+	background: var(--slab);
+	box-shadow: 3px 3px var(--ink);
+}
+.photo-measure[open], .photo-work:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.photo-measure::backdrop { background: rgb(20 18 15 / .6); }
+.photo-measure .photo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.photo-measure h3.tag { font-size: 18px; }
+.photo-row label { display: grid; min-width: 0; gap: 5px; font-size: 14px; font-weight: 650; flex: 1; }
+.photo-row input, .photo-row select {
+	border: 1.5px solid var(--line);
+	background: var(--paper);
+	border-radius: 6px;
+	padding: 8px;
+	font: inherit;
+	font-size: 16px;
+	min-width: 0;
+	width: 100%;
+	min-height: 44px;
+}
+.photo-measure canvas {
+	width: auto;
+	max-width: 100%;
+	max-height: 44dvh;
+	touch-action: none;
+	cursor: crosshair;
+}
+.photo-step { font-size: 15px; font-weight: 600; }
+.photo-row.photo-files { justify-content: start; flex-wrap: wrap; }
+.photo-work:not([hidden]) ~ .photo-files .button { padding: 4px; box-shadow: none; background: none; border: 0; font-size: 14px; text-decoration: underline; }
+.photo-result { font-variant-numeric: tabular-nums; }
+@media (pointer: fine) { .photo-files .photo-camera { display: none; } }
+@media (max-width: 480px) { .photo-measure .button { padding-inline: 8px; font-size: 14px; } }
+.photo-row select {
+	appearance: none;
+	padding-right: 26px;
+	background:
+		linear-gradient(45deg, transparent 50%, var(--ink) 50%) right 15px center / 5px 5px no-repeat,
+		linear-gradient(135deg, var(--ink) 50%, transparent 50%) right 10px center / 5px 5px no-repeat,
+		var(--paper);
+}

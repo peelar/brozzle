@@ -218,9 +218,9 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	assert.equal((await once(server, "message"))[0], port);
 	await page.goto(current);
 	await form.waitFor();
-	const preview = () => form.locator("canvas").evaluate((canvas) => canvas.toDataURL());
+	const preview = () => form.getByRole("img", { name: "Approximate tray shape" }).evaluate((canvas) => canvas.toDataURL());
 	const before = await preview();
-	await form.getByLabel("Inside width").fill("112.5");
+	await form.getByRole("spinbutton", { name: "Inside width" }).fill("112.5");
 	assert.notEqual(before, await preview());
 	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	const [submission] = await Promise.all([page.waitForRequest(origin + "/api/dimensions"), button("Use dimensions").click()]);
@@ -238,10 +238,10 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	await message.fill("Make a pipe sleeve");
 	await button("Send").click();
 	await form.waitFor();
-	await form.getByLabel("Bore").fill("32");
+	await form.getByRole("spinbutton", { name: "Bore" }).fill("32");
 	await button("Use dimensions").click();
 	await form.getByText("The bore must be smaller than the outside diameter.").waitFor();
-	await form.getByLabel("Height").fill("");
+	await form.getByRole("spinbutton", { name: "Height" }).fill("");
 	await button("Skip").click();
 	await page.getByText("Measurements received 4").waitFor();
 	await page.getByText("Measurements skipped").waitFor();

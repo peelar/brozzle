@@ -349,14 +349,20 @@ reset();
 
 const emit = <K extends keyof Events>({ response }: Client, type: K, data: Events[K]) =>
 	response.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+export function askDimensions(id: string, dimensions: NonNullable<ChatUpdate["dimensions"]>) {
+	const chat = s.chats.find(chat => chat.id === id)!;
+	chat.dimensions = dimensions;
+	chat.busy = true;
+	all();
+}
 function update(client: Client) {
 	const chat = s.chats.find(({ id }) => id === client.chat);
 	if (client.chat === null) return;
 	if (!chat) return emit(client, "chat", null);
 	const entries = chat.entries.filter(({ id }) => !client.sent.has(id));
 	for (const { id } of entries) client.sent.add(id);
-	const { draft, busy, progress, failure, queued } = chat;
-	emit(client, "chat", { entries, draft, busy, ...(progress && { progress }), ...(failure && { failure }), queued });
+	const { draft, busy, progress, failure, queued, dimensions } = chat;
+	emit(client, "chat", { entries, draft, busy, ...(dimensions && { dimensions }), ...(progress && { progress }), ...(failure && { failure }), queued });
 }
 const list = (): Chat[] => s.chats.map(({ id, title, at, busy }) => ({ id, title, at, busy })).sort((a, b) => b.at - a.at);
 const all = () =>
