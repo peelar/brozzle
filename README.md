@@ -163,7 +163,15 @@ For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL`
 
 ## Desktop app
 
-On an Apple silicon Mac, [download Brozzle](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip), unzip it, and move `Brozzle.app` to Applications. The app is ad-hoc signed. It includes Node, SolidCraft, the slicer and a local Brozzle server.
+On an Apple silicon Mac, run this in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/desktop/install.sh | sh
+```
+
+It downloads the latest release, checks its checksum and signature, puts `Brozzle.app` in Applications and opens it. Run it again to reinstall. The app includes Node, SolidCraft, the slicer and a local Brozzle server.
+
+The app is ad-hoc signed, not notarized by Apple. macOS checks only apps downloaded through a browser, so the installer avoids its warning. If you [download the ZIP](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip) instead, macOS says it can't verify Brozzle. Choose **Done**, then **Open Anyway** under **System Settings → Privacy & Security**.
 
 1. Open Brozzle. There is no account to create. Sign in with ChatGPT or use an OpenAI-compatible API token, then set up a printer or skip it. You can also open a design instead.
 2. You can save designs, download an STL for your own slicer or export G-code from **Printing → Add item**. To print directly from Brozzle, add a Bambu printer under **Settings → Connections**. You still approve each print.
