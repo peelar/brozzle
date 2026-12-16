@@ -74,6 +74,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	}
 	if (req.headers.authorization) return error(res, 403, "Agent keys only work on /mcp");
 	if (!post && path === "/api/health") return json(res, { signedIn: false, ...(speechAvailable() && { dictation: "cohere" }) });
+	if (!post && path === "/portal.css")
+		return res.writeHead(200, { "content-type": "text/css" }).end(await readFile(new URL("portal.css", import.meta.url)));
 	if (!post && path === "/portal.js")
 		return res.writeHead(200, { "content-type": "text/javascript" }).end(await readFile(new URL("portal.js", import.meta.url)));
 	if (!post && (path.startsWith("/assets/") || path.startsWith("/engines/") || path === "/icon.svg")) return serveWeb(path, req, res);
@@ -217,7 +219,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		});
 	}
 	if (!post && path === "/welcome") return res.writeHead(302, { location: "/" }).end();
-	if (!post && (["/account", "/agents", "/sharing", "/memories"].includes(path) || /^\/prints\/[a-f0-9-]{36}$/.test(path))) return page(res);
+	if (!post && /^\/prints\/[a-f0-9-]{36}$/.test(path)) return page(res);
 	if (path.startsWith("/api/")) {
 		if (path === "/api/events") {
 			streams.set(res, { headers, id: session.session.id });

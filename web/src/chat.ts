@@ -546,7 +546,6 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 				),
 				h.span.class("gap"),
 				!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
-				IconLink(h, { icon: "plug", label: "Connections", href: AppRoute.Connections.href() }).class("only-wide"),
 			),
 			h.div.key("log").class("log-frame").children(
 				log(h, model),

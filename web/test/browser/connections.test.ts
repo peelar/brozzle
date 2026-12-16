@@ -61,7 +61,7 @@ for (const [label, viewport, mobile] of [
 		const link = (name: string) => page.getByRole("link", { name, exact: true });
 		const openConnections = async () => {
 			if (mobile) await openMenu(page);
-			await link("Connections").click();
+			await link("Settings").click();
 			await page.waitForURL("**/connections");
 			await page.locator(".menu").waitFor({ state: "detached" });
 		};
@@ -181,7 +181,7 @@ for (const [label, viewport, mobile] of [
 		it("keeps the page of a link while something is missing", async () => {
 			await account({ signedIn: false });
 			await connection({ step: "unconfigured" });
-			for (const [path, name] of [["designs", "Designs"], ["slicing", "Add item"], ["prints", "Printing"], ["connections", "Connections"]] as const) {
+			for (const [path, name] of [["designs", "Designs"], ["slicing", "Add item"], ["prints", "Printing"], ["connections", "Settings"]] as const) {
 				// Let the initial queries finish before navigating away from each deep link.
 				await page.goto(`${url}/${path}`, { waitUntil: "networkidle" });
 				await page.getByRole("heading", { level: 1, name }).waitFor();

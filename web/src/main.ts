@@ -1,3 +1,4 @@
+import { sessions } from "./settings.ts";
 import { Effect, Layer } from "effect";
 import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
@@ -10,8 +11,7 @@ BrowserHost.mount(App, Router.props(AppRoute), document.getElementById("app")!).
 	Effect.runFork,
 );
 
-if (document.documentElement.dataset.workspace) {
-	const sessions = new BroadcastChannel("brozzle-session");
+if (sessions) {
 	sessions.onmessage = () => location.reload();
 	window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 }

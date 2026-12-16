@@ -8,6 +8,7 @@ import { BrowserPrinter, browserDefaults, RememberPrinter } from "./browser-prin
 import { accountLink, chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
+import { settingsLink, settingsView } from "./settings.ts";
 import { connectionsView, needsPrinterSetup, printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
@@ -46,7 +47,7 @@ import {
 	withDraft,
 	withoutDraft,
 } from "./studio.ts";
-import { Blank, Icon, IconLink, type IconName, Wordmark } from "./ui.ts";
+import { Blank, Icon, type IconName, Wordmark } from "./ui.ts";
 
 const officialDesktopDownload = "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip";
 const desktopDownload = (() => {
@@ -132,12 +133,13 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 				),
 		}),
 		accountLink(h, cloudLibrary()),
-		!isAlone && typeof document !== "undefined" && document.documentElement.dataset.workspace && h.a.class("button").attr("rel", "external").attr("href", "/account").children("Settings"),
 		!isAlone &&
 			(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
-		place === "rail" && download &&
-			h.a.class("mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
+		place === "rail" && (!isAlone || download) && h.footer.children(
+			download && h.a.class("mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
+			!isAlone && settingsLink(h, model),
+		),
 	];
 });
 
@@ -173,9 +175,7 @@ const menu = StudioDef.fragment((h, model: StudioModel, isAlone: boolean) => {
 							!isAlone &&
 								h.footer.children(
 									h.a.class("button primary").attr("href", AppRoute.NewChat.href()).on("click", close).children(Icon(h, "compose"), "New chat"),
-									IconLink(h, { icon: "plug", label: "Connections", href: AppRoute.Connections.href() })
-										.attr("aria-current", model.route._tag === "Connections" ? "page" : undefined)
-										.on("click", close),
+									settingsLink(h, model).on("click", close),
 								),
 						),
 					),
@@ -429,7 +429,11 @@ const StudioNoDeps = StudioDef.make({
 					setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true"),
 				Slicing: ({ search }) => (setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true")),
 				Prints: () => setup ? printsView(h, model, isAlone) : h.main.class("page").attr("aria-busy", "true"),
-				Connections: () => connectionsView(h, model, setup),
+				Account: () => settingsView(h, model, setup, "Account"),
+				Connections: () => settingsView(h, model, setup, "Connections"),
+				Memories: () => settingsView(h, model, setup, "Memories"),
+				Integrations: () => settingsView(h, model, setup, "Integrations"),
+				Sharing: () => settingsView(h, model, setup, "Sharing"),
 				NotFound: () => h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist.")),
 			}),
 		);

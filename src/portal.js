@@ -1,364 +1,369 @@
-// Small, server-only pages. Keep the offline editor usable without accounts.
-const $ = (selector) => document.querySelector(selector);
-const view = $("#view");
-const path = location.pathname;
-const query = new URLSearchParams(location.search);
-const escape = (value) =>
-	String(value ?? "")
-		.replaceAll("&", "&amp;")
-		.replaceAll("<", "&lt;")
-		.replaceAll(">", "&gt;")
-		.replaceAll('"', "&quot;");
-const date = (value) => new Date(value).toLocaleString();
-const notice = (text) => ($("#notice").textContent = text);
-const channel = new BroadcastChannel("brozzle-session");
-channel.onmessage = () => location.reload();
-window.addEventListener("pageshow", (e) => {
-	if (e.persisted) location.reload();
-});
-const changed = (target) => {
-	channel.postMessage("changed");
-	location.replace(target);
-};
-async function request(url, data) {
-	const res = await fetch(url, data ? { method: "POST", body: JSON.stringify(data), headers: { "content-type": "application/json" } } : {});
-	const result = await res.json();
-	if (!res.ok) throw Error(result.error || "Something went wrong. Try again.");
-	return result;
-}
-const field = (name, label, type = "text", attrs = "") => `<label>${label}<input required type="${type}" name="${name}" ${attrs}></label>`;
-const submit = (label) => `<button class="primary">${label}</button>`;
-const action = (id, label, value = "") => `<button type="button" data-do="${id}" data-id="${escape(value)}">${label}</button>`;
-const form = (id, fields, label) => `<form id="${id}">${fields}${submit(label)}</form>`;
-const link = (href, label) => `<a class="button" href="${escape(href)}">${escape(label)}</a>`;
-const period =
-	'<label>Expires<select name="days"><option value="30">In 30 days</option><option value="1">In 24 hours</option><option value="90">In 90 days</option><option value="0">Never</option></select></label>';
-const next = query.get("next") || "/";
-const target = next.startsWith("/") && new URL(next, location.origin).origin === location.origin ? next : "/";
-const password = field("password", "New password · 12 characters minimum", "password", 'minlength="12" autocomplete="new-password"');
-let me;
-let secret;
-const codeField = (label) => field("code", label, "text", 'autocomplete="one-time-code" autocapitalize="none" spellcheck="false"');
-function login(mode, requested = false) {
-	$("main").className = "compact";
-	const email = field("email", "Email", "email", 'autocomplete="username"');
-	const back = action("login", "Back to sign in");
-	const recovery = action(me.mail ? "forgot" : "reset", "Forgot password?");
-	const show = (title, hint, fields, label, actions = back) => {
-		view.innerHTML = `<section><h1>${title}</h1><p>${hint}</p>
-		${form(mode, fields, label)}<div class="actions">${actions}</div></section>`;
+// Login, shared links and print reviews run as standalone pages. Settings mounts one panel at a time.
+export async function renderPortal(root, path, channel) {
+	const $ = (selector) => root.querySelector(selector);
+	const view = $("#view");
+	const query = new URLSearchParams(location.search);
+	const escape = (value) =>
+		String(value ?? "")
+			.replaceAll("&", "&amp;")
+			.replaceAll("<", "&lt;")
+			.replaceAll(">", "&gt;")
+			.replaceAll('"', "&quot;");
+	const date = (value) => new Date(value).toLocaleString();
+	const notice = (text) => ($("#notice").textContent = text);
+	const changed = (target) => {
+		channel.postMessage("changed");
+		location.replace(target);
 	};
-	if (mode === "forgot") {
-		const previous = $('[name="email"]')?.value;
-		show("Forgot password?", "Enter your studio email to request a recovery code.", email, "Send recovery code", action("reset", "I have a code") + " " + back);
-		if (previous) $('[name="email"]').value = previous;
-	} else if (mode === "reset") {
-		const hint = requested
-			? "If you verified this email in Brozzle, check your inbox for a code. Otherwise, ask your studio host for one."
-			: me.mail ? "Enter the code from your email or studio host." : "Ask your studio host for a single-use recovery code.";
-		show("Reset password", hint, codeField("Recovery code") + password, "Save password", me.mail ? action("forgot", "Request a code") + " " + back : back);
-	} else if (mode === "signup") {
-		show("Create your studio", me.mail ? "We’ll email you a code. Enter it in Settings to enable password recovery." : "Create your private workspace. You can connect AI and a printer next.",
-			field("name", "Name") + email + password + (me.open ? "" : field("code", "Invitation code")), "Create account");
-	} else {
-		show("Welcome back", "Sign in to your private Brozzle workspace.",
-			email + field("password", "Password", "password", 'autocomplete="current-password"'), "Sign in", action("signup", "Create account") + " " + recovery);
+	async function request(url, data) {
+		const res = await fetch(url, data ? { method: "POST", body: JSON.stringify(data), headers: { "content-type": "application/json" } } : {});
+		const result = await res.json();
+		if (!res.ok) throw Error(result.error || "Something went wrong. Try again.");
+		return result;
 	}
-}
-function conversationModel({ models, defaultModel, model, usingToken, apiModel }, saved = false) {
-	const label = models.find(m => m.id === defaultModel)?.name ?? defaultModel;
-	const options = models.filter(m => m.id !== defaultModel).map(m =>
-		`<option value="${escape(m.id)}" ${model === m.id ? "selected" : ""}>${escape(m.name)}</option>`
-	).join("");
-	return `<form id="chat-model">
-		<div class="row"><h2>Conversation model</h2>${submit("Save")}</div>
-		<label>ChatGPT subscription<select name="model"><option value="">${escape(label)} (default)</option>${options}</select></label>
-		<p class="meta" role="status">${saved ? "Saved. " : ""}${usingToken ? `Your API token uses ${escape(apiModel)}. This choice applies when you connect ChatGPT.` : "Applies to new and existing chats. The designer keeps its own model."}</p>
-	</form>`;
-}
-
-async function account() {
-	const [{ sessions }, choice] = await Promise.all([request("/settings"), request("/api/chat-model").catch(() => null)]);
-	view.innerHTML = `<h1>${escape(me.name)}</h1><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>
-	${me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
-	<p>Verify your address to recover your password by email.</p>
-	${form("verify", codeField("Verification code"), "Verify email")}
-	<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
-	<section><h2>Workspace</h2><p class="workspace-links">${link("/memories", "Memories")} ${link("/agents", "Integrations")} ${link("/sharing", "Shared designs")} ${link("/connections", "Connections")}</p>
-	<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${action("logout", "Sign out")}</section>
-	<section id="conversation">${choice ? conversationModel(choice) : "Couldn’t load conversation models. Reload to try again."}</section>
-	<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span>${s.current ? "<strong>This device</strong>" : escape(s.userAgent || "Browser")}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
-	<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>
-	<section><h2>AI provider</h2><p>Disconnecting stops future use of the current ChatGPT and API credentials. Your designs and printers stay here.</p>${action("disconnect", "Disconnect AI")}</section>`;
-}
-const memoryIcons = {
-	add: "M5 12h14M12 5v14",
-	edit: "M4 20l5-1L20 8l-4-4L5 15zM13 7l4 4",
-	delete: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5",
-};
-function memoryButton(name, label, id = "") {
-	return `<button type="button" class="memory-button ${name === "add" ? "primary" : ""}" data-do="memory-${name}" data-id="${escape(id)}"
-		aria-label="${label}" title="${label}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-		stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${memoryIcons[name]}"/></svg></button>`;
-}
-
-let memoryState;
-function memories(state, editing) {
-	memoryState = state;
-	const { enabled, memories: items } = state;
-	const editor = (item) => `<form id="memory-save">
-		<input type="hidden" name="id" value="${escape(item?.id)}">
-		<label>${item ? "Edit memory" : "New memory"}
-		<textarea name="text" required maxlength="240" rows="3" placeholder="I usually print in PETG with a 0.4 mm nozzle.">${escape(item?.text)}</textarea></label>
-		<div class="memory-actions">${action("memory-cancel", "Cancel")}${submit("Save memory")}</div></form>`;
-	view.innerHTML = `<h1>Memories</h1>
-	<div class="memory-mode">
-		<div><strong>Use memories</strong><p class="meta">${enabled ? "Brozzle can save preferences from chat and send them to your AI provider for future designs." : "Learning and recall are paused. Your saved memories stay here."}</p></div>
-		<button class="switch" type="button" role="switch" aria-label="Use memories" aria-checked="${enabled}" data-do="memory-toggle"></button>
-	</div>
-	<section class="memories"><div class="memory-heading"><h2>Saved memories <small>${items.length} / 24</small></h2>
-	${editing === undefined && items.length < 24 ? memoryButton("add", "Add memory") : ""}</div>
-	${editing === "" ? editor() : ""}
-	${items.map(item => editing === item.id ? editor(item) :
-		`<div class="memory-item"><span>${escape(item.text)}</span>${editing === undefined ? memoryButton("edit", "Edit memory", item.id) + memoryButton("delete", "Delete memory", item.id) : ""}</div>`
-	).join("")}
-	${!items.length && editing === undefined ? '<p class="empty-memory">Add a preference here or say “Remember that I prefer rounded corners” in chat.</p>' : ""}
-	</section>`;
-	if (editing !== undefined) $("#memory-save textarea").focus();
-}
-
-async function changeMemory(action, data) {
-	const { id, text } = data;
-	if (action === "add") return memories(memoryState, "");
-	if (action === "edit") return memories(memoryState, id);
-	if (action === "cancel") return memories(memoryState);
-	if (action === "delete" && !confirm("Delete this memory from your workspace?")) return;
-	const change = action === "toggle" ? { action, enabled: !memoryState.enabled }
-		: action === "delete" ? { action, id }
-		: id ? { action: "edit", id, text } : { action: "add", text };
-	const viewBefore = $("#memory-save");
-	const updated = await request("/api/memories", change);
-	if (action === "toggle" && viewBefore) {
-		const draft = viewBefore.querySelector("textarea").value;
-		memories(updated, viewBefore.elements.namedItem("id").value);
-		$("#memory-save textarea").value = draft;
-	} else memories(updated);
-}
-
-async function agents() {
-	lastDrafts = "";
-	const { keys } = await request("/settings");
-	view.innerHTML = `<h1>Integrations</h1><p>Connect an external client like Codex or Claude Code over MCP. Built-in chat doesn’t need an agent key.</p>
-	<section><h2>Connect an agent</h2>${form(
-		"key",
-		field("name", "Agent name", "text", 'placeholder="Codex · Laptop" maxlength="32"') +
-			period +
-			'<label><input name="print" type="checkbox" checked> Allow printer status and held jobs</label>',
-		"Create key",
-	)}</section>
-	<div id="drafts"></div><section><h2>Agent keys</h2>${keys.length ? keys.map((k) => `<div class="row"><span><strong>${escape(k.name)}</strong><br>${k.permissions?.studio?.includes("print") ? "Design and print requests" : "Design only"}<br><small>${k.lastRequest ? "Last used " + date(k.lastRequest) : "Never used"} · ${k.expiresAt ? "Expires " + date(k.expiresAt) : "No expiry"}</small></span>${action("remove-key", "Revoke", k.id)}</div>`).join("") : "No agents connected yet."}</section>`;
-}
-let lastDrafts = "";
-async function previews() {
-	if (!$("#drafts")) return;
-	try {
-		const drafts = await request("/api/agent-drafts");
-		const key = JSON.stringify(drafts);
-		if ($("#drafts") && key !== lastDrafts) {
-			lastDrafts = key;
-			$("#drafts").innerHTML = drafts
-				.map(
-					(d) => `<section><small>${escape(d.agent)}</small><h2>${escape(d.name)}</h2>
-				<img class="preview" alt="Current model" src="/api/draft/${d.id}/${d.revision}/preview.png">
-				${d.base ? link("/designs/" + d.base.id + "?v=" + d.base.version, "See saved version") : "Work in progress"}</section>`,
-				)
-				.join("");
+	const field = (name, label, type = "text", attrs = "") => `<label>${label}<input required type="${type}" name="${name}" ${attrs}></label>`;
+	const submit = (label) => `<button class="primary">${label}</button>`;
+	const action = (id, label, value = "") => `<button type="button" data-do="${id}" data-id="${escape(value)}">${label}</button>`;
+	const form = (id, fields, label) => `<form id="${id}">${fields}${submit(label)}</form>`;
+	const link = (href, label) => `<a class="button" href="${escape(href)}">${escape(label)}</a>`;
+	const period =
+		'<label>Expires<select name="days"><option value="30">In 30 days</option><option value="1">In 24 hours</option><option value="90">In 90 days</option><option value="0">Never</option></select></label>';
+	const next = query.get("next") || "/";
+	const target = next.startsWith("/") && new URL(next, location.origin).origin === location.origin ? next : "/";
+	const password = field("password", "New password · 12 characters minimum", "password", 'minlength="12" autocomplete="new-password"');
+	let me;
+	let secret;
+	const codeField = (label) => field("code", label, "text", 'autocomplete="one-time-code" autocapitalize="none" spellcheck="false"');
+	function login(mode, requested = false) {
+		$("main").className = "compact";
+		const email = field("email", "Email", "email", 'autocomplete="username"');
+		const back = action("login", "Back to sign in");
+		const recovery = action(me.mail ? "forgot" : "reset", "Forgot password?");
+		const show = (title, hint, fields, label, actions = back) => {
+			view.innerHTML = `<section><h1>${title}</h1><p>${hint}</p>
+			${form(mode, fields, label)}<div class="actions">${actions}</div></section>`;
+		};
+		if (mode === "forgot") {
+			const previous = $('[name="email"]')?.value;
+			show("Forgot password?", "Enter your studio email to request a recovery code.", email, "Send recovery code", action("reset", "I have a code") + " " + back);
+			if (previous) $('[name="email"]').value = previous;
+		} else if (mode === "reset") {
+			const hint = requested
+				? "If you verified this email in Brozzle, check your inbox for a code. Otherwise, ask your studio host for one."
+				: me.mail ? "Enter the code from your email or studio host." : "Ask your studio host for a single-use recovery code.";
+			show("Reset password", hint, codeField("Recovery code") + password, "Save password", me.mail ? action("forgot", "Request a code") + " " + back : back);
+		} else if (mode === "signup") {
+			show("Create your studio", me.mail ? "We’ll email you a code. Enter it in Settings to enable password recovery." : "Create your private workspace. You can connect AI and a printer next.",
+				field("name", "Name") + email + password + (me.open ? "" : field("code", "Invitation code")), "Create account");
+		} else {
+			show("Welcome back", "Sign in to your private Brozzle workspace.",
+				email + field("password", "Password", "password", 'autocomplete="current-password"'), "Sign in", action("signup", "Create account") + " " + recovery);
 		}
-	} catch {
-		/* A restarting workspace may drop a poll. */
 	}
-	setTimeout(previews, 4000);
-}
-function instructions() {
-	const url = location.origin + "/mcp";
-	const config = {
-		Codex: `codex mcp add brozzle --url ${url} --bearer-token-env-var BROZZLE_MCP_TOKEN`,
-		"Claude Code": `claude mcp add --transport http brozzle ${url} --header "Authorization: Bearer $BROZZLE_MCP_TOKEN"`,
-		OpenCode: JSON.stringify({ mcp: { brozzle: { type: "remote", url, headers: { Authorization: "Bearer {env:BROZZLE_MCP_TOKEN}" } } } }, null, 2),
-		Cursor: JSON.stringify({ mcpServers: { brozzle: { url, headers: { Authorization: "Bearer ${env:BROZZLE_MCP_TOKEN}" } } } }, null, 2),
-		"Other clients": `Streamable HTTP\n${url}\nAuthorization: Bearer <your key>`,
+	function conversationModel({ models, defaultModel, model, usingToken, apiModel }, saved = false) {
+		const label = models.find(m => m.id === defaultModel)?.name ?? defaultModel;
+		const options = models.filter(m => m.id !== defaultModel).map(m =>
+			`<option value="${escape(m.id)}" ${model === m.id ? "selected" : ""}>${escape(m.name)}</option>`
+		).join("");
+		return `<form id="chat-model">
+			<div class="row"><h2>Conversation model</h2>${submit("Save")}</div>
+			<label>ChatGPT subscription<select name="model"><option value="">${escape(label)} (default)</option>${options}</select></label>
+			<p class="meta" role="status">${saved ? "Saved. " : ""}${usingToken ? `Your API token uses ${escape(apiModel)}. This choice applies when you connect ChatGPT.` : "Applies to new and existing chats. The designer keeps its own model."}</p>
+		</form>`;
+	}
+
+	async function account() {
+		const [{ sessions }, choice] = await Promise.all([request("/settings"), request("/api/chat-model").catch(() => null)]);
+		view.innerHTML = `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>
+		${me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
+		<p>Verify your address to recover your password by email.</p>
+		${form("verify", codeField("Verification code"), "Verify email")}
+		<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
+		<section><h2>Workspace</h2>
+		<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${action("logout", "Sign out")}</section>
+		<section id="conversation">${choice ? conversationModel(choice) : "Couldn’t load conversation models. Reload to try again."}</section>
+		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span>${s.current ? "<strong>This device</strong>" : escape(s.userAgent || "Browser")}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
+		<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>
+		<section><h2>AI provider</h2><p>Disconnecting stops future use of the current ChatGPT and API credentials. Your designs and printers stay here.</p>${action("disconnect", "Disconnect AI")}</section>`;
+	}
+	const memoryIcons = {
+		add: "M5 12h14M12 5v14",
+		edit: "M4 20l5-1L20 8l-4-4L5 15zM13 7l4 4",
+		delete: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5",
 	};
-	view.innerHTML = `<h1>Connect your agent</h1><section><h2>Save this key now</h2><p>You’ll only see it once. Set BROZZLE_MCP_TOKEN in your client environment. Keep it out of chat and source control.</p>
-	<pre id="secret">${escape(secret)}</pre>${action("copy", "Copy key", "secret")} ${action("test", "Test connection")}
-	</section><section><h2>Client setup</h2>${Object.entries(config)
-		.map(
-			([name, text], i) =>
-				`<details ${i ? "" : "open"}><summary>${name}</summary><pre id="config${i}">${escape(text)}</pre>${action("copy", "Copy instructions", "config" + i)}</details>`,
-		)
-		.join("")}
-	<p class="actions">${link("/agents", "Done")}</p></section>`;
-}
-async function sharing() {
-	const [links, designs] = await Promise.all([request("/links"), request("/api/designs")]);
-	const options = designs
-		.flatMap((d) =>
-			d.versions.map(
-				(v) =>
-					`<option value="${escape(d.id)}:${v.number}" ${query.get("design") === d.id && +query.get("v") === v.number ? "selected" : ""}>${escape(d.name)} · v${v.number}</option>`,
-			),
-		)
-		.join("");
-	view.innerHTML = `<h1>Shared designs</h1><section><h2>Share a version</h2><p>Anyone with the link can preview and download an editable copy. Later changes stay private. Revoking a link won’t recall downloaded copies.</p>
-	${options ? form("share", `<label>Version<select name="model">${options}</select></label>` + period, "Create link") : "Save a version to your studio first."}</section>
-	<section><h2>Links</h2>${links.map((l) => `<div class="row"><span><a href="/s/${l.id}">${escape(l.title)} · v${l.version}</a><br><small>${l.expires ? "Expires " + date(l.expires) : "No expiry"}</small></span>${action("copy-link", "Copy link", l.id)} ${action("unshare", "Revoke", l.id)}</div>`).join("") || "No links yet."}</section>`;
-}
-async function shared() {
-	const url = "/shared/" + path.split("/")[2];
-	const item = await request(url);
-	view.innerHTML = `<section><small>SHARED DESIGN · V${item.version}</small><h1>${escape(item.name)}</h1><img class="preview" alt="Model preview" src="${url}/iso.png">
-	<p>${escape(item.size.join(" × "))} mm</p>
-	${item.parameters
-		.filter((p) => !p.model)
-		.map((p) => `<div class="row"><span>${escape(p.name)}</span>${escape(p.expression ?? p.value)}</div>`)
-		.join("")}
-	<p class="actions"><a class="button" href="${url}/model.stl" download>STL</a> <a class="button" href="${url}/source.json" download="design.brozzle.json">Editable file</a></p>
-	${me.workspace ? action("import", "Save a copy", url) : link("/login?next=" + path, "Sign in to save a copy")}</section>`;
-}
-async function print() {
-	const job = path.split("/")[2];
-	const card = await request("/api/prints/" + job);
-	const f = card.facts;
-	view.innerHTML = `<section><small>PRINT REQUEST · ${escape(card.agent || "Studio")}</small><h1>${escape(f.file)}</h1>
-	${card.picture ? `<img class="preview" alt="Design preview" src="/${escape(card.picture)}">` : ""}
-	${Object.entries({
-		Printer: f.printer,
-		Filament: f.filament,
-		Plate: f.plate,
-		Layer: f.layer,
-		Time: f.minutes && f.minutes + " min",
-		Material: f.grams && f.grams + " g",
-	})
-		.map(([k, v]) => `<div class="row"><strong>${k}</strong>${escape(v ?? "Unknown")}</div>`)
-		.join("")}
-	<p>${escape(card.note)} ${card.progress == null ? "" : card.progress + "%"}</p>
-	${card.status === "awaiting_approval" ? `<p>Check that the plate is clear. ${f.ignoresFilamentCheck ? "Warning! The filament check is disabled." : ""}</p>${action("decline", "Decline", job)} <button class="primary" data-do="approve" data-id="${job}">Approve print</button>` : link("/prints", "Print history")}</section>`;
-	if (!["done", "awaiting_approval"].includes(card.status)) setTimeout(() => print().catch((e) => notice(e.message)), 3000);
-}
-async function run(id, data) {
-	if (id === "chat-model") {
-		$("#conversation").innerHTML = conversationModel(await request("/api/chat-model", { model: data.model }), true);
-		return;
+	function memoryButton(name, label, id = "") {
+		return `<button type="button" class="memory-button ${name === "add" ? "primary" : ""}" data-do="memory-${name}" data-id="${escape(id)}"
+			aria-label="${label}" title="${label}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+			stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${memoryIcons[name]}"/></svg></button>`;
 	}
-	if (id.startsWith("memory-")) return changeMemory(id.slice(7), data);
-	const value = data.id;
-	if (["signup", "login", "reset", "forgot"].includes(id) && "id" in data) return login(id);
-	if (id === "send-verification") {
-		const status = $('#verification [role="status"]');
-		status.textContent = "";
-		await request("/access/send-verification", {});
-		status.textContent = "Check your inbox for a new code.";
-		$('#verification [name="code"]').focus();
-		return;
+
+	let memoryState;
+	function memories(state, editing) {
+		memoryState = state;
+		const { enabled, memories: items } = state;
+		const editor = (item) => `<form id="memory-save">
+			<input type="hidden" name="id" value="${escape(item?.id)}">
+			<label>${item ? "Edit memory" : "New memory"}
+			<textarea name="text" required maxlength="240" rows="3" placeholder="I usually print in PETG with a 0.4 mm nozzle.">${escape(item?.text)}</textarea></label>
+			<div class="memory-actions">${action("memory-cancel", "Cancel")}${submit("Save memory")}</div></form>`;
+		view.innerHTML = `
+		<div class="memory-mode">
+			<div><strong>Use memories</strong><p class="meta">${enabled ? "Brozzle can save preferences from chat and send them to your AI provider for future designs." : "Learning and recall are paused. Your saved memories stay here."}</p></div>
+			<button class="switch" type="button" role="switch" aria-label="Use memories" aria-checked="${enabled}" data-do="memory-toggle"></button>
+		</div>
+		<section class="memories"><div class="memory-heading"><h2>Saved memories <small>${items.length} / 24</small></h2>
+		${editing === undefined && items.length < 24 ? memoryButton("add", "Add memory") : ""}</div>
+		${editing === "" ? editor() : ""}
+		${items.map(item => editing === item.id ? editor(item) :
+			`<div class="memory-item"><span>${escape(item.text)}</span>${editing === undefined ? memoryButton("edit", "Edit memory", item.id) + memoryButton("delete", "Delete memory", item.id) : ""}</div>`
+		).join("")}
+		${!items.length && editing === undefined ? '<p class="empty-memory">Add a preference here or say “Remember that I prefer rounded corners” in chat.</p>' : ""}
+		</section>`;
+		if (editing !== undefined) $("#memory-save textarea").focus();
 	}
-	if (id === "verify" || id === "reset") data.code = data.code.trim();
-	if (id === "share") {
-		const [design, version] = data.model.split(":");
-		await request("/links", { design, version: +version, days: +data.days });
-		return sharing();
+
+	async function changeMemory(action, data) {
+		const { id, text } = data;
+		if (action === "add") return memories(memoryState, "");
+		if (action === "edit") return memories(memoryState, id);
+		if (action === "cancel") return memories(memoryState);
+		if (action === "delete" && !confirm("Delete this memory from your workspace?")) return;
+		const change = action === "toggle" ? { action, enabled: !memoryState.enabled }
+			: action === "delete" ? { action, id }
+			: id ? { action: "edit", id, text } : { action: "add", text };
+		const viewBefore = $("#memory-save");
+		const updated = await request("/api/memories", change);
+		if (action === "toggle" && viewBefore) {
+			const draft = viewBefore.querySelector("textarea").value;
+			memories(updated, viewBefore.elements.namedItem("id").value);
+			$("#memory-save textarea").value = draft;
+		} else memories(updated);
 	}
-	if (id === "unshare") {
-		await request("/links", { revoke: value });
-		return sharing();
+
+	async function agents() {
+		secret = undefined;
+		const { keys } = await request("/settings");
+		view.innerHTML = `<p>Connect an external client like Codex or Claude Code over MCP. Built-in chat doesn’t need an agent key.</p>
+		<section><h2>Connect an agent</h2>${form(
+			"key",
+			field("name", "Agent name", "text", 'placeholder="Codex · Laptop" maxlength="32"') +
+				period +
+				'<label><input name="print" type="checkbox" checked> Allow printer status and held jobs</label>',
+			"Create key",
+		)}</section>
+		<div id="drafts"></div><section><h2>Agent keys</h2>${keys.length ? keys.map((k) => `<div class="row"><span><strong>${escape(k.name)}</strong><br>${k.permissions?.studio?.includes("print") ? "Design and print requests" : "Design only"}<br><small>${k.lastRequest ? "Last used " + date(k.lastRequest) : "Never used"} · ${k.expiresAt ? "Expires " + date(k.expiresAt) : "No expiry"}</small></span>${action("remove-key", "Revoke", k.id)}</div>`).join("") : "No agents connected yet."}</section>`;
+		void previews($("#drafts"));
 	}
-	if (id === "import") {
-		const share = await request(value + "/source.json");
-		const result = await request("/api/designs", {
-			name: share.name,
-			kind: share.kind,
-			source: share.design,
-			design: null,
-			base: null,
-			note: "Shared copy",
-			request: crypto.randomUUID(),
-		});
-		return location.assign("/designs/" + result.design);
-	}
-	if (id === "approve" || id === "decline") {
-		await request("/api/decisions", { job: value, allow: id === "approve" });
-		view.textContent = "Decision received.";
-		return setTimeout(() => location.reload(), 800);
-	}
-	if (id === "disconnect") {
-		await request("/api/disconnect", {});
-		return location.assign("/connections");
-	}
-	if (id === "copy" || id === "copy-link") {
-		await navigator.clipboard.writeText(id === "copy" ? document.getElementById(value).textContent : location.origin + "/s/" + value);
-		return notice("Copied");
-	}
-	if (id === "test") {
-		const answer = await fetch("/mcp", {
-			method: "POST",
-			headers: { authorization: "Bearer " + secret, accept: "application/json, text/event-stream", "content-type": "application/json" },
-			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-		});
-		const result = await answer.json();
-		if (!result.result?.tools) throw Error("Connection failed. Check your key and studio address.");
-		return notice("Connected · " + result.result.tools.map((t) => t.name).join(", "));
-	}
-	const result = await request("/access/" + id, data);
-	if (id === "forgot") return login("reset", true);
-	if (id === "verify") me = await request("/access");
-	if (id === "key") {
-		secret = result.key;
-		return instructions();
-	}
-	if (id === "remove-key") return agents();
-	if (id === "logout" || id === "reset") return changed("/login");
-	if (id === "login" || id === "signup") return changed(target);
-	if (id === "password") return changed("/login");
-	return account();
-}
-document.addEventListener("submit", (e) => {
-	e.preventDefault();
-	void perform(e.target.getAttribute("id"), Object.fromEntries(new FormData(e.target)), e.submitter);
-});
-document.addEventListener("click", (e) => {
-	const btn = e.target.closest("[data-do]");
-	if (btn) void perform(btn.dataset.do, { id: btn.dataset.id }, btn);
-});
-async function perform(id, data, button) {
-	notice("");
-	if (button) button.disabled = true;
-	try {
-		await run(id, data);
-	} catch (e) {
-		notice(e.message);
-	} finally {
-		if (button) button.disabled = false;
-	}
-}
-try {
-	me = await request("/access");
-	if (me.workspace) $("nav").innerHTML = '<a href="/designs">Designs</a><a href="/account">Settings</a>';
-	if (path === "/login") {
-		if (me.workspace) location.replace(target);
-		else {
-			const code = new URLSearchParams(location.hash.slice(1)).get("invite");
-			login(code ? "signup" : "login");
-			if (code) {
-				if ($('[name="code"]')) $('[name="code"]').value = code;
-				history.replaceState(null, "", location.pathname);
+	async function previews(panel, lastDrafts = "") {
+		if (!panel.isConnected) return;
+		try {
+			const drafts = await request("/api/agent-drafts");
+			const key = JSON.stringify(drafts);
+			if (panel.isConnected && key !== lastDrafts) {
+				lastDrafts = key;
+				panel.innerHTML = drafts
+					.map(
+						(d) => `<section><small>${escape(d.agent)}</small><h2>${escape(d.name)}</h2>
+					<img class="preview" alt="Current model" src="/api/draft/${d.id}/${d.revision}/preview.png">
+					${d.base ? link("/designs/" + d.base.id + "?v=" + d.base.version, "See saved version") : "Work in progress"}</section>`,
+					)
+					.join("");
 			}
+		} catch {
+			/* A restarting workspace may drop a poll. */
 		}
-	} else if (path === "/agents") {
-		await agents();
-		void previews();
-	} else if (path === "/memories") memories(await request("/api/memories"));
-	else if (path === "/sharing") await sharing();
-	else if (path.startsWith("/s/")) await shared();
-	else if (path.startsWith("/prints/")) await print();
-	else await account();
-} catch (error) {
-	notice(error.message);
+		if (panel.isConnected) setTimeout(() => previews(panel, lastDrafts), 4000);
+	}
+	function instructions() {
+		const url = location.origin + "/mcp";
+		const config = {
+			Codex: `codex mcp add brozzle --url ${url} --bearer-token-env-var BROZZLE_MCP_TOKEN`,
+			"Claude Code": `claude mcp add --transport http brozzle ${url} --header "Authorization: Bearer $BROZZLE_MCP_TOKEN"`,
+			OpenCode: JSON.stringify({ mcp: { brozzle: { type: "remote", url, headers: { Authorization: "Bearer {env:BROZZLE_MCP_TOKEN}" } } } }, null, 2),
+			Cursor: JSON.stringify({ mcpServers: { brozzle: { url, headers: { Authorization: "Bearer ${env:BROZZLE_MCP_TOKEN}" } } } }, null, 2),
+			"Other clients": `Streamable HTTP\n${url}\nAuthorization: Bearer <your key>`,
+		};
+		view.innerHTML = `<h1>Connect your agent</h1><section><h2>Save this key now</h2><p>You’ll only see it once. Set BROZZLE_MCP_TOKEN in your client environment. Keep it out of chat and source control.</p>
+		<pre id="secret">${escape(secret)}</pre>${action("copy", "Copy key", "secret")} ${action("test", "Test connection")}
+		</section><section><h2>Client setup</h2>${Object.entries(config)
+			.map(
+				([name, text], i) =>
+					`<details ${i ? "" : "open"}><summary>${name}</summary><pre id="config${i}">${escape(text)}</pre>${action("copy", "Copy instructions", "config" + i)}</details>`,
+			)
+			.join("")}
+		<p class="actions">${action("agents", "Done")}</p></section>`;
+	}
+	async function sharing() {
+		const [links, designs] = await Promise.all([request("/links"), request("/api/designs")]);
+		const options = designs
+			.flatMap((d) =>
+				d.versions.map(
+					(v) =>
+						`<option value="${escape(d.id)}:${v.number}" ${query.get("design") === d.id && +query.get("v") === v.number ? "selected" : ""}>${escape(d.name)} · v${v.number}</option>`,
+				),
+			)
+			.join("");
+		view.innerHTML = `<section><h2>Share a version</h2><p>Anyone with the link can preview and download an editable copy. Later changes stay private. Revoking a link won’t recall downloaded copies.</p>
+		${options ? form("share", `<label>Version<select name="model">${options}</select></label>` + period, "Create link") : "Save a version to your studio first."}</section>
+		<section><h2>Links</h2>${links.map((l) => `<div class="row"><span><a href="/s/${l.id}">${escape(l.title)} · v${l.version}</a><br><small>${l.expires ? "Expires " + date(l.expires) : "No expiry"}</small></span>${action("copy-link", "Copy link", l.id)} ${action("unshare", "Revoke", l.id)}</div>`).join("") || "No links yet."}</section>`;
+	}
+	async function shared() {
+		const url = "/shared/" + path.split("/")[2];
+		const item = await request(url);
+		view.innerHTML = `<section><small>SHARED DESIGN · V${item.version}</small><h1>${escape(item.name)}</h1><img class="preview" alt="Model preview" src="${url}/iso.png">
+		<p>${escape(item.size.join(" × "))} mm</p>
+		${item.parameters
+			.filter((p) => !p.model)
+			.map((p) => `<div class="row"><span>${escape(p.name)}</span>${escape(p.expression ?? p.value)}</div>`)
+			.join("")}
+		<p class="actions"><a class="button" href="${url}/model.stl" download>STL</a> <a class="button" href="${url}/source.json" download="design.brozzle.json">Editable file</a></p>
+		${me.workspace ? action("import", "Save a copy", url) : link("/login?next=" + path, "Sign in to save a copy")}</section>`;
+	}
+	async function print() {
+		const job = path.split("/")[2];
+		const card = await request("/api/prints/" + job);
+		const f = card.facts;
+		view.innerHTML = `<section><small>PRINT REQUEST · ${escape(card.agent || "Studio")}</small><h1>${escape(f.file)}</h1>
+		${card.picture ? `<img class="preview" alt="Design preview" src="/${escape(card.picture)}">` : ""}
+		${Object.entries({
+			Printer: f.printer,
+			Filament: f.filament,
+			Plate: f.plate,
+			Layer: f.layer,
+			Time: f.minutes && f.minutes + " min",
+			Material: f.grams && f.grams + " g",
+		})
+			.map(([k, v]) => `<div class="row"><strong>${k}</strong>${escape(v ?? "Unknown")}</div>`)
+			.join("")}
+		<p>${escape(card.note)} ${card.progress == null ? "" : card.progress + "%"}</p>
+		${card.status === "awaiting_approval" ? `<p>Check that the plate is clear. ${f.ignoresFilamentCheck ? "Warning! The filament check is disabled." : ""}</p>${action("decline", "Decline", job)} <button class="primary" data-do="approve" data-id="${job}">Approve print</button>` : link("/prints", "Print history")}</section>`;
+		if (!["done", "awaiting_approval"].includes(card.status)) setTimeout(() => print().catch((e) => notice(e.message)), 3000);
+	}
+	async function run(id, data) {
+		if (id === "agents") return agents();
+		if (id === "chat-model") {
+			$("#conversation").innerHTML = conversationModel(await request("/api/chat-model", { model: data.model }), true);
+			return;
+		}
+		if (id.startsWith("memory-")) return changeMemory(id.slice(7), data);
+		const value = data.id;
+		if (["signup", "login", "reset", "forgot"].includes(id) && "id" in data) return login(id);
+		if (id === "send-verification") {
+			const status = $('#verification [role="status"]');
+			status.textContent = "";
+			await request("/access/send-verification", {});
+			status.textContent = "Check your inbox for a new code.";
+			$('#verification [name="code"]').focus();
+			return;
+		}
+		if (id === "verify" || id === "reset") data.code = data.code.trim();
+		if (id === "share") {
+			const [design, version] = data.model.split(":");
+			await request("/links", { design, version: +version, days: +data.days });
+			return sharing();
+		}
+		if (id === "unshare") {
+			await request("/links", { revoke: value });
+			return sharing();
+		}
+		if (id === "import") {
+			const share = await request(value + "/source.json");
+			const result = await request("/api/designs", {
+				name: share.name,
+				kind: share.kind,
+				source: share.design,
+				design: null,
+				base: null,
+				note: "Shared copy",
+				request: crypto.randomUUID(),
+			});
+			return location.assign("/designs/" + result.design);
+		}
+		if (id === "approve" || id === "decline") {
+			await request("/api/decisions", { job: value, allow: id === "approve" });
+			view.textContent = "Decision received.";
+			return setTimeout(() => location.reload(), 800);
+		}
+		if (id === "disconnect") {
+			await request("/api/disconnect", {});
+			return location.assign("/connections");
+		}
+		if (id === "copy" || id === "copy-link") {
+			await navigator.clipboard.writeText(id === "copy" ? root.getElementById(value).textContent : location.origin + "/s/" + value);
+			return notice("Copied");
+		}
+		if (id === "test") {
+			const answer = await fetch("/mcp", {
+				method: "POST",
+				headers: { authorization: "Bearer " + secret, accept: "application/json, text/event-stream", "content-type": "application/json" },
+				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+			});
+			const result = await answer.json();
+			if (!result.result?.tools) throw Error("Connection failed. Check your key and studio address.");
+			return notice("Connected · " + result.result.tools.map((t) => t.name).join(", "));
+		}
+		const result = await request("/access/" + id, data);
+		if (id === "forgot") return login("reset", true);
+		if (id === "verify") me = await request("/access");
+		if (id === "key") {
+			secret = result.key;
+			return instructions();
+		}
+		if (id === "remove-key") return agents();
+		if (id === "logout" || id === "reset") return changed("/login");
+		if (id === "login" || id === "signup") return changed(target);
+		if (id === "password") return changed("/login");
+		return account();
+	}
+	root.addEventListener("submit", (e) => {
+		e.preventDefault();
+		void perform(e.target.getAttribute("id"), Object.fromEntries(new FormData(e.target)), e.submitter);
+	});
+	root.addEventListener("click", (e) => {
+		const btn = e.target.closest("[data-do]");
+		if (btn) void perform(btn.dataset.do, { id: btn.dataset.id }, btn);
+	});
+	async function perform(id, data, button) {
+		notice("");
+		if (button) button.disabled = true;
+		try {
+			await run(id, data);
+		} catch (e) {
+			notice(e.message);
+		} finally {
+			if (button) button.disabled = false;
+		}
+	}
+	try {
+		me = await request("/access");
+		if (me.workspace && $("nav")) $("nav").innerHTML = '<a href="/designs">Designs</a><a href="/account">Settings</a>';
+		if (path === "/login") {
+			if (me.workspace) location.replace(target);
+			else {
+				const code = new URLSearchParams(location.hash.slice(1)).get("invite");
+				login(code ? "signup" : "login");
+				if (code) {
+					if ($('[name="code"]')) $('[name="code"]').value = code;
+					history.replaceState(null, "", location.pathname);
+				}
+			}
+		} else if (path === "/agents") {
+			await agents();
+		} else if (path === "/memories") memories(await request("/api/memories"));
+		else if (path === "/sharing") await sharing();
+		else if (path.startsWith("/s/")) await shared();
+		else if (path.startsWith("/prints/")) await print();
+		else await account();
+	} catch (error) {
+		notice(error.message);
+	}
+}
+
+if (typeof document !== "undefined" && document.querySelector("main > #view")) {
+	const channel = new BroadcastChannel("brozzle-session");
+	channel.onmessage = () => location.reload();
+	window.addEventListener("pageshow", (e) => {
+		if (e.persisted) location.reload();
+	});
+	void renderPortal(document, location.pathname, channel);
 }

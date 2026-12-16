@@ -350,7 +350,7 @@ for (const [label, viewport, mobile] of [
 			await start();
 			const link = page.getByRole("link", { name: "Download for Mac" });
 			assert.equal(await link.getAttribute("href"), "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip");
-			assert.ok(await link.evaluate(el => el === el.closest(".rail")?.lastElementChild && innerHeight - el.getBoundingClientRect().bottom < 32));
+			assert.ok(await link.evaluate(el => el.parentElement === el.closest(".rail")?.lastElementChild && innerHeight - el.getBoundingClientRect().bottom < 32));
 			await shot("sidebar");
 		});
 
@@ -363,10 +363,12 @@ for (const [label, viewport, mobile] of [
 			await openMenu(page);
 			assert.deepEqual(
 				await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))),
-				["Designs", "Printing", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Connections"],
+				["Designs", "Printing", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Settings"],
 			);
 			assert.equal(await menu.locator("[aria-current]").innerText(), "Drawer dividers for the workshop");
 			assert.equal(await menu.locator(".menu-scroll").evaluate(el => el.scrollWidth - el.clientWidth), 0, "Long chat titles must leave status icons in view");
+			const rows = await menu.locator(".chat-link").evaluateAll(links => links.map(link => link.getBoundingClientRect().top));
+			assert.equal(rows[1]! - rows[0]!, 44);
 			await shot("menu");
 			// It closes with Escape, its button and a tap next to it, and the chat is still there.
 			await page.keyboard.press("Escape");
@@ -380,7 +382,7 @@ for (const [label, viewport, mobile] of [
 			await menu.waitFor({ state: "detached" });
 			assert.equal(new URL(page.url()).pathname, "/chats/5");
 
-			for (const [name, path] of [["Designs", "/designs"], ["Printing", "/prints"], ["Connections", "/connections"]] as const) {
+			for (const [name, path] of [["Designs", "/designs"], ["Printing", "/prints"], ["Settings", "/connections"]] as const) {
 				await openMenu(page);
 				await menu.getByRole("link", { name }).click();
 				await page.waitForURL(url + path);

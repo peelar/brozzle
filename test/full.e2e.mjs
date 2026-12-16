@@ -84,6 +84,8 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	const key = await page.locator("#secret").innerText();
 	await page.getByText("Test connection").click();
 	await page.getByText(/Connected · search/).waitFor();
+	await page.getByRole("button", { name: "Done", exact: true }).click();
+	await page.getByLabel("Agent name").waitFor();
 	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"), { requestInit: { headers: { Authorization: "Bearer " + key } } }));
 	const run = async (code) => {
@@ -105,7 +107,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	assert.equal(volume, 2000);
 	await page.goto(origin + "/agents");
 	await page.locator('img[alt="Current model"]').waitFor();
-	await page.waitForFunction(() => document.querySelector("img.preview")?.naturalWidth > 0);
+	await page.locator("img.preview").first().evaluate(img => img.decode());
 	await page.getByText("See saved version").click();
 	await page.getByText("v1", { exact: true }).waitFor();
 	await page.evaluate(() => document.fonts.ready);
@@ -168,7 +170,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.getByRole("link", { name: "Integrations" }).click();
 	await page.getByRole("button", { name: "Revoke" }).click();
 	await page.getByText("No agents connected yet.", { exact: false }).waitFor();
-	await page.getByRole("link", { name: "Settings" }).click();
+	await page.getByRole("link", { name: "Account", exact: true }).click();
 	await page.getByRole("button", { name: "Sign out", exact: true }).click();
 	await page.waitForURL(origin + "/login");
 	assert.equal((await page.request.get(origin + "/api/designs")).status(), 401);

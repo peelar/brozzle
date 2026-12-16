@@ -31,6 +31,10 @@ export const AppRoute = Route.union({
 	/** `design` and `v` choose what to slice, `job` what to look at. */
 	Slicing: Route.make("/slicing", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int), job: Schema.optional(Schema.String) } }),
 	Prints: Route.make("/prints"),
+	Account: Route.make("/account"),
+	Memories: Route.make("/memories"),
+	Integrations: Route.make("/agents"),
+	Sharing: Route.make("/sharing"),
 	/** ChatGPT and the printer. */
 	Connections: Route.make("/connections"),
 	NotFound: Route.make("/*"),
@@ -364,7 +368,9 @@ export const events = (chat: string | null) => Subscription.make("events", chat,
 					source.onerror = () => {
 						send(Message.LostEvents());
 						if (document.documentElement.dataset.workspace) void fetch("/access").then(r => r.json()).then(access => {
-							if (access.workspace !== document.documentElement.dataset.workspace) location.reload();
+							// Signing out closes the event stream before the account form gets its response.
+							if (!access.workspace && location.pathname === AppRoute.Account.href()) location.replace("/login");
+							else if (access.workspace !== document.documentElement.dataset.workspace) location.reload();
 						}).catch(() => {});
 						// After an error response, such as a 502 during a deploy, the browser doesn't try again.
 						if (source.readyState === EventSource.CLOSED) timer = setTimeout(open, 3000);
