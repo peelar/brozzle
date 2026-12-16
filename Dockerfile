@@ -12,6 +12,15 @@ ARG SHA256=c4e82654b3daebd7582a21390eb3b99dabf0190133ff210037d19600fdd8bb19
 ADD --checksum=sha256:${SHA256} https://github.com/tangency-labs/solidcraft/releases/download/v${SOLIDCRAFT}/solidcraft-cli-${SOLIDCRAFT}-linux-x86_64.tar.gz /solidcraft.tar.gz
 RUN tar -xzf /solidcraft.tar.gz --strip-components=1 -C /usr/local/bin --wildcards '*/solidcraft-cli'
 
+FROM node:24-slim AS speech
+WORKDIR /build
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
+ADD --checksum=sha256:6c5825c73f98f7413c66450fabb31e9c3213434f9491356aa78e09ea8964da6d https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-linux-x86_64-cpu-vulkan.tar.gz native.tar.gz
+ADD --checksum=sha256:0805c6208f32446bb9fea011861062c6557ca035c9d939146dd42b0c0a5b7312 https://raw.githubusercontent.com/handy-computer/transcribe.cpp/v0.6.0/include/transcribe.h transcribe.h
+COPY desktop/cohere.c .
+RUN mkdir /speech && tar -xzf native.tar.gz -C /speech --strip-components=1 --exclude='*/libggml-vulkan.so' \
+    && gcc -O2 -Wall -Werror cohere.c -L/speech -ltranscribe -Wl,-rpath,'$ORIGIN' -o /speech/cohere
+
 FROM node:24-slim AS engines
 WORKDIR /app
 COPY package.json ./
@@ -21,7 +30,8 @@ RUN npm run engines
 
 FROM node:24-slim
 WORKDIR /app
-ENV NODE_ENV=production DATA_DIR=/data
+ENV NODE_ENV=production DATA_DIR=/data COHERE_HELPER=/opt/speech/cohere
+COPY --from=speech /speech /opt/speech
 RUN mkdir /data && chown node /data
 COPY --from=cad /usr/local/bin/solidcraft-cli /usr/local/bin/
 COPY package.json package-lock.json ./

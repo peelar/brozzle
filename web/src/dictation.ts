@@ -1,6 +1,23 @@
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 
+import type { Health } from "../../src/api.ts";
+
+async function studioTranscript(samples: ArrayBuffer, signal: AbortSignal) {
+	const health = await fetch("/api/health", { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), redirect: "error" });
+	if (!health.ok || ((await health.json()) as Health).dictation !== "cohere") return;
+	const response = await fetch("/api/dictation", {
+		method: "POST",
+		headers: { "content-type": "application/octet-stream" },
+		body: samples,
+		signal: AbortSignal.any([signal, AbortSignal.timeout(125000)]),
+		redirect: "error",
+	});
+	if (!response.ok) return;
+	const { text } = await response.json();
+	return typeof text === "string" ? text.trim() : undefined;
+}
+
 declare global {
 	interface Window {
 		brozzleSpeech?: {
@@ -98,6 +115,10 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				signal.addEventListener("abort", cancel);
 				const text = await native.transcribe(samples.buffer).catch(() => null);
 				signal.removeEventListener("abort", cancel);
+				if (signal.aborted) return;
+				if (text) return end({ voice: null, text });
+			} else {
+				const text = await studioTranscript(samples.buffer, signal).catch(() => undefined);
 				if (signal.aborted) return;
 				if (text) return end({ voice: null, text });
 			}

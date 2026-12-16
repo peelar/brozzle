@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,12 @@ import { access, register } from "./access.ts";
 
 test("photos, files, dictation and a durable optional measurement form", { timeout: 90000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "compose-"));
+	const model = process.env.TEST_COHERE_MODEL;
+	if (model) {
+		assert.ok(process.env.COHERE_HELPER);
+		mkdirSync(join(data, "speech"));
+		symlinkSync(model, join(data, "speech/cohere-transcribe-2.0-Q8_0.gguf"));
+	}
 	const key = crypto.randomUUID();
 	const calls = [];
 	const speech = join(data, "speech.wav");
@@ -59,6 +65,7 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 			env: {
 				...process.env,
 				DATA_DIR: data,
+				COHERE_HELPER: model ? process.env.COHERE_HELPER : "",
 				PORT: String(port),
 				BROZZLE_DESKTOP: "1",
 				OPENAI_BASE_URL: "http://127.0.0.1:" + api.address().port + "/v1",
@@ -81,6 +88,34 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	const origin = "http://127.0.0.1:" + port;
 	const { cookie } = await register(origin, invitation);
 	assert.ok((await access(origin, "/api/token", { key }, cookie)).ok);
+	const endpoint = origin + "/api/dictation";
+	const pcm = (session, signal, size = 64000) =>
+		fetch(endpoint, {
+			method: "POST",
+			headers: { origin, cookie: session, "content-type": "application/octet-stream" },
+			body: new Uint8Array(size),
+			signal,
+		});
+	assert.equal((await pcm("")).status, 401);
+	if (model) {
+		const waitFor = async (ready) => {
+			for (let i = 0; i < 300; i++) {
+				const health = await (await fetch(origin + "/api/health")).json();
+				if ((health.dictation === "cohere") === ready) return;
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+			assert.fail("Unexpected server dictation availability");
+		};
+		await waitFor(true);
+		assert.equal((await pcm(cookie, undefined, 3)).status, 400);
+		const abort = new AbortController();
+		const running = pcm(cookie, abort.signal, 16000 * 4 * 60).catch((e) => e.name);
+		await waitFor(false);
+		assert.equal((await pcm(cookie)).status, 503);
+		abort.abort();
+		assert.equal(await running, "AbortError");
+		await waitFor(true);
+	} else assert.equal((await pcm(cookie)).status, 503);
 	const browser = await launch();
 	t.after(() => browser.close());
 	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -142,10 +177,13 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	await page.waitForFunction(() => document.querySelector("textarea") !== null, undefined, { timeout: 50000 });
 	assert.deepEqual(
 		requests.filter((r) => r.method() !== "GET").map((r) => r.url()),
-		[],
+		model ? [endpoint] : [],
 	);
 	assert.ok(requests.every((r) => new URL(r.url()).origin === origin));
-	assert.ok(requests.some((r) => r.url().includes("/engines/speech/")));
+	assert.equal(
+		requests.some((r) => r.url().includes("/engines/speech/")),
+		!model,
+	);
 	assert.match(await message.inputValue(), /^Design .*box/i);
 	assert.equal(await page.evaluate(() => window.track.readyState), "ended");
 	assert.equal(clips.length, 0);

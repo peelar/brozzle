@@ -22,7 +22,7 @@ export type Events = {
 };
 
 /** `GET /api/health`. An address that answers anything else is the web app without a studio behind it. */
-export type Health = { signedIn: boolean };
+export type Health = { signedIn: boolean; dictation?: "cohere" };
 
 /** Studio AI access. Only public settings reach the browser. */
 export type Account = {

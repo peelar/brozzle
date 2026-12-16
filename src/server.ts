@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { accounts, db, digest, invite, workspaceFor } from "./accounts.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { PAGE, serveWeb } from "./web.ts";
+import { dictate, prepareSpeech, speechAvailable } from "./speech.ts";
 import { shares } from "./shares.ts";
 
 const desktop = process.env.BROZZLE_DESKTOP === "1" && !!process.send;
@@ -57,7 +58,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		});
 	}
 	if (req.headers.authorization) return error(res, 403, "Agent keys only work on /mcp");
-	if (!post && path === "/api/health") return json(res, { signedIn: false });
+	if (!post && path === "/api/health") return json(res, { signedIn: false, ...(speechAvailable() && { dictation: "cohere" }) });
 	if (!post && path === "/portal.js")
 		return res.writeHead(200, { "content-type": "text/javascript" }).end(await readFile(new URL("portal.js", import.meta.url)));
 	if (!post && (path.startsWith("/assets/") || path.startsWith("/engines/") || path === "/icon.svg")) return serveWeb(path, req, res);
@@ -160,6 +161,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		if (post || path.startsWith("/api/") || path === "/settings") return error(res, 401, "Sign in first.");
 		return res.writeHead(302, { location: "/login?next=" + encodeURIComponent(path + url.search) }).end();
 	}
+	if (post && path === "/api/dictation") return dictate(req, res);
 	if (!post && path === "/settings") {
 		const keys = await api.listApiKeys({ headers, query: { limit: 100 } });
 		return json(res, {
@@ -201,6 +203,7 @@ server.once("listening", async () => {
 		throw new Error("Set ORIGIN to an HTTPS origin or loopback HTTP address.");
 	api = await accounts(origin);
 	resume(origin);
+	void prepareSpeech();
 	if (desktop) {
 		if (!db.prepare("SELECT id FROM user LIMIT 1").get()) process.send!({ invitation: invite() });
 		process.send!(address.port);

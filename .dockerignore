@@ -13,3 +13,5 @@ standalone
 cad
 .env*
 infra
+desktop/node_modules
+desktop/dist
