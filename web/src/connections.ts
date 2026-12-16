@@ -161,7 +161,7 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 					),
 				),
 				workspace() && h.section.attrs({ id: "connector", "aria-labelledby": "connector-label" }).children(
-					h.h2.attr("id", "connector-label").children("Local connector"),
+					h.h2.attr("id", "connector-label").children("Print via a computer"),
 					h.p("Send selected STLs to your computer for PrusaSlicer. Your print settings stay there. Nothing starts automatically."),
 					h.div.class("connector").onMount(Connector({})),
 				),

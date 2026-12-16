@@ -1,4 +1,4 @@
-import { endSession } from "./account-panel.ts";
+import { endSession, workspace } from "./account-panel.ts";
 import type { Voice } from "./dictation.ts";
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
@@ -467,7 +467,7 @@ export const StudioDef = Html.component({
 		designs: { query: Designs, args: () => ({}), restore: false },
 		targets: {
 			query: QueuePrinters,
-			args: ({ model }) => model.route._tag === "Slicing" && model.connection?.step === "ready" ? {} : undefined,
+			args: ({ model }) => (model.route._tag === "Slicing" || (model.route._tag === "Design" && workspace())) && model.connection?.step === "ready" ? {} : undefined,
 			restore: false,
 		},
 		board: {

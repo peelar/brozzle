@@ -202,11 +202,11 @@ Attach the ZIP and its checksum to the versioned GitHub release. Keep the asset 
 
 Open **Printing → Add item**, choose a design, quality and filament, then select **Prepare**. Brozzle slices the model into layers to estimate print time and material use. You can inspect the layers and download G-code without a printer.
 
-For a design saved in the studio, choose a connected printer before preparing the preview. Select **Add to queue** to hold the job. From the queue, **Start print** opens a review. Only **Approve print** starts the printer. No AI subscription is required. For a browser-only preview, use **Prepare for printer** first so you can review the file the printer will receive.
+On a saved studio design, select **Send to printer** and choose a printer or **Preview only**. Review the settings and select **Prepare**. Select **Add to queue** to hold the job. From the queue, **Start print** opens a review. Only **Approve print** starts the printer. No AI subscription is required. For a browser-only preview, use **Prepare for printer** first so you can review the file the printer will receive.
 
 **Printing** shows the queue, print history and previews. A green dot means connected. An amber warning means a printer or its connection needs attention.
 
-### Local connector
+### Print via a computer
 
 The connector is an outbound client for a full Brozzle studio. It needs Node 24 and just [scripts/connector.ts](scripts/connector.ts). It opens no listening port. In **Connections**, choose **Pair computer** and store the token on the receiving computer as `BROZZLE_CONNECTOR_TOKEN`. Use a private environment file outside the repository.
 
@@ -215,7 +215,7 @@ The connector is an outbound client for a full Brozzle studio. It needs Node 24 
 - For optional local slicing, set `PRUSASLICER` to the absolute path of the [PrusaSlicer CLI](https://github.com/prusa3d/PrusaSlicer/wiki/Command-Line-Interface) and `PRUSASLICER_PROFILE` to an absolute path to a trusted exported FFF `.ini`. Disable binary G-code and post-processing scripts. Without these settings the connector only saves STLs.
 - For optional Klipper delivery, also set `MOONRAKER_URL` to the local Moonraker HTTPS origin or a loopback address, and `MOONRAKER_API_KEY` to its API key. The connector [uploads the local G-code](https://moonraker.readthedocs.io/en/latest/external_api/file_manager/) with printing disabled. Inspect it and start the print yourself in your printer interface.
 
-Run `node --env-file=/path/to/connector.env scripts/connector.ts` to check every five seconds, or append `--once` to collect at most one transfer. On a saved design version, choose **Local connector → Send STL**. You can cancel until pickup begins. The connector checks the size and SHA-256 digest of the binary STL (up to 64 MiB), then saves files named after the transfer ID. The studio receives only the outcome and the original checksum. The local profile, G-code and Moonraker key stay off the studio.
+Run `node --env-file=/path/to/connector.env scripts/connector.ts` to check every five seconds, or append `--once` to collect at most one transfer. On a saved design version, choose **Send to printer → Send STL**. You can cancel until pickup begins. The connector checks the size and SHA-256 digest of the binary STL (up to 64 MiB), then saves files named after the transfer ID. The studio receives only the outcome and the original checksum. The local profile, G-code and Moonraker key stay off the studio.
 
 Keep the hidden receipt files in the inbox. If an acknowledgement is lost, the connector reports the same outcome without sending the file again. After an interruption, a claimed transfer can take 15 minutes to appear as failed. Check the inbox and Moonraker before sending another copy. Revoking the connector stops future requests and leaves files already delivered in place.
 

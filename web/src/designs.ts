@@ -4,8 +4,9 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
-import type { Design } from "../../src/api.ts";
+import type { Design, DirectPrinter } from "../../src/api.ts";
 import { portable } from "../../src/portable.ts";
+import { workspace } from "./account-panel.ts";
 import { Bench } from "./bench.ts";
 import { cadFor, readVersion } from "./cad.ts";
 import { Fit, NewFit } from "./fit.ts";
@@ -23,49 +24,51 @@ const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
 	SelectedPicture: { index: Schema.Number },
 	RequestedMenu: { menu: Schema.NullOr(Menu) },
-	RequestedConnector: { open: Schema.Boolean },
+	SelectTarget: { printer: Schema.Number },
+	RequestedSend: { open: Schema.Boolean },
 	RequestedZoom: { open: Schema.Boolean },
 	Asked: { text: Schema.String },
 	RequestedDelete: { open: Schema.Boolean },
 	ConfirmedDelete: {},
 });
-const PageEvents = UiSchema.TaggedEnum({ Discussed: { text: Schema.String }, Deleted: {} });
+const PageEvents = UiSchema.TaggedEnum({ Target: { printer: Schema.Number }, Discussed: { text: Schema.String }, Deleted: {} });
 
 const DesignPage = Html.component({
 	name: "DesignPage",
-	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
+	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean, targets: wire<readonly DirectPrinter[]>() }),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
-	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, connector: Schema.Boolean, deleting: Schema.Boolean }),
+	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, sending: Schema.Boolean, deleting: Schema.Boolean }),
 	message: PageMessage,
 	events: PageEvents,
 	restore: false,
 }).make({
-	init: () => ({ picture: 0, menu: null, zoomed: false, connector: false, deleting: false }),
+	init: () => ({ picture: 0, menu: null, zoomed: false, sending: false, deleting: false }),
 	update: {
 		SelectedVersion: ($, { number }) =>
 			$.evolve({ menu: null }).run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop)),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
 		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
-		RequestedConnector: ($, { open }) => $.evolve({ connector: open, menu: null }),
+		SelectTarget: ($, { printer }) => $.evolve({ sending: false }).emit(PageEvents.Target({ printer })),
+		RequestedSend: ($, { open }) => $.evolve({ sending: open, menu: null }),
 		RequestedZoom: ($, { open }) => $.evolve({ zoomed: open }),
 		Asked: ($, { text }) => $.emit(PageEvents.Discussed({ text })),
 		RequestedDelete: ($, { open }) => $.evolve({ deleting: open }),
 		ConfirmedDelete: ($) => $.evolve({ deleting: false }).emit(PageEvents.Deleted()),
 	},
 	view: (h, model) => {
-		const { design, setup, printer } = h.props;
+		const { design, setup, printer, targets } = h.props;
 		const isOwn = isLocal(design.id);
 		const found = design.versions.findIndex(({ number }) => number === h.props.version);
 		const at = Math.max(found, 0);
 		const version = design.versions[at]!;
+		const canSend = !isOwn && setup?.connected && workspace();
+		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number } });
 		const index = Math.min(model.picture, version.pictures.length - 1);
 		const picture = version.pictures[index];
 		const fit = !isOwn && at === 0 && (version.parameters === undefined || version.parameters.some(p => p.value >= 2 && p.value <= 60))
 			? { design: design.id, version, tests: design.fits ?? [] } : undefined;
 		const actions = () => [
 			!isOwn && setup?.connected && h.a.class("design-action").attr("href", AppRoute.Remix.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "tool"), "Repair & remix"),
-			!isOwn && setup?.connected && document.documentElement.dataset.workspace &&
-				Button(h, { onPress: PageMessage.RequestedConnector({ open: true }) }).class("design-action").children(Icon(h, "send"), "Local connector"),
 			!isOwn && Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
 				.class("design-action").children(Icon(h, "chat"), "Discuss in chat"),
 			!isOwn && document.documentElement.dataset.workspace &&
@@ -148,20 +151,28 @@ const DesignPage = Html.component({
 				menu("actions"),
 			),
 			Dialog(h, {
-				key: "connector",
-				props: { open: model.connector },
+				key: "send",
+				props: { open: model.sending },
 				onEmit: {
-					RequestedOpen: () => PageMessage.RequestedConnector({ open: true }),
-					RequestedClose: () => PageMessage.RequestedConnector({ open: false }),
+					RequestedOpen: () => PageMessage.RequestedSend({ open: true }),
+					RequestedClose: () => PageMessage.RequestedSend({ open: false }),
 					Settled: () => undefined,
 				},
 				view: dialog => dialog.portal(h.div)?.children(
 					dialog.backdrop(h.div.class("backdrop")),
 					dialog.viewport(h.div.class("viewport")).children(
 						dialog.popup(h.div.class("popup", "connector-popup")).children(
-							dialog.title(h.h2.class("tag")).children("Local connector"),
+							dialog.title(h.h2.class("tag")).children("Send to printer"),
 							dialog.description(h.p.class("meta")).children(design.name, " · v" + version.number),
+							targets.map(target => h.a.key(String(target.id)).class("button", "printer-target", targets.length === 1 && "primary").attr("href", prepare)
+								.on("click", PageMessage.SelectTarget({ printer: target.id }))
+								.children(Icon(h, "prints"), target.name, Icon(h, "next"))),
+							targets.length > 0
+								? h.p.class("meta").children("Choose print settings next. Printing requires your approval.")
+								: h.a.class("button").attr("href", AppRoute.Connections.href() + "#printer").children(Icon(h, "prints"), printer ? "Check printer" : "Connect a printer"),
 							h.div.key(version.stl).class("connector").onMount(Connector({ design: design.id, version: version.number })),
+							setup?.engines.slicer && h.a.class("preview-only").attr("href", prepare)
+								.on("click", PageMessage.SelectTarget({ printer: 0 })).children("Preview only"),
 							dialog.close(h.button.class("icon-button popup-close").attr("aria-label", "Close")).children(Icon(h, "close")),
 						),
 					),
@@ -204,8 +215,9 @@ const DesignPage = Html.component({
 			h.section.class("version").attr("aria-label", "Selected version").children(
 				h.div.class("next-steps").children(
 					setup && cadFor(setup) && h.a.class("button").attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } })).children(Icon(h, "adjust"), "Adjust"),
-					(setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", AppRoute.Slicing.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "slicing"), "Prepare"),
-					h.a.class("button primary").attrs({ href: version.stl, download: "", "aria-label": "Download STL" }).children(Icon(h, "download"), "STL"),
+					!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Prepare"),
+					h.a.class("button", !canSend && "primary").attrs({ href: version.stl, download: "", "aria-label": "Download STL" }).children(Icon(h, "download"), "STL"),
+					canSend && Button(h, { onPress: PageMessage.RequestedSend({ open: true }) }).class("button primary send-print").children(Icon(h, "prints"), "Send to printer"),
 				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
@@ -277,8 +289,8 @@ export const designView = StudioDef.fragment((h, view: "show" | "adjust" | "edit
 			return design
 				? DesignPage(h, {
 						key: id,
-						props: { design, setup, printer, ...(version !== undefined && { version }) },
-						onEmit: { Discussed: ({ text }) => Message.ClickedDiscuss({ text }), Deleted: () => Message.ClickedDelete({ design: id }) },
+						props: { design, setup, printer, targets: printer ? AsyncResult.getOrElse(h.queries.targets, () => []) : [], ...(version !== undefined && { version }) },
+						onEmit: { Target: ({ printer }) => Message.SelectedTarget({ printer }), Discussed: ({ text }) => Message.ClickedDiscuss({ text }), Deleted: () => Message.ClickedDelete({ design: id }) },
 					})
 				: h.main.class("page").children(
 						Blank(h, "Design missing", "This design is gone.", [h.a.class("button").attr("href", AppRoute.Designs.href()).children("All designs")]),

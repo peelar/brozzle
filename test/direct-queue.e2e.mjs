@@ -63,7 +63,27 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await shot("welcome");
 	await page.getByRole("link", { name: "Printing", exact: true }).click();
 	await page.getByRole("link", { name: "Add item" }).click();
-	await page.getByRole("combobox", { name: "Printer", exact: true }).selectOption({ label: "Workshop" });
+	await page.getByRole("combobox", { name: "Printer", exact: true }).waitFor();
+	await page.goto(origin + "/designs/mounting-plate?v=1");
+	await button("Send to printer").click();
+	const destination = page.getByRole("link", { name: "Workshop", exact: true });
+	await destination.waitFor();
+	const preview = page.getByRole("link", { name: "Preview only" });
+	if (await preview.isVisible()) {
+		await preview.click();
+		await page.waitForURL(/design=mounting-plate.*v=1/);
+		assert.equal(await page.getByRole("combobox", { name: "Printer", exact: true }).inputValue(), "0");
+		await page.goBack();
+		await button("Send to printer").click();
+		await destination.waitFor();
+	}
+	await page.locator(".pair-computer").waitFor({ state: "attached" });
+	assert.equal(await page.locator(".pair-computer").isVisible(), false);
+	await shot("send");
+	await destination.click();
+	await page.waitForURL(/design=mounting-plate.*v=1/);
+	assert.equal(printer.starts.length, 0);
+	assert.equal(await page.getByRole("combobox", { name: "Printer", exact: true }).inputValue(), "1");
 	await button("Prototype").click();
 	await button("PETG").click();
 	await shot("prepare");

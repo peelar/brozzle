@@ -54,7 +54,7 @@ function install(root: HTMLElement, design?: string, version?: number) {
 				field.readOnly = true;
 				field.autocomplete = "off";
 				field.value = result.token;
-				field.setAttribute("aria-label", "Connector token");
+				field.setAttribute("aria-label", "Pairing token");
 				const clipboard = button("Copy token", async () => {
 					if (await copy(field.value)) clipboard.textContent = "Copied";
 					else { field.type = "text"; field.select(); }
@@ -75,7 +75,7 @@ function install(root: HTMLElement, design?: string, version?: number) {
 	function instructions() {
 		const details = node("details");
 		const link = node("a", "Setup guide ↗");
-		link.href = "https://github.com/peelar/brozzle#local-connector";
+		link.href = "https://github.com/peelar/brozzle#print-via-a-computer";
 		link.target = "_blank";
 		link.rel = "noopener noreferrer";
 		details.append(node("summary", "Run on your computer"), node("p", "Save these settings in a private connector.env file. From a Brozzle checkout with Node 24, run the command below."),
@@ -107,9 +107,9 @@ function install(root: HTMLElement, design?: string, version?: number) {
 		content.replaceChildren();
 		if (!device) {
 			if (design) {
-				const link = node("a", "Set up local connector", "button");
+				const link = node("a", "Pair a computer", "button pair-computer");
 				link.href = AppRoute.Connections.href() + "#connector";
-				content.append(node("p", "Send the saved STL to your own computer for PrusaSlicer."), link);
+				content.append(link);
 			} else content.append(button("Pair computer", setup), instructions());
 			return;
 		}
@@ -118,7 +118,7 @@ function install(root: HTMLElement, design?: string, version?: number) {
 		content.append(title);
 		if (design) {
 			const job = jobs.find(j => j.design === design && j.version === version);
-			content.append(node("p", "Review the slice locally before printing.", "meta"));
+			content.append(node("p", "Send the STL to this computer for local slicing.", "meta"));
 			if (job) {
 				const status = node("p", states[job.status]);
 				status.setAttribute("role", "status");
@@ -159,7 +159,7 @@ function install(root: HTMLElement, design?: string, version?: number) {
 			if (last !== key) render(info);
 			last = key;
 		} catch {
-			if (current === generation) error.textContent = "Couldn't reach the connector settings.";
+			if (current === generation) error.textContent = "Couldn't reach the paired computer settings.";
 		}
 		if (current === generation && !signal.aborted) timer = setTimeout(refresh, 5000);
 	}

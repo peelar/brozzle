@@ -22,3 +22,12 @@
 .connector-jobs li { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--wall-dark); gap: 8px; }
 .connector-jobs a { display: inline-flex; min-height: 44px; align-items: center; }
 .popup.connector-popup h2 { padding-right: 32px; font-size: 22px; margin: 0; }
+.next-steps .button.send-print { flex: 1.75; white-space: nowrap; }
+@media (max-width: 360px) {
+	.next-steps .send-print .icon { display: none; }
+}
+.connector-popup .printer-target { justify-content: space-between; overflow-wrap: anywhere; }
+.connector-popup:has(.printer-target) .connector:has(.pair-computer) { display: none; }
+.connector-popup .connector .step:has(strong) { border-top: 1px solid var(--line); padding-top: 14px; }
+.connector-popup .connector .button { width: 100%; }
+.connector-popup .preview-only { display: grid; place-items: center; min-height: 44px; font-weight: 600; }
