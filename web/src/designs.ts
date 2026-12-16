@@ -7,6 +7,7 @@ import type { Design } from "../../src/api.ts";
 import { portable } from "../../src/portable.ts";
 import { Bench } from "./bench.ts";
 import { cadFor, readVersion } from "./cad.ts";
+import { Fit, NewFit } from "./fit.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { ShareDialog } from "./save.ts";
@@ -180,6 +181,10 @@ const DesignPage = Html.component({
 				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
+				design.fits?.filter(f => f.version === version.number || f.result?.version === version.number).map(test =>
+					Fit(h, { key: test.id, props: { test, latest: design.versions[0]!.number } })),
+				!isOwn && at === 0 && (version.parameters === undefined || version.parameters.some(p => p.value >= 2 && p.value <= 60)) &&
+					NewFit(h, { key: version.stl + "/fit", props: { design: design.id, version, tests: design.fits ?? [] } }),
 				version.verification && Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number } }),
 			),
 		);

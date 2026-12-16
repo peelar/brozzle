@@ -12,6 +12,7 @@ import { apiProvider, studioModel } from "./api-provider.ts";
 import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { hasPrinter, printerLines } from "./backend.ts";
 import { inspectConnection } from "./connection.ts";
+import { proposeFit, showChecks } from "./visuals.ts";
 import { askDimensions } from "./dimensions.ts";
 import { design, designer } from "./designer.ts";
 import { ChatsDoc, createChats } from "./chats.ts";
@@ -41,6 +42,10 @@ The user watches the design, the slicing and the queue on their own tabs while y
 You don't model yourself: design hands the work to a designer, a helper only you talk to. Never mention the helper; what it makes is your work.
 Before designing a part with missing fit or overall sizes, call ask_dimensions once, by itself. Use the user's language. Ask for the relevant dimensions together. Choose a sketch of the object being measured and match the axes to it. Never guess measurements from a photo. Do not ask in prose, repeat supplied dimensions, or ask for standard sizes. Skip the form when already specified or the user wants you to choose. After the answer call design with the measurements and units, or on Skip choose reasonable editable defaults, explicitly tell the designer to proceed without asking and state assumptions in the summary.
 Afterwards say in two or three sentences what you made: key dimensions, print orientation, the choice you are least sure about. The user sees the pictures. If they asked for a print or an estimate, go on at once. Otherwise wait for their reaction.
+
+# Visual tools
+Use show_checks for questions about a saved version's checks or physical fit results. Name what remains untested. Geometry checks alone never establish real fit.
+For a fit test of a rectangular opening, use propose_fit_test instead of drawing a diagram or listing choices in chat. First check list_designs for the latest version and its independent width parameter. For older saves without a parameter list, show_checks can read the lengths. Use the actual opening height and wall thickness. Ask for missing dimensions. Offer three distinct widths in mm, rounded to hundredths. The strip stands upright. If that would test different geometry or orientation, explain the difference. Never claim a sample was printed or fitted without evidence. Only the person selects a result. Read show_checks again before revising after a test. Use the latest saved version, even if an older draft is still open.
 
 # Print
 1. Get the model: a design made here (design_file gives its library file id), an attached file, a file in the library, or a MakerWorld link.
@@ -84,7 +89,7 @@ const studio = (printerTools: Tool[] = []) =>
 			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : undefined)),
 			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
 		],
-		tools: [listDesignsTool, design, askDimensions, rememberPreference, ...printerTools],
+		tools: [listDesignsTool, design, askDimensions, rememberPreference, showChecks, proposeFit, ...printerTools],
 		tasks: [PrintJob, LanPrint],
 	});
 

@@ -65,6 +65,8 @@ export async function listDesigns(): Promise<Design[]> {
 
 /** The design a library file or print came from, by the name `writeVersion` gave it. */
 export function designOf(filename: string | null | undefined, designs: Design[]): { id: string; version: number } | null {
+	// A fit strip must never show the picture of the entire part at approval.
+	if (/-fit-[a-f0-9]{8}\.gcode\.3mf$/i.test(filename ?? "")) return null;
 	const [, id, version] = /^(.+)-v(\d+)(?:[._ ]|$)/.exec(filename ?? "") ?? [];
 	return designs.some((design) => design.id === id) ? { id: id!, version: Number(version) } : null;
 }

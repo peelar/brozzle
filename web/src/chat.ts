@@ -1,10 +1,13 @@
+import { AsyncResult } from "effect/reactivity";
+import { Fit } from "./fit.ts";
+import { Checks } from "./checks.ts";
 import { dimensionForm } from "./dimensions.ts";
 import { Dictate } from "./dictation.ts";
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
-import type { AssistantPart, ChatEntry, Print, Progress as Step, Slice } from "../../src/api.ts";
+import type { AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { awaiting } from "./chats.ts";
 import { needsPrinterSetup, printerStep, signIn } from "./connections.ts";
 import { AppRoute, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -115,6 +118,8 @@ const STEPS: Record<string, string> = {
 	skill_reference: "Reading up",
 	find_commands: "Reading up",
 	list_designs: "Looking at your designs",
+	show_checks: "Reading design checks",
+	propose_fit_test: "Building a fit strip",
 	new_design: "Starting the model",
 	open_design: "Opening the model",
 	call_command: "Shaping",
@@ -214,10 +219,23 @@ const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
 const sliceLink = (h: H, { id, file, stage, progress }: Slice) =>
 	jobLink(h, { icon: "slicing", title: `Slicing ${file}`, meta: [stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting", href: AppRoute.Slicing.href({ search: { job: id } }), progress }).key(id);
 
-const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioModel["results"], progress?: Step) =>
+const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioModel["results"], designs: readonly Design[], progress?: Step) =>
 	parts.map((part, index) => {
 		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
 		const result = results[part.id];
+		const visual = result?.visual;
+		if (visual) {
+			const design = designs.find(d => d.id === visual.design);
+			const version = design?.versions.find(v => v.number === visual.version);
+			if (!design || !version) return h.p.key(part.id).class("meta").children("Waiting for the saved version…");
+			if (visual.kind === "checks") {
+				return version.verification
+					? Checks(h, { key: part.id, props: { report: version.verification, stl: version.stl, version: version.number } })
+					: h.p.key(part.id).class("meta").children("This version has no saved checks.");
+			}
+			const test = design.fits?.find(f => f.id === visual.id);
+			return test ? Fit(h, { key: part.id, props: { test, latest: design.versions[0]!.number } }) : savedLink(h, { design: design.id, version: version.number, size: version.size });
+		}
 		if (part.name === "remember_preference" && !result?.isError) {
 			return result && h.p.key(part.id).class("meta").children(result.text, " ", h.a.attrs({ href: "/memories", rel: "external" }).children("Manage memories"));
 		}
@@ -240,13 +258,13 @@ const userMessage = (h: H, text: string, files: readonly string[], urls: readonl
 		pictures(h, urls),
 	);
 
-const entryView = (h: H, entry: ChatEntry, results: StudioModel["results"], progress?: Step) => {
+const entryView = (h: H, entry: ChatEntry, results: StudioModel["results"], designs: readonly Design[], progress?: Step) => {
 	const row = h.li.key(entry.id).class(`entry ${entry.type}`);
 	switch (entry.type) {
 		case "user":
 			return row.children(userMessage(h, entry.text, entry.files, entry.pictures));
 		case "assistant":
-			return row.children(assistantParts(h, entry.parts, results, progress), entry.error && h.p.class("note-error").children(entry.error));
+			return row.children(assistantParts(h, entry.parts, results, designs, progress), entry.error && h.p.class("note-error").children(entry.error));
 		case "event":
 			return row.children(Icon(h, "prints"), h.span(entry.text));
 		case "topic":
@@ -396,6 +414,7 @@ const lastError = (entries: readonly ChatEntry[]) => {
 const log = StudioDef.fragment((h, model: StudioModel) => {
 	const { draft, busy, progress, failure, queued } = model.live;
 	const entries = model.entries ?? [];
+	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 	const lastAnswer = entries.findLastIndex(({ type }) => type === "assistant");
 	const cards = openPrints(model);
 	const isSignedOut = model.account?.signedIn === false;
@@ -411,12 +430,12 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 				isBlank && welcome(h, model),
 				h.ol.class("entries").children(
 					// Only the last answer can have a call that runs, so the others needn't be drawn again.
-					entries.map((entry, index) => h.lazy(entryView, entry, model.results, index === lastAnswer ? progress : undefined)),
+					entries.map((entry, index) => h.lazy(entryView, entry, model.results, designs, index === lastAnswer ? progress : undefined)),
 				),
 				model.live.dimensions && model.chat && dimensionForm(h, model.chat, model.live.dimensions),
 				busy && !model.live.dimensions &&
 					h.div.class("entry assistant").attr("aria-live", "off").children(
-						assistantParts(h, draft, model.results),
+						assistantParts(h, draft, model.results, designs),
 						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), "Working…"),
 					),
 				working(h, model),

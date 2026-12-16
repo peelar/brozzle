@@ -12,18 +12,18 @@ import { printerSetup } from "./printer-setup.ts";
 import { apiSettings, checkToken, studioModel } from "./api-provider.ts";
 import { createAccount } from "./account.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
-import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, MessageAnswer, Progress, RebuildRequest, SaveRequest, StopRequest } from "./api.ts";
+import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, DimensionRequest, DraftRequest, Events, Health, MessageAnswer, Progress, RebuildRequest, SaveRequest, StopRequest, Visual } from "./api.ts";
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { picture } from "./bambuddy.ts";
 import { board } from "./board.ts";
 import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { design, type DesignDetails } from "./designer.ts";
+import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
 import { askDimensions, Measurements } from "./dimensions.ts";
-import type { DimensionRequest } from "./api.ts";
 import { images } from "./images.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { Refused } from "./portable.ts";
@@ -98,7 +98,9 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	if (message?.role === "toolResult") {
 		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 		const saved = message.toolName === design.name ? (message.details as DesignDetails | undefined)?.saved : undefined;
-		return { id, type: "result", callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
+		const visual = (message.toolName === "show_checks" || message.toolName === "propose_fit_test")
+			? (message.details as { visual?: Visual } | undefined)?.visual : undefined;
+		return { id, type: "result", ...(visual && { visual }), callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
 	}
 	return undefined;
 }
@@ -266,6 +268,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	const send: Send = (name, data) => void response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
 	const ping = setInterval(() => response.write(":\n\n"), 20_000);
 	untilClosed(() => clearInterval(ping));
+	untilClosed(onFitsChanged(() => send("designs", null)));
 	untilClosed(onDesignsChanged(() => send("designs", null)));
 	untilClosed(account.onChange(() => send("account", accountView())));
 	untilClosed(onConnectionChanged(() => send("connection", getConnection())));
@@ -378,7 +381,19 @@ const json = (response: ServerResponse, status: number, body: unknown) =>
 async function get({ pathname, searchParams }: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
 	if (pathname === "/api/events") return events(searchParams.get("chat"), request, response);
 	if (pathname === "/api/memories") return json(response, 200, await harness.snapshot(MemoriesDoc, context));
-	if (pathname === "/api/designs") return json(response, 200, await listDesigns());
+	if (pathname === "/api/designs") {
+		const [designs, fits] = await Promise.all([listDesigns(), listFits()]);
+		const byDesign = Map.groupBy(fits, fit => fit.design);
+		for (const design of designs) {
+			const tests = byDesign.get(design.id);
+			if (tests) design.fits = tests;
+		}
+		return json(response, 200, designs);
+	}
+	const proposal = /^\/api\/fits\/([a-f0-9]{32})\/([ABC])\.stl$/.exec(pathname);
+	if (proposal) return sendFile(response, "preview.stl", await previewFit(proposal[1]!, proposal[2]!), FOREVER);
+	const strip = /^\/api\/fits\/([a-f0-9]{32})\.stl$/.exec(pathname);
+	if (strip) return sendFile(response, "strip.stl", await fitStl(strip[1]!), FOREVER);
 	const printId = /^\/api\/prints\/([a-f0-9-]{36})$/.exec(pathname)?.[1];
 	if (printId) {
 		const card = Object.values((await harness.snapshot(PrintsDoc, context))!.prints).find(p => p.review === printId);
@@ -443,6 +458,14 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			await harness.commit(async tx => changeMemories(await tx.doc(MemoriesDoc), change), context);
 			return harness.snapshot(MemoriesDoc, context);
 		}
+		case "/api/fits":
+			return createFit(await body.json().catch(() => null));
+		case "/api/fits/parameters": {
+			const { design, version } = await body.json().catch(() => null) ?? {};
+			return fitParameters(design, version);
+		}
+		case "/api/fits/result":
+			return answerFit(await body.json().catch(() => null));
 		case "/api/dimensions":
 			return answerDimensions(await body.json());
 		case "/api/decisions":
@@ -511,9 +534,9 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 		response.setHeader("Cache-Control", "no-store");
 		if (Number(request.headers["content-length"]) > 4096) return json(response, 413, { error: "Queue request too large." });
 	}
-	if (url.pathname === "/api/memories") {
+	if (url.pathname === "/api/memories" || url.pathname.startsWith("/api/fits")) {
 		response.setHeader("Cache-Control", "no-store");
-		if (Number(request.headers["content-length"]) > 4096) return json(response, 413, { error: "Memory request too large." });
+		if (Number(request.headers["content-length"]) > 4096) return json(response, 413, { error: "Request too large." });
 	}
 	if (request.method === "GET") return get(url, request, response);
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });

@@ -5,6 +5,8 @@ import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { Design, DirectPrinter, Mode, Slice } from "../../src/api.ts";
 import { printerStatus } from "./printing.ts";
 import { needsPrinterSetup } from "./connections.ts";
+import { Compare } from "./compare.ts";
+import { stripUrl } from "./fit.ts";
 import { Layers } from "./layers.ts";
 import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
@@ -22,6 +24,7 @@ const MODES = [
 const modeName = (mode: Mode) => MODES.find(({ value }) => value === mode)!.label;
 
 type Job = {
+	fit?: string;
 	direct?: Slice["direct"];
 	id: string;
 	title: string;
@@ -43,8 +46,9 @@ type Job = {
 
 const jobs = ({ slices, ownSlices }: StudioModel): Job[] => [
 	...ownSlices.map(
-		({ id, design, name, settings, status, stage, progress, result, error }): Job => ({
+		({ id, design, name, fit, settings, status, stage, progress, result, error }): Job => ({
 			id,
+			...(fit && { fit }),
 			title: `${name} v${design.version}`,
 			design,
 			mode: settings.mode,
@@ -75,7 +79,7 @@ const jobs = ({ slices, ownSlices }: StudioModel): Job[] => [
 
 export const running = (model: StudioModel) => jobs(model).filter(({ status }) => status === "slicing");
 
-const form = (h: H, designs: readonly Design[], id: string, v: number | undefined, model: StudioModel, targets: readonly DirectPrinter[], loading: boolean, browser: boolean) => {
+const form = (h: H, designs: readonly Design[], id: string, v: number | undefined, model: StudioModel, targets: readonly DirectPrinter[], loading: boolean, browser: Setup["engines"]["slicer"], fit?: string) => {
 	const design = designs.find((design) => design.id === id);
 	if (!design) return Blank(h, "Design missing", "This design is gone.");
 	const choices = isLocal(id) ? [] : targets;
@@ -86,7 +90,11 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 	const materials = FILAMENT_NAMES.filter((name) => printer.filaments[name]);
 	const filament = materials.includes(settings.filament) ? settings.filament : materials[0]!;
 	const version = design.versions.find(({ number }) => number === v) ?? design.versions[0]!;
+	const strip = design.fits?.find(f => f.id === fit && f.version === version.number);
+	if (fit !== undefined && !strip) return Blank(h, "Fit test unavailable", "Open the saved design to choose a strip.");
+	const name = strip ? `Fit strip · ${design.name}` : design.name;
 	return h.section.class("slice-form").attr("aria-label", "Prepare a print").children(
+		strip ? h.div.children(h.h2(name), h.p.class("meta").children(`v${version.number} · ${strip.widths.join(" / ")} mm · Upright`)) :
 		h.label.class("field").children(
 			"Design",
 			h.select
@@ -132,11 +140,15 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 			h.input.attrs({ type: "checkbox" }).checked(settings.supports).on("change", () => Message.ChangedSliceSettings({ settings: { supports: !settings.supports } })),
 			"Supports",
 		),
+		strip && browser && Compare(h, {
+			key: JSON.stringify([strip.id, profile, filament, settings.mode, settings.supports]),
+			props: { strip: stripUrl(strip.id), whole: version.stl, engine: browser, settings: { ...settings, profile, filament } },
+		}),
 		Button(h, {
 			props: { disabled: loading || (!target && !browser) || model.queueAction !== null },
 			onPress: target
-				? Message.RequestedQueueAction({ action: { kind: "prepare", request: newId(), design: design.id, version: version.number, printer: target.id, mode: settings.mode, filament, supports: settings.supports } })
-				: Message.ClickedSlice({ id: newId(), design: design.id, version: version.number, name: design.name, stl: version.stl }),
+				? Message.RequestedQueueAction({ action: { kind: "prepare", ...(strip && { fit: strip.id }), request: newId(), design: design.id, version: version.number, printer: target.id, mode: settings.mode, filament, supports: settings.supports } })
+				: Message.ClickedSlice({ id: newId(), design: design.id, version: version.number, name, ...(strip && { fit: strip.id }), stl: strip ? stripUrl(strip.id) : version.stl }),
 		})
 			.class("button primary")
 			.children(Icon(h, "slicing"), "Prepare"),
@@ -152,7 +164,7 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioMode
 	const tray = trays.find(t => t.id === model.selectedTray) ?? (trays.length === 1 ? trays[0] : undefined);
 	const queued = direct?.queueItemId !== undefined;
 	const adding = model.queueAction?.kind === "add" && model.queueAction.slice === job.id;
-	const prepare = design && !isLocal(design.id) && AppRoute.Slicing.href({ search: { design: design.id, v: design.version } });
+	const prepare = design && !isLocal(design.id) && AppRoute.Slicing.href({ search: { design: design.id, v: design.version, ...(job.fit && { fit: job.fit }) } });
 	return h.section.class("slice-detail").attrs({ "aria-label": job.title, "data-status": job.status }).children(
 		h.header.children(
 			h.h2.children(job.design ? h.a.attr("href", AppRoute.Design.href({ params: { id: job.design.id }, search: { v: job.design.version } })).children(job.title) : job.title),
@@ -215,7 +227,7 @@ const previewList = (h: H, all: Job[], shown?: Job) =>
 
 export const previews = (h: H, model: StudioModel) => previewList(h, jobs(model));
 
-export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Setup, search: { design?: string | undefined; v?: number | undefined; job?: string | undefined }) => {
+export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Setup, search: { design?: string | undefined; v?: number | undefined; job?: string | undefined; fit?: string | undefined }) => {
 	const all = jobs(model);
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 	const targets = model.connection?.step === "ready" ? AsyncResult.getOrElse(h.queries.targets, () => []) : [];
@@ -236,7 +248,7 @@ export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Set
 				h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
 			])
 			: loading ? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" })
-			: selected ? form(h, designs, selected, search.v, model, targets, checking, !!setup.engines.slicer)
+			: selected ? form(h, designs, selected, search.v, model, targets, checking, setup.engines.slicer, search.fit)
 			: !designs.length ? Blank(h, "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
 				h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
 			])

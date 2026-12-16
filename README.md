@@ -95,6 +95,14 @@ If measurements are missing, Brozzle can pause and show a small sketch with edit
 
 New versions saved to the studio show **Design checks** for wall thickness, overhangs in the saved orientation and overlap between bodies. The designer can also specify overall dimensions and vertical hole locations and diameters to check on each revision. Select **Locate on model** where a finding has a position. Incomplete checks leave the result unknown.
 
+## Test an opening
+
+Ask in chat or open the latest studio version and choose **Test an opening**. Choose the independent length that controls a rectangular opening, its height, the wall thickness and three widths. Brozzle makes a separate upright strip with openings A, B and C. Use the same orientation, material and print settings as the part.
+
+Choose **Prepare strip** to compare time and filament with the whole part, or download the strip STL. Printing from Brozzle still requires your approval. After trying the strip, choose **I have the strip**. Select the smallest comfortable opening and review the rebuilt model before saving a new version. **None worked** records the problem without changing the model.
+
+Results belong to the tested version. They only establish fit through the sample wall. Check alignment and access on the assembled part separately.
+
 ## Memories
 
 Brozzle can remember preferences you state in chat, such as “I prefer rounded corners on storage trays.” When it saves one, the chat links to **Settings → Memories**. You can also add, edit or delete preferences there. Each workspace holds up to 24 memories of 240 characters each.

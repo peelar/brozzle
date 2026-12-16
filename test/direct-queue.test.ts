@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,7 +32,7 @@ it("a saved version makes one held job across retries, only on the chosen printe
 	const folder = join(data, "designs", "block");
 	mkdirSync(join(folder, "v1"), { recursive: true });
 	writeFileSync(join(folder, "design.json"), JSON.stringify({ name: "Block", kind: "one-off" }));
-	writeFileSync(join(folder, "v1", "version.json"), JSON.stringify({ number: 1, note: "", createdAt: new Date().toISOString(), size: [20, 20, 5], libraryFileId: null }));
+	writeFileSync(join(folder, "v1", "version.json"), JSON.stringify({ number: 1, note: "", createdAt: new Date().toISOString(), size: [20, 20, 5], libraryFileId: null, parameters: [{ name: "opening", value: 12 }] }));
 	copyFileSync("web/verify/fixtures/block.stl", join(folder, "v1", "model.stl"));
 
 	const input = { request: crypto.randomUUID().replaceAll("-", ""), design: "block", version: 1, printer: 1, mode: "standard", filament: "PLA", supports: false };
@@ -59,6 +60,33 @@ it("a saved version makes one held job across retries, only on the chosen printe
 	assert.equal(job?.fileId, preview.libraryFileId);
 	assert.equal(job?.id, first.queueItemId);
 	assert.equal(JSON.parse(readFileSync(join(data, "slices.json"), "utf8"))[0].direct.queueItemId, first.queueItemId);
+
+	const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
+	await t.test("a fit strip is a distinct, held print tied to its source version", { skip: !hasCad }, async () => {
+		const { createFit } = await import("../src/fit.ts");
+		const { designOf, listDesigns } = await import("../src/designs.ts");
+		const test = await createFit({ design: "block", version: 1, parameter: "opening", widths: [12.2, 12.6, 13], height: 8, wall: 2.4 });
+		const settings = { ...input, request: crypto.randomUUID(), fit: test.id };
+		await assert.rejects(preparePrint(connection, { ...settings, request: input.request }), /new preview/);
+		await assert.rejects(preparePrint(connection, { ...settings, fit: "../file" }), /Invalid print settings/);
+		mkdirSync(join(folder, "v2"));
+		writeFileSync(join(folder, "v2", "version.json"), JSON.stringify({ number: 2, note: "", createdAt: new Date().toISOString(), size: [20, 20, 5], libraryFileId: null }));
+		await assert.rejects(preparePrint(connection, { ...settings, version: 2 }), /test from this design version/);
+		const strip = await preparePrint(connection, settings);
+		assert.equal(strip.status, "done");
+		assert.equal(strip.fit, test.id);
+		assert.match(strip.direct!.title, /Fit strip · Block v1 · 12.2 \/ 12.6 \/ 13 mm/);
+		assert.deepEqual(await preparePrint(connection, settings), strip);
+		assert.notEqual(strip.grams, preview.grams);
+		const file = getFile(strip.libraryFileId!)!;
+		assert.equal(file.name, `block-v1-fit-${test.id.slice(0, 8)}.gcode.3mf`);
+		assert.deepEqual(strip.design, { id: "block", version: 1 });
+		assert.equal(designOf(file.name, await listDesigns()), null, "approval must not show the full design in place of its test");
+		const held = await enqueuePrint(connection, { request: crypto.randomUUID(), slice: strip.id, tray: 0 });
+		const job = listJobs().find(j => j.id === held.queueItemId);
+		assert.equal(job?.state, "held");
+		assert.equal(job?.fileId, file.id);
+	});
 	assert.equal(printer.files.size, 0);
 	assert.equal(printer.starts.length, 0);
 });

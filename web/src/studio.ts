@@ -30,7 +30,7 @@ export const AppRoute = Route.union({
 	/** A design from a link, in the part after the #, or from a file. */
 	Open: Route.make("/open"),
 	/** `design` and `v` choose what to slice, `job` what to look at. */
-	Slicing: Route.make("/slicing", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int), job: Schema.optional(Schema.String) } }),
+	Slicing: Route.make("/slicing", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int), fit: Schema.optional(Schema.String), job: Schema.optional(Schema.String) } }),
 	Prints: Route.make("/prints"),
 	Account: Route.make("/account"),
 	Memories: Route.make("/memories"),
@@ -44,7 +44,7 @@ export const Navigation = Router.navigable(AppRoute);
 
 export type Result = Extract<ChatEntry, { type: "result" }>;
 export type QueueAction =
-	| { kind: "prepare"; request: string; design: string; version: number; printer: number; mode: SliceSettings["mode"]; filament: string; supports: boolean }
+	| { kind: "prepare"; fit?: string; request: string; design: string; version: number; printer: number; mode: SliceSettings["mode"]; filament: string; supports: boolean }
 	| { kind: "add"; request: string; slice: string; tray?: number }
 	| { kind: "review"; queueItemId: number };
 
@@ -52,6 +52,7 @@ export type Column = "planned" | "printing" | "done";
 
 /** A slicing in this browser. The agent's come from the server as `Slice`. */
 export type OwnSlice = {
+	fit?: string;
 	id: string;
 	design: { id: string; version: number };
 	name: string;
@@ -155,7 +156,7 @@ export const Message = UiSchema.TaggedEnum({
 	RequestedQueueAction: { action: wire<QueueAction>() },
 	SettledQueueAction: { error: Schema.NullOr(Schema.String) },
 	SelectedSliceDesign: { design: Schema.String },
-	ClickedSlice: { id: Schema.String, design: Schema.String, version: Schema.Number, name: Schema.String, stl: Schema.String },
+	ClickedSlice: { fit: Schema.optional(Schema.String), id: Schema.String, design: Schema.String, version: Schema.Number, name: Schema.String, stl: Schema.String },
 	ProgressedSlice: { id: Schema.String, change: wire<Partial<OwnSlice>>() },
 	SavedDesign: { design: Schema.String, version: Schema.Number },
 	ReceivedAccount: { account: wire<Account>() },

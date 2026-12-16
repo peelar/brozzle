@@ -277,10 +277,10 @@ const StudioNoDeps = StudioDef.make({
 			return next;
 		},
 		SelectedSliceDesign: ($, { design }) => $.run(Navigation.Slicing.replace({ search: { design } }).pipe(Command.asNoop)),
-		ClickedSlice: ($, { id, design, version, name, stl }) =>
+		ClickedSlice: ($, { id, design, version, name, stl, fit }) =>
 			$.evolve({
 				targetPrinter: null,
-				ownSlices: (slices) => [{ id, design: { id: design, version }, name, stl, settings: $.model.sliceSettings, status: "slicing", stage: "Waiting", progress: 0 }, ...slices],
+				ownSlices: (slices) => [{ id, ...(fit && { fit }), design: { id: design, version }, name, stl, settings: $.model.sliceSettings, status: "slicing", stage: "Waiting", progress: 0 }, ...slices],
 			}).run(Navigation.Slicing.push({ search: { job: id } }).pipe(Command.asNoop)),
 		ProgressedSlice: ($, { id, change }) => $.evolve({ ownSlices: (slices) => slices.map((slice) => (slice.id === id ? { ...slice, ...change } : slice)) }),
 
