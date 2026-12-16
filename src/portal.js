@@ -54,11 +54,24 @@ function login(mode) {
 	${form(mode, fields, signup ? "Create account" : reset ? "Save password" : "Sign in")}
 	<div class="actions">${signup || reset ? action("login", "Back to sign in") : action("signup", "Create account") + " " + action("reset", "Forgot password?")}</div></section>`;
 }
+function conversationModel({ models, defaultModel, model, usingToken, apiModel }, saved = false) {
+	const label = models.find(m => m.id === defaultModel)?.name ?? defaultModel;
+	const options = models.filter(m => m.id !== defaultModel).map(m =>
+		`<option value="${escape(m.id)}" ${model === m.id ? "selected" : ""}>${escape(m.name)}</option>`
+	).join("");
+	return `<form id="chat-model">
+		<div class="row"><h2>Conversation model</h2>${submit("Save")}</div>
+		<label>ChatGPT subscription<select name="model"><option value="">${escape(label)} (default)</option>${options}</select></label>
+		<p class="meta" role="status">${saved ? "Saved. " : ""}${usingToken ? `Your API token uses ${escape(apiModel)}. This choice applies when you connect ChatGPT.` : "Applies to new and existing chats. The designer keeps its own model."}</p>
+	</form>`;
+}
+
 async function account() {
-	const { sessions } = await request("/settings");
+	const [{ sessions }, choice] = await Promise.all([request("/settings"), request("/api/chat-model").catch(() => null)]);
 	view.innerHTML = `<h1>${escape(me.name)}</h1><p>${escape(me.email)}</p>
 	<section><h2>Workspace</h2><p class="workspace-links">${link("/memories", "Memories")} ${link("/agents", "Integrations")} ${link("/sharing", "Shared designs")} ${link("/connections", "Connections")}</p>
 	<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${action("logout", "Sign out")}</section>
+	<section id="conversation">${choice ? conversationModel(choice) : "Couldn’t load conversation models. Reload to try again."}</section>
 	<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span>${s.current ? "<strong>This device</strong>" : escape(s.userAgent || "Browser")}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
 	<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>
 	<section><h2>AI provider</h2><p>Disconnecting stops future use of the current ChatGPT and API credentials. Your designs and printers stay here.</p>${action("disconnect", "Disconnect AI")}</section>`;
@@ -217,6 +230,10 @@ async function print() {
 	if (!["done", "awaiting_approval"].includes(card.status)) setTimeout(() => print().catch((e) => notice(e.message)), 3000);
 }
 async function run(id, data) {
+	if (id === "chat-model") {
+		$("#conversation").innerHTML = conversationModel(await request("/api/chat-model", { model: data.model }), true);
+		return;
+	}
 	if (id.startsWith("memory-")) return changeMemory(id.slice(7), data);
 	const value = data.id;
 	if (["signup", "login", "reset"].includes(id) && !data.password) return login(id);

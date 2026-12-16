@@ -9,9 +9,9 @@ import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { API, FileCredentialStore, CHATGPT, savedToken, storeToken } from "./auth.ts";
 import { printerSetup } from "./printer-setup.ts";
-import { apiSettings, checkToken } from "./api-provider.ts";
+import { apiSettings, checkToken, studioModel } from "./api-provider.ts";
 import { createAccount } from "./account.ts";
-import { AGENT, checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
+import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, DraftRequest, Events, Health, MessageAnswer, Progress, RebuildRequest, SaveRequest, StopRequest } from "./api.ts";
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { picture } from "./bambuddy.ts";
@@ -36,7 +36,17 @@ const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
 const setupPrinter = printerSetup(refreshPrinters);
-const { harness, chats, models } = await openStudio();
+const { harness, chats, models, chatModel, defaultModel } = await openStudio();
+
+async function chatSettings() {
+	const usingToken = !!savedToken();
+	return {
+		model: await chatModel(), defaultModel, usingToken,
+		models: models.getModels(CHATGPT).map(({ id, name }) => ({ id, name })),
+		...(usingToken ? { apiModel: apiSettings.modelId } : {}),
+	};
+}
+
 const browserId = (request: IncomingMessage) => String(request.headers["x-brozzle-session"] ?? "");
 const account = createAccount(models, undefined, async () => {
 	if (savedToken()) {
@@ -286,7 +296,8 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	const requestId = String(form.get("id"));
 	const text = String(form.get("text") ?? "").trim();
 	const known = form.has("chat") ? await chatOf(form.get("chat")) : undefined;
-	const limits = imageLimits(models.getModel(AGENT.model.provider, AGENT.model.modelId));
+	const active = studioModel(await chatModel());
+	const limits = imageLimits(models.getModel(active.provider, active.modelId));
 	const notes: string[] = [];
 	const files: string[] = [];
 	const pictures = [];
@@ -383,6 +394,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 			return draft && draft.bodies ? [{ id, agent: owner.title, ...draft }] : [];
 		}));
 	}
+	if (pathname === "/api/chat-model") return json(response, 200, await chatSettings());
 	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
 	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn } satisfies Health);
 
@@ -439,6 +451,13 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			if (checkingToken) throw new Refused("Another sign-in is in progress.");
 			if (!browserId(request)) throw new Refused("Enable cookies and reload the studio to sign in.");
 			return account.signIn(browserId(request));
+		case "/api/chat-model": {
+			const input = await body.json().catch(() => null);
+			if (typeof input?.model !== "string" || (input.model && !models.getModel(CHATGPT, input.model)))
+				throw new BadRequest("Choose a ChatGPT model from the list.");
+			await chats.configure(input.model);
+			return chatSettings();
+		}
 		case "/api/disconnect": {
 			if (checkingToken || account.busy()) throw new Refused("Wait for sign-in to finish.");
 			const credentials = new FileCredentialStore();

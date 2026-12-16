@@ -12,7 +12,7 @@ import { changeMemories, MemoriesDoc } from "../src/memories.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 
 type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
-const AGENT = "gpt-6.1-terra";
+const AGENT = "gpt-6.2-sol";
 const DESIGNER = "gpt-6.3-astra";
 
 const call = (name: string, args: object) => fauxAssistantMessage(fauxToolCall(name, args as never), { stopReason: "toolUse" });

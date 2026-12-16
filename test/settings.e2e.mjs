@@ -8,10 +8,10 @@ import { test } from "node:test";
 import { launch } from "../web/test/browser/launch.ts";
 import { register } from "./access.ts";
 
-test("manage memories across visits from workspace settings", { timeout: 60000 }, async (t) => {
+test("choose a ChatGPT model and manage memories across visits from workspace settings", { timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "brozzle-settings-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { ...process.env, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1", COHERE_HELPER: "" },
+		env: { ...process.env, DATA_DIR: data, AGENT_MODEL: "", PORT: "0", BROZZLE_DESKTOP: "1", COHERE_HELPER: "" },
 	});
 	t.after(async () => {
 		const exit = once(server, "exit");
@@ -31,6 +31,16 @@ test("manage memories across visits from workspace settings", { timeout: 60000 }
 	await page.context().addCookies([{ url: origin, name, value }]);
 	const button = (name) => page.getByRole("button", { name, exact: true });
 	await page.goto(origin + "/account");
+	const model = page.getByLabel("ChatGPT subscription");
+	await model.waitFor();
+	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.2 Sol (default)");
+	for (const id of ["gpt-6.1-terra", ""]) {
+		await model.selectOption(id);
+		await button("Save").click();
+		await page.getByText(/^Saved\./).waitFor();
+		await page.reload();
+		assert.equal(await model.inputValue(), id);
+	}
 	await page.getByRole("link", { name: "Memories" }).click();
 	const enabled = page.getByRole("switch", { name: "Use memories" });
 	await enabled.waitFor();

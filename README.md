@@ -65,6 +65,8 @@ Brozzle uses Better Auth with email and a password of at least 12 characters. Ea
 
 **Upgrade from the single-user server**. Back up the old data first. This release creates fresh workspaces under `DATA_DIR/workspaces`. It leaves old files in place and does not adopt previous credentials, queue entries, chats or designs. Export designs you need before upgrading. Finish pending jobs first, then register, reconnect printers and create new agent keys. Global printer and MCP credentials no longer configure the server.
 
+With a ChatGPT subscription, choose the conversation model in **Settings → Conversation model**. This applies to existing and new chats in your workspace. The default is GPT-6.2 Sol unless the host sets `AGENT_MODEL`. The designer and API token settings are independent.
+
 ## Describe a part in chat
 
 Use **Add photos** for JPEG, PNG or WebP references. The paperclip also accepts STL, STEP, STP and 3MF models and small UTF-8 specifications in TXT, Markdown, CSV or JSON. Paste or drop files into the message, then remove any you don’t want to send. Text references can total 64 KB per message. The entire upload must fit in 100 MB.
@@ -192,7 +194,7 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 | `SOLIDCRAFT` | `solidcraft-cli` | Path to the CAD program |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | API base URL for token access. Use HTTPS or loopback HTTP |
 | `OPENAI_MODEL` | `gpt-4.1` | Chat and design with a token |
-| `AGENT_MODEL` | `gpt-6.1-terra` | Talks to you, slices, queues and watches the printer |
+| `AGENT_MODEL` | `gpt-6.2-sol` | Default ChatGPT conversation model |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | Models the part |
 
 ## Without a server

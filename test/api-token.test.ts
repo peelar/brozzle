@@ -1,4 +1,4 @@
-import { register } from "./access.ts";
+import { access, register } from "./access.ts";
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -86,6 +86,8 @@ test("a token connects a printerless studio, survives restart and stays on the s
 		method: "POST", headers: { origin: studio.origin, cookie }, body: JSON.stringify({ key }),
 	});
 	const first = await browser();
+	const choice = await access(studio.origin, "/api/chat-model", { model: "gpt-6.1-terra" }, cookie);
+	assert.equal((await choice.json()).model, "gpt-6.1-terra");
 	assert.equal((await connect("", key)).status, 401);
 	const refused = await connect(first.cookie, "rejected-value");
 	assert.equal(refused.status, 400);
@@ -98,6 +100,10 @@ test("a token connects a printerless studio, survives restart and stays on the s
 	studio = await start();
 	const second = await browser();
 	assert.match(second.text, /"usingToken":true/);
+	const settings = await (await fetch(studio.origin + "/api/chat-model", { headers: { cookie } })).json();
+	assert.equal(settings.usingToken, true);
+	assert.equal(settings.apiModel, "test-model");
+	assert.equal(settings.model, "gpt-6.1-terra");
 	const form = new FormData();
 	form.set("id", crypto.randomUUID());
 	form.set("text", "Design a box");

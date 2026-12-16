@@ -168,8 +168,7 @@ export const checkConnection = () =>
 	}));
 
 /** What every chat runs with. Only the names of the extensions are stored, so all chats gain and lose the printer's tools at once. */
-export const AGENT = {
-	get model() { return studioModel(process.env.AGENT_MODEL ?? "gpt-6.1-terra"); },
+const AGENT = {
 	thinkingLevel: "low",
 	extensions: [studio(), fitImages],
 	maxTurns: 60,
@@ -188,13 +187,17 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 	// Watching a document needs it to exist.
 	await harness.commit(async (tx) => void (await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc), tx.doc(MemoriesDoc)])), context);
 	await upgrade(harness);
-	const chats = createChats(harness, AGENT);
+	const defaultModel = process.env.AGENT_MODEL || "gpt-6.2-sol";
+	// A saved preference may disappear from the provider's catalog after an upgrade.
+	const resolve = (id?: string) => (id && models.getModel(CHATGPT, id) ? id : defaultModel);
+	const chats = createChats(harness, (id) => ({ ...AGENT, model: studioModel(resolve(id)) }));
+	const chatModel = async () => resolve((await harness.snapshot(ChatsDoc, context))?.chatModel);
 	await chats.configure();
 	await loadDrafts();
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	harness.resume();
-	return { harness, chats, models };
+	return { harness, chats, models, chatModel, defaultModel };
 }
 
 /** A check already in progress may have read the old printer list. */

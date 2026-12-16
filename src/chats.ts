@@ -9,7 +9,7 @@ type Stored = Pick<Chat, "title" | "at"> & {
 };
 
 /** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
-export const ChatsDoc = defineDoc<{ chats: Record<string, Stored> }>({
+export const ChatsDoc = defineDoc<{ chats: Record<string, Stored>; chatModel?: string }>({
 	kind: "studio.chats",
 	version: 1,
 	scope: "session",
@@ -32,7 +32,7 @@ export function listChats(stored: Readonly<Record<string, Stored>>, { tasks }: T
 		.sort((a, b) => b.at - a.at);
 }
 
-export function createChats(harness: Harness, agent: AgentChange) {
+export function createChats(harness: Harness, agent: (chatModel?: string) => AgentChange) {
 	return {
 		/** Nothing for a conversation that is not a chat. */
 		async find(id: string): Promise<Conversation | undefined> {
@@ -43,11 +43,11 @@ export function createChats(harness: Harness, agent: AgentChange) {
 		/** A first message that is sent again finds the chat it started. */
 		async start(messageId: string, title: string, external = false): Promise<Conversation> {
 			const id = await harness.commit(async (tx) => {
-				const { chats } = await tx.doc(ChatsDoc);
+				const { chats, chatModel } = await tx.doc(ChatsDoc);
 				const started = Object.keys(chats).find((id) => chats[id]!.messageId === messageId && !!chats[id]!.external === external);
 				if (started) return conversationOf(started);
 				const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
-				await configure(tx, id, agent);
+				await configure(tx, id, agent(chatModel));
 				chats[String(id)] = { title, at: Date.now(), messageId, ...(external ? { external } : {}) };
 				return id;
 			}, context);
@@ -62,9 +62,13 @@ export function createChats(harness: Harness, agent: AgentChange) {
 		},
 
 		/** Brings every chat to the current settings, such as another model. */
-		async configure(): Promise<void> {
+		async configure(chatModel?: string): Promise<void> {
 			await harness.commit(async (tx) => {
-				for (const id of Object.keys((await tx.doc(ChatsDoc)).chats)) await configure(tx, conversationOf(id), agent);
+				const stored = await tx.doc(ChatsDoc);
+				if (chatModel === "") delete stored.chatModel;
+				else if (chatModel !== undefined) stored.chatModel = chatModel;
+				const settings = agent(stored.chatModel);
+				for (const id of Object.keys(stored.chats)) await configure(tx, conversationOf(id), settings);
 			}, context);
 		},
 	};

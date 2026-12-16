@@ -11,7 +11,7 @@ const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version
 test("two private studios, revocable keys, sessions and shared copies", { timeout: 60000, skip: !hasCad }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "accounts-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, OPEN_REGISTRATION: "1" },
+		env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, AGENT_MODEL: "", OPEN_REGISTRATION: "1" },
 	});
 	t.after(async () => {
 		const exit = once(server, "exit");
@@ -41,6 +41,20 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.deepEqual(await (await change({ action: "edit", id: memory, text: "Prefer PETG" })).json(), { enabled: true, memories: [{ id: memory, text: "Prefer PETG" }] });
 	assert.deepEqual(await (await change({ action: "toggle", enabled: false })).json(), { enabled: false, memories: [{ id: memory, text: "Prefer PETG" }] });
 	assert.deepEqual(await (await change({ action: "delete", id: memory })).json(), { enabled: false, memories: [] });
+	assert.equal((await get("/api/chat-model")).status, 401);
+	const chatSettings = async (cookie: string) => (await get("/api/chat-model", cookie)).json();
+	const defaults = await chatSettings(a.cookie);
+	assert.equal(defaults.model, "gpt-6.2-sol");
+	assert.equal(defaults.defaultModel, defaults.model);
+	assert.equal(defaults.usingToken, false);
+	assert.ok(defaults.models.some(({ id }: { id: string }) => id === defaults.model));
+	const select = (model: unknown) => post("/api/chat-model", { model }, a.cookie);
+	assert.equal((await (await select("gpt-6.1-terra")).json()).model, "gpt-6.1-terra");
+	assert.equal((await select("unknown")).status, 400);
+	assert.equal((await select(null)).status, 400);
+	assert.equal((await chatSettings(a.cookie)).model, "gpt-6.1-terra");
+	assert.deepEqual(await chatSettings(b.cookie), defaults);
+	assert.deepEqual(await (await select("")).json(), defaults);
 	const source = JSON.parse(readFileSync(new URL("../web/verify/fixtures/plate.json", import.meta.url), "utf8"));
 	const save = { name: "Private part", kind: "one-off", design: null, base: null, source, request: crypto.randomUUID(), note: "private note" };
 	const made = await post("/api/designs", save, a.cookie);
