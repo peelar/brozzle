@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Verification } from "../../src/api.ts";
+import { NewFit, NewFitProps } from "./fit.ts";
 import { ModelView } from "./model-view.ts";
 import { wire } from "./studio.ts";
 
@@ -11,7 +12,7 @@ const Actions = UiSchema.TaggedEnum({ Locate: { index: Schema.Number } });
 
 export const Checks = Html.component({
 	name: "GeometryChecks",
-	props: Schema.Struct({ report: wire<Verification>(), stl: Schema.String, version: Schema.Number }),
+	props: Schema.Struct({ report: wire<Verification>(), stl: Schema.String, version: Schema.Number, fit: Schema.optional(NewFitProps) }),
 	message: Actions,
 	model: Schema.Struct({ selected: Schema.NullOr(Schema.Number) }),
 	restore: false,
@@ -19,7 +20,7 @@ export const Checks = Html.component({
 	init: () => ({ selected: null }),
 	update: { Locate: ($, { index }) => $.evolve({ selected: $.model.selected === index ? null : index }) },
 	view: (h, { selected }) => {
-		const { report: { checks, engine }, stl, version } = h.props;
+		const { report: { checks, engine }, stl, version, fit } = h.props;
 		const review = checks.some(c => c.status !== "pass");
 		return h.details.class("geometry-checks").attrs({ open: review ? "" : undefined }).children(
 			h.summary.children("Design checks", h.span.class("meta").children(`v${version} · ${checks.filter(c => c.status === "pass").length}/${checks.length} passed`)),
@@ -35,6 +36,7 @@ export const Checks = Html.component({
 					),
 				)),
 			h.p.class("meta").children(engine, " · Geometry only"),
+			fit && NewFit(h, { key: stl + "/fit", props: fit }),
 		);
 	},
 });

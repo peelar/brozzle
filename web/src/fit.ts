@@ -184,9 +184,10 @@ const defaults = (value: number, last?: FitTest) => {
 	return [start, start + 0.4, start + 0.8].map(w => String(Number(w.toFixed(2))));
 };
 
+export const NewFitProps = Schema.Struct({ design: Schema.String, version: wire<DesignVersion>(), tests: wire<FitTest[]>() });
 export const NewFit = Html.component({
 	name: "NewFit",
-	props: Schema.Struct({ design: Schema.String, version: wire<DesignVersion>(), tests: wire<FitTest[]>() }),
+	props: NewFitProps,
 	message: Create,
 	model: Schema.Struct({ open: Schema.Boolean, pending: Schema.Boolean, error: Schema.String, lengths: Schema.NullOr(wire<Lengths>()), name: Schema.String, values: Schema.Array(Schema.String) }),
 	restore: false,

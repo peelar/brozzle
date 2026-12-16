@@ -23,6 +23,7 @@ const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
 	SelectedPicture: { index: Schema.Number },
 	RequestedMenu: { menu: Schema.NullOr(Menu) },
+	RequestedConnector: { open: Schema.Boolean },
 	RequestedZoom: { open: Schema.Boolean },
 	Asked: { text: Schema.String },
 	RequestedDelete: { open: Schema.Boolean },
@@ -34,17 +35,18 @@ const DesignPage = Html.component({
 	name: "DesignPage",
 	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
-	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, deleting: Schema.Boolean }),
+	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, connector: Schema.Boolean, deleting: Schema.Boolean }),
 	message: PageMessage,
 	events: PageEvents,
 	restore: false,
 }).make({
-	init: () => ({ picture: 0, menu: null, zoomed: false, deleting: false }),
+	init: () => ({ picture: 0, menu: null, zoomed: false, connector: false, deleting: false }),
 	update: {
 		SelectedVersion: ($, { number }) =>
 			$.evolve({ menu: null }).run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop)),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
 		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
+		RequestedConnector: ($, { open }) => $.evolve({ connector: open, menu: null }),
 		RequestedZoom: ($, { open }) => $.evolve({ zoomed: open }),
 		Asked: ($, { text }) => $.emit(PageEvents.Discussed({ text })),
 		RequestedDelete: ($, { open }) => $.evolve({ deleting: open }),
@@ -58,7 +60,12 @@ const DesignPage = Html.component({
 		const version = design.versions[at]!;
 		const index = Math.min(model.picture, version.pictures.length - 1);
 		const picture = version.pictures[index];
+		const fit = !isOwn && at === 0 && (version.parameters === undefined || version.parameters.some(p => p.value >= 2 && p.value <= 60))
+			? { design: design.id, version, tests: design.fits ?? [] } : undefined;
 		const actions = () => [
+			!isOwn && setup?.connected && h.a.class("design-action").attr("href", AppRoute.Remix.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "tool"), "Repair & remix"),
+			!isOwn && setup?.connected && document.documentElement.dataset.workspace &&
+				Button(h, { onPress: PageMessage.RequestedConnector({ open: true }) }).class("design-action").children(Icon(h, "send"), "Local connector"),
 			!isOwn && Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
 				.class("design-action").children(Icon(h, "chat"), "Discuss in chat"),
 			!isOwn && document.documentElement.dataset.workspace &&
@@ -140,6 +147,26 @@ const DesignPage = Html.component({
 				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
 				menu("actions"),
 			),
+			Dialog(h, {
+				key: "connector",
+				props: { open: model.connector },
+				onEmit: {
+					RequestedOpen: () => PageMessage.RequestedConnector({ open: true }),
+					RequestedClose: () => PageMessage.RequestedConnector({ open: false }),
+					Settled: () => undefined,
+				},
+				view: dialog => dialog.portal(h.div)?.children(
+					dialog.backdrop(h.div.class("backdrop")),
+					dialog.viewport(h.div.class("viewport")).children(
+						dialog.popup(h.div.class("popup", "connector-popup")).children(
+							dialog.title(h.h2.class("tag")).children("Local connector"),
+							dialog.description(h.p.class("meta")).children(design.name, " · v" + version.number),
+							h.div.key(version.stl).class("connector").onMount(Connector({ design: design.id, version: version.number })),
+							dialog.close(h.button.class("icon-button popup-close").attr("aria-label", "Close")).children(Icon(h, "close")),
+						),
+					),
+				) ?? h.div.class("hidden"),
+			}),
 			h.div.class("stage").children(
 				Dialog(h, {
 					props: { open: model.zoomed },
@@ -180,20 +207,13 @@ const DesignPage = Html.component({
 					(setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", AppRoute.Slicing.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "slicing"), "Prepare"),
 					h.a.class("button primary").attrs({ href: version.stl, download: "", "aria-label": "Download STL" }).children(Icon(h, "download"), "STL"),
 				),
-				!isOwn && setup?.connected && h.div.class("mesh-actions").children(
-					h.a.class("design-action").attr("href", AppRoute.Remix.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "tool"), "Repair & remix"),
-					document.documentElement.dataset.workspace && h.details.key(version.stl).children(
-						h.summary.class("design-action").children(Icon(h, "send"), "Local connector"),
-						h.div.class("connector").onMount(Connector({ design: design.id, version: version.number })),
-					),
-				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
 				design.fits?.filter(f => f.version === version.number || f.result?.version === version.number).map(test =>
 					Fit(h, { key: test.id, props: { test, latest: design.versions[0]!.number } })),
-				!isOwn && at === 0 && (version.parameters === undefined || version.parameters.some(p => p.value >= 2 && p.value <= 60)) &&
-					NewFit(h, { key: version.stl + "/fit", props: { design: design.id, version, tests: design.fits ?? [] } }),
-				version.verification && Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number } }),
+				version.verification
+					? Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number, fit } })
+					: fit && NewFit(h, { key: version.stl + "/fit", props: fit }),
 			),
 		);
 	},

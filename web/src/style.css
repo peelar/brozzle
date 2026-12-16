@@ -1356,44 +1356,31 @@ code {
 	cursor: zoom-in;
 }
 .stage .picture {
+	padding: 0;
 	object-fit: contain;
 	border-radius: 8px;
 }
 .thumbs {
 	display: flex;
-	gap: 8px;
-	padding: 10px 4px;
-	margin-inline: -4px;
+	gap: 6px;
+	padding: 12px 0;
 	overflow-x: auto;
 }
 .thumb {
-	flex: none;
-	width: 68px;
-	height: 51px;
+	flex: 0 0 clamp(44px, calc((100% - 30px) / 6), 68px);
+	min-height: 44px;
 	padding: 2px;
-	border: 2px solid rgb(241 238 228 / 0.16);
-	border-radius: 6px;
-	background: #1e1f1d;
-	opacity: 0.78;
-	transition:
-		transform 90ms ease-out,
-		border-color 140ms ease,
-		opacity 140ms ease;
-}
-.thumb:active {
-	transform: scale(0.95);
+	border: 2px solid transparent;
+	border-radius: 7px;
 }
 .thumb img {
 	width: 100%;
-	height: 100%;
-	object-fit: cover;
-	border-radius: 3px;
+	aspect-ratio: 4 / 3;
+	object-fit: contain;
+	border-radius: 4px;
 }
-.thumb[aria-pressed="true"] {
-	border-color: var(--secondary);
-	opacity: 1;
-	box-shadow: 0 2px 0 rgb(0 0 0 / 0.45);
-}
+.thumb:hover { background: var(--wall-dark); }
+.thumb[aria-pressed="true"] { border-color: var(--ink); }
 .version {
 	padding: 6px 0 18px;
 }
@@ -1451,7 +1438,7 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .design-action:hover, .design-action:focus-visible { background: var(--wall-dark); }
 .design-action.danger { color: var(--red); }
 .version-note {
-	margin: 12px 0 6px;
+	margin: 20px 0 6px;
 }
 .versions button {
 	overflow-wrap: anywhere;

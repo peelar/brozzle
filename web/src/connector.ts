@@ -118,7 +118,7 @@ function install(root: HTMLElement, design?: string, version?: number) {
 		content.append(title);
 		if (design) {
 			const job = jobs.find(j => j.design === design && j.version === version);
-			content.append(node("p", "Only the STL goes to this computer. Review the slice there before printing.", "meta"));
+			content.append(node("p", "Review the slice locally before printing.", "meta"));
 			if (job) {
 				const status = node("p", states[job.status]);
 				status.setAttribute("role", "status");
@@ -163,12 +163,7 @@ function install(root: HTMLElement, design?: string, version?: number) {
 		}
 		if (current === generation && !signal.aborted) timer = setTimeout(refresh, 5000);
 	}
-	const toggle = () => root.closest("details")?.open ? void refresh() : pause();
-	if (design) {
-		root.closest("details")?.addEventListener("toggle", toggle, { signal });
-		toggle();
-	}
-	else void refresh();
+	void refresh();
 	return () => { pause(); controller.abort(); root.replaceChildren(); };
 }
 

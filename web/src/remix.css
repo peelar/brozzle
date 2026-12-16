@@ -13,9 +13,6 @@
 	.remix-work { grid-template-columns: minmax(0,1.35fr) minmax(320px,1fr); gap: 28px; }
 	.remix-root .model-view { height: clamp(300px, 42dvh, 520px); }
 }
-.mesh-actions { display: flex; flex-wrap: wrap; column-gap: 16px; margin-block: 4px; }
-.mesh-actions .design-action { padding-inline: 0; gap: 6px; font-size: 14px; width: fit-content; cursor: pointer; }
-.mesh-actions details[open] { width: 100%; }
 .connector { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .connector .step { gap: 10px; }
 .connector pre { max-width: 100%; white-space: pre-wrap; font-size: 14px; padding-block: 10px; }
@@ -24,3 +21,4 @@
 .connector-jobs { list-style: none; width: 100%; }
 .connector-jobs li { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--wall-dark); gap: 8px; }
 .connector-jobs a { display: inline-flex; min-height: 44px; align-items: center; }
+.popup.connector-popup h2 { padding-right: 32px; font-size: 22px; margin: 0; }
