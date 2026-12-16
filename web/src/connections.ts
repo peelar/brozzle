@@ -2,6 +2,7 @@ import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { Account, Connection } from "../../src/api.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
+import { AccountPanel, workspace } from "./account-panel.ts";
 import { ApiToken } from "./api-token.ts";
 import { PrinterSetup } from "./printer-setup.ts";
 import { Blank, IconButton } from "./ui.ts";
@@ -17,7 +18,7 @@ const PROBLEM = {
 } as const;
 
 /** The one step to an agent that answers. */
-export const signIn = (h: H, { code, error, signedIn, api, usingToken }: Account, copied: string | null) =>
+export const signIn = (h: H, { code, error, signedIn, api, usingToken }: Account, copied: string | null, settings = false) =>
 	code
 		? h.div.key("code").class("step").children(
 				h.p("Enter this code at ChatGPT. Use an account on a paid plan."),
@@ -36,6 +37,7 @@ export const signIn = (h: H, { code, error, signedIn, api, usingToken }: Account
 					Button(h, { onPress: Message.ClickedSignIn() })
 						.class("button", !signedIn && "primary")
 						.children(usingToken ? "Sign in with ChatGPT" : error === "expired" ? "Get a new code" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
+					settings && signedIn && Button(h, { onPress: Message.ClickedDisconnect() }).class("button").children("Disconnect AI"),
 				),
 				api && h.details.class("api-token").children(
 					h.summary(usingToken ? "Update API token" : "Use an API token"),
@@ -135,7 +137,9 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 				h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
 					h.header(h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
 					!account?.code && h.p(accountHelp(account)),
-					account && signIn(h, account, copied),
+					account && signIn(h, account, copied, workspace()),
+					account && workspace() && h.div.key(account.usingToken ? "api" : "chatgpt").class("account-panel", "model-panel")
+						.onMount(AccountPanel({ path: AppRoute.Connections.href() })),
 				),
 				h.section.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" }).children(
 					h.header(

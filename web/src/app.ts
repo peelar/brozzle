@@ -38,6 +38,7 @@ import {
 	type Result,
 	SendMessage,
 	SignIn,
+	Disconnect,
 	slicing,
 	Stop,
 	StudioDef,
@@ -191,7 +192,7 @@ const StudioNoDeps = StudioDef.make({
 			route: $.props.route,
 			...openChat(chatOf($.props.route) ?? null),
 			chats: null,
-			menu: false,
+			menu: false, settingsMenu: false,
 			lost: false,
 			account: null,
 			connection: null,
@@ -213,9 +214,10 @@ const StudioNoDeps = StudioDef.make({
 	update: {
 		ChangedRoute: ($, { route }) => {
 			const chat = chatOf(route);
-			return $.evolve({ route, menu: false, voice: null, queueError: null, selectedTray: null, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
+			return $.evolve({ route, menu: false, settingsMenu: false, voice: null, queueError: null, selectedTray: null, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
 		},
-		ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
+		ToggledMenu: ($, { open }) => $.evolve({ menu: open, settingsMenu: false }),
+		ToggledSettingsMenu: ($, { open }) => $.evolve({ settingsMenu: open }),
 		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make()),
 		LostEvents: ($) => $.evolve({ lost: true }),
 		ReceivedChat: ($, { chat, update }) => {
@@ -285,6 +287,7 @@ const StudioNoDeps = StudioDef.make({
 		ReceivedAccount: ($, { account }) => $.evolve({ account }),
 		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),
 		ClickedSignIn: ($) => $.run(SignIn.make()),
+		ClickedDisconnect: ($) => $.run(Disconnect.make()),
 		ClickedCopy: ($, { text }) => $.run(Copy.make({ text })),
 		Copied: ($, { text }) => $.evolve({ copied: text }),
 		ClickedCheck: ($) => ($.model.checkingConnection ? $.model : $.evolve({ checkingConnection: true }).run(Check.make())),

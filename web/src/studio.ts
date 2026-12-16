@@ -1,3 +1,4 @@
+import { endSession } from "./account-panel.ts";
 import type { Voice } from "./dictation.ts";
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
@@ -86,6 +87,7 @@ const StudioModel = Schema.Struct({
 	chats: Schema.NullOr(wire<readonly Chat[]>()),
 	/** The navigation is open, which a phone keeps in a drawer. */
 	menu: Schema.Boolean,
+	settingsMenu: Schema.Boolean,
 	/** The connection broke off. */
 	lost: Schema.Boolean,
 	/** Each connection starts with the whole history, so its first update replaces what is here. */
@@ -135,6 +137,7 @@ export type DraftChange = { parameters: Record<string, string> } | { step: "undo
 export const Message = UiSchema.TaggedEnum({
 	ChangedRoute: { route: AppRoute },
 	ToggledMenu: { open: Schema.Boolean },
+	ToggledSettingsMenu: { open: Schema.Boolean },
 	OpenedEvents: {},
 	LostEvents: {},
 	ReceivedChat: { chat: ChatId, update: wire<ChatUpdate | null>() },
@@ -158,6 +161,7 @@ export const Message = UiSchema.TaggedEnum({
 	ReceivedAccount: { account: wire<Account>() },
 	ReceivedConnection: { connection: wire<Connection>() },
 	ClickedSignIn: {},
+	ClickedDisconnect: {},
 	ClickedCopy: { text: Schema.String },
 	Copied: { text: Schema.NullOr(Schema.String) },
 	ClickedCheck: {},
@@ -255,6 +259,7 @@ export const Decide = Command.make("Decide", { args: { job: Schema.String, allow
 const send = (path: string, body: object) =>
 	request(path, body).pipe(Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedPost({ reason }) }));
 export const Stop = Command.make("Stop", { args: { chat: Schema.String } }, (stop) => send("stop", stop satisfies StopRequest));
+export const Disconnect = Command.make("Disconnect", {}, () => send("disconnect", {}));
 export const SignIn = Command.make("SignIn", {}, () => send("sign-in", {}));
 
 export const Check = Command.make("Check", { args: {} }, () =>
@@ -369,7 +374,7 @@ export const events = (chat: string | null) => Subscription.make("events", chat,
 						send(Message.LostEvents());
 						if (document.documentElement.dataset.workspace) void fetch("/access").then(r => r.json()).then(access => {
 							// Signing out closes the event stream before the account form gets its response.
-							if (!access.workspace && location.pathname === AppRoute.Account.href()) location.replace("/login");
+							if (!access.workspace && location.pathname === AppRoute.Account.href()) endSession();
 							else if (access.workspace !== document.documentElement.dataset.workspace) location.reload();
 						}).catch(() => {});
 						// After an error response, such as a 502 during a deploy, the browser doesn't try again.

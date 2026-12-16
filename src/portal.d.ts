@@ -1,1 +1,1 @@
-export function renderPortal(root: ShadowRoot, path: string, channel: BroadcastChannel): Promise<void>;
+export function renderPortal(root: ShadowRoot, path: string, changed: (target: string) => void): Promise<void>;

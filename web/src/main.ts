@@ -1,4 +1,4 @@
-import { sessions } from "./settings.ts";
+import { sessions } from "./account-panel.ts";
 import { Effect, Layer } from "effect";
 import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";

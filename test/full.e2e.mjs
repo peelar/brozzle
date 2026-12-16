@@ -78,7 +78,8 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.goto(origin + "/welcome");
 	await page.getByText("Step 1 of 2").waitFor();
 	await page.getByRole("link", { name: "Settings" }).click();
-	await page.getByRole("link", { name: "Integrations" }).click();
+	await page.getByRole("button", { name: "More settings" }).click();
+	await page.getByRole("link", { name: "Integrations", exact: true }).click();
 	await page.getByLabel("Agent name").fill("Test agent");
 	await page.getByText("Create key").click();
 	const key = await page.locator("#secret").innerText();
@@ -156,6 +157,14 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	server = startServer(new URL(origin).port);
 	assert.equal(String((await once(server, "message"))[0]), new URL(origin).port);
 	assert.equal(printer.files.size, 0);
+	await other.goto(origin + "/account");
+	await other.getByRole("button", { name: "Change password", exact: true }).waitFor();
+	assert.equal(await other.getByRole("button", { name: "Disconnect AI" }).count(), 0);
+	await other.getByRole("link", { name: "Connections", exact: true }).click();
+	const disconnect = other.getByRole("button", { name: "Disconnect AI", exact: true });
+	await disconnect.click();
+	await disconnect.waitFor({ state: "detached" });
+	await other.getByRole("heading", { name: "ChatGPT", exact: true }).waitFor();
 	await other.goto(approval);
 	await other.getByText("No such print").waitFor();
 	await page.goto(approval);
@@ -167,7 +176,8 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.getByRole("heading", { name: "ChatGPT" }).waitFor();
 	assert.equal(await page.getByText("Connect an agent").count(), 0);
 	await page.goto(origin + "/account");
-	await page.getByRole("link", { name: "Integrations" }).click();
+	await page.getByRole("button", { name: "More settings" }).click();
+	await page.getByRole("link", { name: "Integrations", exact: true }).click();
 	await page.getByRole("button", { name: "Revoke" }).click();
 	await page.getByText("No agents connected yet.", { exact: false }).waitFor();
 	await page.getByRole("link", { name: "Account", exact: true }).click();

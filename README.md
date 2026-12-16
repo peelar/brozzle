@@ -59,7 +59,7 @@ Open `http://localhost:8080`, choose **Create account** and enter the invitation
 Brozzle uses Better Auth with email and a password of at least 12 characters. Each user gets one workspace. Chats, printer setup, AI credentials, agent keys, drafts, saved designs and queues belong to that workspace. An AI subscription is optional. Only invite people you trust with access to the studio host’s network and compute resources. Email delivery is optional. Without it, email is a login name and the host provides recovery codes.
 
 - Run `npm run access -- invite` for each additional account. Leave open registration off on shared networks.
-- **Settings → Account** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
+- On phones, **…** in Settings opens Integrations and Sharing. **Settings → Account** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
 - To recover access, verify the person’s identity, run `npm run access -- recover ACCOUNT_EMAIL` on the host and give them the single-use code privately. Choose **Forgot password?** on the login screen.
 - Stop the studio before backing up all of `DATA_DIR`. Keep the account database, session secret and workspace folders together and private. Use `npm run access -- workspace ACCOUNT_EMAIL` to find the folder ID.
 
@@ -73,7 +73,7 @@ Set up a sending domain with [Cloudflare Email Sending](https://developers.cloud
 
 **Upgrade from the single-user server**. Back up the old data first. This release creates fresh workspaces under `DATA_DIR/workspaces`. It leaves old files in place and does not adopt previous credentials, queue entries, chats or designs. Export designs you need before upgrading. Finish pending jobs first, then register, reconnect printers and create new agent keys. Global printer and MCP credentials no longer configure the server.
 
-With a ChatGPT subscription, choose the conversation model in **Settings → Conversation model**. This applies to existing and new chats in your workspace. The default is GPT-6.2 Sol unless the host sets `AGENT_MODEL`. The designer and API token settings are independent.
+With a ChatGPT subscription, choose the conversation model in **Settings → Connections → Conversation model**. This applies to existing and new chats in your workspace. The default is GPT-6.2 Sol unless the host sets `AGENT_MODEL`. The designer and API token settings are independent.
 
 ## Describe a part in chat
 

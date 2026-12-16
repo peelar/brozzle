@@ -1,5 +1,5 @@
 // Login, shared links and print reviews run as standalone pages. Settings mounts one panel at a time.
-export async function renderPortal(root, path, channel) {
+export async function renderPortal(root, path, changed) {
 	const $ = (selector) => root.querySelector(selector);
 	const view = $("#view");
 	const query = new URLSearchParams(location.search);
@@ -11,10 +11,6 @@ export async function renderPortal(root, path, channel) {
 			.replaceAll('"', "&quot;");
 	const date = (value) => new Date(value).toLocaleString();
 	const notice = (text) => ($("#notice").textContent = text);
-	const changed = (target) => {
-		channel.postMessage("changed");
-		location.replace(target);
-	};
 	async function request(url, data) {
 		const res = await fetch(url, data ? { method: "POST", body: JSON.stringify(data), headers: { "content-type": "application/json" } } : {});
 		const result = await res.json();
@@ -73,7 +69,7 @@ export async function renderPortal(root, path, channel) {
 	}
 
 	async function account() {
-		const [{ sessions }, choice] = await Promise.all([request("/settings"), request("/api/chat-model").catch(() => null)]);
+		const { sessions } = await request("/settings");
 		view.innerHTML = `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>
 		${me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
 		<p>Verify your address to recover your password by email.</p>
@@ -81,10 +77,8 @@ export async function renderPortal(root, path, channel) {
 		<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
 		<section><h2>Workspace</h2>
 		<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${action("logout", "Sign out")}</section>
-		<section id="conversation">${choice ? conversationModel(choice) : "Couldn’t load conversation models. Reload to try again."}</section>
 		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span>${s.current ? "<strong>This device</strong>" : escape(s.userAgent || "Browser")}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
-		<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>
-		<section><h2>AI provider</h2><p>Disconnecting stops future use of the current ChatGPT and API credentials. Your designs and printers stay here.</p>${action("disconnect", "Disconnect AI")}</section>`;
+		<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>`;
 	}
 	const memoryIcons = {
 		add: "M5 12h14M12 5v14",
@@ -284,10 +278,6 @@ export async function renderPortal(root, path, channel) {
 			view.textContent = "Decision received.";
 			return setTimeout(() => location.reload(), 800);
 		}
-		if (id === "disconnect") {
-			await request("/api/disconnect", {});
-			return location.assign("/connections");
-		}
 		if (id === "copy" || id === "copy-link") {
 			await navigator.clipboard.writeText(id === "copy" ? root.getElementById(value).textContent : location.origin + "/s/" + value);
 			return notice("Copied");
@@ -335,6 +325,11 @@ export async function renderPortal(root, path, channel) {
 		}
 	}
 	try {
+		if (path === "/connections") {
+			const choice = await request("/api/chat-model");
+			view.innerHTML = `<div id="conversation">${conversationModel(choice)}</div>`;
+			return;
+		}
 		me = await request("/access");
 		if (me.workspace && $("nav")) $("nav").innerHTML = '<a href="/designs">Designs</a><a href="/account">Settings</a>';
 		if (path === "/login") {
@@ -365,5 +360,8 @@ if (typeof document !== "undefined" && document.querySelector("main > #view")) {
 	window.addEventListener("pageshow", (e) => {
 		if (e.persisted) location.reload();
 	});
-	void renderPortal(document, location.pathname, channel);
+	void renderPortal(document, location.pathname, (target) => {
+		channel.postMessage("changed");
+		location.replace(target);
+	});
 }
