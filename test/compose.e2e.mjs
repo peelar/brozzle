@@ -116,7 +116,10 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	assert.equal(await message.inputValue(), "Design");
 	assert.equal(clips.length, 0);
 	await button("Dictate").click();
-	await button("Done").waitFor();
+	await page.locator(".prompt").getByRole("button", { name: "Done" }).waitFor();
+	await page.locator(".prompt").getByText("Recording").waitFor();
+	assert.equal(await message.isVisible(), false);
+	assert.ok(await page.locator(".prompt").evaluate((box) => box.scrollWidth <= box.clientWidth));
 	await page.waitForTimeout(450);
 	await button("Done").click();
 	await page.waitForFunction(() => document.querySelector("textarea")?.value === "Design a drawer insert");
