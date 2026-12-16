@@ -23,6 +23,7 @@ export const AppRoute = Route.union({
 	Draft: Route.make("/chats/:id/draft", { params: { id: Schema.String } }),
 	Projects: Route.make("/projects"),
 	Project: Route.make("/projects/:id", { params: { id: Schema.String }, search: { view: Schema.optional(Schema.String), pin: Schema.optional(Schema.String) } }),
+	Remix: Route.make("/remix", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int) } }),
 	Designs: Route.make("/designs"),
 	Design: Route.make("/designs/:id", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
 	/** Parameters in 3D. */

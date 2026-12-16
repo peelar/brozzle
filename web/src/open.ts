@@ -43,6 +43,7 @@ export const OpenPage = Html.component({
 								Icon(h, "open"),
 								h.p("SolidCraft and shared designs keep their dimensions. STEP, STL and 3MF open as a plain shape."),
 								drop.trigger(h.button.class("button primary")).children("Choose a file"),
+								h.props.setup.connected && h.a.class("button").attr("href", AppRoute.Remix.href({ search: {} })).children(Icon(h, "tool"), "Repair or remix an STL"),
 								!h.props.setup.connected && h.button.class("button").on("click", () => OpenMessage.Picked({ file: new File([JSON.stringify(keyTag)], "Key tag.json") })).children("Try an editable key tag"),
 								rejected && h.p.class("note-error").attr("role", "alert").children(`Open one of ${MODEL_FILES.join(", ")}.`),
 							),

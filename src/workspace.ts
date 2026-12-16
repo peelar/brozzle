@@ -1,3 +1,4 @@
+import { inspectRemix, previewRemix, saveRemix } from "./remix.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -461,6 +462,12 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 async function post(pathname: string, request: IncomingMessage): Promise<unknown> {
 	const body = new Response(Readable.toWeb(request) as ReadableStream, { headers: { "Content-Type": request.headers["content-type"] ?? "" } });
 	switch (pathname) {
+		case "/api/remix/inspect":
+			return inspectRemix(await body.json());
+		case "/api/remix/preview":
+			return previewRemix(await body.json());
+		case "/api/remix/save":
+			return saveRemix(await body.json());
 		case "/api/queue/prepare":
 			return preparePrint(getConnection(), await body.json().catch(() => null));
 		case "/api/queue/add":
@@ -559,6 +566,10 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (url.pathname.startsWith("/api/queue/")) {
 		response.setHeader("Cache-Control", "no-store");
 		if (Number(request.headers["content-length"]) > 4096) return json(response, 413, { error: "Queue request too large." });
+	}
+	if (url.pathname.startsWith("/api/remix/")) {
+		response.setHeader("Cache-Control", "no-store");
+		if (Number(request.headers["content-length"] ?? Infinity) > 12 * 1024 * 1024) return json(response, 413, { error: "Choose an STL up to 8 MB." });
 	}
 	if (url.pathname.startsWith("/api/projects")) {
 		response.setHeader("Cache-Control", "no-store");

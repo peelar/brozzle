@@ -1,0 +1,17 @@
+.remix-root, .remix-visual, .remix-controls, .remix-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.remix-root :is(.step, .meta, .fields, .note-error, .remix-work, .remix-diagram):empty { display: none; }
+.remix-root input, .remix-root select, .remix-root label, .remix-root form { min-width: 0; width: 100%; }
+.remix-root .model-view { height: clamp(228px, 34dvh, 430px); min-height: 0; }
+.remix-root .tag { overflow-wrap: anywhere; font-size: 19px; }
+.remix-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.remix-visual { gap: 8px; }
+.remix-diagram { background: radial-gradient(var(--grid) 1px, transparent 1px) 0 0/12px 12px var(--paper); border-radius: var(--radius); }
+.remix-diagram canvas { display: block; width: 100%; max-height: 210px; object-fit: contain; }
+.remix-controls > .fields + .fields:not(:empty) { border-top: 2px solid; padding-top: 14px; gap: 8px; }
+.remix-controls .pin-toggle { justify-self: start; }
+@media (min-width: 960px) {
+	.remix-work { grid-template-columns: minmax(0,1.35fr) minmax(320px,1fr); gap: 28px; }
+	.remix-root .model-view { height: clamp(300px, 42dvh, 520px); }
+}
+.mesh-actions { display: flex; flex-wrap: wrap; column-gap: 16px; margin-block: 4px; }
+.mesh-actions .design-action { padding-inline: 0; gap: 6px; font-size: 14px; width: fit-content; cursor: pointer; }

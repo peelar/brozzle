@@ -179,6 +179,9 @@ const DesignPage = Html.component({
 					(setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", AppRoute.Slicing.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "slicing"), "Prepare"),
 					h.a.class("button primary").attrs({ href: version.stl, download: "", "aria-label": "Download STL" }).children(Icon(h, "download"), "STL"),
 				),
+				!isOwn && setup?.connected && h.div.class("mesh-actions").children(
+					h.a.class("design-action").attr("href", AppRoute.Remix.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "tool"), "Repair & remix"),
+				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
 				design.fits?.filter(f => f.version === version.number || f.result?.version === version.number).map(test =>

@@ -101,6 +101,12 @@ The measurement photo stays on this device. The agent receives the submitted siz
 
 New versions saved to the studio show **Design checks** for wall thickness, overhangs in the saved orientation and overlap between bodies. The designer can also specify overall dimensions and vertical hole locations and diameters to check on each revision. Select **Locate on model** where a finding has a position. Incomplete checks leave the result unknown.
 
+## Repair and remix
+
+In a connected studio, open **Repair or remix an STL** or choose **Repair & remix** on a saved version. Binary STLs up to 8 MiB use millimetres. Inspect the mesh, preview a change, compare it with the original and save a separate design. Repair can remove duplicate and degenerate faces and correct reversed faces. Missing surfaces and disconnected shells need manual work.
+
+A clean mesh can be scaled uniformly. On a flat rectangular plate with up to 32 round vertical through-holes, choose a hole and change its centre or diameter. The dashed outline marks the original position. Brozzle rebuilds the plate with editable dimensions and checks every hole before saving. It refuses overlapping holes and holes that reach the edge.
+
 ## Test an opening
 
 Ask in chat or open the latest studio version and choose **Test an opening**. Choose the independent length that controls a rectangular opening, its height, the wall thickness and three widths. Brozzle makes a separate upright strip with openings A, B and C. Use the same orientation, material and print settings as the part.

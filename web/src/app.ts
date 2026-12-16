@@ -14,6 +14,7 @@ import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { OpenPage } from "./open.ts";
 import { printerStatus, statusLabel } from "./printing.ts";
+import { remixPage } from "./remix.ts";
 import { projectsView } from "./projects.ts";
 import { printsView } from "./prints.ts";
 import { running, slicingView } from "./slicing-page.ts";
@@ -100,7 +101,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 	const { _tag: here } = model.route;
 	const download = downloadUrl();
 	const { isDesigning, sliced, printing } = jobsOf(model);
-	const isDesigns = (here === "Open" && !inCloud()) || ["Designs", "Design", "Adjust", "Editor", "Draft"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
+	const isDesigns = (here === "Open" && !inCloud()) || ["Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
 	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string; status?: ReturnType<typeof printerStatus> };
 	const views: (View | false)[] = [
 		// The menu has a button for it.
@@ -429,6 +430,7 @@ const StudioNoDeps = StudioDef.make({
 				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
 				Projects: () => projectsView(h, model, isAlone),
 				Project: ({ params, search }) => projectsView(h, model, isAlone, params.id, search.view, search.pin),
+				Remix: ({ search }) => remixPage(h, setup?.connected, search.design, search.v),
 				Designs: () => designsView(h, model, setup),
 				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),
 				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup, printer),
