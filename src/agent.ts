@@ -3,13 +3,14 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai";
+import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { type AgentChange, createRegistry, defineExtension, Harness, section } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Connection } from "./api.ts";
 import { apiProvider, studioModel } from "./api-provider.ts";
-import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
+import { CHATGPT, CODEX, DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { hasPrinter, printerLines } from "./backend.ts";
 import { inspectConnection } from "./connection.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
@@ -191,7 +192,12 @@ const AGENT = {
 export async function openStudio(models = createModels({ credentials: new FileCredentialStore() })) {
 	mkdirSync(DATA_DIR, { recursive: true });
 	models.setProvider(apiProvider());
-	if (!models.getProvider(CHATGPT)) models.setProvider(openaiCodexProvider());
+	const codex = openaiCodexProvider();
+	if (!models.getProvider(CHATGPT)) models.setProvider(openaiProvider());
+	if (!models.getProvider(CODEX)) models.setProvider(codex);
+	// OpenAI's API has many more models. These are the ones for a ChatGPT plan.
+	const plan = new Set(codex.getModels().map(({ id }) => id));
+	const chatModels = () => models.getModels(CHATGPT).filter(({ id }) => plan.has(id)).map(({ id, name }) => ({ id, name }));
 	const harness = await Harness.open(
 		await openNodeSqliteStorage(join(DATA_DIR, "studio.sqlite")),
 		// ChatGPT sometimes goes silent in the middle of an answer. Without a limit the agent waits for ever; with it, it asks again.
@@ -203,7 +209,7 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 	await upgrade(harness);
 	const defaultModel = process.env.AGENT_MODEL || "gpt-6.2-sol";
 	// A saved preference may disappear from the provider's catalog after an upgrade.
-	const resolve = (id?: string) => (id && models.getModel(CHATGPT, id) ? id : defaultModel);
+	const resolve = (id?: string) => (id && chatModels().some((model) => model.id === id) ? id : defaultModel);
 	const chats = createChats(harness, (id) => ({ ...AGENT, model: studioModel(resolve(id)) }));
 	const chatModel = async () => resolve((await harness.snapshot(ChatsDoc, context))?.chatModel);
 	await chats.configure();
@@ -211,7 +217,7 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	harness.resume();
-	return { harness, chats, models, chatModel, defaultModel };
+	return { harness, chats, models, chatModels, chatModel, defaultModel };
 }
 
 /** A check already in progress may have read the old printer list. */

@@ -2875,6 +2875,9 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .studio-choice footer .mac-download { color: var(--dust); font-size: 13px; font-weight: 400; }
 .menu > .desktop-restart, .studio-choice > .desktop-restart { margin: 0 16px 16px; }
 
+.finish-sign-in { width: 100%; max-width: 460px; margin-top: 12px; text-align: left; }
+.finish-sign-in .note-error:empty { display: none; }
+.finish-sign-in input { width: 100%; min-width: 0; }
 .api-token { width: 100%; max-width: 460px; overflow-wrap: anywhere; }
 .api-token summary { cursor: pointer; font-weight: 650; padding-block: 10px; }
 .api-token > p { margin-block: 12px; }

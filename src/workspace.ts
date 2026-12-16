@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { type Conversation, type ConversationId, ConversationIdle, type ConversationView, type ConversationWatch, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
-import { API, FileCredentialStore, CHATGPT, savedToken, storeToken } from "./auth.ts";
+import { API, CHATGPT, CODEX, FileCredentialStore, savedToken, storeToken } from "./auth.ts";
 import { printerSetup } from "./printer-setup.ts";
 import { apiSettings, checkToken, studioModel } from "./api-provider.ts";
 import { createAccount } from "./account.ts";
@@ -40,23 +40,23 @@ const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
 const setupPrinter = printerSetup(refreshPrinters);
-const { harness, chats, models, chatModel, defaultModel } = await openStudio();
+const { harness, chats, models, chatModels, chatModel, defaultModel } = await openStudio();
 
 async function chatSettings() {
 	const usingToken = !!savedToken();
 	return {
 		model: await chatModel(), defaultModel, usingToken,
-		models: models.getModels(CHATGPT).map(({ id, name }) => ({ id, name })),
+		models: chatModels(),
 		...(usingToken ? { apiModel: apiSettings.modelId } : {}),
 	};
 }
 
 const browserId = (request: IncomingMessage) => String(request.headers["x-brozzle-session"] ?? "");
 const account = createAccount(models, undefined, async () => {
-	if (savedToken()) {
-		await new FileCredentialStore().delete(API);
-		await chats.configure();
-	}
+	const credentials = new FileCredentialStore();
+	await credentials.delete(API);
+	await credentials.delete(CODEX);
+	await chats.configure();
 });
 await account.check();
 harness.closed.then((end) => {
@@ -518,9 +518,11 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			if (checkingToken) throw new Refused("Another sign-in is in progress.");
 			if (!browserId(request)) throw new Refused("Enable cookies and reload the studio to sign in.");
 			return account.signIn(browserId(request));
+		case "/api/sign-in/finish":
+			return account.finish(browserId(request), (await body.json().catch(() => null))?.address);
 		case "/api/chat-model": {
 			const input = await body.json().catch(() => null);
-			if (typeof input?.model !== "string" || (input.model && !models.getModel(CHATGPT, input.model)))
+			if (typeof input?.model !== "string" || (input.model && !chatModels().some(({ id }) => id === input.model)))
 				throw new BadRequest("Choose a ChatGPT model from the list.");
 			await chats.configure(input.model);
 			return chatSettings();
@@ -530,6 +532,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			const credentials = new FileCredentialStore();
 			await credentials.delete(API);
 			await credentials.delete(CHATGPT);
+			await credentials.delete(CODEX);
 			await chats.configure();
 			await account.check();
 			return;

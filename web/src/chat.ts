@@ -394,7 +394,7 @@ const Greeting = Html.component({
 });
 
 /** The empty chat: what this is, and the one thing to do next. */
-const welcome = (h: H, { account, connection, printerLater, copied }: StudioModel) => {
+const welcome = (h: H, { account, connection, printerLater }: StudioModel) => {
 	const isReady = connection?.step === "ready";
 	if (account?.signedIn === false || (needsPrinterSetup(connection?.step) && !printerLater)) {
 		return h.div.class("welcome setup").children(
@@ -402,8 +402,8 @@ const welcome = (h: H, { account, connection, printerLater, copied }: StudioMode
 				? h.div.class("first-step").children(
 					h.p.class("eyebrow").children("Step 1 of 2"),
 					h.h3("Connect AI"),
-					!account.code && h.p("Design in chat with a paid ChatGPT plan or an OpenAI-compatible API token."),
-					signIn(h, account, copied),
+					!account.link && h.p("Design in chat with a paid ChatGPT plan or an OpenAI-compatible API token."),
+					signIn(h, account),
 				)
 				: printerStep(h),
 		);
@@ -466,7 +466,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 				),
 				failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
 				cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
-				isSignedOut && !isBlank && model.account && h.section.class("first-step").attr("aria-label", "Sign in").children(h.h3("Sign in to go on"), signIn(h, model.account, model.copied)),
+				isSignedOut && !isBlank && model.account && h.section.class("first-step").attr("aria-label", "Sign in").children(h.h3("Sign in to go on"), signIn(h, model.account)),
 				h.div.ref(LogEnd),
 			),
 		);

@@ -78,11 +78,11 @@ for (const [label, viewport, mobile] of [
 			await shot("first-run");
 
 			await button("Sign in with ChatGPT").click();
-			await page.getByText("ABCD-12345").waitFor();
+			await page.getByText("Waiting for ChatGPT").waitFor();
 			assert.equal(await link("Open ChatGPT").getAttribute("target"), "_blank");
-			await shot("first-run-code");
+			await shot("first-run-link");
 			await page.reload();
-			await page.getByText("ABCD-12345").waitFor();
+			await link("Open ChatGPT").waitFor();
 			await message().fill("A hook for my headphones");
 
 			await account({ signedIn: true });
@@ -134,19 +134,19 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Right. The hook").waitFor();
 		});
 
-		it("copies the code and sends a message, over plain HTTP too", { skip: isWebkit && "Playwright can't allow the clipboard there" }, async () => {
-			await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-			await account({ signedIn: false, code: { url: "https://example.com/device", value: "ABCD-12345" } });
-			for (const address of [url, url.replace("127.0.0.1", ELSEWHERE)]) {
-				await page.goto(address);
-				assert.equal(await page.evaluate(() => isSecureContext), address === url);
-				await button("Copy the code").click();
-				await button("Copied").waitFor();
-			}
-			await page.evaluate(() => document.querySelector("textarea")!.focus());
-			await page.keyboard.press("ControlOrMeta+V");
-			assert.equal(await message().inputValue(), "ABCD-12345");
-			await account({ signedIn: true });
+		it("finishes the sign-in from another computer with the address of the last page", { skip: isWebkit && "Playwright can't map the name there" }, async () => {
+			await account({ signedIn: false, link: "https://example.com/authorize" });
+			await page.goto(url.replace("127.0.0.1", ELSEWHERE));
+			const address = page.getByLabel("Address of the last page");
+			await address.fill("https://example.com");
+			await shot("sign-in-elsewhere");
+			await button("Finish sign-in").click();
+			await page.getByText("Copy the whole address.").waitFor();
+			assert.equal(await address.inputValue(), "");
+			await address.fill("http://127.0.0.1:1455/auth/callback?code=x");
+			await button("Finish sign-in").click();
+			await address.waitFor({ state: "detached" });
+			await message().fill("Hello");
 			await page.locator(".send").click();
 			await page.getByText("Right. The hook").waitFor();
 		});
@@ -155,11 +155,11 @@ for (const [label, viewport, mobile] of [
 			await connection(ready);
 			await account({ signedIn: false, error: "expired" });
 			await page.goto(url);
-			await page.getByText("The code ran out").waitFor();
-			await button("Get a new code").click();
-			await page.getByText("ABCD-12345").waitFor();
+			await page.getByText("The sign-in ran out").waitFor();
+			await button("Sign in with ChatGPT").click();
+			await link("Open ChatGPT").waitFor();
 			await account({ signedIn: false, error: "failed" });
-			await page.getByText("turn on device code sign-in").waitFor();
+			await page.getByText("The sign-in failed.").waitFor();
 			await shot("sign-in-failed");
 			await account({ signedIn: false, error: "free" });
 			await page.getByText("free plan").waitFor();
@@ -338,10 +338,11 @@ for (const [label, viewport, mobile] of [
 
 		it("fits a narrow phone", { skip: !mobile }, async () => {
 			await page.setViewportSize({ width: 320, height: 568 });
-			await account({ signedIn: false, code: { url: "https://example.com/device", value: "ABCD-12345" } });
+			await account({ signedIn: false, link: "https://example.com/authorize" });
 			await page.goto(url);
-			await page.getByText("ABCD-12345").waitFor();
-			await shot("narrow-code");
+			await link("Open ChatGPT").waitFor();
+			await page.getByText("The last page didn’t load?").click();
+			await shot("narrow-sign-in");
 			const bar = await page.locator(".chat .bar").evaluate((bar) => bar.scrollWidth - bar.clientWidth);
 			assert.ok(bar <= 0, `the bar is ${bar} px too wide`);
 			await connection({ step: "unconfigured" });

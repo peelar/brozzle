@@ -31,10 +31,13 @@ export type Account = {
 	api?: { baseUrl: string; modelId: string };
 	usingToken?: boolean;
 	signedIn: boolean;
-	/** Set while a sign-in waits for this code to be entered at the URL. */
-	code?: { url: string; value: string };
-	/** Why the last sign-in failed. `free` is an account whose plan doesn't have the models used here. */
-	error?: "expired" | "failed" | "free";
+	/** Set while a sign-in waits for the person to allow it at this address. */
+	link?: string;
+	/**
+	 * Why the last sign-in failed. `free` is an account whose plan doesn't have the models used here, and `busy` another
+	 * sign-in on the computer that runs the studio, such as Codex's.
+	 */
+	error?: "expired" | "failed" | "free" | "busy";
 };
 
 /** The way to the printer. `step` is the first thing that has to be fixed. */
@@ -350,7 +353,8 @@ export type Engine = {
  *   `MessageAnswer`.
  * - `POST /api/decisions`: `DecisionRequest`.
  * - `POST /api/stop`: `StopRequest`. Stops the answer being written in a chat. Prints go on.
- * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its code comes as an `account` event.
+ * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its link comes as an `account` event.
+ * - `POST /api/sign-in/finish`: `{ address }`, the one ChatGPT sent the browser to. Only needed on another computer than the studio's.
  * - `POST /api/connection`: checks the way to the printer again. The answer comes as a `connection` event.
  * - `POST /api/draft`: `DraftRequest`. Refused while the agent works in that chat, and when the draft has changed since.
  * - `POST /api/designs`: `SaveRequest`, answers `SavedVersion`.

@@ -1,6 +1,6 @@
 import { createProvider, envApiKeyAuth } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { API, apiBase as baseUrl, CHATGPT, savedToken } from "./auth.ts";
+import { API, apiBase as baseUrl, chatgptProvider, savedToken } from "./auth.ts";
 import { Refused } from "./portable.ts";
 
 // The host chooses where credentials and design conversations may go.
@@ -25,7 +25,7 @@ export const apiProvider = () => createProvider({
 
 export const studioModel = (chatgptModel: string) => savedToken()
 	? { provider: API, modelId }
-	: { provider: CHATGPT, modelId: chatgptModel };
+	: { provider: chatgptProvider(), modelId: chatgptModel };
 
 export async function checkToken(key: string) {
 	const url = endpoint;

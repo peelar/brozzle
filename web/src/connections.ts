@@ -5,6 +5,7 @@ import type { Account, Connection } from "../../src/api.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { AccountPanel, workspace } from "./account-panel.ts";
 import { ApiToken } from "./api-token.ts";
+import { FinishSignIn } from "./finish-sign-in.ts";
 import { PrinterSetup } from "./printer-setup.ts";
 import { Blank, IconButton } from "./ui.ts";
 
@@ -13,31 +14,40 @@ type H = Html.H<typeof Message.Type>;
 const outside = (h: H, href: string, text: string) => h.a.attrs({ href, target: "_blank", rel: "noopener noreferrer" }).children(text);
 
 const PROBLEM = {
-	expired: "The code ran out before it was entered.",
-	failed: "The sign-in failed. If ChatGPT refused the code, turn on device code sign-in in ChatGPT under Settings > Security. In a workspace, an admin has to allow it.",
+	expired: "The sign-in ran out before ChatGPT answered.",
+	failed: "The sign-in failed. In a ChatGPT workspace, an admin may have to allow it.",
 	free: "This account is on the free plan, which doesn't include the agent's models. Sign in with one on a paid plan.",
+	busy: "Another ChatGPT sign-in is open on the computer that runs Brozzle, such as Codex's. Finish or close it, then try again.",
 } as const;
 
+/** The studio may run on this computer. ChatGPT's last page reaches it then. */
+const isHere = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+
 /** The one step to an agent that answers. */
-export const signIn = (h: H, { code, error, signedIn, api, usingToken }: Account, copied: string | null, settings = false) =>
-	code
-		? h.div.key("code").class("step").children(
-				h.p("Enter this code at ChatGPT. Use an account on a paid plan."),
-				h.div.class("copy-row").children(
-					h.p.class("code stencil").children(code.value),
-					IconButton(h, { icon: copied === code.value ? "check" : "copy", label: copied === code.value ? "Copied" : "Copy the code", onPress: Message.ClickedCopy({ text: code.value }) }),
-				),
+export const signIn = (h: H, { link, error, signedIn, api, usingToken }: Account, settings = false) => {
+	const finish = () =>
+		h.form.class("fields finish-sign-in").attrs({ autocomplete: "off", novalidate: "" }).onMount(FinishSignIn({})).children(
+			h.label.children("Address of the last page", h.input.attrs({ type: "text", inputmode: "url", autocapitalize: "none", spellcheck: "false", placeholder: "http://127.0.0.1:1455/…" })),
+			h.p.class("note-error").attr("role", "alert"),
+			h.button.class("button").attr("type", "submit").children("Finish sign-in"),
+		);
+	return link
+		? h.div.key("link").class("step").children(
+				h.p("Allow Brozzle in ChatGPT. Use an account on a paid plan."),
 				h.div.class("actions").children(
-					h.a.class("button primary").attrs({ href: code.url, target: "_blank", rel: "noopener noreferrer" }).children("Open ChatGPT"),
-					h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), "Waiting for ChatGPT"),
+					h.a.class("button primary").attrs({ href: link, target: "_blank", rel: "noopener noreferrer" }).children("Open ChatGPT"),
+					isHere() && h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), "Waiting for ChatGPT"),
 				),
+				isHere()
+					? h.details.children(h.summary("The last page didn’t load?"), h.p("Copy its address from the browser and paste it here."), finish())
+					: h.div.children(h.p("ChatGPT then sends you to a page that can’t load, because Brozzle runs on another computer. Copy that page’s address and paste it here."), finish()),
 			)
 		: h.div.key("start").class("step").children(
 				error && h.p.class("note-error").attr("role", "alert").children(PROBLEM[error]),
 				h.div.class("actions").children(
 					Button(h, { onPress: Message.ClickedSignIn() })
 						.class("button", !signedIn && "primary")
-						.children(usingToken ? "Sign in with ChatGPT" : error === "expired" ? "Get a new code" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
+						.children(usingToken ? "Sign in with ChatGPT" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
 					settings && signedIn && Button(h, { onPress: Message.ClickedDisconnect() }).class("button").children("Disconnect AI"),
 				),
 				api && h.details.class("api-token").children(
@@ -51,6 +61,7 @@ export const signIn = (h: H, { code, error, signedIn, api, usingToken }: Account
 					),
 				),
 			);
+};
 
 const command = (h: H, text: string, copied: string | null) =>
 	h.div.class("copy-row").children(
@@ -137,8 +148,8 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 		: h.div.class("connections").children(
 				h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
 					h.header(h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
-					!account?.code && h.p(accountHelp(account)),
-					account && signIn(h, account, copied, workspace()),
+					!account?.link && h.p(accountHelp(account)),
+					account && signIn(h, account, workspace()),
 					account && workspace() && h.div.key(account.usingToken ? "api" : "chatgpt").class("account-panel", "model-panel")
 						.onMount(AccountPanel({ path: AppRoute.Connections.href() })),
 				),

@@ -388,7 +388,7 @@ const StudioNoDeps = StudioDef.make({
 							!account.signedIn
 								? [h.p.class("eyebrow").children("Step 1 of 2"), h.h1("Welcome to Brozzle"),
 									h.p("Connect AI to design parts in chat. Choose a paid ChatGPT plan or an OpenAI-compatible API token."),
-									signIn(h, account, model.copied)]
+									signIn(h, account)]
 								: printerStep(h),
 						),
 						!account.signedIn && h.footer.children(

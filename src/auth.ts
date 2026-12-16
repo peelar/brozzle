@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { InMemoryCredentialStore, type Credential } from "@earendil-works/pi-ai";
@@ -6,8 +6,10 @@ import { InMemoryCredentialStore, type Credential } from "@earendil-works/pi-ai"
 export const DATA_DIR = process.env.DATA_DIR ?? "./data";
 const FILE = join(DATA_DIR, "auth.json");
 
-/** The provider that runs on a ChatGPT plan. Its device-code sign-in works from any browser, such as a phone. */
-export const CHATGPT = "openai-codex";
+/** Sign in with ChatGPT: OpenAI's API on a ChatGPT plan. */
+export const CHATGPT = "openai";
+/** The sign-in before it. A studio that has one keeps using it until the person signs in again. */
+export const CODEX = "openai-codex";
 
 type Stored = { credentials: Record<string, Credential> };
 
@@ -58,6 +60,25 @@ export class FileCredentialStore extends InMemoryCredentialStore {
 		const stored = load();
 		delete stored.credentials[providerId];
 		save(stored);
+	}
+}
+
+export function chatgptProvider() {
+	const { credentials } = load();
+	return !credentials[CHATGPT] && credentials[CODEX] ? CODEX : CHATGPT;
+}
+
+/** OpenAI tells the installs of an app apart by this. It stays the same over sign-ins. */
+export function deviceId(): string {
+	const path = join(DATA_DIR, "device-id");
+	try {
+		return readFileSync(path, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+		const id = randomUUID();
+		mkdirSync(DATA_DIR, { recursive: true });
+		writeFileSync(path, id, { mode: 0o600, flag: "wx" });
+		return id;
 	}
 }
 

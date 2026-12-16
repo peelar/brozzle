@@ -64,7 +64,7 @@ async function designer(messages: Messages) {
 }
 
 const prompts: Record<string, string> = {};
-const faux = fauxProvider({ provider: "openai-codex", models: [{ id: AGENT }, { id: DESIGNER }] });
+const faux = fauxProvider({ provider: "openai", models: [{ id: AGENT }, { id: DESIGNER }] });
 faux.setResponses(
 	Array.from({ length: 200 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, model: { id: string }) => {
 		prompts[model.id === DESIGNER ? "designer" : "agent"] = getCurrentSystemPrompt(messages);
