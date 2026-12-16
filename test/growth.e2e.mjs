@@ -22,6 +22,8 @@ const steps = [
 test("a design grows on the page as it was built", { timeout: 90000 }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-growth-"));
 	const left = [...steps];
+	// The AI's next steps wait until both pages show the ones before, however slow this computer is.
+	const [areOpen, showFirst, showAll] = [0, 0, 0].map(() => Promise.withResolvers());
 	let asked = false;
 	const provider = createServer(async (req, res) => {
 		let body = "";
@@ -31,8 +33,7 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 		const isDesigner = input.tools.some((tool) => tool.function.name === "new_design");
 		const call = isDesigner ? left.shift() : !asked && ["design", { task: "A desk holder", follow_up: false }];
 		if (!isDesigner) asked = true;
-		// A model thinks between its steps.
-		if (isDesigner) await new Promise((resolve) => setTimeout(resolve, 2600));
+		await [undefined, areOpen, showFirst, showAll][steps.indexOf(call)]?.promise;
 		const delta = call
 			? { role: "assistant", tool_calls: [{ index: 0, id: "call_" + left.length, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }] }
 			: { role: "assistant", content: "The holder is 80 × 50 × 48 mm and prints flat." };
@@ -61,7 +62,7 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 		await page.context().addCookies(cookie.split("; ").map((s) => ({ name: s.slice(0, s.indexOf("=")), value: s.slice(s.indexOf("=") + 1), url: origin })));
 		await page.addInitScript(() => {
 			window.seen = [];
-			new MutationObserver((changes) => changes.forEach(({ target }) => window.seen.push(Number(target.dataset.triangles)))).observe(document, { subtree: true, attributeFilter: ["data-triangles"] });
+			new MutationObserver((changes) => changes.forEach(({ target }) => window.seen.push(target.dataset.step))).observe(document, { subtree: true, attributeFilter: ["data-step"] });
 		});
 		return page;
 	};
@@ -71,20 +72,20 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 	assert.ok((await post("/api/token", { data: { key: crypto.randomUUID() } })).ok());
 	const { chat } = await (await post("/api/messages", { multipart: { id: crypto.randomUUID(), text: "Design a desk holder for pens and cards" } })).json();
 	await Promise.all([phone.goto(`${origin}/chats/${chat}`), desktop.goto(`${origin}/chats/${chat}/draft`)]);
-	const canvas = (page, step) => page.locator(`.model-view canvas[data-step="${step}"]`).waitFor();
+	// Both follow the chat by now, and there is nothing to see yet.
+	await Promise.all([phone.locator(".entry.user").getByText("Design a desk holder for pens and cards").waitFor(), desktop.getByText("The shape appears here as it is built.").waitFor()]);
+	areOpen.resolve();
 	const proof = async (page, name) => process.env.PROOF && page.screenshot({ path: join(process.env.PROOF, name + ".png") });
-	await Promise.all([phone, desktop].map(async (page, i) => {
-		const name = ["phone", "desktop"][i];
-		await canvas(page, 2);
-		await proof(page, name + "-1");
-		await canvas(page, 4);
-		await proof(page, name + "-2");
-		await canvas(page, 5);
-		await proof(page, name + "-3");
-		// Four shapes and five more. Each is another one than the one before.
-		const seen = await page.evaluate(() => window.seen);
-		assert.ok(seen.length >= 9, String(seen));
+	/** Every shape was shown, in order. Two changes at once may be reported together, so they are compared without repeats. */
+	const shows = (page, steps) => page.waitForFunction((steps) => window.seen.filter((step, i) => step !== window.seen[i - 1]).join() === steps, steps);
+	const both = (steps, name) => Promise.all([phone, desktop].map(async (page, i) => {
+		await shows(page, steps).catch(async (error) => { throw new Error(`${["phone", "desktop"][i]} showed ${await page.evaluate(() => window.seen.join())}`, { cause: error }); });
+		await proof(page, ["phone", "desktop"][i] + name);
 	}));
+	await both("1,2,3,4", "-1");
+	showFirst.resolve();
+	await both("1,2,3,4,1,2,3,4,5", "-2");
+	showAll.resolve();
 	await phone.getByText("The holder is 80 × 50 × 48 mm and prints flat.", { exact: true }).waitFor();
 	assert.equal(await phone.locator(".live-model").count(), 0);
 	// Opening the page later shows the design as it is.
