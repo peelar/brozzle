@@ -51,7 +51,7 @@ test("a phone reaches the studio through Tailscale, beside another app's address
 	assert.deepEqual(await state(), { tailscale: "no-https" });
 	tailscale.write({ serve: other });
 	assert.deepEqual(await state(), { tailscale: "ready" });
-	assert.equal((await post("/access/pairing", {})).status, 400);
+	assert.equal((await post("/access/new-code", {})).status, 400);
 	assert.equal((await fromPhone(studio.port, "/login")).status, 403);
 
 	assert.equal((await post("/access/phone", { on: true })).status, 200);
@@ -59,16 +59,16 @@ test("a phone reaches the studio through Tailscale, beside another app's address
 	assert.deepEqual(await state(), { address, tailscale: "ready" });
 	assert.deepEqual(tailscale.read().serve.Web![HOST + ":443"], other.Web[HOST + ":443"], "the other app keeps its address");
 
-	const { link, qr } = await (await post("/access/pairing", {})).json();
-	assert.ok(link.startsWith(address + "/pair#"));
+	const { link, qr } = await (await post("/access/new-code", {})).json();
+	assert.ok(link.startsWith(address + "/login#code="));
 	assert.match(qr, /^<svg/);
-	const code = link.split("#")[1];
-	await until("the studio answers at the new address", async () => (await fromPhone(studio.port, "/pair")).status === 200);
-	assert.equal((await fromPhone(studio.port, "/access/pair", { body: { code }, origin })).status, 403, "a page of the other address can't post here");
-	const paired = await fromPhone(studio.port, "/access/pair", { body: { code } });
-	assert.equal(paired.status, 200);
-	assert.match(paired.cookies[0]!, /^__Secure-.*; Secure/i);
-	const phone = paired.cookies.map((entry) => entry.split(";")[0]).join("; ");
+	const code = link.split("#code=")[1];
+	await until("the studio answers at the new address", async () => (await fromPhone(studio.port, "/login")).status === 200);
+	assert.equal((await fromPhone(studio.port, "/access/use-code", { body: { code }, origin })).status, 403, "a page of the other address can't post here");
+	const entered = await fromPhone(studio.port, "/access/use-code", { body: { code } });
+	assert.equal(entered.status, 200);
+	assert.match(entered.cookies[0]!, /^__Secure-.*; Secure/i);
+	const phone = entered.cookies.map((entry) => entry.split(";")[0]).join("; ");
 	assert.equal((await fromPhone(studio.port, "/api/designs", { cookie: phone })).status, 200);
 	const toggled = { body: { action: "toggle", enabled: false }, cookie: phone };
 	assert.equal((await fromPhone(studio.port, "/api/memories", toggled)).status, 200);
@@ -113,7 +113,7 @@ test("only the owner shares the studio, and an HTTPS studio uses its own address
 	const login = await fromPhone(port, "/access/login", { host, body: guest.credentials });
 	const cookie = login.cookies.map((entry) => entry.split(";")[0]).join("; ");
 	assert.deepEqual(JSON.parse((await fromPhone(port, "/phone", { host, cookie })).text), { address: "https://" + host });
-	const { link } = JSON.parse((await fromPhone(port, "/access/pairing", { host, cookie, body: {} })).text);
-	assert.equal((await fromPhone(port, "/access/pair", { host, body: { code: link.split("#")[1] } })).status, 200);
+	const { link } = JSON.parse((await fromPhone(port, "/access/new-code", { host, cookie, body: {} })).text);
+	assert.equal((await fromPhone(port, "/access/use-code", { host, body: { code: link.split("#code=")[1] } })).status, 200);
 	assert.deepEqual(tailscale.read().serve, {});
 });

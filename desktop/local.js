@@ -26,7 +26,8 @@ export async function startLocal(onStopped) {
 		},
 	});
 	let stopping = false;
-	const pairings = [];
+	/** Waiting for a login code from the server, in order. */
+	const asked = [];
 	const exited = new Promise((resolve) => child.once("close", resolve));
 	const stop = async () => {
 		stopping = true;
@@ -44,7 +45,7 @@ export async function startLocal(onStopped) {
 				reject(new Error("The local studio stopped during startup."));
 			});
 			child.on("message", (port) => {
-				if (port?.code) return pairings.shift()?.(port.code);
+				if (port?.code !== undefined) return asked.shift()?.(port.code);
 				clearTimeout(timeout);
 				if (Number.isInteger(port) && port > 1023 && port <= 65535) resolve(port);
 				else reject(new Error("Invalid studio port."));
@@ -54,16 +55,17 @@ export async function startLocal(onStopped) {
 		const url = new URL(`http://127.0.0.1:${bound}`);
 		exited.then(() => { if (!stopping) onStopped(url); });
 		/** The address that signs a browser on this Mac in to the studio, once, and opens the page there. */
-		const pair = (path) => new Promise((resolve, reject) => {
-			pairings.push((code) => {
-				const page = new URL("/pair", url);
+		const login = (path) => new Promise((resolve, reject) => {
+			asked.push((code) => {
+				if (!code) return reject(new Error("The studio couldn’t sign this Mac in."));
+				const page = new URL("/login", url);
 				page.searchParams.set("next", path);
-				page.hash = code;
+				page.hash = "code=" + code;
 				resolve(page.href);
 			});
-			child.send("pair", (error) => error && reject(error));
+			child.send("login-code", (error) => error && reject(error));
 		});
-		return { url, stop, pair };
+		return { url, stop, login };
 	} catch (error) {
 		await stop();
 		throw error;

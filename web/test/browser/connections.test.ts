@@ -352,9 +352,9 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("alert").getByText("Enter an address").waitFor();
 			await shot("studios-wrong");
 			// A link from the settings signs this browser in, and only the address is remembered.
-			await page.getByLabel("Studio address").fill(home + "/pair#secret-code");
+			await page.getByLabel("Studio address").fill(home + "/login#code=secret-code");
 			await button("Open studio").click();
-			await page.waitForURL(home + "/pair#secret-code");
+			await page.waitForURL(home + "/login#code=secret-code");
 			await start();
 			const picker = page.getByRole("combobox", { name: "Studio" });
 			const offered = () => picker.locator("option").allTextContents();

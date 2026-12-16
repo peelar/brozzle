@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { accounts, db, digest, firstUser, hasPassword, owner, pair, redeem, root, workspaceFor } from "./accounts.ts";
+import { accounts, db, digest, firstUser, hasPassword, loginCode, owner, redeem, root, workspaceFor } from "./accounts.ts";
 import { mailEnabled, sendCode } from "./mail.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { PAGE, serveWeb } from "./web.ts";
@@ -158,10 +158,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				);
 			}
 		}
-		if (path === "/access/pair") {
-			const paired = redeem(String(data.code ?? ""));
-			if (!paired) return error(res, 403, "This code was used or ran out. Make a new one.");
-			const { headers: set } = await api.openSession({ body: { owner: paired }, headers: new Headers({ "user-agent": req.headers["user-agent"] ?? "" }), returnHeaders: true });
+		if (path === "/access/use-code") {
+			const account = redeem(String(data.code ?? ""));
+			if (!account) return error(res, 403, "This code was used or ran out. Make a new one.");
+			const { headers: set } = await api.openSession({ body: { owner: account }, headers: new Headers({ "user-agent": req.headers["user-agent"] ?? "" }), returnHeaders: true });
 			res.setHeader("set-cookie", set.getSetCookie());
 			return json(res, {});
 		}
@@ -222,10 +222,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				if (data.on && phoneOrigin) void fetch(phoneOrigin + "/api/health").catch(() => {});
 				return json(res, {});
 			}
-			case "/access/pairing": {
+			case "/access/new-code": {
 				const to = reachable();
 				if (!to) return error(res, 400, "This studio has no address for other devices yet.");
-				const link = `${to}/pair#${pair(user.id)}`;
+				const link = `${to}/login#code=${loginCode(user.id)}`;
 				return json(res, { link, qr: renderSVG(link) });
 			}
 			case "/access/key": {
@@ -253,7 +253,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		return json(res, {});
 	}
 	if (path.startsWith("/shared/") || path === "/links") return shares(req, res, url, workspace, json);
-	if (!post && (path === "/login" || path === "/pair" || /^\/s\/[\w-]+$/.test(path))) return page(res);
+	if (!post && (path === "/login" || /^\/s\/[\w-]+$/.test(path))) return page(res);
 	if (!session || !workspace) {
 		if (post || path.startsWith("/api/") || path === "/settings") return error(res, 401, "Sign in first.");
 		return res.writeHead(302, { location: "/login?next=" + encodeURIComponent(path + url.search) }).end();
@@ -314,7 +314,8 @@ server.once("listening", async () => {
 	if (desktop) {
 		// The app's window is the owner's. It asks for a code whenever the window has no session.
 		process.on("message", (message) => {
-			if (message === "pair") void owner(home.api).then((id) => process.send!({ code: pair(id) }));
+			if (message !== "login-code") return;
+			void owner(home.api).then(loginCode).catch((error) => (console.error(error), null)).then((code) => process.send!({ code }));
 		});
 		process.send!(address.port);
 	} else console.log("Listening on " + origin);

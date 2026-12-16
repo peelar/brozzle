@@ -92,17 +92,17 @@ export async function renderPortal(root, path, changed) {
 			? `<p>${problem[0]}</p><div class="actions">${problem[1]} ${action("account", "Check again")}</div>`
 			: address
 				? `<p>${tailscale ? "Your phone needs Tailscale too. Keep this computer awake and Brozzle running." : "Scan a code to sign in without a password."}</p>
-				<div class="actions">${submit("Show QR code").replace("<button", '<button type="button" data-do="pairing"')} ${tailscale ? action("phone-off", "Turn off") : ""}</div>`
+				<div class="actions">${submit("Show QR code").replace("<button", '<button type="button" data-do="new-code"')} ${tailscale ? action("phone-off", "Turn off") : ""}</div>`
 				: `<p>Open this studio on your phone, at home or away. Only devices in your Tailscale network can reach it.</p>
 				<div class="actions">${submit("Turn on").replace("<button", '<button type="button" data-do="phone-on"')}</div>`;
 		return `<section id="phone"><h2>Use from my phone</h2>${body}</section>`;
 	}
-	async function showPairing() {
-		const { link, qr } = await request("/access/pairing", {});
+	async function showCode() {
+		const { link, qr } = await request("/access/new-code", {});
 		const before = new Set((await request("/settings")).sessions.map(({ id }) => id));
-		$("#phone").innerHTML = `<h2>Use from my phone</h2><div class="pairing"><div class="qr" role="img" aria-label="QR code that opens Brozzle on your phone">${qr}</div>
+		$("#phone").innerHTML = `<h2>Use from my phone</h2><div class="login-code"><div class="qr" role="img" aria-label="QR code that opens Brozzle on your phone">${qr}</div>
 			<div><p>Scan this with your phone’s camera. It signs in one device and works for 10 minutes.</p>
-			<div class="actions">${action("copy", "Copy link", "pairing-link")} ${action("account", "Done")}</div></div></div><span id="pairing-link" hidden>${escape(link)}</span>`;
+			<div class="actions">${action("copy", "Copy link", "login-link")} ${action("account", "Done")}</div></div></div><span id="login-link" hidden>${escape(link)}</span>`;
 		const shown = $("#phone .qr");
 		const until = Date.now() + 10 * 60000;
 		const watch = async () => {
@@ -292,10 +292,10 @@ export async function renderPortal(root, path, changed) {
 	async function run(id, data) {
 		if (id === "agents") return agents();
 		if (id === "account") return account();
-		if (id === "pairing") return showPairing();
+		if (id === "new-code") return showCode();
 		if (id === "phone-on" || id === "phone-off") {
 			await request("/access/phone", { on: id === "phone-on" });
-			return id === "phone-on" ? showPairing() : account();
+			return id === "phone-on" ? showCode() : account();
 		}
 		if (id === "chat-model") {
 			$("#conversation").innerHTML = conversationModel(await request("/api/chat-model", { model: data.model }), true);
@@ -394,25 +394,23 @@ export async function renderPortal(root, path, changed) {
 		}
 		me = await request("/access");
 		if (me.workspace && $("nav")) $("nav").innerHTML = '<a href="/designs">Designs</a><a href="/account">Settings</a>';
-		if (path === "/login" || path === "/pair") {
+		if (path === "/login") {
 			if (me.workspace) location.replace(target);
-			else if (path === "/pair") {
-				const code = location.hash.slice(1);
-				history.replaceState(null, "", location.pathname + location.search);
-				try {
-					await request("/access/pair", { code });
-					changed(target);
-				} catch (error) {
-					login("login");
-					throw error;
-				}
-			} else {
-				const code = new URLSearchParams(location.hash.slice(1)).get("invite");
-				login(code ? "signup" : "login");
+			else {
+				const given = new URLSearchParams(location.hash.slice(1));
+				const invitation = given.get("invite");
+				const code = given.get("code");
+				if (invitation || code) history.replaceState(null, "", location.pathname + location.search);
 				if (code) {
-					if ($('[name="code"]')) $('[name="code"]').value = code;
-					history.replaceState(null, "", location.pathname);
+					try {
+						await request("/access/use-code", { code });
+						return changed(target);
+					} catch (error) {
+						notice(error.message);
+					}
 				}
+				login(invitation ? "signup" : "login");
+				if (invitation && $('[name="code"]')) $('[name="code"]').value = invitation;
 			}
 		} else if (path === "/agents") {
 			await agents();

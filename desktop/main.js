@@ -110,20 +110,20 @@ function openStudio(studio, checked = false, embedded = false) {
 	};
 	// This Mac's own studio needs no login: the app gets a code from its server and signs the window in.
 	// When that just happened and didn't hold, the login page says what else to do.
-	let pairedAt = -Infinity;
-	const pair = async (path) => {
+	let loggedInAt = -Infinity;
+	const logIn = async (path) => {
+		loggedInAt = performance.now();
 		const host = await local;
 		if (!host || win.isDestroyed()) return;
-		pairedAt = performance.now();
-		const address = await host.pair(path);
+		const address = await host.login(path);
 		if (!win.isDestroyed()) await win.loadURL(address);
 	};
-	const needsPairing = ({ url, isMainFrame }) =>
-		embedded && isMainFrame && new URL(url).pathname === "/login" && performance.now() - pairedAt > 10_000;
+	const needsLogin = ({ url, isMainFrame }) =>
+		embedded && isMainFrame && new URL(url).pathname === "/login" && performance.now() - loggedInAt > 10_000;
 	const restrictNavigation = (event) => {
-		if (onStudio(event.url) && needsPairing(event)) {
+		if (onStudio(event.url) && needsLogin(event)) {
 			event.preventDefault();
-			return void pair(new URL(event.url).searchParams.get("next") ?? "/").catch((error) => console.error(error.message));
+			return void logIn(new URL(event.url).searchParams.get("next") ?? "/").catch((error) => console.error(error.message));
 		}
 		if (onStudio(event.url) || (!event.isMainFrame && event.url === "about:blank")) return;
 		event.preventDefault();
@@ -144,7 +144,7 @@ function openStudio(studio, checked = false, embedded = false) {
 	const forBrowser = async (address) => {
 		if (!embedded || !onStudio(address)) return address;
 		const { pathname, search } = new URL(address);
-		return (await local).pair(pathname + search);
+		return (await local).login(pathname + search);
 	};
 
 	let externalPrompt = false;

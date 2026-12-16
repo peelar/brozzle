@@ -12,11 +12,11 @@ export const invitation = (data: string) =>
 /** A code for the owner, as the Mac app gets it. */
 export async function ownerCode(server: ChildProcess): Promise<string> {
 	const answer = once(server, "message");
-	server.send("pair");
+	server.send("login-code");
 	return (await answer)[0].code;
 }
 export async function signInOwner(server: ChildProcess, origin: string) {
-	const res = await access(origin, "/access/pair", { code: await ownerCode(server) });
+	const res = await access(origin, "/access/use-code", { code: await ownerCode(server) });
 	assert.equal(res.status, 200);
 	const cookie = cookies(res);
 	return { cookie, workspace: String((await (await fetch(origin + "/access", { headers: { cookie } })).json()).workspace) };

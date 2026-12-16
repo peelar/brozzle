@@ -48,7 +48,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	const mac = await browser.newPage({ viewport: { width: 1280, height: 850 } });
 	mac.setDefaultTimeout(8000);
 	tailscale.write({ status: { BackendState: "Running", CertDomains: [] }, serve: tailscale.read().serve });
-	await mac.goto(`http://127.0.0.1:${port}/pair?next=/account#${await ownerCode(server)}`);
+	await mac.goto(`http://127.0.0.1:${port}/login?next=/account#code=${await ownerCode(server)}`);
 	await mac.waitForURL(/\/account$/);
 	await mac.getByText("Turn on HTTPS certificates").waitFor();
 	await shot(mac, "blocked");
@@ -59,7 +59,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await mac.getByRole("button", { name: "Turn on" }).click();
 	await mac.getByRole("img", { name: /QR code/ }).waitFor();
 	await shot(mac, "code");
-	const link = await mac.locator("#pairing-link").textContent();
+	const link = await mac.locator("#login-link").textContent();
 
 	const context = await browser.newContext({ ...devices["iPhone 15"], ignoreHTTPSErrors: true });
 	const phone = await context.newPage();
@@ -71,7 +71,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await phone.goto(link);
 	await phone.getByText("Step 1 of 2").waitFor();
 	assert.ok(!phone.url().includes("#"));
-	await shot(phone, "paired");
+	await shot(phone, "entered");
 	await mac.getByText("Connected · Safari · iPhone").waitFor();
 	await mac.getByRole("button", { name: "Show QR code" }).waitFor();
 	await shot(mac, "connected");

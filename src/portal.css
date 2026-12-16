@@ -234,8 +234,8 @@ button.danger {
 #chat-model select { height: 46px; }
 #chat-model h2, #chat-model p { margin: 0; }
 #chat-model h2 { font-size: clamp(17px, 5vw, 21px); }
-.pairing { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
-.pairing > div:last-child { flex: 1; min-width: 220px; }
+.login-code { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
+.login-code > div:last-child { flex: 1; min-width: 220px; }
 .qr { width: 220px; flex: none; }
 .qr svg { display: block; width: 100%; height: auto; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

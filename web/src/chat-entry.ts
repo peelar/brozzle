@@ -22,7 +22,7 @@ export function studio(text: string): { origin: string; href: string } | undefin
 	const typed = text.trim();
 	const url = URL.parse(/^https?:\/\//i.test(typed) ? typed : /^[\w.-]+(:\d+)?(\/|$)/.test(typed) ? "https://" + typed : "");
 	if (!url || url.username || url.password) return;
-	return { origin: url.origin, href: url.pathname === "/pair" ? url.href : url.origin };
+	return { origin: url.origin, href: url.pathname === "/login" && url.hash ? url.href : url.origin };
 }
 
 const Remember = Command.make("RememberStudios", { args: { studios: Schema.Array(Schema.String), open: Schema.NullOr(Schema.String) } }, ({ studios, open }) =>

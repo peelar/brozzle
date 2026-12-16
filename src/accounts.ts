@@ -27,7 +27,7 @@ db.exec(`
 	PRAGMA journal_mode = WAL;
 	CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, owner TEXT UNIQUE NOT NULL);
 	CREATE TABLE IF NOT EXISTS invitations (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
-	CREATE TABLE IF NOT EXISTS pairings (digest TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL);
+	CREATE TABLE IF NOT EXISTS login_codes (digest TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL);
 	CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, design TEXT NOT NULL,
 		version INTEGER NOT NULL, title TEXT NOT NULL, expires INTEGER, created INTEGER NOT NULL);
 `);
@@ -44,21 +44,21 @@ export function workspaceFor(owner: string) {
 }
 
 /** Long enough to walk over to the other device. */
-const PAIRING_VALID_MS = 10 * 60000;
-/** A year, in seconds. A paired browser has no password to come back with, and Settings can sign it out at any time. */
-const PAIRED_FOR = 365 * 86400;
+const CODE_VALID_MS = 10 * 60000;
+/** A year, in seconds. A device that came in with a code has no password to come back with, and Settings can sign it out at any time. */
+const STAYS_FOR = 365 * 86400;
 
 /** A code that signs one browser in to this account, once. */
-export function pair(owner: string) {
+export function loginCode(owner: string) {
 	const code = randomBytes(24).toString("base64url");
-	db.prepare("DELETE FROM pairings WHERE expires <= ?").run(Date.now());
-	db.prepare("INSERT INTO pairings VALUES (?, ?, ?)").run(digest(code), owner, Date.now() + PAIRING_VALID_MS);
+	db.prepare("DELETE FROM login_codes WHERE expires <= ?").run(Date.now());
+	db.prepare("INSERT INTO login_codes VALUES (?, ?, ?)").run(digest(code), owner, Date.now() + CODE_VALID_MS);
 	return code;
 }
 
 /** Whose code it is. It's used up by asking. */
 export function redeem(code: string) {
-	const row = db.prepare("DELETE FROM pairings WHERE digest = ? AND expires > ? RETURNING owner").get(digest(code), Date.now());
+	const row = db.prepare("DELETE FROM login_codes WHERE digest = ? AND expires > ? RETURNING owner").get(digest(code), Date.now());
 	return row && String(row.owner);
 }
 
@@ -66,8 +66,8 @@ export function redeem(code: string) {
 export const hasPassword = (owner: string) => !!db.prepare("SELECT 1 FROM account WHERE userId = ? AND password IS NOT NULL").get(owner);
 
 /** Only the server calls these. They have no path, and Better Auth's own routes aren't served. */
-const pairing = {
-	id: "pairing",
+const loginCodes = {
+	id: "login-codes",
 	endpoints: {
 		addOwner: createAuthEndpoint.serverOnly({ method: "POST" }, async ({ context }) =>
 			(await context.internalAdapter.createUser({ name: "Owner", email: "owner@brozzle.invalid", emailVerified: false }, { method: "admin" })).id),
@@ -75,8 +75,8 @@ const pairing = {
 			const { internalAdapter } = ctx.context;
 			const user = await internalAdapter.findUserById(ctx.body.owner);
 			if (!user) throw new Error("Unknown Brozzle account");
-			const session = await internalAdapter.createSession(user.id, false, { expiresAt: new Date(Date.now() + PAIRED_FOR * 1000) }, true);
-			await setSessionCookie(ctx, { session, user }, false, { maxAge: PAIRED_FOR });
+			const session = await internalAdapter.createSession(user.id, false, { expiresAt: new Date(Date.now() + STAYS_FOR * 1000) }, true);
+			await setSessionCookie(ctx, { session, user }, false, { maxAge: STAYS_FOR });
 		}),
 	},
 } satisfies BetterAuthPlugin;
@@ -84,7 +84,8 @@ const pairing = {
 /** The account of whoever set the studio up. */
 export const firstUser = () => db.prepare("SELECT id FROM user ORDER BY createdAt LIMIT 1").get()?.id as string | undefined;
 /** The same for the Mac app, which makes it when there is none. */
-export const owner = async (api: Awaited<ReturnType<typeof accounts>>) => firstUser() ?? api.addOwner();
+let adding: Promise<string> | undefined;
+export const owner = async (api: Awaited<ReturnType<typeof accounts>>) => firstUser() ?? (adding ??= api.addOwner().finally(() => (adding = undefined)));
 
 export async function accounts(origin: string, recovery?: (token: string) => void) {
 	const auth = betterAuth({
@@ -104,7 +105,7 @@ export async function accounts(origin: string, recovery?: (token: string) => voi
 		},
 		session: { expiresIn: 30 * 86400, disableSessionRefresh: true },
 		plugins: [
-			pairing,
+			loginCodes,
 			emailOTP({
 				otpLength: 8, expiresIn: 600, storeOTP: "hashed", disableSignUp: true,
 				sendVerificationOTP: async ({ email, otp, type }) => {

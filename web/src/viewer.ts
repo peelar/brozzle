@@ -113,8 +113,8 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 	controls.addEventListener("change", draw);
 
 	/** All that can be seen: the model and what it's checked against. */
-	const everything = () => {
-		const bounds = body.geometry.boundingSphere?.clone() ?? new Sphere(new Vector3(), 50);
+	const everything = (model = body.geometry.boundingSphere) => {
+		const bounds = model?.clone() ?? new Sphere(new Vector3(), 50);
 		for (const { mesh } of layers.slice(1)) {
 			mesh.geometry.computeBoundingSphere();
 			bounds.union(mesh.geometry.boundingSphere!);
@@ -170,7 +170,7 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 		makeRoom(stl, anyway) {
 			const geometry = stlGeometry(stl);
 			geometry.computeBoundingSphere();
-			const next = geometry.boundingSphere!;
+			const next = everything(geometry.boundingSphere);
 			geometry.dispose();
 			const isInside = seen && seen.center.distanceTo(next.center) + next.radius <= seen.radius * 1.05;
 			if (anyway || (!isTurned && !isInside)) fit(next);
