@@ -1,17 +1,35 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { accounts, db, digest, hasPassword, owner, pair, redeem, workspaceFor } from "./accounts.ts";
+import { accounts, db, digest, firstUser, hasPassword, owner, pair, redeem, root, workspaceFor } from "./accounts.ts";
 import { mailEnabled, sendCode } from "./mail.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { PAGE, serveWeb } from "./web.ts";
 import { dictate, prepareSpeech, speechAvailable } from "./speech.ts";
 import { collect, manageConnector } from "./connector.ts";
 import { shares } from "./shares.ts";
+import { phoneAddress, Refusal } from "./tailscale.ts";
+import { renderSVG } from "uqr";
 
 const desktop = process.env.BROZZLE_DESKTOP === "1" && !!process.send;
 const port = Number(process.env.PORT ?? 8080);
 let origin = process.env.ORIGIN ?? `http://localhost:${port}`;
-let api: Awaited<ReturnType<typeof accounts>>;
+type Address = { origin: string; api: Awaited<ReturnType<typeof accounts>> };
+/** Where the studio answers, by host: the address it was started for, and the one for phones. A sign-in belongs to one of them. */
+const addresses = new Map<string, Address>();
+let home: Address;
+let phone: ReturnType<typeof phoneAddress>;
+let phoneOrigin: string | undefined;
+async function setPhone(next: string | undefined) {
+	const before = phoneOrigin;
+	if (next === before) return;
+	phoneOrigin = next;
+	if (before) addresses.delete(new URL(before).host);
+	if (!next) return;
+	const address = { origin: next, api: await accounts(next) };
+	if (phoneOrigin === next) addresses.set(new URL(next).host, address);
+}
+/** The address another device can open. A studio behind HTTPS already has one. */
+const reachable = () => home.origin.startsWith("https://") ? home.origin : phoneOrigin;
 const attempts = new Map<string, number>();
 setInterval(() => attempts.clear(), 60000).unref();
 const sent = new Map<string, number>();
@@ -23,16 +41,16 @@ function limited(key: string) {
 	return false;
 }
 // Better Auth catches errors from its delivery hook. Send here so Settings can report a rejected message.
-async function verifyAddress(email: string) {
+async function verifyAddress({ origin, api }: Address, email: string) {
 	const code = await api.createVerificationOTP({ body: { email, type: "email-verification" } });
 	await sendCode(origin, email, "verify", code);
 }
 const mailFailure = () => console.error("Could not send account email. Check Cloudflare Email Sending and the studio mail settings.");
 const activeAgents = new Map<ServerResponse, string>();
-const streams = new Map<ServerResponse, { id: string; headers: Headers }>();
+const streams = new Map<ServerResponse, { id: string; headers: Headers; api: Address["api"] }>();
 async function checkStreams() {
 	for (const [res, stream] of streams) {
-		const session = await api.getSession({ headers: stream.headers }).catch(() => null);
+		const session = await stream.api.getSession({ headers: stream.headers }).catch(() => null);
 		if (session?.session.id !== stream.id) res.end();
 	}
 }
@@ -52,11 +70,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	res.setHeader("cache-control", "private, no-store");
 	res.setHeader("referrer-policy", "no-referrer");
 	res.setHeader("x-content-type-options", "nosniff");
-	if (!api) return error(res, 503, "Starting");
+	if (!home) return error(res, 503, "Starting");
+	const address = addresses.get(req.headers.host ?? "");
+	if (!address) return error(res, 403, "Unexpected studio host");
+	const { origin, api } = address;
 	const url = new URL(req.url!, origin);
 	const path = url.pathname;
 	const post = req.method === "POST";
-	if (req.headers.host !== new URL(origin).host || url.origin !== origin || path.startsWith("//")) return error(res, 403, "Unexpected studio host");
+	if (url.origin !== origin || path.startsWith("//")) return error(res, 403, "Unexpected studio host");
 	if (!post && req.method !== "GET") return error(res, 405, "Use GET or POST");
 	if (path.startsWith("/connector/")) return collect(req, res, path, json);
 	if (post && req.headers.origin !== origin && (path !== "/mcp" || req.headers.origin !== undefined)) return error(res, 403, "Unexpected origin");
@@ -102,9 +123,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 			open: process.env.OPEN_REGISTRATION === "1" && !!db.prepare("SELECT id FROM user LIMIT 1").get(),
 		});
 	if (post && path.startsWith("/access/")) {
-		const address = req.socket.remoteAddress ?? "";
-		const count = (attempts.get(address) ?? 0) + 1;
-		attempts.set(address, count);
+		const from = req.socket.remoteAddress ?? "";
+		const count = (attempts.get(from) ?? 0) + 1;
+		attempts.set(from, count);
 		if (count > 40) return error(res, 429, "Wait a minute and try again.");
 		if (Number(req.headers["content-length"] ?? Infinity) > 8192) return error(res, 413, "Request too large");
 		let raw = "";
@@ -161,7 +182,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				if (!mailEnabled || user.emailVerified) return error(res, 400, "Email verification is unavailable.");
 				if (limited("verify:" + user.id)) return error(res, 429, "Wait a minute before requesting another code.");
 				try {
-					await verifyAddress(user.email);
+					await verifyAddress(address, user.email);
 				} catch {
 					mailFailure();
 					return error(res, 502, "Couldn’t send the code. Contact your studio host.");
@@ -189,6 +210,23 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				if (!match) return error(res, 404, "Session not found");
 				await api.revokeSession({ headers, body: { token: match.token } });
 				break;
+			}
+			case "/access/phone": {
+				if (user.id !== firstUser() || home.origin.startsWith("https://")) return error(res, 403, "Only the owner can change this.");
+				try {
+					await (data.on ? phone.turnOn() : phone.turnOff());
+				} catch (failure) {
+					return error(res, 502, failure instanceof Refusal ? failure.message : "Tailscale didn’t answer. Check that it’s connected and try again.");
+				}
+				// The first visit makes Tailscale fetch a certificate, which takes a while. It shouldn't be the phone's.
+				if (data.on && phoneOrigin) void fetch(phoneOrigin + "/api/health").catch(() => {});
+				return json(res, {});
+			}
+			case "/access/pairing": {
+				const to = reachable();
+				if (!to) return error(res, 400, "This studio has no address for other devices yet.");
+				const link = `${to}/pair#${pair(user.id)}`;
+				return json(res, { link, qr: renderSVG(link) });
 			}
 			case "/access/key": {
 				const days = Number(data.days ?? 0);
@@ -234,11 +272,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 			})),
 		});
 	}
+	if (!post && path === "/phone") {
+		const mine = user!.id === firstUser();
+		// Only the owner changes what this computer shares, and only a studio without an address of its own needs it.
+		const manages = mine && !home.origin.startsWith("https://");
+		const tailscale = manages ? await phone.refresh().catch(() => "signed-out") : undefined;
+		return json(res, { address: reachable(), tailscale });
+	}
 	if (!post && path === "/welcome") return res.writeHead(302, { location: "/" }).end();
 	if (!post && /^\/prints\/[a-f0-9-]{36}$/.test(path)) return page(res);
 	if (path.startsWith("/api/")) {
 		if (path === "/api/events") {
-			streams.set(res, { headers, id: session.session.id });
+			streams.set(res, { headers, id: session.session.id, api });
 			res.once("close", () => streams.delete(res));
 		}
 		return forward(req, res, origin, workspace, session.session.id);
@@ -261,13 +306,15 @@ server.once("listening", async () => {
 	const url = new URL(origin);
 	if (url.origin !== origin || (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
 		throw new Error("Set ORIGIN to an HTTPS origin or loopback HTTP address.");
-	api = await accounts(origin);
+	home = { origin, api: await accounts(origin) };
+	addresses.set(url.host, home);
+	phone = phoneAddress(root, `http://127.0.0.1:${address.port}`, (next) => void setPhone(next));
 	resume(origin);
 	void prepareSpeech();
 	if (desktop) {
 		// The app's window is the owner's. It asks for a code whenever the window has no session.
 		process.on("message", (message) => {
-			if (message === "pair") void owner(api).then((id) => process.send!({ code: pair(id) }));
+			if (message === "pair") void owner(home.api).then((id) => process.send!({ code: pair(id) }));
 		});
 		process.send!(address.port);
 	} else console.log("Listening on " + origin);

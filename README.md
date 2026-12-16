@@ -173,7 +173,21 @@ The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. I
 
 **Studio → Change Studio…** switches between **Use this Mac** and an existing server. A previously saved server still opens on upgrade. Switching keeps each studio’s data separate. Remote servers need HTTPS, with HTTP also allowed on loopback. Keep them on a trusted network.
 
-For development, install the source prerequisites above and build the web app, then run:
+### Use it from your phone
+
+[Tailscale](https://tailscale.com) gives the studio a private HTTPS address that only devices in your own network can reach, at home or away.
+
+1. Install Tailscale on the Mac and on the phone, and sign in to both with the same account. [Turn on HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) once.
+2. In Brozzle, open **Settings → Account → Use from my phone** and choose **Turn on**.
+3. Scan the QR code with the phone’s camera. It signs in one device and works for 10 minutes.
+
+Keep the Mac awake and Brozzle running. **Turn off** removes the address again. Brozzle leaves the other addresses in Tailscale alone, and takes port 443, 8443 or 10000, whichever is free first.
+
+A studio you run from source on `localhost` can do the same. One with an HTTPS `ORIGIN` shows the QR code for that address, without Tailscale.
+
+### Develop the app
+
+Install the source prerequisites above and build the web app, then run:
 
 ```sh
 npm ci --prefix desktop
@@ -266,6 +280,7 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 | `ENGINES_DIR` | `./engines` | The slicer, and the engines for the browser |
 | `COHERE_HELPER` | `/opt/speech/cohere` in Docker, unset from source | Path to the native dictation helper. Empty disables server transcription |
 | `SOLIDCRAFT` | `solidcraft-cli` | Path to the CAD program |
+| `TAILSCALE` | The installed `tailscale` | Path to the Tailscale command, for [use from your phone](#use-it-from-your-phone) |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | API base URL for token access. Use HTTPS or loopback HTTP |
 | `OPENAI_MODEL` | `gpt-4.1` | Chat and design with a token |
 | `AGENT_MODEL` | `gpt-6.2-sol` | Default ChatGPT conversation model |

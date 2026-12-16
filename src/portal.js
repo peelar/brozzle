@@ -40,7 +40,9 @@ export async function renderPortal(root, path, changed) {
 			${form(mode, fields, label)}<div class="actions">${actions}</div></section>`;
 		};
 		if (mode === "login" && !me.passwords) {
-			view.innerHTML = "<section><h1>Connect this browser</h1><p>In Brozzle on your Mac, choose <strong>Studio → Open Page in Browser</strong>.</p></section>";
+			view.innerHTML = `<section><h1>Connect this browser</h1><p>In Brozzle on your Mac, ${["127.0.0.1", "localhost"].includes(location.hostname)
+				? "choose <strong>Studio → Open Page in Browser</strong>"
+				: "open <strong>Settings → Account</strong> and scan the code under <strong>Use from my phone</strong>"}.</p></section>`;
 		} else if (mode === "forgot") {
 			const previous = $('[name="email"]')?.value;
 			show("Forgot password?", "Enter your studio email to request a recovery code.", email, "Send recovery code", action("reset", "I have a code") + " " + back);
@@ -77,13 +79,52 @@ export async function renderPortal(root, path, changed) {
 		return [app ?? "Browser", on].filter(Boolean).join(" · ");
 	};
 
+	const outside = (href, label) => `<a class="button primary" href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+	const blocked = {
+		missing: ["Install Tailscale on this computer and on your phone. Sign in to both with the same account.", outside("https://tailscale.com/download", "Get Tailscale")],
+		"signed-out": ["Tailscale isn’t connected on this computer. Open it and sign in.", ""],
+		"no-https": ["Turn on HTTPS certificates in Tailscale’s DNS settings.", outside("https://login.tailscale.com/admin/dns", "Open DNS settings")],
+	};
+	function phone({ address, tailscale }) {
+		const problem = blocked[tailscale];
+		if (!address && !tailscale) return "";
+		const body = problem
+			? `<p>${problem[0]}</p><div class="actions">${problem[1]} ${action("account", "Check again")}</div>`
+			: address
+				? `<p>${tailscale ? "Your phone needs Tailscale too. Keep this computer awake and Brozzle running." : "Scan a code to sign in without a password."}</p>
+				<div class="actions">${submit("Show QR code").replace("<button", '<button type="button" data-do="pairing"')} ${tailscale ? action("phone-off", "Turn off") : ""}</div>`
+				: `<p>Open this studio on your phone, at home or away. Only devices in your Tailscale network can reach it.</p>
+				<div class="actions">${submit("Turn on").replace("<button", '<button type="button" data-do="phone-on"')}</div>`;
+		return `<section id="phone"><h2>Use from my phone</h2>${body}</section>`;
+	}
+	async function showPairing() {
+		const { link, qr } = await request("/access/pairing", {});
+		const before = new Set((await request("/settings")).sessions.map(({ id }) => id));
+		$("#phone").innerHTML = `<h2>Use from my phone</h2><div class="pairing"><div class="qr" role="img" aria-label="QR code that opens Brozzle on your phone">${qr}</div>
+			<div><p>Scan this with your phone’s camera. It signs in one device and works for 10 minutes.</p>
+			<div class="actions">${action("copy", "Copy link", "pairing-link")} ${action("account", "Done")}</div></div></div><span id="pairing-link" hidden>${escape(link)}</span>`;
+		const shown = $("#phone .qr");
+		const until = Date.now() + 10 * 60000;
+		const watch = async () => {
+			if (!shown.isConnected) return;
+			const { sessions } = await request("/settings").catch(() => ({ sessions: [] }));
+			if (!shown.isConnected) return;
+			const added = sessions.find(({ id }) => !before.has(id));
+			if (!added && Date.now() < until) return setTimeout(watch, 2000);
+			await account();
+			if (added) notice("Connected · " + device(added.userAgent));
+		};
+		setTimeout(watch, 2000);
+	}
+
 	async function account() {
-		const { sessions } = await request("/settings");
+		const [{ sessions }, reach] = await Promise.all([request("/settings"), request("/phone")]);
 		view.innerHTML = `${me.password ? `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>` : ""}
 		${me.password && me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
 		<p>Verify your address to recover your password by email.</p>
 		${form("verify", codeField("Verification code"), "Verify email")}
 		<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
+		${phone(reach)}
 		<section><h2>Workspace</h2>
 		<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${me.app ? "" : action("logout", "Sign out")}</section>
 		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span><strong>${escape(device(s.userAgent))}</strong>${s.current ? " · This device" : ""}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
@@ -250,6 +291,12 @@ export async function renderPortal(root, path, changed) {
 	}
 	async function run(id, data) {
 		if (id === "agents") return agents();
+		if (id === "account") return account();
+		if (id === "pairing") return showPairing();
+		if (id === "phone-on" || id === "phone-off") {
+			await request("/access/phone", { on: id === "phone-on" });
+			return id === "phone-on" ? showPairing() : account();
+		}
 		if (id === "chat-model") {
 			$("#conversation").innerHTML = conversationModel(await request("/api/chat-model", { model: data.model }), true);
 			return;

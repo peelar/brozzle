@@ -87,7 +87,7 @@ export async function forward(
 	const socketPath = await worker(id, origin);
 	if (res.destroyed) return;
 	const path = new URL(req.url!, origin);
-	const headers: Record<string, string> = { host: new URL(origin).host, "x-brozzle-session": session };
+	const headers: Record<string, string> = { host: path.host, "x-brozzle-origin": origin, "x-brozzle-session": session };
 	for (const key of ["accept", "content-type", "content-length", "origin", "mcp-protocol-version"]) {
 		const value = req.headers[key];
 		if (typeof value === "string") headers[key] = value;

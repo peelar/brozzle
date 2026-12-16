@@ -81,11 +81,10 @@ const pairing = {
 	},
 } satisfies BetterAuthPlugin;
 
-/** The account of whoever runs the Mac app: the first one, made when there is none. */
-export async function owner(api: Awaited<ReturnType<typeof accounts>>) {
-	const first = db.prepare("SELECT id FROM user ORDER BY createdAt LIMIT 1").get();
-	return first ? String(first.id) : api.addOwner();
-}
+/** The account of whoever set the studio up. */
+export const firstUser = () => db.prepare("SELECT id FROM user ORDER BY createdAt LIMIT 1").get()?.id as string | undefined;
+/** The same for the Mac app, which makes it when there is none. */
+export const owner = async (api: Awaited<ReturnType<typeof accounts>>) => firstUser() ?? api.addOwner();
 
 export async function accounts(origin: string, recovery?: (token: string) => void) {
 	const auth = betterAuth({

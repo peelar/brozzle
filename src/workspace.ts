@@ -563,11 +563,13 @@ async function connectToken(browser: string, request: IncomingMessage) {
 }
 
 async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-	const url = new URL(request.url ?? "/", ORIGIN);
+	// The gateway checked which of the studio's addresses this is for. Nothing else reaches this socket.
+	const home = String(request.headers["x-brozzle-origin"] ?? ORIGIN);
+	const url = new URL(request.url ?? "/", home);
 	if (url.pathname === "/mcp") {
-		if (request.headers.origin && request.headers.origin !== ORIGIN) return json(response, 403, { error: "Unexpected origin" });
+		if (request.headers.origin && request.headers.origin !== home) return json(response, 403, { error: "Unexpected origin" });
 		if (request.method !== "POST") return json(response, 405, { error: "Use POST" });
-		return serveMcp(request, response, ORIGIN, chats, harness);
+		return serveMcp(request, response, home, chats, harness);
 	}
 	if (url.pathname.startsWith("/api/queue/")) {
 		response.setHeader("Cache-Control", "no-store");
@@ -588,11 +590,11 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	}
 	if (request.method === "GET") return get(url, request, response);
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
-	if (request.headers.origin !== ORIGIN) return json(response, 403, { error: `Open the studio at ${ORIGIN}` });
+	if (request.headers.origin !== home) return json(response, 403, { error: `Open the studio at ${home}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
 	if (url.pathname === "/api/printer-setup/connect" || url.pathname === "/api/token") {
 		response.setHeader("Cache-Control", "no-store");
-		const origin = new URL(ORIGIN);
+		const origin = new URL(home);
 		if (origin.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
 			return json(response, 403, { error: "Open the studio over HTTPS or on localhost to send credentials." });
 		if (Number(request.headers["content-length"]) > 1024) return json(response, 413, { error: "Setup request too large." });
