@@ -2949,3 +2949,10 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 	.settings-more { display: block; }
 	.settings-subtitle { display: block; font-size: 21px; margin-bottom: 16px; }
 }
+
+.studio-picker { display: flex; align-items: end; gap: 6px; }
+.studio-picker .field { flex: 1; min-width: 0; }
+.studio-picker .icon-button { color: var(--dust); }
+.studio-choice section > .or { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 14px; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--wall-dark); }
+.studio-choice details > form { margin-top: 16px; }

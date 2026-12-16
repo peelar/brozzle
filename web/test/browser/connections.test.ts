@@ -336,6 +336,52 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(streams, []);
 		});
 
+		it("remembers the studios opened from the public site", async () => {
+			await fake("alone");
+			const [home, work] = ["https://home.example.com:8443", "https://work.example.com"];
+			for (const origin of [home, work]) await page.route(origin + "/**", (route) => route.fulfill({ contentType: "text/html", body: `<h1>${origin}</h1>` }));
+			const start = async () => {
+				await page.goto(url + "/chat");
+				await page.getByRole("heading", { level: 1 }).waitFor();
+			};
+			await start();
+			await shot("studios-none");
+			await page.getByText("Connect to an existing studio").click();
+			await page.getByLabel("Studio address").fill("javascript:alert(1)");
+			await button("Open studio").click();
+			await page.getByRole("alert").getByText("Enter an address").waitFor();
+			await shot("studios-wrong");
+			// A link from the settings signs this browser in, and only the address is remembered.
+			await page.getByLabel("Studio address").fill(home + "/pair#secret-code");
+			await button("Open studio").click();
+			await page.waitForURL(home + "/pair#secret-code");
+			await start();
+			const picker = page.getByRole("combobox", { name: "Studio" });
+			const offered = () => picker.locator("option").allTextContents();
+			assert.deepEqual(await offered(), ["home.example.com:8443", "Another studio…"]);
+			assert.ok(!(await page.evaluate(() => JSON.stringify({ ...localStorage }))).includes("secret-code"));
+			await picker.selectOption("Another studio…");
+			await page.getByLabel("Studio address").fill("work.example.com");
+			await shot("studios-another");
+			await button("Open studio").click();
+			await page.waitForURL(work + "/");
+			await start();
+			await shot("studios");
+			assert.deepEqual(await offered(), ["work.example.com", "home.example.com:8443", "Another studio…"]);
+			// The one opened last is the one offered first.
+			await picker.selectOption("home.example.com:8443");
+			await button("Open studio").click();
+			await page.waitForURL(home + "/");
+			await start();
+			assert.equal(await picker.inputValue(), home);
+			await button("Forget home.example.com:8443").click();
+			assert.deepEqual(await offered(), ["work.example.com", "Another studio…"]);
+			await button("Forget work.example.com").click();
+			await page.getByRole("heading", { name: "Get started" }).waitFor();
+			await page.reload();
+			await page.getByRole("heading", { name: "Get started" }).waitFor();
+		});
+
 		it("fits a narrow phone", { skip: !mobile }, async () => {
 			await page.setViewportSize({ width: 320, height: 568 });
 			await account({ signedIn: false, link: "https://example.com/authorize" });

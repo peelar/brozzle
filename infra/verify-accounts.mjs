@@ -43,7 +43,7 @@ export async function verifyAccounts(browser, origin) {
 	};
 	const chooseServer = async () => {
 		assert.equal(await phone.locator(".shell").count(), 0);
-		assert.equal(await phone.getByLabel("Studio URL").isVisible(), false);
+		assert.equal(await phone.getByLabel("Studio address").isVisible(), false);
 		await phone.getByText("Connect to an existing studio").click();
 		assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	};
@@ -75,9 +75,9 @@ export async function verifyAccounts(browser, origin) {
 	await phone.goto(origin + "/chat");
 	await phone.locator(".onboarding").waitFor();
 	await chooseServer();
-	await phone.getByLabel("Studio URL").fill("javascript:alert(1)");
+	await phone.getByLabel("Studio address").fill("javascript:alert(1)");
 	await phone.getByRole("button", { name: "Open studio" }).click();
-	await phone.getByText("Enter a studio URL", { exact: false }).waitFor();
+	await phone.getByText("Enter an address", { exact: false }).waitFor();
 
 	await phone.getByRole("link",{name:"Log in"}).click();
 	await fill(crypto.randomUUID());
@@ -91,7 +91,7 @@ export async function verifyAccounts(browser, origin) {
 	const studio = "https://studio.example.com/";
 	await phone.route(studio, (route) => route.fulfill({ contentType: "text/html", body: "<h1>New chat in self-hosted studio</h1>" }));
 	await chooseServer();
-	await phone.getByLabel("Studio URL").fill(studio);
+	await phone.getByLabel("Studio address").fill(studio);
 	await phone.getByRole("button", { name: "Open studio" }).click();
 	await phone.waitForURL(studio);
 	await phone.getByRole("heading", { name: "New chat in self-hosted studio" }).waitFor();
