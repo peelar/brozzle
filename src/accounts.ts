@@ -62,6 +62,9 @@ export function redeem(code: string) {
 	return row && String(row.owner);
 }
 
+/** Codes that weren't used yet stop working. A device that is signed out may have made one to come back with. */
+export const dropCodes = (owner: string) => void db.prepare("DELETE FROM login_codes WHERE owner = ?").run(owner);
+
 /** Whether an account has a password. The one the Mac app makes has none. */
 export const hasPassword = (owner: string) => !!db.prepare("SELECT 1 FROM account WHERE userId = ? AND password IS NOT NULL").get(owner);
 
@@ -98,6 +101,7 @@ export async function accounts(origin: string, recovery?: (token: string) => voi
 			enabled: true,
 			minPasswordLength: 12,
 			revokeSessionsOnPasswordReset: true,
+			onPasswordReset: async ({ user }) => dropCodes(user.id),
 			sendResetPassword: async ({ token, user }) => {
 				if (recovery) recovery(token);
 				else if (user.emailVerified) await sendCode(origin, user.email, "recover", token);

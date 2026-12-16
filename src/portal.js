@@ -118,17 +118,20 @@ export async function renderPortal(root, path, changed) {
 	}
 
 	async function account() {
-		const [{ sessions }, reach] = await Promise.all([request("/settings"), request("/phone")]);
+		const { sessions } = await request("/settings");
 		view.innerHTML = `${me.password ? `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>` : ""}
 		${me.password && me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
 		<p>Verify your address to recover your password by email.</p>
 		${form("verify", codeField("Verification code"), "Verify email")}
 		<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
-		${phone(reach)}
+		<section id="phone"><h2>Use from my phone</h2><p class="meta" role="status">Checking…</p></section>
 		<section><h2>Workspace</h2>
 		<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${me.app ? "" : action("logout", "Sign out")}</section>
 		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span><strong>${escape(device(s.userAgent))}</strong>${s.current ? " · This device" : ""}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
 		${me.password ? `<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>` : ""}`;
+		// Tailscale can be slow to answer, and the rest of the page doesn't need it.
+		const section = $("#phone");
+		request("/phone").catch(() => ({})).then((reach) => section.isConnected && (section.outerHTML = phone(reach)));
 	}
 	const memoryIcons = {
 		add: "M5 12h14M12 5v14",

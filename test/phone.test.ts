@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,6 +83,9 @@ test("a phone reaches the studio through Tailscale, beside another app's address
 	assert.equal((await fromPhone(studio.port, "/api/designs", { cookie: phone })).status, 200);
 
 	const { cookie: again } = await signInOwner(studio.server, now);
+	tailscale.write({ status: { BackendState: "Stopped" }, serve: tailscale.read().serve });
+	assert.equal((await access(now, "/access/phone", { on: false }, again)).status, 502);
+	tailscale.write({ serve: tailscale.read().serve });
 	assert.equal((await access(now, "/access/phone", { on: false }, again)).status, 200);
 	assert.deepEqual(tailscale.read().serve, other);
 	assert.equal((await fromPhone(studio.port, "/login")).status, 403);
@@ -107,6 +110,8 @@ test("only the owner shares the studio, and an HTTPS studio uses its own address
 	server.kill();
 	await exit;
 
+	// Turned on before the studio got an HTTPS address of its own, which counts from then on.
+	writeFileSync(join(data, "phone.json"), JSON.stringify({ port: 443, target: origin, origin: "https://" + HOST }));
 	const hosted = await start({ PORT: String(port), ORIGIN: "https://brozzle.example.com" });
 	await once(hosted.stdout!, "data");
 	const host = "brozzle.example.com";
@@ -115,5 +120,6 @@ test("only the owner shares the studio, and an HTTPS studio uses its own address
 	assert.deepEqual(JSON.parse((await fromPhone(port, "/phone", { host, cookie })).text), { address: "https://" + host });
 	const { link } = JSON.parse((await fromPhone(port, "/access/new-code", { host, cookie, body: {} })).text);
 	assert.equal((await fromPhone(port, "/access/use-code", { host, body: { code: link.split("#code=")[1] } })).status, 200);
+	assert.equal((await fromPhone(port, "/login", { host: HOST })).status, 403);
 	assert.deepEqual(tailscale.read().serve, {});
 });

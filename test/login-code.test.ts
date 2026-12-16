@@ -50,8 +50,10 @@ test("the Mac app's code signs one browser in, once, without a password", { time
 	// The app can sign the phone out, and stays signed in itself.
 	const { sessions } = await (await get("/settings", app.cookie)).json();
 	assert.equal(sessions.length, 2);
+	const left = await ownerCode(server);
 	const { id } = sessions.find((session: { current: boolean }) => !session.current);
 	assert.ok((await access(origin, "/access/revoke", { id }, app.cookie)).ok);
 	assert.equal((await get("/settings", phone)).status, 401);
 	assert.equal((await get("/settings", app.cookie)).status, 200);
+	assert.equal((await use(left)).status, 403, "a code from before can't bring it back");
 });

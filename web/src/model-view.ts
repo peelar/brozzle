@@ -79,7 +79,7 @@ const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Sc
 				}
 				const model = await load(stl);
 				// The design changed again before this one loaded, and the next one is on its way.
-				if (!model && waiting > 0) return;
+				if (!model && (waiting > 0 || steps)) return;
 				if (!model) { canvas.dataset.failed = ""; return; }
 				delete canvas.dataset.failed;
 				if (steps && !isNew) viewer.makeRoom(model, false);

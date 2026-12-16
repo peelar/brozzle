@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { accounts, db, digest, firstUser, hasPassword, loginCode, owner, redeem, root, workspaceFor } from "./accounts.ts";
+import { accounts, db, digest, dropCodes, firstUser, hasPassword, loginCode, owner, redeem, root, workspaceFor } from "./accounts.ts";
 import { mailEnabled, sendCode } from "./mail.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { PAGE, serveWeb } from "./web.ts";
@@ -17,7 +17,8 @@ type Address = { origin: string; api: Awaited<ReturnType<typeof accounts>> };
 /** Where the studio answers, by host: the address it was started for, and the one for phones. A sign-in belongs to one of them. */
 const addresses = new Map<string, Address>();
 let home: Address;
-let phone: ReturnType<typeof phoneAddress>;
+/** None for a studio that has an HTTPS address of its own. */
+let phone: ReturnType<typeof phoneAddress> | undefined;
 let phoneOrigin: string | undefined;
 async function setPhone(next: string | undefined) {
 	const before = phoneOrigin;
@@ -29,7 +30,7 @@ async function setPhone(next: string | undefined) {
 	if (phoneOrigin === next) addresses.set(new URL(next).host, address);
 }
 /** The address another device can open. A studio behind HTTPS already has one. */
-const reachable = () => home.origin.startsWith("https://") ? home.origin : phoneOrigin;
+const reachable = () => phone ? phoneOrigin : home.origin;
 const attempts = new Map<string, number>();
 setInterval(() => attempts.clear(), 60000).unref();
 const sent = new Map<string, number>();
@@ -197,6 +198,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				}
 				break;
 			case "/access/logout": {
+				dropCodes(user.id);
 				const result = await api.signOut({ headers, returnHeaders: true });
 				res.setHeader("set-cookie", result.headers.getSetCookie());
 				break;
@@ -204,15 +206,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 			case "/access/password":
 				await api.changePassword({ headers, body: { currentPassword: String(data.current), newPassword: password, revokeOtherSessions: false } });
 				await api.revokeSessions({ headers });
+				dropCodes(user.id);
 				break;
 			case "/access/revoke": {
 				const match = (await api.listSessions({ headers })).find((s) => s.id === data.id);
 				if (!match) return error(res, 404, "Session not found");
 				await api.revokeSession({ headers, body: { token: match.token } });
+				dropCodes(user.id);
 				break;
 			}
 			case "/access/phone": {
-				if (user.id !== firstUser() || home.origin.startsWith("https://")) return error(res, 403, "Only the owner can change this.");
+				if (!phone || user.id !== firstUser()) return error(res, 403, "Only the owner can change this.");
 				try {
 					await (data.on ? phone.turnOn() : phone.turnOff());
 				} catch (failure) {
@@ -273,10 +277,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		});
 	}
 	if (!post && path === "/phone") {
-		const mine = user!.id === firstUser();
-		// Only the owner changes what this computer shares, and only a studio without an address of its own needs it.
-		const manages = mine && !home.origin.startsWith("https://");
-		const tailscale = manages ? await phone.refresh().catch(() => "signed-out") : undefined;
+		// Only the owner changes what this computer shares.
+		const tailscale = phone && user!.id === firstUser() ? await phone.refresh().catch(() => "signed-out") : undefined;
 		return json(res, { address: reachable(), tailscale });
 	}
 	if (!post && path === "/welcome") return res.writeHead(302, { location: "/" }).end();
@@ -308,7 +310,7 @@ server.once("listening", async () => {
 		throw new Error("Set ORIGIN to an HTTPS origin or loopback HTTP address.");
 	home = { origin, api: await accounts(origin) };
 	addresses.set(url.host, home);
-	phone = phoneAddress(root, `http://127.0.0.1:${address.port}`, (next) => void setPhone(next));
+	if (url.protocol === "http:") phone = phoneAddress(root, `http://127.0.0.1:${address.port}`, (next) => void setPhone(next));
 	resume(origin);
 	void prepareSpeech();
 	if (desktop) {

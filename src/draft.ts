@@ -70,6 +70,8 @@ const announce = (session: Session, grow?: () => Promise<Buffer[]>) => {
 			// A page may still be showing the changes before this one.
 			for (const old of [...session.grown.keys()].slice(0, -3)) session.grown.delete(old);
 		}
+		// Going through the steps took so long that the design changed again. Its files are gone, and the next one is about to be told.
+		else if (session.notes.draft.revision !== draft.revision) return;
 		for (const listener of listeners) listener(chat, shapes.length ? { ...draft, steps: shapes.length } : draft);
 	});
 };

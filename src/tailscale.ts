@@ -22,11 +22,11 @@ type Serving = {
 	Foreground?: Record<string, Serving>;
 };
 
-async function tailscale(...args: string[]): Promise<string> {
+async function tailscale(args: string[], timeout = 5000): Promise<string> {
 	const file = command();
 	if (!file) throw new Error("Tailscale isn't installed");
 	// Tailscale waits for an answer when it wants something else first, so it gets a limit.
-	return (await run(file, args, { timeout: 15000, env: { PATH: process.env.PATH, HOME: process.env.HOME, TAILSCALE_BE_CLI: "1" } })).stdout;
+	return (await run(file, args, { timeout, env: { PATH: process.env.PATH, HOME: process.env.HOME, TAILSCALE_BE_CLI: "1" } })).stdout;
 }
 
 /** The address of the studio at `target`, such as `http://127.0.0.1:8080`, for other devices. What was turned on stays on. */
@@ -48,15 +48,15 @@ export function phoneAddress(folder: string, target: string, changed: (origin: s
 
 	async function look() {
 		if (!command()) return { state: "missing" as const };
-		const { BackendState, CertDomains } = JSON.parse(await tailscale("status", "--json", "--peers=false"));
+		const { BackendState, CertDomains } = JSON.parse(await tailscale(["status", "--json", "--peers=false"]));
 		if (BackendState !== "Running") return { state: "signed-out" as const };
 		const host: string | undefined = CertDomains?.[0];
 		return host ? { state: "ready" as const, host } : { state: "no-https" as const };
 	}
-	const serving = async (): Promise<Serving> => JSON.parse((await tailscale("serve", "status", "--json")).trim() || "{}") ?? {};
+	const serving = async (): Promise<Serving> => JSON.parse((await tailscale(["serve", "status", "--json"])).trim() || "{}") ?? {};
 	const leadsTo = (now: Serving, host: string, port: number) => now.Web?.[`${host}:${port}`]?.Handlers?.["/"]?.Proxy;
 	async function serve(host: string, port: number) {
-		await tailscale("serve", "--bg", `--https=${port}`, target);
+		await tailscale(["serve", "--bg", `--https=${port}`, target], 15000);
 		if (leadsTo(await serving(), host, port) !== target) throw new Error("Tailscale didn't take the address");
 		keep({ port, target, origin: `https://${host}${port === 443 ? "" : `:${port}`}` });
 	}
@@ -83,8 +83,9 @@ export function phoneAddress(folder: string, target: string, changed: (origin: s
 	}
 	async function turnOff() {
 		if (!saved) return;
-		const { host } = await look();
-		if (host && leadsTo(await serving(), host, saved.port) === target) await tailscale("serve", `--https=${saved.port}`, "off");
+		const { state, host } = await look();
+		if (!host && state !== "missing") throw new Refusal("Connect Tailscale on this computer first, so that it can drop the address.");
+		if (host && leadsTo(await serving(), host, saved.port) === target) await tailscale(["serve", `--https=${saved.port}`, "off"], 15000);
 		keep(undefined);
 	}
 
@@ -100,7 +101,9 @@ export function phoneAddress(folder: string, target: string, changed: (origin: s
 		const check = () => void inTurn(refresh).then((state) => state === "ready", () => false).then((done) => !done && saved && setTimeout(check, 60000).unref());
 		check();
 	}
-	return { refresh: () => inTurn(refresh), turnOn: () => inTurn(turnOn), turnOff: () => inTurn(turnOff) };
+	/** Pages that ask at the same time share one answer, since Tailscale can be slow. */
+	let asked: Promise<Tailscale> | undefined;
+	return { refresh: () => (asked ??= inTurn(refresh).finally(() => (asked = undefined))), turnOn: () => inTurn(turnOn), turnOff: () => inTurn(turnOff) };
 }
 
 /** A reason the person can do something about. */
