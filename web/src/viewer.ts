@@ -11,6 +11,8 @@ import {
 	LineSegments,
 	Mesh,
 	MeshStandardMaterial,
+	MeshBasicMaterial,
+	SphereGeometry,
 	PerspectiveCamera,
 	Scene,
 	Sphere,
@@ -22,7 +24,7 @@ import { stlCorners } from "../../src/project.ts";
 
 export type Viewer = {
 	/** Shows a binary STL. The camera stays unless `fit`. */
-	show(stl: Uint8Array, fit: boolean): void;
+	show(stl: Uint8Array, fit: boolean, point?: readonly number[]): void;
 	fit(): void;
 	snapshot(): Promise<Blob | null>;
 	close(): void;
@@ -45,7 +47,11 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
 	grid.material.opacity = 0.16;
 	const body = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ color: colors.getPropertyValue("--accent").trim(), roughness: 0.72, metalness: 0 }));
 	const edges = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: colors.getPropertyValue("--ink").trim(), transparent: true, opacity: 0.5 }));
-	scene.add(new AmbientLight(0xffffff, 1.5), camera, grid, body, edges);
+	// The marked point may be inside the solid, e.g. the centre of an overlap.
+	const pin = new Mesh(new SphereGeometry(1, 24, 16), new MeshBasicMaterial({ color: 0xc41d49, depthTest: false, transparent: true }));
+	pin.renderOrder = 2;
+	pin.visible = false;
+	scene.add(pin, new AmbientLight(0xffffff, 1.5), camera, grid, body, edges);
 
 	let frame = 0;
 	const draw = () => void (frame ||= requestAnimationFrame(() => ((frame = 0), renderer.render(scene, camera))));
@@ -77,12 +83,17 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
 	observer.observe(canvas);
 
 	return {
-		show(stl, shouldFit) {
+		show(stl, shouldFit, point) {
 			const geometry = new BufferGeometry();
 			geometry.setAttribute("position", new BufferAttribute(stlCorners(stl), 3));
 			geometry.computeVertexNormals();
 			const { min } = new Box3().setFromBufferAttribute(geometry.getAttribute("position") as BufferAttribute);
 			geometry.computeBoundingSphere();
+			pin.visible = !!point;
+			if (point) {
+				pin.position.fromArray(point);
+				pin.scale.setScalar(geometry.boundingSphere!.radius * 0.045);
+			}
 			for (const [object, next] of [[body, geometry], [edges, new EdgesGeometry(geometry, 25)]] as const) {
 				object.geometry.dispose();
 				object.geometry = next;
@@ -101,7 +112,7 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
 			cancelAnimationFrame(frame);
 			observer.disconnect();
 			controls.dispose();
-			for (const { geometry, material } of [body, edges, grid]) {
+			for (const { geometry, material } of [body, edges, grid, pin]) {
 				geometry.dispose();
 				(material as LineBasicMaterial).dispose();
 			}

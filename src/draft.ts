@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, int, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Draft, DraftRequest, SavedVersion } from "./api.ts";
@@ -283,6 +283,16 @@ const openFile = (designer: ConversationId, path: string, base: Draft["base"]): 
 /** What a save leaves for the design call around it. */
 export type SaveDetails = SavedVersion & { size: number[] };
 
+const length = num({ minimum: 0.001, maximum: 100000 });
+const targets = obj({
+	x: opt(length), y: opt(length), z: opt(length),
+	holes: opt(arr(obj({
+		body: str({ minLength: 1, maxLength: 100 }),
+		x: num(), y: num(), diameter: length,
+	}), { maxItems: 32 })),
+	tolerance: opt(num({ minimum: 0, maximum: 1 })),
+}, { description: "Required overall X/Y/Z extents and vertical circular holes by body name, XY centre and diameter. All in mm, CAD tolerance defaults to 0.05. Omit targets to inherit, pass {} to clear. Use requirements, never copy measured results." });
+
 const saveVersion = defineTool({
 	name: "save_version",
 	description:
@@ -292,9 +302,10 @@ const saveVersion = defineTool({
 		name: str({ description: "Short name of the design, in the user's language" }),
 		kind: oneOf(["one-off", "product"]),
 		note: str({ description: "What this version is or what changed, in one short sentence" }),
+		targets: opt(targets),
 		despite_newer: opt(bool({ description: "Save although someone saved a newer version than the one you opened" })),
 	}),
-	execute: ({ design_id, name, kind, note, despite_newer }, { conversationId }) =>
+	execute: ({ design_id, name, kind, note, targets, despite_newer }, { conversationId }) =>
 		change(conversationId, async (client, session) => {
 			const { base } = session.notes.draft;
 			const saved = await oneAtATime(async () => {
@@ -302,13 +313,13 @@ const saveVersion = defineTool({
 				if (base && base.id === design_id && newest !== undefined && newest > base.version && !despite_newer) {
 					throw new Refused(`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer if yours should replace them.`);
 				}
-				return writeVersion(client, { design: design_id ?? null, name, kind, note });
+				return writeVersion(client, { design: design_id ?? null, name, kind, note, targets });
 			}).finally(() => run(client, "save", { path: fileOf(session.designer), overwrite: true }));
 			const { design, version, size, libraryFileId } = saved;
 			await keep(session, client, { id: design, version });
 			return {
 				output: [
-					{ type: "text" as const, text: JSON.stringify({ design_id: design, version, library_file_id: libraryFileId, size_mm: size }) },
+					{ type: "text" as const, text: JSON.stringify({ design_id: design, version, library_file_id: libraryFileId, size_mm: size, verification: saved.verification }) },
 					{ type: "image" as const, data: await readFile(join(DESIGNS, design, `v${version}`, "iso.png"), "base64"), mimeType: "image/png" },
 				],
 				details: { design, version, size } satisfies SaveDetails,

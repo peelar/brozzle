@@ -7,6 +7,7 @@ import type { Design } from "../../src/api.ts";
 import { portable } from "../../src/portable.ts";
 import { Bench } from "./bench.ts";
 import { cadFor, readVersion } from "./cad.ts";
+import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { ShareDialog } from "./save.ts";
 import { isLocal } from "./store.ts";
@@ -179,6 +180,7 @@ const DesignPage = Html.component({
 				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
+				version.verification && Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number } }),
 			),
 		);
 	},

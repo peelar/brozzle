@@ -94,12 +94,16 @@ export type Progress = {
 	picture: string | null;
 };
 
+export type Visual =
+	| { kind: "checks"; design: string; version: number }
+	| { kind: "fit"; design: string; version: number; id: string };
+
 /** Pictures are URLs relative to the page. */
 export type ChatEntry =
 	| { id: string; type: "user"; text: string; files: string[]; pictures: string[] }
 	| { id: string; type: "assistant"; parts: AssistantPart[]; error?: string }
 	/** The result of the `call` part with this id. `saved` is the newest version a design call made. */
-	| { id: string; type: "result"; callId: string; text: string; isError: boolean; pictures: string[]; saved?: SavedVersion & { size: number[] } }
+	| { id: string; type: "result"; callId: string; text: string; isError: boolean; pictures: string[]; visual?: Visual; saved?: SavedVersion & { size: number[] } }
 	/** Something that happened without a message, such as a finished print. */
 	| { id: string; type: "event"; text: string }
 	/** The agent started with a clean memory from here. Only in chats from before there could be several. */
@@ -134,6 +138,7 @@ export type Print = {
 
 /** `GET /api/designs`, newest first. */
 export type Design = {
+	fits?: FitTest[];
 	/** Folder name; stable. */
 	id: string;
 	name: string;
@@ -142,7 +147,40 @@ export type Design = {
 	versions: DesignVersion[];
 };
 
+/** CAD dimensions in mm, before slicing. Hole centres refer to the XY plane of the saved model. */
+export type DesignTargets = {
+	x?: number;
+	y?: number;
+	z?: number;
+	holes?: { body: string; x: number; y: number; diameter: number }[];
+	tolerance?: number;
+};
+
+export type Verification = {
+	targets?: DesignTargets;
+	engine: string;
+	checks: {
+		kind: "thickness" | "overhang" | "interference" | "dimensions" | "holes";
+		status: "pass" | "warning" | "unknown";
+		detail: string;
+		body?: string;
+		face?: number;
+		point?: [number, number, number];
+	}[];
+};
+
+export type FitRequest = { design: string; version: number; parameter: string; widths: number[]; height: number; wall: number };
+export type FitChoice = "A" | "B" | "C" | "narrow" | "wide" | "short" | "other";
+export type FitTest = FitRequest & {
+	id: string;
+	original: number;
+	createdAt: string;
+	result?: { choice: FitChoice; at: string; version?: number; printer?: string; material?: string };
+};
+
 export type DesignVersion = {
+	verification?: Verification;
+	parameters?: { name: string; value: number }[];
 	number: number;
 	/** What changed, in a sentence. */
 	note: string;
@@ -195,6 +233,7 @@ export type DirectPrinter = {
 };
 
 export type Slice = {
+	fit?: string;
 	direct?: { title: string; printer: number; name: string; material: string; warnings: string[]; queueItemId?: number };
 	agent?: string;
 	id: string;

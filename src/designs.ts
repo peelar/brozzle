@@ -4,14 +4,16 @@ import { extname, join, resolve } from "node:path";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Design, DesignVersion, RebuildRequest, Rebuilt, SavedVersion, SaveRequest } from "./api.ts";
+import type { Design, DesignTargets, DesignVersion, FitTest, RebuildRequest, Rebuilt, SavedVersion, SaveRequest, Verification } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { hasPrinter, keepFile } from "./backend.ts";
 import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
+import { fitParameter } from "./fit-geometry.ts";
 import { addFile } from "./library.ts";
 import { text } from "./mcp.ts";
 import { cleanText, portable, Refused } from "./portable.ts";
 import { hasOwnPrinters } from "./printers.ts";
+import { verify } from "./verification.ts";
 
 // designs/<id>/design.json and designs/<id>/v<number>/{version.json, model.sc, model.stl, <view>.png}
 export const DESIGNS = resolve(DATA_DIR, "designs");
@@ -28,9 +30,11 @@ export async function readJson<T>(path: string): Promise<T> {
 }
 
 type DesignFile = Pick<Design, "name" | "kind">;
-type VersionFile = Pick<DesignVersion, "number" | "note" | "createdAt" | "size" | "libraryFileId"> & {
+type VersionFile = Pick<DesignVersion, "number" | "note" | "createdAt" | "size" | "libraryFileId" | "verification" | "parameters"> & {
 	/** The browser's save it came from, so that a retry isn't a second version. */
 	request?: string;
+	/** Written atomically with the geometry, so a retry can recover a committed fit result. */
+	fit?: { id: string; result: NonNullable<FitTest["result"]> };
 };
 
 export async function versionNumbers(id: string): Promise<number[]> {
@@ -40,7 +44,7 @@ export async function versionNumbers(id: string): Promise<number[]> {
 
 const isId = (id: string) => /^[a-z0-9][a-z0-9-]*$/.test(id);
 const folderOf = (id: string, version: number) => join(DESIGNS, id, `v${version}`);
-const versionFile = (id: string, version: number) => readJson<VersionFile>(join(folderOf(id, version), "version.json"));
+export const versionFile = (id: string, version: number) => readJson<VersionFile>(join(folderOf(id, version), "version.json"));
 
 export async function listDesigns(): Promise<Design[]> {
 	const designs: Design[] = [];
@@ -48,7 +52,7 @@ export async function listDesigns(): Promise<Design[]> {
 		const versions = await Promise.all(
 			(await versionNumbers(id)).map(async (number) => {
 				const url = `api/designs/${id}/v${number}`;
-				const { request: _request, ...version } = await versionFile(id, number);
+				const { request: _request, fit: _fit, ...version } = await versionFile(id, number);
 				// Kept for when Bambuddy is used again. The studio's own library doesn't know it.
 				if (hasOwnPrinters()) version.libraryFileId = null;
 				return { ...version, pictures: VIEWS.map((view) => `${url}/${view}.png`), stl: `${url}/model.stl`, source: `${url}/model.sc` };
@@ -67,7 +71,7 @@ export function designOf(filename: string | null | undefined, designs: Design[])
 
 export const listDesignsTool = defineTool({
 	name: "list_designs",
-	description: "List the saved designs with their versions, newest first. The user saves versions too.",
+	description: "List the saved designs with their versions, newest first. Includes editable lengths in mm and the latest geometry checks. The user saves versions too.",
 	parameters: obj({}),
 	replay: "safe",
 	execute: async () =>
@@ -76,7 +80,10 @@ export const listDesignsTool = defineTool({
 				design_id: id,
 				name,
 				kind,
-				versions: versions.map(({ number, note, size, libraryFileId }) => ({ number, note, size_mm: size, library_file_id: libraryFileId })),
+				versions: versions.map(({ number, note, size, libraryFileId, parameters, verification }, index) => ({
+					number, note, size_mm: size, library_file_id: libraryFileId, parameters_mm: parameters,
+					...(index === 0 ? { verification } : {}),
+				})),
 			})),
 		),
 });
@@ -95,20 +102,25 @@ export function createQueue() {
 /** Versions are written one at a time, so that designers and the browser can't take the same number. */
 export const oneAtATime = createQueue();
 
-type NewVersion = DesignFile & Pick<VersionFile, "note" | "request"> & { design: string | null };
-export type Written = SavedVersion & { size: DesignVersion["size"]; libraryFileId: number | null };
+type NewVersion = DesignFile & Pick<VersionFile, "note" | "request" | "fit"> & { design: string | null; targets?: DesignTargets };
+export type Written = SavedVersion & { size: DesignVersion["size"]; libraryFileId: number | null; verification: Verification };
 
 /** Saves the design this CAD program has open as the next version. Call it inside `oneAtATime`. */
-export async function writeVersion(client: Client, { design, name, kind, note, request }: NewVersion): Promise<Written> {
-	const size = await measurePrintable(client);
+export async function writeVersion(client: Client, { design, name, kind, note, request, fit, targets }: NewVersion): Promise<Written> {
+	const extents = await measurePrintable(client);
+	const size = extents.map((mm) => Number(mm.toFixed(1))) as DesignVersion["size"];
+	const { parameters: rows, bodies } = await inspect(client);
+	const parameters = rows.flatMap(fitParameter);
 	if (design !== null && !(isId(design) && (await versionNumbers(design)).length)) throw new Refused(`There is no design ${design}`);
 	const taken = new Set(await readdir(DESIGNS));
 	const base = slug(name) || "design";
 	let id = design ?? base;
 	for (let n = 2; design === null && taken.has(id); n++) id = `${base}-${n}`;
 	const number = ((await versionNumbers(id))[0] ?? 0) + 1;
+	if (number > 1 && targets === undefined) targets = (await versionFile(id, number - 1)).verification?.targets;
 
 	// Written aside first, so that a crash leaves no half version.
+	let verification: Verification;
 	const folder = join(DESIGNS, `.${randomUUID()}`);
 	await mkdir(folder);
 	try {
@@ -117,7 +129,10 @@ export async function writeVersion(client: Client, { design, name, kind, note, r
 		for (const view of VIEWS) {
 			await run(client, "screenshot", { view, source: "model", grid: false, width: 1200, height: 900, path: join(folder, `${view}.png`) });
 		}
-		const version: VersionFile = { number, note, createdAt: new Date().toISOString(), size, libraryFileId: null, ...(request ? { request } : {}) };
+		verification = await verify(client, bodies, extents, targets);
+		const version: VersionFile = {
+			number, note, createdAt: new Date().toISOString(), size, libraryFileId: null, verification, parameters, request, fit,
+		};
 		await writeFile(join(folder, "version.json"), JSON.stringify(version));
 		await mkdir(join(DESIGNS, id), { recursive: true });
 		await writeFile(join(DESIGNS, id, "design.json"), JSON.stringify({ name, kind } satisfies DesignFile));
@@ -128,7 +143,7 @@ export async function writeVersion(client: Client, { design, name, kind, note, r
 	// The version is safe by now. Bambuddy may be down.
 	const libraryFileId = await libraryFile(id, number).catch((error) => (console.error("The STL is not in the library yet:", error), null));
 	for (const listener of changed) listener();
-	return { design: id, version: number, size, libraryFileId };
+	return { design: id, version: number, size, libraryFileId, verification };
 }
 
 /** Puts a version's STL into the library if it isn't there yet. */
@@ -153,7 +168,7 @@ export const designFile = defineTool({
 	execute: async ({ design_id: id, version }) => {
 		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
 		if (!found) throw new Error("There is no such design or version. list_designs names them.");
-		return text({ design_id: id, version: found.number, note: found.note, size_mm: found.size, library_file_id: await libraryFile(id, found.number) });
+		return text({ design_id: id, version: found.number, note: found.note, size_mm: found.size, verification: found.verification, library_file_id: await libraryFile(id, found.number) });
 	},
 });
 

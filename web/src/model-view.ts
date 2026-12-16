@@ -26,7 +26,7 @@ export async function pictureOf(stl: Uint8Array): Promise<Blob | null> {
 }
 
 /** `view` names the model: the camera stays while it is the same. */
-const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Schema.String } }, (canvas: HTMLCanvasElement, _args, changes) =>
+const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Schema.String, point: Schema.optional(Schema.Array(Schema.Number)) } }, (canvas: HTMLCanvasElement, _args, changes) =>
 	Effect.gen(function* () {
 		// Three.js is large, and most visits don't need it.
 		const { createViewer } = yield* Effect.tryPromise(() => import("./viewer.ts"));
@@ -36,14 +36,15 @@ const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Sc
 		);
 		canvas.ondblclick = () => viewer.fit();
 		let last: string | undefined;
-		yield* Stream.runForEach(changes, ({ stl, view }) =>
+		yield* Stream.runForEach(changes, ({ stl, view, point }) =>
 			Effect.tryPromise(async () => {
 				const response = await fetch(stl);
 				// The design changed again before this one loaded.
-				if (!response.ok) return;
-				viewer.show(new Uint8Array(await response.arrayBuffer()), view !== last);
+				if (!response.ok) { canvas.dataset.failed = ""; return; }
+				delete canvas.dataset.failed;
+				viewer.show(new Uint8Array(await response.arrayBuffer()), view !== last, point);
 				last = view;
-			}).pipe(Effect.ignore),
+			}).pipe(Effect.catch(() => Effect.sync(() => void (canvas.dataset.failed = "")))),
 		);
 	}).pipe(
 		Effect.scoped,
@@ -55,11 +56,11 @@ const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Sc
 
 export const ModelView = <M, C extends View.Children<M>>(
 	h: Html.H<M>,
-	{ stl, view, label, busy = false }: { stl: string | null; view: string; label: string; busy?: boolean },
+	{ stl, view, label, busy = false, point }: { point?: readonly number[]; stl: string | null; view: string; label: string; busy?: boolean },
 	tools: C,
 ) =>
 	h.div.class("model-view").attr("aria-busy", busy ? "true" : undefined).children(
-		stl !== null && h.canvas.attrs({ role: "img", "aria-label": label, tabindex: "0" }).onMount(ShowModel({ stl, view })),
+		stl !== null && h.canvas.attrs({ role: "img", "aria-label": label, tabindex: "0" }).onMount(ShowModel({ stl, view, ...(point && { point }) })),
 		h.p.class("model-view-failed").children("This browser can't show 3D."),
 		busy && h.span.class("spinner").attrs({ role: "status", "aria-label": "Building the shape" }),
 		h.div.class("model-tools").children(tools),

@@ -91,6 +91,10 @@ The Linux x86-64 Docker image runs Cohere on CPU. On startup it checks `DATA_DIR
 
 If measurements are missing, Brozzle can pause and show a small sketch with editable dimensions in millimetres. Suggested sizes are estimates. Check the fit and choose **Use dimensions**, or **Skip** to leave the choices to the designer. The sketch illustrates proportions. Inspect the finished CAD before printing.
 
+## Check a design
+
+New versions saved to the studio show **Design checks** for wall thickness, overhangs in the saved orientation and overlap between bodies. The designer can also specify overall dimensions and vertical hole locations and diameters to check on each revision. Select **Locate on model** where a finding has a position. Incomplete checks leave the result unknown.
+
 ## Memories
 
 Brozzle can remember preferences you state in chat, such as “I prefer rounded corners on storage trays.” When it saves one, the chat links to **Settings → Memories**. You can also add, edit or delete preferences there. Each workspace holds up to 24 memories of 240 characters each.

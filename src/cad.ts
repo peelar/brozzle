@@ -32,11 +32,16 @@ export async function command(client: Client, id: string, params: object): Promi
 	if (isError) throw new Refused(first?.type === "text" ? first.text : `${id} failed`);
 }
 
-async function read<T>(client: Client, name: string): Promise<T> {
-	const result = await client.callTool({ name, arguments: {} }, undefined, { timeout: 10 * 60_000 });
+async function read<T>(client: Client, name: string, args: Record<string, unknown> = {}): Promise<T> {
+	const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 10 * 60_000 });
 	const [first] = result.content as { text?: string }[];
 	if (result.isError) throw new Error(`${name}: ${first?.text}`);
 	return JSON.parse(first!.text!) as T;
+}
+
+/** Read the full analysis, even for models with more faces than fit in a chat tool result. */
+export function analysis<T>(client: Client, id: string, params: object): Promise<T> {
+	return read<T>(client, "call_command", { id, params });
 }
 
 type Body = { name: string; closed: boolean; bbox: { min: number[]; max: number[] } };
@@ -70,6 +75,6 @@ export async function measurePrintable(client: Client): Promise<[number, number,
 	const open = bodies.filter(({ closed }) => !closed).map((body) => body.name);
 	if (open.length) throw new Refused(`These bodies are not closed solids and cannot be printed: ${open.join(", ")}`);
 	return [0, 1, 2].map((axis) =>
-		Number((Math.max(...bodies.map(({ bbox }) => bbox.max[axis]!)) - Math.min(...bodies.map(({ bbox }) => bbox.min[axis]!))).toFixed(1)),
+		Math.max(...bodies.map(({ bbox }) => bbox.max[axis]!)) - Math.min(...bodies.map(({ bbox }) => bbox.min[axis]!)),
 	) as [number, number, number];
 }

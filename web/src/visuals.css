@@ -1,0 +1,15 @@
+.geometry-checks {
+	border-top: 1.5px solid var(--ink);
+	margin-top: 16px;
+	padding-block: 10px;
+	overflow-wrap: anywhere;
+}
+.geometry-checks summary { cursor: pointer; font-weight: 720; padding: 4px 0; }
+.geometry-checks summary .meta { float: right; margin-left: 6px; font-size: 13px; font-weight: 500; }
+.finding { padding: 10px 0; border-top: 1px solid var(--wall-dark); font-size: 14px; }
+.finding > div:first-child { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.finding .model-view { height: 245px; }
+.check-label { font-weight: 700; font-size: 13px; }
+.check-label.check-pass { color: #226647; }
+.check-label.check-warning { color: var(--red); }
+.pin-toggle { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; font-weight: 650; }
