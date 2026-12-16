@@ -32,11 +32,12 @@ export function createAccount(models: Pick<Models, "getAuth" | "login">, valid =
 	const check = async (error?: Account["error"]) => {
 		if (savedToken()) return set({ ...state, usingToken: true, signedIn: true, ...(error && { error }) });
 		const auth = await models.getAuth(CHATGPT).catch(() => undefined);
-		if (!auth) return set({ ...state, signedIn: false, ...(error && { error }) });
+		const { usingToken: _, ...current } = state;
+		if (!auth) return set({ ...current, signedIn: false, ...(error && { error }) });
 		// OpenAI signs a free account in and then refuses the models used here.
-		if (plan(auth.auth.apiKey) === "free") return set({ error: "free", ...state, signedIn: false });
+		if (plan(auth.auth.apiKey) === "free") return set({ error: "free", ...current, signedIn: false });
 		// A sign-in with another account may have failed while this one still works.
-		set({ ...state, signedIn: true, ...(error && { error }) });
+		set({ ...current, signedIn: true, ...(error && { error }) });
 	};
 
 	/** Resolves when there is a code to enter. */

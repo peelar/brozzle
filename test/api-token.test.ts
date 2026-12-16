@@ -117,4 +117,8 @@ test("a token connects a printerless studio, survives restart and stays on the s
 
 	assert.equal((await connect(first.cookie, replacement)).status, 200);
 	assert.equal((await connect("", replacement)).status, 401);
+	assert.ok((await access(studio.origin, "/api/disconnect", {}, cookie)).ok);
+	const disconnected = await browser();
+	assert.match(disconnected.text, /"signedIn":false/);
+	assert.doesNotMatch(disconnected.text, /"usingToken":true/);
 });
