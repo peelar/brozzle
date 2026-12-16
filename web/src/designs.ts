@@ -1,3 +1,4 @@
+import { Connector } from "./connector.ts";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Router, UiSchema } from "effect/ui";
@@ -181,6 +182,10 @@ const DesignPage = Html.component({
 				),
 				!isOwn && setup?.connected && h.div.class("mesh-actions").children(
 					h.a.class("design-action").attr("href", AppRoute.Remix.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "tool"), "Repair & remix"),
+					document.documentElement.dataset.workspace && h.details.key(version.stl).children(
+						h.summary.class("design-action").children(Icon(h, "send"), "Local connector"),
+						h.div.class("connector").onMount(Connector({ design: design.id, version: version.number })),
+					),
 				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),

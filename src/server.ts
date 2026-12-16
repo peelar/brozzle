@@ -5,6 +5,7 @@ import { mailEnabled, sendCode } from "./mail.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { PAGE, serveWeb } from "./web.ts";
 import { dictate, prepareSpeech, speechAvailable } from "./speech.ts";
+import { collect, manageConnector } from "./connector.ts";
 import { shares } from "./shares.ts";
 
 const desktop = process.env.BROZZLE_DESKTOP === "1" && !!process.send;
@@ -57,6 +58,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	const post = req.method === "POST";
 	if (req.headers.host !== new URL(origin).host || url.origin !== origin || path.startsWith("//")) return error(res, 403, "Unexpected studio host");
 	if (!post && req.method !== "GET") return error(res, 405, "Use GET or POST");
+	if (path.startsWith("/connector/")) return collect(req, res, path, json);
 	if (post && req.headers.origin !== origin && (path !== "/mcp" || req.headers.origin !== undefined)) return error(res, 403, "Unexpected origin");
 	if (path === "/mcp") {
 		if (!post) return error(res, 405, "Use POST");
@@ -206,6 +208,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		if (post || path.startsWith("/api/") || path === "/settings") return error(res, 401, "Sign in first.");
 		return res.writeHead(302, { location: "/login?next=" + encodeURIComponent(path + url.search) }).end();
 	}
+	if (path === "/api/connector") return manageConnector(req, res, workspace, json);
 	if (post && path === "/api/dictation") return dictate(req, res);
 	if (!post && path === "/settings") {
 		const keys = await api.listApiKeys({ headers, query: { limit: 100 } });

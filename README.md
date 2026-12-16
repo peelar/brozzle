@@ -206,6 +206,19 @@ For a design saved in the studio, choose a connected printer before preparing th
 
 **Printing** shows the queue, print history and previews. A green dot means connected. An amber warning means a printer or its connection needs attention.
 
+### Local connector
+
+The connector is an outbound client for a full Brozzle studio. It needs Node 24 and just [scripts/connector.ts](scripts/connector.ts). It opens no listening port. In **Connections**, choose **Pair computer** and store the token on the receiving computer as `BROZZLE_CONNECTOR_TOKEN`. Use a private environment file outside the repository.
+
+- Set `BROZZLE_STUDIO` to the studio’s HTTPS origin. Plain HTTP is allowed only on loopback.
+- Set `BROZZLE_INBOX` to a dedicated local folder. Run one connector per inbox and key. Keep it separate from any folder that automatically starts prints.
+- For optional local slicing, set `PRUSASLICER` to the absolute path of the [PrusaSlicer CLI](https://github.com/prusa3d/PrusaSlicer/wiki/Command-Line-Interface) and `PRUSASLICER_PROFILE` to an absolute path to a trusted exported FFF `.ini`. Disable binary G-code and post-processing scripts. Without these settings the connector only saves STLs.
+- For optional Klipper delivery, also set `MOONRAKER_URL` to the local Moonraker HTTPS origin or a loopback address, and `MOONRAKER_API_KEY` to its API key. The connector [uploads the local G-code](https://moonraker.readthedocs.io/en/latest/external_api/file_manager/) with printing disabled. Inspect it and start the print yourself in your printer interface.
+
+Run `node --env-file=/path/to/connector.env scripts/connector.ts` to check every five seconds, or append `--once` to collect at most one transfer. On a saved design version, choose **Local connector → Send STL**. You can cancel until pickup begins. The connector checks the size and SHA-256 digest of the binary STL (up to 64 MiB), then saves files named after the transfer ID. The studio receives only the outcome and the original checksum. The local profile, G-code and Moonraker key stay off the studio.
+
+Keep the hidden receipt files in the inbox. If an acknowledgement is lost, the connector reports the same outcome without sending the file again. After an interruption, a claimed transfer can take 15 minutes to appear as failed. Check the inbox and Moonraker before sending another copy. Revoking the connector stops future requests and leaves files already delivered in place.
+
 ## Connect a printer
 
 1. On the printer's screen, in its network settings, turn on LAN Only Mode and then [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode). Without both, the printer takes no prints from brozzle. Bambu's cloud and the Bambu Handy app don't reach the printer any more then.
