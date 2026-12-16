@@ -133,11 +133,6 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 			)
 		: h.main.class("page connections").children(
 				h.header.class("bar").children(h.h1.class("tag").children("Connections")),
-				document.documentElement.dataset.workspace && h.section.children(
-					h.h2("External agents"),
-					h.p("Use Brozzle from Codex, Claude Code or another MCP client. You approve every print."),
-					h.div.class("actions").children(h.a.class("button primary").attr("rel", "external").attr("href","/agents").children("Connect an agent"), h.a.class("button").attr("rel", "external").attr("href","/account").children("Account")),
-				),
 				h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
 					h.header(h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
 					!account?.code && h.p(accountHelp(account)),

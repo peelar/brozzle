@@ -123,7 +123,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 				),
 		}),
 		accountLink(h, cloudLibrary()),
-		!isAlone && typeof document !== "undefined" && document.documentElement.dataset.workspace && h.a.class("button").attr("rel", "external").attr("href","/account").children("Account"),
+		!isAlone && typeof document !== "undefined" && document.documentElement.dataset.workspace && h.a.class("button").attr("rel", "external").attr("href", "/account").children("Settings"),
 		!isAlone &&
 			(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
@@ -335,7 +335,7 @@ const StudioNoDeps = StudioDef.make({
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
 		const hasDesigns = AsyncResult.getOrElse(h.queries.designs, () => []).length > 0;
-		if (here === "NewChat" && inDesktop() && !document.documentElement.dataset.workspace && !isAlone && !model.lost && !waiting.length) {
+		if (here === "NewChat" && (inDesktop() || (typeof document !== "undefined" && document.documentElement.dataset.workspace)) && !isAlone && !model.lost && !waiting.length) {
 			const { account, connection } = model;
 			if (!account) return h.main.attr("aria-busy", "true");
 			if (!account.signedIn || (connection && needsPrinterSetup(connection.step) && !model.printerLater)) {
@@ -349,7 +349,10 @@ const StudioNoDeps = StudioDef.make({
 									signIn(h, account, model.copied)]
 								: printerStep(h),
 						),
-						!account.signedIn && h.footer.children(h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead")),
+						!account.signedIn && h.footer.children(
+							h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead"),
+							document.documentElement.dataset.workspace && h.a.attrs({ href: "/account", rel: "external" }).children("Settings"),
+						),
 					),
 				);
 			}

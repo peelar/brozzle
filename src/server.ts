@@ -172,7 +172,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 			})),
 		});
 	}
-	if (!post && (["/account", "/welcome", "/agents", "/sharing"].includes(path) || /^\/prints\/[a-f0-9-]{36}$/.test(path))) return page(res);
+	if (!post && path === "/welcome") return res.writeHead(302, { location: "/" }).end();
+	if (!post && (["/account", "/agents", "/sharing"].includes(path) || /^\/prints\/[a-f0-9-]{36}$/.test(path))) return page(res);
 	if (path.startsWith("/api/")) {
 		if (path === "/api/events") {
 			streams.set(res, { headers, id: session.session.id });

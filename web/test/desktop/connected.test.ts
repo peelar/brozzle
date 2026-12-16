@@ -82,7 +82,7 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		await first.getByLabel("Email").fill(email);
 		await first.getByLabel(/New password/).fill(password);
 		await first.getByRole("button", { name: "Create account" }).click();
-		await first.waitForURL(/welcome/);
+		await first.getByText("Step 1 of 2").waitFor();
 		const origin = new URL(first.url()).origin;
 		assert.equal(new URL(origin).hostname, "127.0.0.1");
 		assert.equal(await first.locator(".shell").count(), 0);
@@ -106,7 +106,7 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		await new Promise<void>((resolve, reject) => occupied.once("error", reject).listen(Number(new URL(origin).port), "127.0.0.1", resolve));
 		instance = await launchDesktop(clean);
 		const reopened = await instance.firstWindow();
-		await reopened.locator(".shell").waitFor();
+		await reopened.getByText("Step 1 of 2").waitFor();
 		assert.notEqual(new URL(reopened.url()).origin, origin);
 		await reopened.goto(new URL("/designs", reopened.url()).href);
 		await reopened.getByText("Studio sample", { exact: true }).waitFor();

@@ -59,7 +59,7 @@ Open `http://localhost:8080`, choose **Create account** and enter the invitation
 Brozzle uses Better Auth with email and a password of at least 12 characters. Each user gets one workspace. Chats, printer setup, AI credentials, agent keys, drafts, saved designs and queues belong to that workspace. An AI subscription is optional. Only invite people you trust with access to the studio host’s network and compute resources. Email is a login name. Brozzle does not send or verify email.
 
 - Run `npm run access -- invite` for each additional account. Leave open registration off on shared networks.
-- **Account** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
+- **Settings** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
 - To recover access, verify the person’s identity, run `npm run access -- recover ACCOUNT_EMAIL` on the host and give them the single-use code privately. Choose **Forgot password?** on the login screen.
 - Stop the studio before backing up all of `DATA_DIR`. Keep the account database, session secret and workspace folders together and private. Use `npm run access -- workspace ACCOUNT_EMAIL` to find the folder ID.
 
@@ -67,19 +67,19 @@ Brozzle uses Better Auth with email and a password of at least 12 characters. Ea
 
 ## Use your own AI client over MCP
 
-Sign in to Brozzle, open **Account → External agents**, name the client and choose an expiry. Clear **Allow printer status and held jobs** for design-only access. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
+Sign in to Brozzle, open **Settings → Integrations**, name the client and choose an expiry. Clear **Allow printer status and held jobs** for design-only access. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
 
 ```sh
 codex mcp add brozzle --url http://localhost:8080/mcp --bearer-token-env-var BROZZLE_MCP_TOKEN
 ```
 
-The client supplies the AI model and subscription. No ChatGPT or API connection in Brozzle is required. Other clients use Streamable HTTP at `/mcp` with `Authorization: Bearer <key>`. The Agents page has setup snippets, live draft previews, last-use times and revocation. A key works only on MCP. Keep keys out of prompts and source control.
+The client supplies the AI model and subscription. No ChatGPT or API connection in Brozzle is required. Other clients use Streamable HTTP at `/mcp` with `Authorization: Bearer <key>`. The Integrations page has setup snippets, live draft previews, last-use times and revocation. A key works only on MCP. Keep keys out of prompts and source control.
 
 Ask the client to search the API, model and measure a part, then save a version. Review prints in a signed-in browser, even after the client disconnects. See [the agent guide](docs/agents.md) for executable examples, limits, retries and the benchmark.
 
 ## Share a design
 
-Choose **Share link** on a saved version or **Account → Shared designs**. Anyone with the link can see that version, download its STL and editable model, or sign in to save an independent copy. The link excludes chats, version notes, credentials and later edits. Check model and parameter names before sharing. Expiry or revocation blocks future downloads. Copies already saved stay with their recipients. Portable files and self-contained links made in the editor cannot be revoked.
+Choose **Share link** on a saved version or **Settings → Shared designs**. Anyone with the link can see that version, download its STL and editable model, or sign in to save an independent copy. The link excludes chats, version notes, credentials and later edits. Check model and parameter names before sharing. Expiry or revocation blocks future downloads. Copies already saved stay with their recipients. Portable files and self-contained links made in the editor cannot be revoked.
 
 ## API tokens
 
@@ -91,7 +91,7 @@ For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL`
 
 On an Apple silicon Mac, [download Brozzle](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip), unzip it, and move `Brozzle.app` to Applications. The app is ad-hoc signed. It includes Node, SolidCraft, the slicer and a local Brozzle server.
 
-1. Open Brozzle and create your local account. The first invitation is filled in for you. Connect an external agent, set up built-in chat or open a file.
+1. Open Brozzle and create your local account. The first invitation is filled in for you. Sign in with ChatGPT or use an OpenAI-compatible API token, then set up a printer or skip it. You can also open a design instead.
 2. You can save designs, download an STL for your own slicer or export G-code from **Slicing**. To print directly from Brozzle, add a Bambu printer under **Connections**. You still approve each print.
 3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. Save to **Studio** to share a version. Chats, saved studio designs, the queue and print history belong to the same server. Unsaved changes, browser-only saves and manual slice previews stay in that client.
 

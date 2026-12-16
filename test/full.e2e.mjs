@@ -1,6 +1,7 @@
 // Built web app, real account server, native CAD and slicer, simulated printer only.
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
+import { createServer } from "node:http";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,11 +17,20 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	const data = mkdtempSync(join(tmpdir(), "brozzle-flow-"));
 	const printer = await createPrinter("03000A000000003");
 	const browser = await launch();
+	const token = crypto.randomUUID();
+	const provider = createServer((request, response) => {
+		if (request.url !== "/v1/chat/completions" || request.headers.authorization !== "Bearer " + token) return response.writeHead(401).end();
+		response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+	});
+	provider.listen(0, "127.0.0.1");
+	await once(provider, "listening");
+	t.after(() => provider.close());
 	const client = new Client({ name: "e2e", version: "1" });
 	const startServer = (port) => fork(new URL("../src/server.ts", import.meta.url), [], {
 		env: {
 			...process.env,
 			DATA_DIR: data,
+			OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1",
 			PORT: port,
 			BROZZLE_DESKTOP: "1",
 			OPEN_REGISTRATION: "1",
@@ -53,14 +63,22 @@ test("from a private studio and code mode to a human approval and a shared copy"
 		await tab.getByLabel(/New password/).fill(crypto.randomUUID());
 		if (code) await tab.getByLabel("Invitation code").fill(code);
 		await tab.getByRole("button", { name: "Create account" }).click();
-		await tab.waitForURL(origin + "/welcome");
+		await tab.waitForURL(origin + "/");
+		await tab.getByText("Step 1 of 2").waitFor();
+		await tab.getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		await tab.getByText("Use an API token").waitFor();
+		assert.equal(await tab.getByText(/Connect an agent|Create key/).count(), 0);
 		return (await (await tab.request.get(origin + "/access")).json()).workspace;
 	}
 	const id = await signup(page, invitation);
 	const folder = join(data, "workspaces", id);
 	mkdirSync(folder, { recursive: true });
 	writeFileSync(join(folder, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "Mini", ...printer.address }] }));
-	await page.getByText("Connect an agent", { exact: true }).click();
+	assert.ok((await page.request.post(origin + "/api/connection", { headers: { origin }, data: {} })).ok());
+	await page.goto(origin + "/welcome");
+	await page.getByText("Step 1 of 2").waitFor();
+	await page.getByRole("link", { name: "Settings" }).click();
+	await page.getByRole("link", { name: "Integrations" }).click();
 	await page.getByLabel("Agent name").fill("Test agent");
 	await page.getByText("Create key").click();
 	const key = await page.locator("#secret").innerText();
@@ -96,6 +114,15 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await other.goto(origin + url);
 	await other.getByText("Sign in to save a copy").waitFor();
 	await signup(other);
+	await other.getByText("Use an API token").click();
+	await other.getByLabel("API token", { exact: true }).fill(token);
+	await other.getByRole("button", { name: "Check and save" }).click();
+	await other.getByText(/Step 2 of 2/).waitFor();
+	await other.getByRole("button", { name: "Skip for now" }).click();
+	await other.getByLabel("Message", { exact: true }).waitFor();
+	await other.reload();
+	await other.getByLabel("Message", { exact: true }).waitFor();
+	assert.deepEqual((await (await other.request.get(origin + "/settings")).json()).keys, []);
 	await other.goto(origin + url);
 	await other.getByText("Save a copy").click();
 	await other.waitForURL(origin + "/designs/sample");
@@ -129,10 +156,13 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.reload();
 	assert.equal(printer.starts.length, 1);
 	await page.goto(origin + "/connections");
-	await page.getByText("Connect an agent").click();
+	await page.getByRole("heading", { name: "ChatGPT" }).waitFor();
+	assert.equal(await page.getByText("Connect an agent").count(), 0);
+	await page.goto(origin + "/account");
+	await page.getByRole("link", { name: "Integrations" }).click();
 	await page.getByRole("button", { name: "Revoke" }).click();
 	await page.getByText("No agents connected yet.", { exact: false }).waitFor();
-	await page.getByRole("link", { name: "Account" }).click();
+	await page.getByRole("link", { name: "Settings" }).click();
 	await page.getByRole("button", { name: "Sign out", exact: true }).click();
 	await page.waitForURL(origin + "/login");
 	assert.equal((await page.request.get(origin + "/api/designs")).status(), 401);

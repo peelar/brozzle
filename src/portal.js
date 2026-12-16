@@ -50,14 +50,14 @@ function login(mode) {
 			? field("name", "Name") + email + password + (me.open ? "" : field("code", "Invitation code"))
 			: email + field("password", "Password", "password", 'autocomplete="current-password"');
 	view.innerHTML = `<section><h1>${title}</h1>
-	<p>${reset ? "Ask the host to run npm run access -- recover with your email." : signup ? "Your private workspace includes designs, printers and agents. AI is optional." : "Sign in to your private Brozzle workspace."}</p>
+	<p>${reset ? "Ask the host to run npm run access -- recover with your email." : signup ? "Create your private workspace. You can connect AI and a printer next." : "Sign in to your private Brozzle workspace."}</p>
 	${form(mode, fields, signup ? "Create account" : reset ? "Save password" : "Sign in")}
 	<div class="actions">${signup || reset ? action("login", "Back to sign in") : action("signup", "Create account") + " " + action("reset", "Forgot password?")}</div></section>`;
 }
 async function account() {
 	const { sessions } = await request("/settings");
 	view.innerHTML = `<h1>${escape(me.name)}</h1><p>${escape(me.email)}</p>
-	<section><h2>Workspace</h2><p>${link("/agents", "External agents")} ${link("/sharing", "Shared designs")} ${link("/connections", "Connections")}</p>
+	<section><h2>Workspace</h2><p>${link("/agents", "Integrations")} ${link("/sharing", "Shared designs")} ${link("/connections", "Connections")}</p>
 	<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${action("logout", "Sign out")}</section>
 	<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span>${s.current ? "<strong>This device</strong>" : escape(s.userAgent || "Browser")}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
 	<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>
@@ -66,7 +66,7 @@ async function account() {
 async function agents() {
 	lastDrafts = "";
 	const { keys } = await request("/settings");
-	view.innerHTML = `<h1>External agents</h1><p>Use your own AI subscription. Only you can approve a print.</p>
+	view.innerHTML = `<h1>Integrations</h1><p>Connect an external client like Codex or Claude Code over MCP. Built-in chat doesn’t need an agent key.</p>
 	<section><h2>Connect an agent</h2>${form(
 		"key",
 		field("name", "Agent name", "text", 'placeholder="Codex · Laptop" maxlength="32"') +
@@ -217,7 +217,7 @@ async function run(id, data) {
 	}
 	if (id === "remove-key") return agents();
 	if (id === "logout" || id === "reset") return changed("/login");
-	if (id === "login" || id === "signup") return changed(id === "signup" && target === "/" ? "/welcome" : target);
+	if (id === "login" || id === "signup") return changed(target);
 	if (id === "password") return changed("/login");
 	return account();
 }
@@ -242,7 +242,7 @@ async function perform(id, data, button) {
 }
 try {
 	me = await request("/access");
-	if (me.workspace) $("nav").innerHTML = '<a href="/designs">Designs</a><a href="/agents">Agents</a><a href="/account">Account</a>';
+	if (me.workspace) $("nav").innerHTML = '<a href="/designs">Designs</a><a href="/account">Settings</a>';
 	if (path === "/login") {
 		if (me.workspace) location.replace(target);
 		else {
@@ -253,12 +253,7 @@ try {
 				history.replaceState(null, "", location.pathname);
 			}
 		}
-	} else if (path === "/welcome")
-		view.innerHTML = `<h1>What would you like to do?</h1><p>Add a printer whenever you’re ready in Connections.</p>
-	<section><h2>Use your own agent</h2><p>Design and queue parts from Codex, Claude Code or another MCP client.</p>${link("/agents", "Connect an agent")}</section>
-	<section><h2>Design in chat</h2><p>Connect ChatGPT or an API token to use the built-in designer.</p>${link("/connections", "Connect AI")}</section>
-	<section><h2>Work with a file</h2><p>Open a model, edit its dimensions or slice it yourself.</p>${link("/open", "Open a design")}</section>`;
-	else if (path === "/agents") {
+	} else if (path === "/agents") {
 		await agents();
 		void previews();
 	} else if (path === "/sharing") await sharing();
