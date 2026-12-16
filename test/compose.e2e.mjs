@@ -174,6 +174,8 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	await page.waitForTimeout(250);
 	await button("Done").click();
 	await page.locator(".prompt").getByText("Transcribing…", { exact: true }).waitFor();
+	await page.locator(".speech-pulse").waitFor();
+	assert.ok(await page.locator(".speech-pulse").evaluate((el) => el.getAnimations({ subtree: true }).length > 0));
 	await page.waitForFunction(() => document.querySelector("textarea") !== null, undefined, { timeout: 50000 });
 	assert.deepEqual(
 		requests.filter((r) => r.method() !== "GET").map((r) => r.url()),

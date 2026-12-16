@@ -455,6 +455,11 @@ const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<
 				),
 			voice ? h.div.key("voice").class("prompt voice-bar").onMount(Dictate({}).pipe(Mount.map(update => Message.Dictation({ chat, ...update })))).children(
 				IconButton(h, { icon: "close", label: "Cancel dictation", onPress: Message.Dictation({ chat, voice: null }) }),
+				voice.phase === "transcribing" && h.span.class("speech-pulse").attr("aria-hidden", "true").children(
+					[8, 14, 22, 12, 24, 32, 18, 10, 23, 16, 8].map((height, i) =>
+						h.span.key(String(i)).attr("style", `height:${height}px;animation-delay:${i * 65 - 1100}ms`).children(),
+					),
+				),
 				h.span.class(voice.phase === "recording" ? "hidden" : "").attr("role", "status").children(voice.phase === "requesting" ? "Opening microphone…" : voice.phase === "transcribing" ? "Transcribing…" : "Recording"),
 				voice.phase === "recording" && h.canvas.class("waveform").attr("aria-hidden", "true"),
 				voice.phase === "recording" && h.span.class("voice-time").children(`${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`),
