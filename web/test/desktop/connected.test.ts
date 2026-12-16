@@ -266,16 +266,16 @@ it("streams a desktop task to the web and shows the same held job and print hist
 
 it("publishes edits from either client to the other without a reload", { timeout: 30_000 }, async () => {
 	await Promise.all([app.goto(`${url}${design}/adjust?v=3`), web.goto(`${url}${design}`)]);
-	await web.getByRole("heading", { name: "v3", exact: true }).waitFor();
+	await web.getByRole("button", { name: "Design version v3", exact: true }).waitFor();
 	await app.getByRole("button", { name: "More span" }).click();
 	await saveVersion(app, "Widened on desktop", 4);
-	await web.getByRole("heading", { name: "v4", exact: true }).waitFor();
+	await web.getByRole("button", { name: "Design version v4", exact: true }).waitFor();
 	await app.goto(`${url}${design}`);
-	await app.getByRole("heading", { name: "v4", exact: true }).waitFor();
+	await app.getByRole("button", { name: "Design version v4", exact: true }).waitFor();
 	await web.getByRole("link", { name: "Adjust" }).click();
 	await web.getByRole("button", { name: "More span" }).click();
 	await saveVersion(web, "Widened on web", 5);
-	await app.getByRole("heading", { name: "v5", exact: true }).waitFor();
+	await app.getByRole("button", { name: "Design version v5", exact: true }).waitFor();
 	await app.getByText("Widened on web", { exact: true }).first().waitFor();
 });
 
@@ -288,7 +288,7 @@ it("saves full SolidCraft edits to the studio from both clients", {
 	for (const page of [app, web]) {
 		const other = page === app ? web : app;
 		await Promise.all([page.goto(`${url}${design}/editor?v=${version}`), other.goto(`${url}${design}`)]);
-		await other.getByRole("heading", { name: `v${version}`, exact: true }).waitFor();
+		await other.getByRole("button", { name: `Design version v${version}`, exact: true }).waitFor();
 		await save(page).and(page.locator(":enabled")).waitFor({ timeout: 35_000 });
 		const expression = `${44 + version} mm`;
 		await page.evaluate(async (expression) => {
@@ -300,7 +300,7 @@ it("saves full SolidCraft edits to the studio from both clients", {
 		}, expression);
 		const note = `SolidCraft edit from ${page === app ? "desktop" : "web"}`;
 		await saveVersion(page, note, ++version);
-		await other.getByRole("heading", { name: `v${version}`, exact: true }).waitFor();
+		await other.getByRole("button", { name: `Design version v${version}`, exact: true }).waitFor();
 		const source = await (await fetch(`${url}/api/designs/headphone-hook/${version}/model.json`)).json() as { params: { name: string; expr: string }[] };
 		assert.equal(source.params.find(({ name }) => name === "span")?.expr, expression);
 	}

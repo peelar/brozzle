@@ -178,7 +178,7 @@ const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ text }) 
 /** The design itself goes into the link or file, so nobody needs this studio to open it. */
 export const ShareDialog = Html.component({
 	name: "ShareDialog",
-	props: Schema.Struct({ origin: wire<Origin>(), source: wire<Source>() }),
+	props: Schema.Struct({ origin: wire<Origin>(), source: wire<Source>(), label: Schema.optional(Schema.String) }),
 	model: Schema.Struct({
 		open: Schema.Boolean,
 		ready: Schema.NullOr(Schema.Struct({ link: Schema.NullOr(Schema.String), name: Schema.String, url: Schema.String })),
@@ -209,7 +209,9 @@ export const ShareDialog = Html.component({
 			},
 			view: (dialog) =>
 				h.div.children(
-					dialog.trigger(h.button.class("icon-button").attrs({ "aria-label": "Share", title: "Share" })).children(Icon(h, "share")),
+					h.props.label
+						? dialog.trigger(h.button.class("design-action")).children(Icon(h, "copy"), h.props.label)
+						: dialog.trigger(h.button.class("icon-button").attrs({ "aria-label": "Share", title: "Share" })).children(Icon(h, "share")),
 					dialog.portal(h.div)?.children(
 						dialog.backdrop(h.div.class("backdrop")),
 						dialog.viewport(h.div.class("viewport")).children(

@@ -9,6 +9,7 @@ type Glyph = { readonly stroke: string; readonly tint?: string; readonly fill?: 
 
 // Drawn on a 24 px grid with a blunt workshop marker.
 const ICONS = {
+	more: { stroke: "M5 12h.2M12 12h.2M19 12h.2" },
 	palette: { stroke: "M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4" },
 	chat: {
 		stroke: "M4.5 5.5A1.5 1.5 0 0 1 6 4h12a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 18 16h-7.5L6 20v-4a1.5 1.5 0 0 1-1.5-1.5zM8.5 8.8h7M8.5 12h4.2",

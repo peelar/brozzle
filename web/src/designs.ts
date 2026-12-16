@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { AlertDialog, Button, Dialog } from "effect/ui/kit";
+import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
 import type { Design } from "../../src/api.ts";
 import { portable } from "../../src/portable.ts";
 import { Bench } from "./bench.ts";
@@ -15,9 +15,11 @@ import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, size } from "
 
 const KIND = { "one-off": "One-off", product: "Product" } as const;
 
+const Menu = Schema.Literals(["versions", "actions"]);
 const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
 	SelectedPicture: { index: Schema.Number },
+	RequestedMenu: { menu: Schema.NullOr(Menu) },
 	RequestedZoom: { open: Schema.Boolean },
 	Asked: { text: Schema.String },
 	RequestedDelete: { open: Schema.Boolean },
@@ -29,16 +31,17 @@ const DesignPage = Html.component({
 	name: "DesignPage",
 	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
-	model: Schema.Struct({ picture: Schema.Number, zoomed: Schema.Boolean, deleting: Schema.Boolean }),
+	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, deleting: Schema.Boolean }),
 	message: PageMessage,
 	events: PageEvents,
 	restore: false,
 }).make({
-	init: () => ({ picture: 0, zoomed: false, deleting: false }),
+	init: () => ({ picture: 0, menu: null, zoomed: false, deleting: false }),
 	update: {
 		SelectedVersion: ($, { number }) =>
-			$.run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop)),
+			$.evolve({ menu: null }).run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop)),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
+		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
 		RequestedZoom: ($, { open }) => $.evolve({ zoomed: open }),
 		Asked: ($, { text }) => $.emit(PageEvents.Discussed({ text })),
 		RequestedDelete: ($, { open }) => $.evolve({ deleting: open }),
@@ -50,52 +53,89 @@ const DesignPage = Html.component({
 		const found = design.versions.findIndex(({ number }) => number === h.props.version);
 		const at = Math.max(found, 0);
 		const version = design.versions[at]!;
-		const older = design.versions[at + 1];
-		const newer = design.versions[at - 1];
 		const index = Math.min(model.picture, version.pictures.length - 1);
 		const picture = version.pictures[index];
-		const step = (icon: "back" | "next", label: string, target: typeof older) =>
-			IconButton(h, { icon, label, disabled: !target, onPress: PageMessage.SelectedVersion({ number: target?.number ?? 0 }) });
-		return h.main.class("page design").children(
-			h.header.class("bar").children(
-				IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
-				h.h1.class("tag").children(design.name),
-				h.span.class("gap"),
-				isOwn &&
-					AlertDialog(h, {
-						props: { open: model.deleting },
-						onEmit: {
-							RequestedOpen: () => PageMessage.RequestedDelete({ open: true }),
-							RequestedClose: () => PageMessage.RequestedDelete({ open: false }),
-							Settled: () => undefined,
-						},
-						view: (dialog) =>
-							h.div.children(
-								dialog.trigger(h.button.class("icon-button").attrs({ "aria-label": "Delete", title: "Delete" })).children(Icon(h, "trash")),
-								dialog.portal(h.div)?.children(
-									dialog.backdrop(h.div.class("backdrop")),
-									dialog.viewport(h.div.class("viewport")).children(
-										dialog.popup(h.div.class("popup")).children(
-											dialog.title(h.h2.class("tag")).children("Delete it?"),
-											dialog.description(h.p).children("This browser has the only copy."),
-											h.div.class("actions").children(
-												dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep it"),
-												Button(h, { onPress: PageMessage.ConfirmedDelete() }).class("button primary").children("Delete"),
-											),
+		const actions = () => [
+			!isOwn && Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
+				.class("design-action").children(Icon(h, "chat"), "Discuss in chat"),
+			!isOwn && document.documentElement.dataset.workspace &&
+				h.a.class("design-action").attrs({ rel: "external", href: `/sharing?design=${design.id}&v=${version.number}` }).children(Icon(h, "share"), "Share link"),
+			ShareDialog(h, {
+				key: `${version.number}`,
+				props: {
+					label: "Share a copy",
+					origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
+					source: async () => portable(await readVersion(design, version.number)),
+				},
+			}),
+			h.a.class("design-action").attrs({ href: version.source, download: "" }).on("click", PageMessage.RequestedMenu({ menu: null })).children(Icon(h, "code"), "Download source"),
+			isOwn &&
+				AlertDialog(h, {
+					props: { open: model.deleting },
+					onEmit: {
+						RequestedOpen: () => PageMessage.RequestedDelete({ open: true }),
+						RequestedClose: () => PageMessage.RequestedDelete({ open: false }),
+						Settled: () => undefined,
+					},
+					view: (dialog) =>
+						h.div.children(
+							dialog.trigger(h.button.class("design-action danger")).children(Icon(h, "trash"), "Delete"),
+							dialog.portal(h.div)?.children(
+								dialog.backdrop(h.div.class("backdrop")),
+								dialog.viewport(h.div.class("viewport")).children(
+									dialog.popup(h.div.class("popup")).children(
+										dialog.title(h.h2.class("tag")).children("Delete it?"),
+										dialog.description(h.p).children("This browser has the only copy."),
+										h.div.class("actions").children(
+											dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep it"),
+											Button(h, { onPress: PageMessage.ConfirmedDelete() }).class("button primary").children("Delete"),
 										),
 									),
 								),
 							),
-					}),
-				!isOwn && document.documentElement.dataset.workspace && h.a.class("button").attr("rel", "external").attr("href", `/sharing?design=${design.id}&v=${version.number}`).children("Share link"),
-				ShareDialog(h, {
-					key: `${version.number}`,
-					props: {
-						origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
-						source: async () => portable(await readVersion(design, version.number)),
-					},
+						),
 				}),
-				!isOwn && IconButton(h, { icon: "chat", label: "Discuss in chat", onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) }),
+		];
+		const versions = () =>
+			h.ol.class("versions").attrs({ "aria-label": "Versions", reversed: "" }).children(
+				design.versions.map((other) =>
+					h.li.key(`${other.number}`).children(
+						h.button
+							.attrs({ type: "button", "aria-current": other === version ? "true" : undefined })
+							.on("click", PageMessage.SelectedVersion({ number: other.number }))
+							.children(h.span.class("stencil").children(`v${other.number}`), h.span(other.note), h.span.class("meta").children(date(other.createdAt))),
+					),
+				),
+			);
+		const menu = (name: typeof Menu.Type) => Popover(h, {
+			key: name,
+			props: { open: model.menu === name, align: "end", sideOffset: 4 },
+			onEmit: {
+				RequestedOpen: () => PageMessage.RequestedMenu({ menu: name }),
+				RequestedClose: () => PageMessage.RequestedMenu({ menu: null }),
+				Settled: () => undefined,
+			},
+			view: (popup) => h.div.children(
+				name === "versions"
+					? popup.trigger({ element: h.button.class("design-version").attr("aria-label", `Design version v${version.number}`) })
+						.children(`v${version.number}`, Icon(h, "next"))
+					: popup.trigger({ element: h.button.class("icon-button").attr("aria-label", "Design actions") }).children(Icon(h, "more")),
+				popup.portal(h.div)?.children(
+					popup.positioner(h.div).children(
+						popup.popup(h.div.class("design-actions", name === "versions" && "history")).children(
+							popup.title(h.h2.class("hidden")).children(name === "versions" ? "Version history" : design.name),
+							name === "versions" ? versions() : actions(),
+						),
+					),
+				),
+			),
+		});
+		return h.main.class("page design").children(
+			h.header.class("bar").children(
+				IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
+				h.h1.attr("title", design.name).children(design.name),
+				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
+				menu("actions"),
 			),
 			h.div.class("stage").children(
 				Dialog(h, {
@@ -132,37 +172,16 @@ const DesignPage = Html.component({
 				),
 			),
 			h.section.class("version").attr("aria-label", "Selected version").children(
-				h.div.class("stepper").children(
-					h.div.class("stepper-nav").children(
-						step("back", "Older version", older),
-						h.h2.class("stencil").attr("aria-live", "polite").children(`v${version.number}`),
-						step("next", "Newer version", newer),
-					),
-					h.span.class("gap"),
-					// `download` keeps the router from treating these as pages.
-					h.a.class("button").attrs({ href: version.source, download: "", "aria-label": "Download source" }).children(Icon(h, "code"), "Source"),
-					h.a.class("button primary").attrs({ href: version.stl, download: "", "aria-label": "Download STL" }).children(Icon(h, "download"), "STL"),
-				),
 				h.div.class("next-steps").children(
 					setup && cadFor(setup) && h.a.class("button").attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } })).children(Icon(h, "adjust"), "Adjust"),
 					setup?.engines.slicer
 						? h.a.class("button").attr("href", AppRoute.Slicing.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "slicing"), "Slice")
 						: printer && !isOwn && Button(h, { onPress: PageMessage.Asked({ text: `Slice ${design.name} v${version.number} (${design.id}).` }) }).class("button").children(Icon(h, "slicing"), "Slice"),
+					h.a.class("button primary").attrs({ href: version.stl, download: "", "aria-label": "Download STL" }).children(Icon(h, "download"), "STL"),
 				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
 			),
-			design.versions.length > 1 &&
-				h.ol.class("versions").attrs({ "aria-label": "Versions", reversed: "" }).children(
-					design.versions.map((other) =>
-						h.li.key(`${other.number}`).children(
-							h.button
-								.attrs({ type: "button", "aria-current": other === version ? "true" : undefined })
-								.on("click", PageMessage.SelectedVersion({ number: other.number }))
-								.children(h.span.class("stencil").children(`v${other.number}`), h.span(other.note), h.span.class("meta").children(date(other.createdAt))),
-						),
-					),
-				),
 		);
 	},
 });

@@ -94,11 +94,11 @@ test("from a private studio and code mode to a human approval and a shared copy"
 		return result.content;
 	};
 	const parts = await run(`
-		await cad.newDesign("Sample");
+		await cad.newDesign("Workbench clamp – adjustable mounting plate");
 		await cad.command("solid.box",{length:20,width:20,height:5});
 		const volume=(await cad.measure()).total.volume_mm3;
 		await cad.screenshot({view:"iso"});
-		return {volume,saved:await designs.save("Sample","First version")};
+		return {volume,saved:await designs.save("Workbench clamp – adjustable mounting plate","First version")};
 	`);
 	assert.equal(parts[1].type, "image");
 	const { volume, saved } = JSON.parse(parts[0].text);
@@ -107,10 +107,16 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.locator('img[alt="Current model"]').waitFor();
 	await page.waitForFunction(() => document.querySelector("img.preview")?.naturalWidth > 0);
 	await page.getByText("See saved version").click();
+	await page.getByText("v1", { exact: true }).waitFor();
+	await page.evaluate(() => document.fonts.ready);
+	assert.ok((await page.locator(".design .bar").boundingBox()).height <= 64);
+	assert.equal(await page.locator(".next-steps").evaluate(row => new Set([...row.children].map(child => child.offsetTop)).size), 1);
+	assert.equal(await page.getByRole("button", { name: /Design version/ }).count(), 0);
+	await page.getByRole("button", { name: "Design actions" }).click();
 	await page.getByText("Share link", { exact: true }).click();
 	await page.waitForURL(/sharing/);
 	await page.getByText("Create link").click();
-	const url = await page.getByText("Sample · v1", { exact: true }).and(page.locator("a")).getAttribute("href");
+	const url = await page.getByText("Workbench clamp – adjustable mounting plate · v1", { exact: true }).and(page.locator("a")).getAttribute("href");
 	await other.goto(origin + url);
 	await other.getByText("Sign in to save a copy").waitFor();
 	await signup(other);
@@ -125,12 +131,12 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	assert.deepEqual((await (await other.request.get(origin + "/settings")).json()).keys, []);
 	await other.goto(origin + url);
 	await other.getByText("Save a copy").click();
-	await other.waitForURL(origin + "/designs/sample");
+	await other.waitForURL(origin + "/designs/workbench-clamp-adjustable-mounting-plate");
 	await page.getByText("Revoke").click();
 	await page.getByText("No links yet.", { exact: false }).waitFor();
 	assert.equal((await other.request.get(origin + url.replace("/s/", "/shared/"))).status(), 404);
 	await other.reload();
-	await other.getByRole("heading", { name: "Sample", exact: true }).waitFor();
+	await other.getByRole("heading", { name: "Workbench clamp – adjustable mounting plate", exact: true }).waitFor();
 	const queued = await run(`
 		const [{trays}] = await printers.status();
 		const job = await slicer.slice({file_id:${saved.library_file_id},mode:"prototype",filament_presets:[trays[0].preset]});
