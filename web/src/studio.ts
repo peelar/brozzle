@@ -1,4 +1,4 @@
-import { endSession, workspace } from "./account-panel.ts";
+import { endSession } from "./account-panel.ts";
 import type { Voice } from "./dictation.ts";
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
@@ -343,13 +343,16 @@ export class Designs extends Query.Service<Designs>()("Designs", {
 	);
 }
 
+export const hasPairedComputer = () => load<{ device: unknown }>("connector").pipe(Effect.map(({ device }) => device !== null));
+export const availablePrinters = () => load<readonly DirectPrinter[]>("queue/printers");
+
 export class QueuePrinters extends Query.Service<QueuePrinters>()("QueuePrinters", {
 	success: wire<readonly DirectPrinter[]>(),
 	error: Schema.String,
 	staleTime: "5 seconds",
 	refetchInterval: "10 seconds",
 }) {
-	static readonly layer = this.toLayer(() => load<readonly DirectPrinter[]>("queue/printers"));
+	static readonly layer = this.toLayer(availablePrinters);
 }
 
 export class Prints extends Query.Service<Prints>()("Prints", {
@@ -467,7 +470,7 @@ export const StudioDef = Html.component({
 		designs: { query: Designs, args: () => ({}), restore: false },
 		targets: {
 			query: QueuePrinters,
-			args: ({ model }) => (model.route._tag === "Slicing" || (model.route._tag === "Design" && workspace())) && model.connection?.step === "ready" ? {} : undefined,
+			args: ({ model }) => model.route._tag === "Slicing" && model.connection?.step === "ready" ? {} : undefined,
 			restore: false,
 		},
 		board: {

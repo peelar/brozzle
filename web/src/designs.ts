@@ -1,5 +1,5 @@
 import { Connector } from "./connector.ts";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -14,17 +14,20 @@ import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { ShareDialog } from "./save.ts";
 import { isLocal } from "./store.ts";
-import { AppRoute, Message, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { AppRoute, availablePrinters, hasPairedComputer, Message, Navigation, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, size } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", product: "Product" } as const;
 
 const Menu = Schema.Literals(["versions", "actions"]);
+const destinations = wire<readonly DirectPrinter[]>();
 const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
 	SelectedPicture: { index: Schema.Number },
 	RequestedMenu: { menu: Schema.NullOr(Menu) },
 	SelectTarget: { printer: Schema.Number },
+	Send: { version: Schema.Number },
+	Destinations: { version: Schema.Number, targets: destinations, paired: Schema.Boolean },
 	RequestedSend: { open: Schema.Boolean },
 	RequestedZoom: { open: Schema.Boolean },
 	Asked: { text: Schema.String },
@@ -33,21 +36,38 @@ const PageMessage = UiSchema.TaggedEnum({
 });
 const PageEvents = UiSchema.TaggedEnum({ Target: { printer: Schema.Number }, Discussed: { text: Schema.String }, Deleted: {} });
 
+// Only skip the chooser when both destination lists are known and the printer is the only option.
+const FindDestinations = Command.make("FindDestinations", { args: { version: Schema.Number } }, ({ version }) =>
+	Effect.all({
+		targets: availablePrinters().pipe(Effect.orElseSucceed(() => [])),
+		paired: hasPairedComputer().pipe(Effect.orElseSucceed(() => true)),
+	}, { concurrency: "unbounded" }).pipe(Effect.map(result => PageMessage.Destinations({ version, ...result }))),
+);
+
 const DesignPage = Html.component({
 	name: "DesignPage",
-	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean, targets: wire<readonly DirectPrinter[]>() }),
+	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
-	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, sending: Schema.Boolean, deleting: Schema.Boolean }),
+	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, sending: Schema.Boolean, finding: Schema.Boolean, targets: destinations, deleting: Schema.Boolean }),
 	message: PageMessage,
 	events: PageEvents,
 	restore: false,
 }).make({
-	init: () => ({ picture: 0, menu: null, zoomed: false, sending: false, deleting: false }),
+	init: () => ({ picture: 0, menu: null, zoomed: false, sending: false, finding: false, targets: [], deleting: false }),
 	update: {
 		SelectedVersion: ($, { number }) =>
 			$.evolve({ menu: null }).run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop)),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
 		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
+		Send: ($, { version }) => $.evolve({ finding: true }).run(FindDestinations.make({ version })),
+		Destinations: ($, { version, targets, paired }) => {
+			const next = $.evolve({ finding: false, targets });
+			const { design, version: selected } = $.props;
+			if ((selected ?? design.versions[0]!.number) !== version) return next;
+			if (paired || targets.length !== 1) return next.evolve({ sending: true });
+			return next.run(Navigation.Slicing.push({ search: { design: design.id, v: version } }).pipe(Command.asNoop))
+				.emit(PageEvents.Target({ printer: targets[0]!.id }));
+		},
 		SelectTarget: ($, { printer }) => $.evolve({ sending: false }).emit(PageEvents.Target({ printer })),
 		RequestedSend: ($, { open }) => $.evolve({ sending: open, menu: null }),
 		RequestedZoom: ($, { open }) => $.evolve({ zoomed: open }),
@@ -56,7 +76,8 @@ const DesignPage = Html.component({
 		ConfirmedDelete: ($) => $.evolve({ deleting: false }).emit(PageEvents.Deleted()),
 	},
 	view: (h, model) => {
-		const { design, setup, printer, targets } = h.props;
+		const { design, setup, printer } = h.props;
+		const { targets } = model;
 		const isOwn = isLocal(design.id);
 		const found = design.versions.findIndex(({ number }) => number === h.props.version);
 		const at = Math.max(found, 0);
@@ -217,7 +238,7 @@ const DesignPage = Html.component({
 					setup && cadFor(setup) && h.a.class("button").attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } })).children(Icon(h, "adjust"), "Adjust"),
 					!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Prepare"),
 					h.a.class("button", !canSend && "primary").attrs({ href: version.stl, download: "", "aria-label": "Download STL" }).children(Icon(h, "download"), "STL"),
-					canSend && Button(h, { onPress: PageMessage.RequestedSend({ open: true }) }).class("button primary send-print").children(Icon(h, "prints"), "Send to printer"),
+					canSend && Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } }).class("button primary send-print").children(Icon(h, "prints"), "Send to printer"),
 				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
@@ -289,7 +310,7 @@ export const designView = StudioDef.fragment((h, view: "show" | "adjust" | "edit
 			return design
 				? DesignPage(h, {
 						key: id,
-						props: { design, setup, printer, targets: printer ? AsyncResult.getOrElse(h.queries.targets, () => []) : [], ...(version !== undefined && { version }) },
+						props: { design, setup, printer, ...(version !== undefined && { version }) },
 						onEmit: { Target: ({ printer }) => Message.SelectedTarget({ printer }), Discussed: ({ text }) => Message.ClickedDiscuss({ text }), Deleted: () => Message.ClickedDelete({ design: id }) },
 					})
 				: h.main.class("page").children(

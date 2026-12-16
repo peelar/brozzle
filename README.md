@@ -220,7 +220,7 @@ Attach the ZIP and its checksum to the versioned GitHub release. Keep the asset 
 
 Open **Printing → Add item**, choose a design, quality and filament, then select **Prepare**. Brozzle slices the model into layers to estimate print time and material use. You can inspect the layers and download G-code without a printer.
 
-On a saved studio design, select **Send to printer** and choose a printer or **Preview only**. Review the settings and select **Prepare**. Select **Add to queue** to hold the job. From the queue, **Start print** opens a review. Only **Approve print** starts the printer. No AI subscription is required. For a browser-only preview, use **Prepare for printer** first so you can review the file the printer will receive.
+On a saved studio design, select **Send to printer**. A single available printer opens directly in print settings. If you have multiple printers or a paired computer, choose a destination first. You can also select **Preview only** in the printer list. Review the settings and select **Prepare**. Select **Add to queue** to hold the job. From the queue, **Start print** opens a review. Only **Approve print** starts the printer. No AI subscription is required. For a browser-only preview, use **Prepare for printer** first so you can review the file the printer will receive.
 
 **Printing** shows the queue, print history and previews. A green dot means connected. An amber warning means a printer or its connection needs attention.
 
