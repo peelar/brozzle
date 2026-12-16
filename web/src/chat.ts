@@ -369,7 +369,6 @@ const welcome = (h: H, { account, connection, printerLater, copied }: StudioMode
 	}
 	return h.div.class("welcome").children(
 		h.div.class("intro").children(
-			h.p.class("eyebrow").children("Brozzle / Print studio"),
 			Greeting(h, { props: {} }),
 			h.p(isReady
 				? "Describe a part or attach a model. Brozzle designs it, slices it and queues it. Only you start a print."
