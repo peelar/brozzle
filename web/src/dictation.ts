@@ -10,7 +10,7 @@ declare global {
 	}
 }
 
-export type Voice = { phase: "requesting" | "recording" | "loading" | "transcribing"; seconds: number };
+export type Voice = { phase: "requesting" | "recording" | "transcribing"; seconds: number };
 type Update = { voice: Voice | null; text?: string; error?: string };
 
 // Read the microphone without routing it to the speakers. Each bar is 40 ms of input.
@@ -82,7 +82,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		if (recorder?.state !== "recording" || signal.aborted) return;
 		recorder.stop();
 		release();
-		emit({ voice: { phase: "loading", seconds: 0 } });
+		emit({ voice: { phase: "transcribing", seconds: 0 } });
 	};
 	const transcribe = async (clip: Blob) => {
 		if (signal.aborted) return;
@@ -94,14 +94,12 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 			if (!samples.some((sample) => Math.abs(sample) > 0.003)) return fail("No speech detected. Check your microphone.");
 			const native = window.brozzleSpeech;
 			if (native) {
-				emit({ voice: { phase: "transcribing", seconds: 0 } });
 				const cancel = () => native.cancel();
 				signal.addEventListener("abort", cancel);
 				const text = await native.transcribe(samples.buffer).catch(() => null);
 				signal.removeEventListener("abort", cancel);
 				if (signal.aborted) return;
 				if (text) return end({ voice: null, text });
-				emit({ voice: { phase: "loading", seconds: 0 } });
 			}
 			const worker = new Worker(new URL("./speech.worker.ts", import.meta.url), { type: "module" });
 			const timeout = setTimeout(() => fail("Local dictation timed out. Try a shorter recording."), 180000);
@@ -121,7 +119,6 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				if (signal.aborted) return;
 				if (data.ready) {
 					ready = true;
-					emit({ voice: { phase: "transcribing", seconds: 0 } });
 				} else if (data.error) failed();
 				else if (!data.text) fail("No speech detected. Try again closer to the microphone.");
 				else end({ voice: null, text: data.text });
