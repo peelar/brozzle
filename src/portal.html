@@ -187,6 +187,57 @@
 		button.danger {
 			color: #982416;
 		}
+		.workspace-links { display: flex; flex-wrap: wrap; gap: 8px; }
+		.memory-mode, .memory-heading, .memory-item, .memory-actions {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+		}
+		.memory-mode { margin: 22px 0 26px; }
+		.memory-mode p { margin: 4px 0 0; max-width: 53ch; }
+		.switch {
+			flex: none;
+			width: 54px;
+			padding: 0;
+			background: transparent;
+			border: 0;
+			position: relative;
+		}
+		.switch::before, .switch::after {
+			content: "";
+			position: absolute;
+			border: 2px solid;
+			border-radius: 20px;
+		}
+		.switch::before { inset: 7px 0; background: #e7e2d6; }
+		.switch::after { top: 12px; left: 5px; width: 16px; height: 16px; background: white; }
+		.switch[aria-checked="true"]::before { background: #ffd21f; }
+		.switch[aria-checked="true"]::after { left: 29px; background: #242421; }
+		.switch:hover { box-shadow: none; transform: none; }
+		.memories { padding-block: 14px; }
+		.memory-heading { min-height: 44px; margin-bottom: 12px; }
+		.memory-heading h2 { margin: 0; font-size: 19px; }
+		.memory-heading small { font-weight: 500; white-space: nowrap; margin-left: 4px; }
+		.memory-button { display: grid; place-items: center; padding: 0; width: 44px; flex: none; }
+		.memory-button:not(.primary) { border-color: transparent; background: transparent; }
+		.memory-button:not(.primary):hover { background: #f4f0e5; box-shadow: none; }
+		.memory-button[data-do="memory-delete"]:hover { color: #982416; }
+		.memory-item, #memory-save, .empty-memory { padding: 12px 0; border-top: 1px solid #ccc9be; }
+		.memory-item { gap: 0; }
+		.memory-item span { flex: 1; padding-right: 8px; }
+		.memory-item:last-child { padding-bottom: 0; }
+		.memory-actions { justify-content: flex-end; gap: 8px; }
+		#memory-save textarea {
+			display: block;
+			width: 100%;
+			resize: vertical;
+			margin-top: 6px;
+			font: 400 16px/1.5 system-ui, sans-serif;
+			border: 1.5px solid;
+			border-radius: 7px;
+			padding: 10px 12px;
+		}
 	</style>
 	<header>
 		<a href="/"><img src="/icon.svg" alt="" />brozzle</a>

@@ -218,6 +218,9 @@ const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioMo
 	parts.map((part, index) => {
 		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
 		const result = results[part.id];
+		if (part.name === "remember_preference" && !result?.isError) {
+			return result && h.p.key(part.id).class("meta").children(result.text, " ", h.a.attrs({ href: "/memories", rel: "external" }).children("Manage memories"));
+		}
 		if (part.name === "ask_dimensions" && !result?.isError) {
 			if (!result) return false;
 			return h.p.key(part.id).class("meta").children(result.text.startsWith("The user skipped measurements.") ? "Measurements skipped" : result.text);

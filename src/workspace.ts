@@ -24,6 +24,7 @@ import { serveMcp } from "./external.ts";
 import { askDimensions, Measurements } from "./dimensions.ts";
 import type { DimensionRequest } from "./api.ts";
 import { images } from "./images.ts";
+import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { getSlices, onSlicesChanged } from "./slices.ts";
@@ -364,6 +365,7 @@ const json = (response: ServerResponse, status: number, body: unknown) =>
 
 async function get({ pathname, searchParams }: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
 	if (pathname === "/api/events") return events(searchParams.get("chat"), request, response);
+	if (pathname === "/api/memories") return json(response, 200, await harness.snapshot(MemoriesDoc, context));
 	if (pathname === "/api/designs") return json(response, 200, await listDesigns());
 	const printId = /^\/api\/prints\/([a-f0-9-]{36})$/.exec(pathname)?.[1];
 	if (printId) {
@@ -416,6 +418,11 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 	switch (pathname) {
 		case "/api/messages":
 			return message(await body.formData());
+		case "/api/memories": {
+			const change = await body.json().catch(() => null);
+			await harness.commit(async tx => changeMemories(await tx.doc(MemoriesDoc), change), context);
+			return harness.snapshot(MemoriesDoc, context);
+		}
 		case "/api/dimensions":
 			return answerDimensions(await body.json());
 		case "/api/decisions":
@@ -472,6 +479,10 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 		if (request.headers.origin && request.headers.origin !== ORIGIN) return json(response, 403, { error: "Unexpected origin" });
 		if (request.method !== "POST") return json(response, 405, { error: "Use POST" });
 		return serveMcp(request, response, ORIGIN, chats, harness);
+	}
+	if (url.pathname === "/api/memories") {
+		response.setHeader("Cache-Control", "no-store");
+		if (Number(request.headers["content-length"]) > 4096) return json(response, 413, { error: "Memory request too large." });
 	}
 	if (request.method === "GET") return get(url, request, response);
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });

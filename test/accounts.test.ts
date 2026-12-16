@@ -29,6 +29,18 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.notEqual(a.workspace, b.workspace);
 	assert.equal((await get("/api/designs")).status, 401);
 	assert.equal((await post("/api/decisions", { job: "1", allow: true })).status, 401);
+	assert.equal((await get("/api/memories")).status, 401);
+	assert.equal((await post("/api/memories", { action: "add", text: "Prefer PLA" })).status, 401);
+	const change = (body: object) => post("/api/memories", body, a.cookie);
+	const saved = await (await change({ action: "add", text: "Prefer PLA" })).json();
+	const memory = saved.memories[0].id;
+	assert.deepEqual(await (await get("/api/memories", b.cookie)).json(), { enabled: true, memories: [] });
+	assert.equal((await post("/api/memories", { action: "delete", id: memory }, b.cookie)).status, 400);
+	assert.deepEqual(await (await get("/api/memories", a.cookie)).json(), saved);
+	assert.equal((await change({ action: "edit", id: memory, text: "" })).status, 400);
+	assert.deepEqual(await (await change({ action: "edit", id: memory, text: "Prefer PETG" })).json(), { enabled: true, memories: [{ id: memory, text: "Prefer PETG" }] });
+	assert.deepEqual(await (await change({ action: "toggle", enabled: false })).json(), { enabled: false, memories: [{ id: memory, text: "Prefer PETG" }] });
+	assert.deepEqual(await (await change({ action: "delete", id: memory })).json(), { enabled: false, memories: [] });
 	const source = JSON.parse(readFileSync(new URL("../web/verify/fixtures/plate.json", import.meta.url), "utf8"));
 	const save = { name: "Private part", kind: "one-off", design: null, base: null, source, request: crypto.randomUUID(), note: "private note" };
 	const made = await post("/api/designs", save, a.cookie);

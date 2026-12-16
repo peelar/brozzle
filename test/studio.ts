@@ -1,5 +1,6 @@
 // The studio with a scripted model, driven by messages from its parent process, so that a test can kill it.
 import { readFileSync } from "node:fs";
+import { getCurrentSystemPrompt } from "@earendil-works/pi-ai/utils/transcript";
 import { createModels } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { checkConnection, context, openStudio } from "../src/agent.ts";
@@ -7,6 +8,7 @@ import { ChatsDoc, listChats } from "../src/chats.ts";
 import { listDesigns } from "../src/designs.ts";
 import { changeDraft, getDraft } from "../src/draft.ts";
 import { addFile } from "../src/library.ts";
+import { changeMemories, MemoriesDoc } from "../src/memories.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 
 type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
@@ -50,9 +52,13 @@ async function designer(messages: Messages) {
 	return fauxAssistantMessage(`Task ${tasks.length} is done. ${JSON.stringify(tasks.at(-1)?.content)}`);
 }
 
+const prompts: Record<string, string> = {};
 const faux = fauxProvider({ provider: "openai-codex", models: [{ id: AGENT }, { id: DESIGNER }] });
 faux.setResponses(
-	Array.from({ length: 200 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, model: { id: string }) => (model.id === DESIGNER ? designer(messages) : agent(messages))) as never,
+	Array.from({ length: 200 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, model: { id: string }) => {
+		prompts[model.id === DESIGNER ? "designer" : "agent"] = getCurrentSystemPrompt(messages);
+		return model.id === DESIGNER ? designer(messages) : agent(messages);
+	}) as never,
 );
 const models = createModels();
 models.setProvider(faux.provider);
@@ -63,7 +69,7 @@ const open = (name = "first") => chats.start(name, name);
 
 process.on("message", async ({ id, name, args }: { id: number; name: string; args: any }) => {
 	const chat = await open(args.chat);
-	const say = (text: string) => chats.send(chat, { type: "input", content: text, entry: { kind: "studio.message", data: { text, files: [] } }, whenBusy: "steer" });
+	const say = (text: string) => chats.send(chat, { type: "input", content: text, entry: { kind: "studio.message", data: { text: args.userText ?? text, files: [] } }, whenBusy: "steer" });
 	const read = async () => (await chat.entries({}, 200, undefined, context)).items;
 	const commands: Record<string, () => Promise<unknown>> = {
 		say: async () => (await (await harness.submission(await say(args.text), context))!.wait(context)).status,
@@ -73,6 +79,11 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		reset: () => chat.reset(undefined, context),
 		chat: async () => String(chat.id),
 		chats: async () => listChats((await harness.snapshot(ChatsDoc, context))!.chats, (await harness.watchTaskGraph(context)).value),
+		prompts: async () => prompts,
+		memories: async () => {
+			if (args.action) await harness.commit(async tx => changeMemories(await tx.doc(MemoriesDoc), args), context);
+			return harness.snapshot(MemoriesDoc, context);
+		},
 		prints: async () => (await harness.snapshot(PrintsDoc, context))?.prints,
 		decide: () => harness.signal(args.job, Decision, DECISION_KEY, { allow: args.allow, at: Date.now() }, context),
 		events: async () => (await read()).filter(({ kind }) => kind === "studio.event").map(({ data }) => (data as { text: string }).text),

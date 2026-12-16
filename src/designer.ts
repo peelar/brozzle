@@ -5,6 +5,7 @@ import { studioModel } from "./api-provider.ts";
 import { printerLines } from "./backend.ts";
 import { designTools, openDraft, restDraft, type SaveDetails } from "./draft.ts";
 import { fitImages } from "./images.ts";
+import { preferences } from "./memories.ts";
 
 const PROMPT = `You design parts for 3D printing on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). You get a task from an agent that talks to the user, and what the user wrote. You model in SolidCraft, through its tools. Read skill_reference {"skill":"solidcraft-modeling"} before your first build in a conversation, and "solidcraft-editing" before changing an existing design.
 
@@ -33,6 +34,7 @@ export const designer = defineExtension({
 	name: "designer",
 	sections: [
 		section("designer", () => PROMPT, { tag: false }),
+		preferences,
 		section("own-printers", () => {
 			const printers = printerLines();
 			return printers ? `The user's printers are these, not a P1S. The part has to fit one of them, the one named in the task if any:\n${printers}` : undefined;

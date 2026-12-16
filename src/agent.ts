@@ -18,6 +18,7 @@ import { ChatsDoc, createChats } from "./chats.ts";
 import { listDesignsTool } from "./designs.ts";
 import { loadDrafts } from "./draft.ts";
 import { fitImages } from "./images.ts";
+import { MemoriesDoc, preferences, rememberPreference } from "./memories.ts";
 import { LanPrint, requestLanPrint } from "./lan-print.ts";
 import { lanTools } from "./lan-tools.ts";
 import type { Tool } from "./mcp.ts";
@@ -79,10 +80,11 @@ const studio = (printerTools: Tool[] = []) =>
 		name: "studio",
 		sections: [
 			section("studio", () => PROMPT, { tag: false }),
+			preferences,
 			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : undefined)),
 			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
 		],
-		tools: [listDesignsTool, design, askDimensions, ...printerTools],
+		tools: [listDesignsTool, design, askDimensions, rememberPreference, ...printerTools],
 		tasks: [PrintJob, LanPrint],
 	});
 
@@ -184,7 +186,7 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 		context,
 	);
 	// Watching a document needs it to exist.
-	await harness.commit(async (tx) => void (await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc)])), context);
+	await harness.commit(async (tx) => void (await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc), tx.doc(MemoriesDoc)])), context);
 	await upgrade(harness);
 	const chats = createChats(harness, AGENT);
 	await chats.configure();

@@ -57,12 +57,66 @@ function login(mode) {
 async function account() {
 	const { sessions } = await request("/settings");
 	view.innerHTML = `<h1>${escape(me.name)}</h1><p>${escape(me.email)}</p>
-	<section><h2>Workspace</h2><p>${link("/agents", "Integrations")} ${link("/sharing", "Shared designs")} ${link("/connections", "Connections")}</p>
+	<section><h2>Workspace</h2><p class="workspace-links">${link("/memories", "Memories")} ${link("/agents", "Integrations")} ${link("/sharing", "Shared designs")} ${link("/connections", "Connections")}</p>
 	<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${action("logout", "Sign out")}</section>
 	<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span>${s.current ? "<strong>This device</strong>" : escape(s.userAgent || "Browser")}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
 	<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>
 	<section><h2>AI provider</h2><p>Disconnecting stops future use of the current ChatGPT and API credentials. Your designs and printers stay here.</p>${action("disconnect", "Disconnect AI")}</section>`;
 }
+const memoryIcons = {
+	add: "M5 12h14M12 5v14",
+	edit: "M4 20l5-1L20 8l-4-4L5 15zM13 7l4 4",
+	delete: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5",
+};
+function memoryButton(name, label, id = "") {
+	return `<button type="button" class="memory-button ${name === "add" ? "primary" : ""}" data-do="memory-${name}" data-id="${escape(id)}"
+		aria-label="${label}" title="${label}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+		stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${memoryIcons[name]}"/></svg></button>`;
+}
+
+let memoryState;
+function memories(state, editing) {
+	memoryState = state;
+	const { enabled, memories: items } = state;
+	const editor = (item) => `<form id="memory-save">
+		<input type="hidden" name="id" value="${escape(item?.id)}">
+		<label>${item ? "Edit memory" : "New memory"}
+		<textarea name="text" required maxlength="240" rows="3" placeholder="I usually print in PETG with a 0.4 mm nozzle.">${escape(item?.text)}</textarea></label>
+		<div class="memory-actions">${action("memory-cancel", "Cancel")}${submit("Save memory")}</div></form>`;
+	view.innerHTML = `<h1>Memories</h1>
+	<div class="memory-mode">
+		<div><strong>Use memories</strong><p class="meta">${enabled ? "Brozzle can save preferences from chat and send them to your AI provider for future designs." : "Learning and recall are paused. Your saved memories stay here."}</p></div>
+		<button class="switch" type="button" role="switch" aria-label="Use memories" aria-checked="${enabled}" data-do="memory-toggle"></button>
+	</div>
+	<section class="memories"><div class="memory-heading"><h2>Saved memories <small>${items.length} / 24</small></h2>
+	${editing === undefined && items.length < 24 ? memoryButton("add", "Add memory") : ""}</div>
+	${editing === "" ? editor() : ""}
+	${items.map(item => editing === item.id ? editor(item) :
+		`<div class="memory-item"><span>${escape(item.text)}</span>${editing === undefined ? memoryButton("edit", "Edit memory", item.id) + memoryButton("delete", "Delete memory", item.id) : ""}</div>`
+	).join("")}
+	${!items.length && editing === undefined ? '<p class="empty-memory">Add a preference here or say “Remember that I prefer rounded corners” in chat.</p>' : ""}
+	</section>`;
+	if (editing !== undefined) $("#memory-save textarea").focus();
+}
+
+async function changeMemory(action, data) {
+	const { id, text } = data;
+	if (action === "add") return memories(memoryState, "");
+	if (action === "edit") return memories(memoryState, id);
+	if (action === "cancel") return memories(memoryState);
+	if (action === "delete" && !confirm("Delete this memory from your workspace?")) return;
+	const change = action === "toggle" ? { action, enabled: !memoryState.enabled }
+		: action === "delete" ? { action, id }
+		: id ? { action: "edit", id, text } : { action: "add", text };
+	const viewBefore = $("#memory-save");
+	const updated = await request("/api/memories", change);
+	if (action === "toggle" && viewBefore) {
+		const draft = viewBefore.querySelector("textarea").value;
+		memories(updated, viewBefore.elements.namedItem("id").value);
+		$("#memory-save textarea").value = draft;
+	} else memories(updated);
+}
+
 async function agents() {
 	lastDrafts = "";
 	const { keys } = await request("/settings");
@@ -163,6 +217,7 @@ async function print() {
 	if (!["done", "awaiting_approval"].includes(card.status)) setTimeout(() => print().catch((e) => notice(e.message)), 3000);
 }
 async function run(id, data) {
+	if (id.startsWith("memory-")) return changeMemory(id.slice(7), data);
 	const value = data.id;
 	if (["signup", "login", "reset"].includes(id) && !data.password) return login(id);
 	if (id === "share") {
@@ -223,7 +278,7 @@ async function run(id, data) {
 }
 document.addEventListener("submit", (e) => {
 	e.preventDefault();
-	void perform(e.target.id, Object.fromEntries(new FormData(e.target)), e.submitter);
+	void perform(e.target.getAttribute("id"), Object.fromEntries(new FormData(e.target)), e.submitter);
 });
 document.addEventListener("click", (e) => {
 	const btn = e.target.closest("[data-do]");
@@ -256,7 +311,8 @@ try {
 	} else if (path === "/agents") {
 		await agents();
 		void previews();
-	} else if (path === "/sharing") await sharing();
+	} else if (path === "/memories") memories(await request("/api/memories"));
+	else if (path === "/sharing") await sharing();
 	else if (path.startsWith("/s/")) await shared();
 	else if (path.startsWith("/prints/")) await print();
 	else await account();

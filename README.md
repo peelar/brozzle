@@ -81,6 +81,12 @@ The Linux x86-64 Docker image runs Cohere on CPU. On startup it checks `DATA_DIR
 
 If measurements are missing, Brozzle can pause and show a small sketch with editable dimensions in millimetres. Suggested sizes are estimates. Check the fit and choose **Use dimensions**, or **Skip** to leave the choices to the designer. The sketch illustrates proportions. Inspect the finished CAD before printing.
 
+## Memories
+
+Brozzle can remember preferences you state in chat, such as “I prefer rounded corners on storage trays.” When it saves one, the chat links to **Settings → Memories**. You can also add, edit or delete preferences there. Each workspace holds up to 24 memories of 240 characters each.
+
+Memory is on by default. The chat and design agents include saved preferences in requests to your AI provider. Switch **Use memories** off to pause learning and recall while keeping the list. Removing a memory leaves earlier messages intact.
+
 ## Use your own AI client over MCP
 
 Sign in to Brozzle, open **Settings → Integrations**, name the client and choose an expiry. Clear **Allow printer status and held jobs** for design-only access. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
