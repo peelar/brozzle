@@ -1,17 +1,19 @@
 // The 3D view of a model: one finger turns it, two move and zoom.
 import {
 	AmbientLight,
-	Box3,
 	BufferAttribute,
 	BufferGeometry,
 	DirectionalLight,
 	EdgesGeometry,
+	ExtrudeGeometry,
 	GridHelper,
 	LineBasicMaterial,
 	LineSegments,
 	Mesh,
 	MeshStandardMaterial,
 	MeshBasicMaterial,
+	Path,
+	Shape,
 	SphereGeometry,
 	PerspectiveCamera,
 	Scene,
@@ -20,17 +22,56 @@ import {
 	WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { Reference } from "../../src/api.ts";
 import { stlCorners } from "../../src/project.ts";
+
+type Overlay = { shape: Reference; color: string; access: boolean };
+
+function stlGeometry(stl: Uint8Array) {
+	const geometry = new BufferGeometry();
+	geometry.setAttribute("position", new BufferAttribute(stlCorners(stl), 3));
+	geometry.computeVertexNormals();
+	geometry.computeBoundingBox();
+	return geometry;
+}
+
+// Draw a purchased part independently of the printable mesh. Holes use the part's local XY origin.
+function referenceBox({ width, depth, height, holes }: Reference) {
+	const profile = new Shape();
+	profile.moveTo(0, 0);
+	profile.lineTo(width, 0);
+	profile.lineTo(width, depth);
+	profile.lineTo(0, depth);
+	profile.closePath();
+	for (const hole of holes) {
+		const path = new Path();
+		path.absarc(hole.x, hole.y, hole.diameter / 2, 0, Math.PI * 2, true);
+		profile.holes.push(path);
+	}
+	return new ExtrudeGeometry(profile, { depth: height, bevelEnabled: false });
+}
+
+function referenceMesh({ shape, color, access }: Overlay, stl?: Uint8Array) {
+	const geometry = stl ? stlGeometry(stl) : referenceBox(shape);
+	const min = geometry.boundingBox?.min ?? new Vector3();
+	geometry.translate(shape.x - min.x, shape.y - min.y, shape.z - min.z);
+	const mesh = new Mesh(geometry, new MeshStandardMaterial({
+		color, transparent: access, depthWrite: !access, opacity: access ? 0.25 : 1,
+	}));
+	const outline = new LineSegments(new EdgesGeometry(geometry, 25), new LineBasicMaterial({ color: access ? color : 0x182a28 }));
+	return { mesh, outline };
+}
 
 export type Viewer = {
 	/** Shows a binary STL. The camera stays unless `fit`. */
 	show(stl: Uint8Array, fit: boolean, point?: readonly number[]): void;
 	fit(): void;
+	setVisible(layer: number, visible: boolean): void;
 	snapshot(): Promise<Blob | null>;
 	close(): void;
 };
 
-export function createViewer(canvas: HTMLCanvasElement): Viewer {
+export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = [], files = new Map<string, Uint8Array>()): Viewer {
 	const colors = getComputedStyle(canvas);
 	const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
 	const scene = new Scene();
@@ -52,13 +93,26 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
 	pin.renderOrder = 2;
 	pin.visible = false;
 	scene.add(pin, new AmbientLight(0xffffff, 1.5), camera, grid, body, edges);
+	const layers = [{ mesh: body, outline: edges }, ...overlays.map(layer => referenceMesh(layer, layer.shape.mesh ? files.get(layer.shape.mesh) : undefined))];
+	if (overlays.length) {
+		// See through the shell even when the case is closed.
+		body.material.transparent = true;
+		body.material.opacity = 0.32;
+		body.material.depthWrite = false;
+		for (const { mesh, outline } of layers.slice(1)) scene.add(mesh, outline);
+	}
 
 	let frame = 0;
 	const draw = () => void (frame ||= requestAnimationFrame(() => ((frame = 0), renderer.render(scene, camera))));
 	controls.addEventListener("change", draw);
 
 	const fit = () => {
-		const { center, radius } = body.geometry.boundingSphere ?? new Sphere(new Vector3(), 50);
+		const bounds = body.geometry.boundingSphere?.clone() ?? new Sphere(new Vector3(), 50);
+		for (const { mesh } of layers.slice(1)) {
+			mesh.geometry.computeBoundingSphere();
+			bounds.union(mesh.geometry.boundingSphere!);
+		}
+		const { center, radius } = bounds;
 		const distance = (radius * 1.15) / Math.sin(((camera.aspect < 1 ? camera.fov * camera.aspect : camera.fov) * Math.PI) / 360);
 		controls.target.copy(center);
 		camera.position.copy(center).add(new Vector3(-0.75, -1, 0.75).setLength(distance));
@@ -84,10 +138,8 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
 
 	return {
 		show(stl, shouldFit, point) {
-			const geometry = new BufferGeometry();
-			geometry.setAttribute("position", new BufferAttribute(stlCorners(stl), 3));
-			geometry.computeVertexNormals();
-			const { min } = new Box3().setFromBufferAttribute(geometry.getAttribute("position") as BufferAttribute);
+			const geometry = stlGeometry(stl);
+			const { min } = geometry.boundingBox!;
 			geometry.computeBoundingSphere();
 			pin.visible = !!point;
 			if (point) {
@@ -104,6 +156,11 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
 			else draw();
 		},
 		fit,
+		setVisible(layer, visible) {
+			const { mesh, outline } = layers[layer]!;
+			mesh.visible = outline.visible = visible;
+			draw();
+		},
 		snapshot() {
 			renderer.render(scene, camera);
 			return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -112,7 +169,7 @@ export function createViewer(canvas: HTMLCanvasElement): Viewer {
 			cancelAnimationFrame(frame);
 			observer.disconnect();
 			controls.dispose();
-			for (const { geometry, material } of [body, edges, grid, pin]) {
+			for (const { geometry, material } of [grid, pin, ...layers.flatMap(({ mesh, outline }) => [mesh, outline])]) {
 				geometry.dispose();
 				(material as LineBasicMaterial).dispose();
 			}

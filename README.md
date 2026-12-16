@@ -109,6 +109,20 @@ Choose **Prepare strip** to compare time and filament with the whole part, or do
 
 Results belong to the tested version. They only establish fit through the sample wall. Check alignment and access on the assembled part separately.
 
+## Projects
+
+Open **Projects** in a connected studio to group saved design versions, chats and purchased parts. Pin a specific revision with its requirement and fit test. Newer revisions stay separate until you choose one. The agent can read a linked project, update it on request and run assembly checks.
+
+Use **Add part** to enter a variant, quantity, unit cost, dimension source and supplier links. **Start from** copies a part from a project in this workspace. Check the box beside a part when you have it. **Shopping list** shows only missing parts and lets you copy their specifications and links.
+
+### Assembly
+
+Choose **Place in assembly** in the part editor. Enter a rectangular outline or import a STEP model. Position its front left bottom corner in the saved design’s XYZ coordinates, in millimetres. Measure mounting hole centres from that corner. For a plug, choose the face and distance it travels when unplugged.
+
+**Assembly** compares one pinned print at a time with the placed components. Toggle layers to see inside. Checks use axis-aligned bounding boxes, manually specified vertical holes and straight access paths. Recesses in a STEP model can cause false warnings. Each part has one placement regardless of quantity. Add separate rows for additional placements. Contact is allowed. Check real clearances and fastener fit before printing.
+
+Reference models stay in the studio workspace. They never enter the design’s STL or slicer input.
+
 ## Memories
 
 Brozzle can remember preferences you state in chat, such as “I prefer rounded corners on storage trays.” When it saves one, the chat links to **Settings → Memories**. You can also add, edit or delete preferences there. Each workspace holds up to 24 memories of 240 characters each.

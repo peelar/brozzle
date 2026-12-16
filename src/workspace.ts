@@ -26,8 +26,10 @@ import { requestQueueReview, serveMcp } from "./external.ts";
 import { askDimensions, Measurements } from "./dimensions.ts";
 import { images } from "./images.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
+import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
+import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
 import { getSlices, onSlicesChanged } from "./slices.ts";
 import { FOREVER, sendFile, serveWeb } from "./web.ts";
 
@@ -98,7 +100,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	if (message?.role === "toolResult") {
 		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 		const saved = message.toolName === design.name ? (message.details as DesignDetails | undefined)?.saved : undefined;
-		const visual = (message.toolName === "show_checks" || message.toolName === "propose_fit_test")
+		const visual = ["show_checks", "propose_fit_test", "save_project", "check_assembly"].includes(message.toolName)
 			? (message.details as { visual?: Visual } | undefined)?.visual : undefined;
 		return { id, type: "result", ...(visual && { visual }), callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
 	}
@@ -276,6 +278,12 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	untilClosed(onConnectionChanged(() => send("connection", getConnection())));
 	untilClosed(onSlicesChanged(() => send("slices", getSlices())));
 
+	const projects = (await harness.watchDoc(ProjectsDoc, context))!;
+	send("projects", null);
+	projects.start(async call => {
+		if (call.kind === "value") send("projects", null);
+	});
+	untilClosed(() => void projects.stop());
 	await account.check();
 	send("account", accountView());
 	send("connection", getConnection());
@@ -382,6 +390,12 @@ const json = (response: ServerResponse, status: number, body: unknown) =>
 
 async function get({ pathname, searchParams }: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
 	if (pathname === "/api/events") return events(searchParams.get("chat"), request, response);
+	const mesh = /^\/api\/projects\/reference\/([a-f0-9]{64})\.stl$/.exec(pathname)?.[1];
+	if (mesh) {
+		const bytes = await referenceMesh(mesh);
+		return bytes ? sendFile(response, "reference.stl", bytes, FOREVER) : json(response, 404, { error: "No such reference." });
+	}
+	if (pathname === "/api/projects") return json(response, 200, (await harness.snapshot(ProjectsDoc, context))!.projects);
 	if (pathname === "/api/memories") return json(response, 200, await harness.snapshot(MemoriesDoc, context));
 	if (pathname === "/api/designs") {
 		const [designs, fits] = await Promise.all([listDesigns(), listFits()]);
@@ -455,6 +469,16 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return requestQueueReview(await body.json().catch(() => null), chats, harness);
 		case "/api/messages":
 			return message(await body.formData());
+		case "/api/projects/reference":
+			return importReference((await body.formData().catch(() => null))?.get("file") ?? null);
+		case "/api/projects": {
+			const project = await validateProject(await body.json().catch(() => null));
+			return harness.commit(tx => saveProject(tx, project), context);
+		}
+		case "/api/projects/delete": {
+			const key = await body.json().catch(() => null);
+			return harness.commit(tx => deleteProject(tx, key), context);
+		}
 		case "/api/memories": {
 			const change = await body.json().catch(() => null);
 			await harness.commit(async tx => changeMemories(await tx.doc(MemoriesDoc), change), context);
@@ -535,6 +559,11 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (url.pathname.startsWith("/api/queue/")) {
 		response.setHeader("Cache-Control", "no-store");
 		if (Number(request.headers["content-length"]) > 4096) return json(response, 413, { error: "Queue request too large." });
+	}
+	if (url.pathname.startsWith("/api/projects")) {
+		response.setHeader("Cache-Control", "no-store");
+		const limit = url.pathname === "/api/projects/reference" ? MAX_STEP + 65536 : 1024 * 1024;
+		if (Number(request.headers["content-length"]) > limit) return json(response, 413, { error: "Project upload too large." });
 	}
 	if (url.pathname === "/api/memories" || url.pathname.startsWith("/api/fits")) {
 		response.setHeader("Cache-Control", "no-store");

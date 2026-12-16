@@ -3,7 +3,7 @@ import type { Voice } from "./dictation.ts";
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Account, Board, Chat, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, DirectPrinter, Draft as OpenDesign, DraftRequest, Engines, Events, Health, MessageAnswer, Print, Slice, StopRequest } from "../../src/api.ts";
+import type { Project, Account, Board, Chat, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, DirectPrinter, Draft as OpenDesign, DraftRequest, Engines, Events, Health, MessageAnswer, Print, Slice, StopRequest } from "../../src/api.ts";
 import { copy } from "./insecure.ts";
 import type { SliceSettings } from "../../src/project.ts";
 import { slice } from "./slicing/slicer.ts";
@@ -21,6 +21,8 @@ export const AppRoute = Route.union({
 	Chat: Route.make("/chats/:id", { params: { id: Schema.String } }),
 	/** The design that is open in a chat. */
 	Draft: Route.make("/chats/:id/draft", { params: { id: Schema.String } }),
+	Projects: Route.make("/projects"),
+	Project: Route.make("/projects/:id", { params: { id: Schema.String }, search: { view: Schema.optional(Schema.String), pin: Schema.optional(Schema.String) } }),
 	Designs: Route.make("/designs"),
 	Design: Route.make("/designs/:id", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
 	/** Parameters in 3D. */
@@ -145,6 +147,7 @@ export const Message = UiSchema.TaggedEnum({
 	ReceivedChats: { chats: wire<readonly Chat[]>() },
 	ReceivedPrints: { prints: wire<Record<string, Print>>() },
 	ReceivedDesigns: {},
+	ReceivedProjects: {},
 	ReceivedDraft: { chat: ChatId, draft: wire<OpenDesign | null>() },
 	ReceivedSlices: { slices: wire<readonly Slice[]>() },
 	ChangedDraft: { change: wire<DraftChange>() },
@@ -316,6 +319,16 @@ const load = <T>(path: string) =>
 		catch: () => "unavailable",
 	});
 
+export class Projects extends Query.Service<Projects>()("Projects", {
+	success: wire<readonly Project[]>(), error: Schema.String, staleTime: Duration.infinity,
+}) {
+	static readonly layer = this.toLayer(() => load<readonly Project[]>("projects"));
+}
+
+export class ReloadProjects extends Command.Service<ReloadProjects>()("ReloadProjects", { invalidates: () => [Projects] }) {
+	static readonly layer = this.toLayer(() => Effect.void);
+}
+
 export class Designs extends Query.Service<Designs>()("Designs", {
 	success: wire<readonly Design[]>(),
 	error: Schema.String,
@@ -384,6 +397,7 @@ export const events = (chat: string | null) => Subscription.make("events", chat,
 					on("chat", (update) => Message.ReceivedChat({ chat, update }));
 					on("chats", (chats) => Message.ReceivedChats({ chats }));
 					on("prints", (prints) => Message.ReceivedPrints({ prints }));
+					on("projects", () => Message.ReceivedProjects());
 					on("designs", () => Message.ReceivedDesigns());
 					on("draft", (draft) => Message.ReceivedDraft({ chat, draft }));
 					on("slices", (slices) => Message.ReceivedSlices({ slices }));
@@ -448,6 +462,7 @@ export const StudioDef = Html.component({
 	restore: false,
 	queries: {
 		setup: { query: Surroundings, args: () => ({}), restore: false },
+		projects: { query: Projects, args: ({ model }) => model.route._tag === "Projects" || model.route._tag === "Project" ? {} : undefined, restore: false },
 		designs: { query: Designs, args: () => ({}), restore: false },
 		targets: {
 			query: QueuePrinters,

@@ -363,7 +363,7 @@ for (const [label, viewport, mobile] of [
 			await openMenu(page);
 			assert.deepEqual(
 				await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))),
-				["Designs", "Printing", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Settings"],
+				["Projects", "Designs", "Printing", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Settings"],
 			);
 			assert.equal(await menu.locator("[aria-current]").innerText(), "Drawer dividers for the workshop");
 			assert.equal(await menu.locator(".menu-scroll").evaluate(el => el.scrollWidth - el.clientWidth), 0, "Long chat titles must leave status icons in view");

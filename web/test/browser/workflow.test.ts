@@ -108,7 +108,7 @@ for (const [label, viewport, mobile] of [
 
 		it("carries one message to the approval card, and shows the same job on every tab", async () => {
 			await start();
-			assert.deepEqual(await tabs(), [...(mobile ? [] : ["New chat"]), "Designs", "Printing"]);
+			assert.deepEqual(await tabs(), [...(mobile ? [] : ["New chat"]), "Projects", "Designs", "Printing"]);
 			const box = page.getByLabel("Message", { exact: true });
 			await box.fill("Design a cable hook and print it");
 			await page.locator(".send").click();

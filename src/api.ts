@@ -13,6 +13,8 @@ export type Events = {
 	prints: Record<string, Print>;
 	/** The designs changed: load `GET /api/designs` again. */
 	designs: null;
+	/** Reload GET /api/projects. */
+	projects: null;
 	/** The design that is open in that chat. Null when nothing was designed there. */
 	draft: Draft | null;
 	/** What the agent sliced in all chats, newest first. Always the whole list. */
@@ -95,6 +97,7 @@ export type Progress = {
 };
 
 export type Visual =
+	| { kind: "project"; id: string; revision: number; name: string; assembly?: { pin: string; version: number; review: number; unknown: number } }
 	| { kind: "checks"; design: string; version: number }
 	| { kind: "fit"; design: string; version: number; id: string };
 
@@ -134,6 +137,43 @@ export type Print = {
 	note: string;
 	/** Percent. */
 	progress: number | null;
+};
+
+/** Axis-aligned reference in model coordinates, in mm. Hole centres are local to its lower XY corner. */
+export type Reference = {
+	/** SHA-256 of the workspace’s normalized reference STL. */
+	mesh?: string;
+	x: number;
+	y: number;
+	z: number;
+	width: number;
+	depth: number;
+	height: number;
+	holes: { x: number; y: number; diameter: number }[];
+	access?: { face: "left" | "right" | "front" | "back" | "top" | "bottom"; distance: number };
+};
+
+export type PurchasedPart = {
+	id: string;
+	name: string;
+	variant: string;
+	quantity: number;
+	owned: boolean;
+	source: string;
+	url: string;
+	links?: string[];
+	cost?: string;
+	reference?: Reference;
+};
+
+/** GET /api/projects returns the latest edit first. POST with empty id and revision 0 creates a project. */
+export type Project = {
+	id: string;
+	revision: number;
+	name: string;
+	chats: string[];
+	designs: { design: string; version: number; fit?: string; requirement: string }[];
+	parts: PurchasedPart[];
 };
 
 /** `GET /api/designs`, newest first. */

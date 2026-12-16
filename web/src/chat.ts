@@ -1,4 +1,5 @@
 import { AsyncResult } from "effect/reactivity";
+import { projectLink } from "./project-editor.ts";
 import { Fit } from "./fit.ts";
 import { Checks } from "./checks.ts";
 import { dimensionForm } from "./dimensions.ts";
@@ -224,6 +225,20 @@ const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioMo
 		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
 		const result = results[part.id];
 		const visual = result?.visual;
+		if (visual?.kind === "project") {
+			const { assembly } = visual;
+			const result = assembly && [
+				"Assembly checks · v" + assembly.version,
+				assembly.review && assembly.review + " to review",
+				assembly.unknown && assembly.unknown + " incomplete",
+				!assembly.review && !assembly.unknown && "Passed",
+			].filter(Boolean).join(" · ");
+			return jobLink(h, {
+				icon: assembly ? "designs" : "open", title: visual.name,
+				meta: result ?? "Project saved · Revision " + visual.revision,
+				href: projectLink(visual.id, assembly ? "assembly" : undefined, assembly?.pin),
+			}).key(part.id);
+		}
 		if (visual) {
 			const design = designs.find(d => d.id === visual.design);
 			const version = design?.versions.find(v => v.number === visual.version);

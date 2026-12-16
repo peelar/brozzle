@@ -362,11 +362,11 @@ describe("a print on the studio's own printer needs one approval and starts once
 	it("goes back to Bambuddy's setup when its last printer is removed", async () => {
 		assert.ok((await ask<string[]>("tools")).includes("request_print"));
 		connect();
-		assert.deepEqual(await ask<string[]>("tools"), ["list_designs", "design", "ask_dimensions", "remember_preference", "show_checks", "propose_fit_test"]);
+		assert.deepEqual(await ask<string[]>("tools"), ["list_designs", "design", "ask_dimensions", "remember_preference", "show_checks", "propose_fit_test", "list_projects", "save_project", "check_assembly"]);
 		connect(printer);
 		assert.ok((await ask<string[]>("tools")).includes("add_to_queue"));
 		writeFileSync(join(studio.data, "printers.json"), "{");
-		assert.deepEqual(await ask<string[]>("tools"), ["list_designs", "design", "ask_dimensions", "remember_preference", "show_checks", "propose_fit_test"]);
+		assert.deepEqual(await ask<string[]>("tools"), ["list_designs", "design", "ask_dimensions", "remember_preference", "show_checks", "propose_fit_test", "list_projects", "save_project", "check_assembly"]);
 	});
 
 	it("controls the printer without an approval, but can't start it", async () => {

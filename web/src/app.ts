@@ -14,6 +14,7 @@ import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { OpenPage } from "./open.ts";
 import { printerStatus, statusLabel } from "./printing.ts";
+import { projectsView } from "./projects.ts";
 import { printsView } from "./prints.ts";
 import { running, slicingView } from "./slicing-page.ts";
 import {
@@ -33,6 +34,7 @@ import {
 	QueuePrinters,
 	QueueRequest,
 	PutPrinterOff,
+	Projects, ReloadProjects,
 	ReloadDesigns,
 	ReloadPrints,
 	type Result,
@@ -104,6 +106,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 		// The menu has a button for it.
 		!isAlone && place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
 		isAlone && inCloud() && { href: AppRoute.Open.href(), icon: "open", label: "Open a design", active: here === "Open" },
+		!isAlone && { href: AppRoute.Projects.href(), icon: "open", label: "Projects", active: here === "Projects" || here === "Project" },
 		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
 		{
 			href: AppRoute.Prints.href(), icon: "prints", label: "Printing", active: here === "Slicing" || here === "Prints",
@@ -238,6 +241,7 @@ const StudioNoDeps = StudioDef.make({
 		},
 		ReceivedChats: ($, { chats }) => $.evolve({ chats }),
 		ReceivedPrints: ($, { prints }) => $.evolve({ prints }).run(ReloadPrints.make()),
+		ReceivedProjects: ($) => $.run(ReloadProjects.make()),
 		ReceivedDesigns: ($) => $.run(ReloadDesigns.make()),
 		ReceivedDraft: ($, { chat, draft }) => (chat === $.model.chat ? $.evolve({ openDesign: draft }) : $.model),
 		ReceivedSlices: ($, { slices }) => $.evolve({ slices }),
@@ -353,7 +357,7 @@ const StudioNoDeps = StudioDef.make({
 			),
 		ClickedNewDesign: ($) =>
 			$.evolve(withDraft($.model, null, { ...CHANGED, text: draftOf($.model, null).text || "Design " })).run(Navigation.NewChat.push().pipe(Command.asNoop)),
-		ClickedReload: ($) => $.run(ReloadDesigns.make(), ReloadPrints.make()),
+		ClickedReload: ($) => $.run(ReloadDesigns.make(), ReloadPrints.make(), ReloadProjects.make()),
 		ToggledColumn: ($, { column }) => $.evolve({ column }),
 	},
 	subscriptions: ({ model, queries }) => {
@@ -423,6 +427,8 @@ const StudioNoDeps = StudioDef.make({
 				BrowserPrinter: () => connectionsView(h, model, setup),
 				ChatStart: () => chatView(h, model),
 				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
+				Projects: () => projectsView(h, model, isAlone),
+				Project: ({ params, search }) => projectsView(h, model, isAlone, params.id, search.view, search.pin),
 				Designs: () => designsView(h, model, setup),
 				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),
 				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup, printer),
@@ -444,7 +450,7 @@ const StudioNoDeps = StudioDef.make({
 });
 
 export const Studio = StudioNoDeps.pipe(
-	Component.provide(Layer.mergeAll(Surroundings.layer, Designs.layer, QueuePrinters.layer, Prints.layer, ReloadDesigns.layer, ReloadPrints.layer)),
+	Component.provide(Layer.mergeAll(Projects.layer, ReloadProjects.layer, Surroundings.layer, Designs.layer, QueuePrinters.layer, Prints.layer, ReloadDesigns.layer, ReloadPrints.layer)),
 );
 
 /** The toasts wrap the studio because a component can only send to a provider above it. */

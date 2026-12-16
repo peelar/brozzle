@@ -1,0 +1,127 @@
+import { AsyncResult } from "effect/reactivity";
+import type { Project } from "../../src/api.ts";
+import { Assembly } from "./assembly-view.ts";
+import { fitLabel, ProjectEditor, projectLink } from "./project-editor.ts";
+import { isLocal } from "./store.ts";
+import { AppRoute, Message, StudioDef, type StudioModel } from "./studio.ts";
+import { Blank, Failed, Icon, IconLink, type IconName, Picture, size } from "./ui.ts";
+
+const empty: Project = { id: "", revision: 0, name: "", chats: [], designs: [], parts: [] };
+const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
+
+export const projectsView = StudioDef.fragment((h, model: StudioModel, alone: boolean, id?: string, view?: string, pin?: string) => {
+	const projects = AsyncResult.getOrElse(h.queries.projects, () => []);
+	const designs = AsyncResult.getOrElse(h.queries.designs, () => []).filter(d => !isLocal(d.id));
+	const chats = model.chats ?? [];
+	const project = projects.find(p => p.id === id) ?? empty;
+	const action = (action: string, label: string, icon: IconName, index = -1, primary = false) =>
+		h.button.class(primary ? "button primary" : "icon-button")
+			.attrs({ "data-project": action, "data-index": String(index), "aria-label": label, title: label })
+			.children(Icon(h, icon), primary && label);
+	const header = h.header.class("bar").children(
+		id && IconLink(h, { icon: "back", label: "All projects", href: AppRoute.Projects.href() }),
+		h.h1.class("tag").children(project.name || "Projects"), h.span.class("gap"),
+		!alone && (!id ? action("name", "New project", "plus", -1, true) : project.id && [
+			action("name", "Edit project", "compose"), action("delete", "Delete project", "trash"),
+		]),
+	);
+	const page = h.main.key(id ?? "projects").class("page projects");
+	if (alone) return page.children(header, Blank(h, "Studio required", "Connect to a studio to use projects across devices."));
+	if (AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs))
+		return page.children(header, Failed(h, "Couldn't load the project library.", Message.ClickedReload()));
+	if (AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs))
+		return page.attr("aria-busy", "true");
+	if (id && !project.id) return page.children(header, Blank(h, "Project missing", "This project is no longer available."));
+	const main = page.onMount(ProjectEditor({ context: { project, projects, designs, chats } }));
+	const status = h.p.class("project-status").attr("role", "status");
+	if (!id) return main.children(header, status, !projects.length ?
+		Blank(h, "Your first project", "Keep designs, parts and conversations together. Start with New project.") :
+		h.ul.class("project-index").children(projects.map(p => {
+			const first = p.designs[0];
+			const picture = designs.find(d => d.id === first?.design)?.versions.find(v => v.number === first?.version)?.pictures[0];
+			return h.li.key(p.id).children(h.a.attr("href", projectLink(p.id)).children(
+				picture ? Picture(h, picture) : h.span.class("project-folder").children(Icon(h, "open")),
+				h.div.children(h.strong(p.name), h.p.class("meta").children(count(p.designs.length, "design"), " · ", count(p.parts.length, "part"), " · ", count(p.chats.length, "chat"))),
+				Icon(h, "next"),
+			));
+		})));
+	const { parts } = project;
+	const missing = parts.filter(p => !p.owned);
+	const shopping = view === "shopping";
+	const assembly = view === "assembly";
+	const tab = (label: string, key: string, active: boolean) =>
+		h.a.attrs({ href: projectLink(id, key), "aria-current": active ? "page" : undefined }).children(label);
+	const tabs = h.nav.class("project-tabs").attr("aria-label", "Project views").children(
+		tab("Overview", "", !shopping && !assembly), tab("Shopping list", "shopping", shopping), tab("Assembly", "assembly", assembly),
+	);
+	const section = (name: string, button: ReturnType<typeof action> | false) =>
+		h.header.class("project-heading").children(h.h2.class("tag").children(name), button);
+	const purchased = h.section.class("project-section").children(
+		shopping ? section(count(missing.length, "item") + " needed", missing.length ? action("copy", "Copy list", "copy") : false) :
+			section("Parts", action("part", "Add part", "plus")),
+		!(shopping ? missing : parts).length && h.p.class("meta").children(shopping ? "Nothing left to buy." : "Add a board, cable or fastener."),
+		parts.map((p, index) => shopping && p.owned ? false : h.div.key(p.id).class("project-row").children(
+			h.button.class("icon-button", "part-state").attrs({ "data-project": "toggle", "data-index": String(index),
+				"aria-pressed": p.owned ? "true" : "false", "aria-label": "Owned · " + p.name, title: p.owned ? "Mark as needed" : "Mark as owned" }).children(h.span.children(p.owned && Icon(h, "check"))),
+			h.div.class("project-text").children(
+				h.strong(p.quantity + " × " + p.name),
+				p.variant && h.p(p.variant),
+				!shopping && p.reference && h.p.class("meta").children(size([p.reference.width, p.reference.depth, p.reference.height]), " · In assembly"),
+				!shopping && p.source && h.p.class("meta").children(p.source),
+				p.cost && h.p.class("meta").children(p.cost + " each"),
+				h.div.class("part-links").children([p.url, ...p.links ?? []].filter(Boolean).map((url, i) =>
+					h.a.key(String(i)).class("part-supplier").attrs({ href: url, rel: "external noopener noreferrer", target: "_blank" })
+						.children(new URL(url).hostname.replace(/^www\./, ""), " ↗"))),
+			),
+			action("part", "Edit " + p.name, "compose", index),
+		)),
+	);
+	const versions = project.designs.map(link => {
+		const design = designs.find(d => d.id === link.design);
+		return { ...link, pin: link.design + ".v" + link.version, design, saved: design?.versions.find(v => v.number === link.version), test: design?.fits?.find(f => f.id === link.fit) };
+	});
+	const selected = pin ? versions.find(v => v.pin === pin) : versions[0];
+	if (assembly) {
+		const placed = parts.filter(p => p.reference);
+		return main.children(header, status, tabs, !selected?.saved || !placed.length ?
+			Blank(h, "Assemble a design", pin && !selected ? "This version is no longer linked. Choose a version from Overview." : "Link a saved design and choose “Place in assembly” when editing a part.", [
+				h.a.class("button").attr("href", projectLink(id)).children("Overview"),
+			]) :
+			h.section.class("project-assembly").children(
+				h.nav.attr("aria-label", "Check against").children(versions.map((v, i) =>
+					h.a.key(String(i)).attrs({ href: projectLink(id, "assembly", v.pin), "aria-current": v === selected ? "true" : undefined })
+						.children(v.design?.name ?? "Missing design", " · v" + v.version))),
+				h.div.key(selected.saved.stl + JSON.stringify(placed.map(p => [p.id, p.name, p.reference]))).class("project-analysis")
+					.onMount(Assembly({ stl: selected.saved.stl, parts: placed })).children(
+						h.div.children(h.div.class("project-scene"), h.p.class("meta").children("Reference only · One placement per part. Excluded from prints.")),
+						h.div.children(h.h2.class("tag").children("Assembly checks"), h.div.class("project-report").attr("role", "status")),
+					),
+				h.div.class("project-placements").children(parts.map((p, i) => p.reference && h.button.key(p.id).class("button")
+					.attrs({ "data-project": "part", "data-index": String(i) }).children(Icon(h, "adjust"), p.name))),
+			));
+	}
+	return main.children(header, status, tabs, shopping ? purchased :
+		h.div.class("project-grid").children(
+			h.div.children(h.section.class("project-section").children(
+				section("Designs", action("design", "Add design", "plus")),
+				!versions.length && h.p.class("meta").children("Pin the version you plan to print."),
+				versions.map(({ design, saved, requirement, test, version }, i) => h.div.class("project-row").key(String(i)).children(
+					design && saved ? h.a.class("project-design").attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: version } })).children(
+						Picture(h, saved.pictures[0]), h.div.class("project-text").children(
+							h.strong(design.name + " · v" + version), h.p.class("meta").children(size(saved.size)),
+							requirement && h.p(requirement), test && h.p.class("project-fit").children(fitLabel(test)),
+							design.versions[0]!.number > version && h.p.class("meta").children("v" + design.versions[0]!.number + " available"),
+						),
+					) : h.span.class("project-text").children("Version unavailable"),
+					action("design", "Edit design link " + (i + 1), "compose", i),
+				)),
+			), h.section.class("project-section").children(
+				section("Chats", action("chat", "Link chat", "plus")),
+				!project.chats.length && h.p.class("meta").children("Link a conversation to share this project with the agent."),
+				project.chats.map((chat, i) => h.div.key(chat).class("project-row").children(
+					Icon(h, "chat"), h.a.class("project-text").attr("href", AppRoute.Chat.href({ params: { id: chat } })).children(chats.find(c => c.id === chat)?.title ?? "Chat"),
+					action("chat", "Unlink chat " + (i + 1), "close", i),
+				)),
+			)), purchased,
+		));
+});

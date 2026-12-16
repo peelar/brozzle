@@ -7,7 +7,7 @@ import { text } from "./mcp.ts";
 import { Refused } from "./portable.ts";
 
 // The transcript carries references only. The client looks up the current record in this workspace.
-const show = (visual: Visual, value: unknown) => ({ ...text(value), details: { visual } });
+export const show = (visual: Visual, value: unknown) => ({ ...text(value), details: { visual } });
 const target = {
 	design: str({ minLength: 1, description: "Saved design id from list_designs" }),
 	version: num({ minimum: 1, description: "Saved version number" }),
