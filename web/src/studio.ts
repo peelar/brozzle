@@ -28,6 +28,8 @@ export const AppRoute = Route.union({
 	Design: Route.make("/designs/:id", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
 	/** Parameters in 3D. */
 	Adjust: Route.make("/designs/:id/adjust", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
+	/** How to put the bodies of a version together. */
+	Instructions: Route.make("/designs/:id/instructions/:guide", { params: { id: Schema.String, guide: Schema.String } }),
 	/** SolidCraft itself. */
 	Editor: Route.make("/designs/:id/editor", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
 	/** A design from a link, in the part after the #, or from a file. */

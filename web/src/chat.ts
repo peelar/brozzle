@@ -1,6 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import { projectLink } from "./project-editor.ts";
 import { Fit } from "./fit.ts";
+import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { dimensionForm } from "./dimensions.ts";
 import { Dictate } from "./dictation.ts";
@@ -122,6 +123,8 @@ const STEPS: Record<string, string> = {
 	list_designs: "Looking at your designs",
 	show_checks: "Reading design checks",
 	propose_fit_test: "Building a fit strip",
+	design_bodies: "Looking at the parts",
+	make_instructions: "Putting the parts together",
 	new_design: "Starting the model",
 	open_design: "Opening the model",
 	call_command: "Shaping",
@@ -247,6 +250,14 @@ const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioMo
 			const design = designs.find(d => d.id === visual.design);
 			const version = design?.versions.find(v => v.number === visual.version);
 			if (!design || !version) return h.p.key(part.id).class("meta").children("Waiting for the saved version…");
+			if (visual.kind === "instructions") {
+				const guide = design.instructions?.find(g => g.id === visual.id);
+				return guide ? jobLink(h, {
+					icon: "designs", title: guide.title,
+					meta: `Assembly · ${guide.steps.length} ${guide.steps.length === 1 ? "step" : "steps"} · v${guide.version}`,
+					href: instructionsLink(design.id, guide.id),
+				}).key(part.id) : h.p.key(part.id).class("meta").children("Waiting for the instructions…");
+			}
 			if (visual.kind === "checks") {
 				return version.verification
 					? Checks(h, { key: part.id, props: { report: version.verification, stl: version.stl, version: version.number } })

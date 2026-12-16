@@ -8,7 +8,7 @@ export const Wordmark = <M>(h: Html.H<M>) =>
 type Glyph = { readonly stroke: string; readonly tint?: string; readonly fill?: string };
 
 // Drawn on a 24 px grid with a blunt workshop marker.
-const ICONS = {
+export const ICONS = {
 	more: { stroke: "M5 12h.2M12 12h.2M19 12h.2" },
 	palette: { stroke: "M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4" },
 	chat: {

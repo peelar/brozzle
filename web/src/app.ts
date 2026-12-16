@@ -12,6 +12,7 @@ import { settingsLink, settingsView } from "./settings.ts";
 import { needsPrinterSetup, printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
+import { instructionsView } from "./instructions.ts";
 import { OpenPage } from "./open.ts";
 import { printerStatus, statusLabel } from "./printing.ts";
 import { remixPage } from "./remix.ts";
@@ -446,6 +447,7 @@ const StudioNoDeps = StudioDef.make({
 				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),
 				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup, printer),
 				Editor: ({ params, search }) => designView(h, "editor", params.id, search.v, setup, printer),
+				Instructions: ({ params }) => instructionsView(h, params.id, params.guide),
 				Draft: () => draftView(h, model),
 				Open: open,
 				Slicing: ({ search }) => slicingPage(search),

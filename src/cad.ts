@@ -72,9 +72,12 @@ export async function inspect(client: Client) {
 	};
 }
 
+/** Every body with its box in mm. */
+export const measureBodies = async (client: Client) => (await read<{ bodies: Body[] }>(client, "measure")).bodies;
+
 /** The bounding box in mm. Throws when the design can't be printed. */
 export async function measurePrintable(client: Client): Promise<[number, number, number]> {
-	const { bodies } = await read<{ bodies: Body[] }>(client, "measure");
+	const bodies = await measureBodies(client);
 	if (!bodies.length) throw new Refused("The design has no bodies");
 	const open = bodies.filter(({ closed }) => !closed).map((body) => body.name);
 	if (open.length) throw new Refused(`These bodies are not closed solids and cannot be printed: ${open.join(", ")}`);

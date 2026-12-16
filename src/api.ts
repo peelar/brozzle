@@ -102,7 +102,8 @@ export type Progress = {
 export type Visual =
 	| { kind: "project"; id: string; revision: number; name: string; assembly?: { pin: string; version: number; review: number; unknown: number } }
 	| { kind: "checks"; design: string; version: number }
-	| { kind: "fit"; design: string; version: number; id: string };
+	| { kind: "fit"; design: string; version: number; id: string }
+	| { kind: "instructions"; design: string; version: number; id: string };
 
 /** Pictures are URLs relative to the page. */
 export type ChatEntry =
@@ -182,6 +183,8 @@ export type Project = {
 /** `GET /api/designs`, newest first. */
 export type Design = {
 	fits?: FitTest[];
+	/** Newest first. */
+	instructions?: Instructions[];
 	/** Folder name; stable. */
 	id: string;
 	name: string;
@@ -219,6 +222,32 @@ export type FitTest = FitRequest & {
 	original: number;
 	createdAt: string;
 	result?: { choice: FitChoice; at: string; version?: number; printer?: string; material?: string };
+};
+
+/** The side a part comes from as it is put on: top is +Z, right +X and back +Y. */
+export type Side = "top" | "bottom" | "left" | "right" | "front" | "back";
+
+/** How to put the bodies of a saved version together. The agent chooses order, sides and words; CAD gives the shapes. */
+export type Instructions = {
+	id: string;
+	design: string;
+	version: number;
+	title: string;
+	createdAt: string;
+	/** Each body where it sits when assembled: `api/instructions/<id>/<index>.stl`. */
+	parts: { name: string }[];
+	steps: {
+		title: string;
+		text: string;
+		/** Indexes into `parts`. */
+		parts: number[];
+		/** Left out for parts that are set down where they are. */
+		from?: Side;
+		/** How far away the parts start, in mm, so that they begin clear of what is placed. */
+		distance?: number;
+		/** Something CAD found on the way in, in a sentence. */
+		warning?: string;
+	}[];
 };
 
 export type DesignVersion = {

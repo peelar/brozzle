@@ -10,6 +10,7 @@ import { workspace } from "./account-panel.ts";
 import { Bench } from "./bench.ts";
 import { cadFor, readVersion } from "./cad.ts";
 import { Fit, NewFit } from "./fit.ts";
+import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { ShareDialog } from "./save.ts";
@@ -244,6 +245,12 @@ const DesignPage = Html.component({
 				),
 				h.p.class("version-note").children(version.note),
 				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
+				design.instructions?.filter(guide => guide.version === version.number).map(guide =>
+					h.a.key(guide.id).class("job-link").attr("href", instructionsLink(design.id, guide.id)).children(
+						Icon(h, "designs"),
+						h.span.class("job-link-text").children(h.strong(guide.title), h.span.class("meta").children(`Assembly instructions · ${guide.steps.length} ${guide.steps.length === 1 ? "step" : "steps"}`)),
+						Icon(h, "next"),
+					)),
 				design.fits?.filter(f => f.version === version.number || f.result?.version === version.number).map(test =>
 					Fit(h, { key: test.id, props: { test, latest: design.versions[0]!.number } })),
 				version.verification

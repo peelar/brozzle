@@ -26,6 +26,7 @@ import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
 import { askDimensions, Measurements } from "./dimensions.ts";
 import { images } from "./images.ts";
+import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { Refused } from "./portable.ts";
@@ -101,7 +102,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	if (message?.role === "toolResult") {
 		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 		const saved = message.toolName === design.name ? (message.details as DesignDetails | undefined)?.saved : undefined;
-		const visual = ["show_checks", "propose_fit_test", "save_project", "check_assembly"].includes(message.toolName)
+		const visual = ["show_checks", "propose_fit_test", "save_project", "check_assembly", "make_instructions"].includes(message.toolName)
 			? (message.details as { visual?: Visual } | undefined)?.visual : undefined;
 		return { id, type: "result", ...(visual && { visual }), callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
 	}
@@ -274,6 +275,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	const ping = setInterval(() => response.write(":\n\n"), 20_000);
 	untilClosed(() => clearInterval(ping));
 	untilClosed(onFitsChanged(() => send("designs", null)));
+	untilClosed(onInstructionsChanged(() => send("designs", null)));
 	untilClosed(onDesignsChanged(() => send("designs", null)));
 	untilClosed(account.onChange(() => send("account", accountView())));
 	untilClosed(onConnectionChanged(() => send("connection", getConnection())));
@@ -399,11 +401,14 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (pathname === "/api/projects") return json(response, 200, (await harness.snapshot(ProjectsDoc, context))!.projects);
 	if (pathname === "/api/memories") return json(response, 200, await harness.snapshot(MemoriesDoc, context));
 	if (pathname === "/api/designs") {
-		const [designs, fits] = await Promise.all([listDesigns(), listFits()]);
+		const [designs, fits, instructions] = await Promise.all([listDesigns(), listFits(), listInstructions()]);
 		const byDesign = Map.groupBy(fits, fit => fit.design);
+		const guides = Map.groupBy(instructions, guide => guide.design);
 		for (const design of designs) {
 			const tests = byDesign.get(design.id);
 			if (tests) design.fits = tests;
+			const steps = guides.get(design.id);
+			if (steps) design.instructions = steps;
 		}
 		return json(response, 200, designs);
 	}
@@ -411,6 +416,8 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (proposal) return sendFile(response, "preview.stl", await previewFit(proposal[1]!, proposal[2]!), FOREVER);
 	const strip = /^\/api\/fits\/([a-f0-9]{32})\.stl$/.exec(pathname);
 	if (strip) return sendFile(response, "strip.stl", await fitStl(strip[1]!), FOREVER);
+	const part = /^\/api\/instructions\/([a-f0-9]{32})\/(\d{1,3})\.stl$/.exec(pathname);
+	if (part) return sendFile(response, "part.stl", await instructionPart(part[1]!, Number(part[2])), FOREVER);
 	const printId = /^\/api\/prints\/([a-f0-9-]{36})$/.exec(pathname)?.[1];
 	if (printId) {
 		const card = Object.values((await harness.snapshot(PrintsDoc, context))!.prints).find(p => p.review === printId);

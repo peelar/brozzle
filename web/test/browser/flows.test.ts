@@ -91,6 +91,42 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await greeting.getAttribute("alt"), word);
 		});
 
+		it("walks through assembly instructions with the parts moving in", async () => {
+			await start("/designs/cable-box");
+			await page.getByRole("link", { name: /Cable box.*3 steps/ }).click();
+			const canvas = page.locator(".assembly-guide canvas");
+			const current = page.locator(".assembly-guide-step[aria-current]");
+			await canvas.and(page.locator("[data-step='3']")).waitFor();
+			assert.match(await current.textContent() ?? "", /3 parts · 3 steps/);
+			await shot("instructions");
+			await page.getByRole("button", { name: "Start" }).click();
+			await canvas.and(page.locator("[data-step='0']")).waitFor();
+			assert.match(page.url(), /[?&]step=1/);
+			await page.getByRole("button", { name: "Next" }).click();
+			await current.getByText("Lip down. Press until it clicks on both long sides.").waitFor();
+			await canvas.and(page.locator("[data-moved='1']")).waitFor();
+			await shot("instructions-step");
+			await page.keyboard.press("End");
+			await current.getByText(/Knob runs into Lid/).waitFor();
+			await page.locator(".assembly-guide-sticker", { hasText: "Check fit" }).waitFor();
+			await canvas.and(page.locator("[data-moved='2']")).waitFor();
+			await page.waitForTimeout(300);
+			await shot("instructions-warning");
+			await page.getByRole("button", { name: "Finish" }).click();
+			await page.locator(".assembly-guide-sticker", { hasText: "Built" }).waitFor();
+			await page.getByRole("link", { name: "Back to the design" }).waitFor();
+			await page.waitForTimeout(300);
+			await shot("instructions-end");
+			await page.goto(url + "/designs/cable-box/instructions/" + "c".repeat(32) + "?step=2");
+			await current.getByRole("heading", { name: "Put on the lid" }).waitFor();
+			if (mobile) {
+				// A swipe on the caption strip chooses the step it stops on.
+				await page.locator(".assembly-guide-steps").evaluate((list) => list.scrollTo({ left: (list.children[3] as HTMLElement).offsetLeft }));
+				await current.getByRole("heading", { name: "Push in the knob" }).waitFor();
+				assert.match(page.url(), /[?&]step=3/);
+			}
+		});
+
 		it("streams an answer and stays at the end", async () => {
 			await start("/", "reset?empty=1");
 			await box.fill("How is it going?");

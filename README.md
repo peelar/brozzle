@@ -133,6 +133,12 @@ Choose **Place in assembly** in the part editor. Enter a rectangular outline or 
 
 Reference models stay in the studio workspace. They never enter the design’s STL or slicer input.
 
+### Assembly instructions
+
+For a design printed as several parts, ask in chat how to put it together. Brozzle writes the steps and shows them on the saved version as **Assembly instructions**. Each step brings its parts in from one side, using the saved parts at their real size. Choose **Next** or a step to watch it, **Replay** to see it again, and drag to turn the model.
+
+The agent chooses how the parts fit together. The studio refuses parts that overlap or float, and warns when a part hits another on its way in. Screws and other parts that weren’t designed here appear only in the text. Check the fit on the printed parts.
+
 ## Memories
 
 Brozzle can remember preferences you state in chat, such as “I prefer rounded corners on storage trays.” When it saves one, the chat links to **Settings → Memories**. You can also add, edit or delete preferences there. Each workspace holds up to 24 memories of 240 characters each.

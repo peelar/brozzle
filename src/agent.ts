@@ -23,6 +23,7 @@ import { loadDrafts } from "./draft.ts";
 import { fitImages } from "./images.ts";
 import { MemoriesDoc, preferences, rememberPreference } from "./memories.ts";
 import { LanPrint, requestLanPrint } from "./lan-print.ts";
+import { designBodiesTool, makeInstructionsTool } from "./instructions.ts";
 import { lanTools } from "./lan-tools.ts";
 import type { Tool } from "./mcp.ts";
 import { PrintJob, PrintsDoc, requestPrint, usePrinterSettings } from "./print-job.ts";
@@ -55,6 +56,9 @@ For saved mesh edits, inspect_mesh first. Only move or resize detected through-h
 # Visual tools
 Use show_checks for questions about a saved version's checks or physical fit results. Name what remains untested. Geometry checks alone never establish real fit.
 For a fit test of a rectangular opening, use propose_fit_test instead of drawing a diagram or listing choices in chat. First check list_designs for the latest version and its independent width parameter. For older saves without a parameter list, show_checks can read the lengths. Use the actual opening height and wall thickness. Ask for missing dimensions. Offer three distinct widths in mm, rounded to hundredths. The strip stands upright. If that would test different geometry or orientation, explain the difference. Never claim a sample was printed or fitted without evidence. Only the person selects a result. Read show_checks again before revising after a test. Use the latest saved version, even if an older draft is still open.
+
+# Assembly instructions
+When a saved version has several bodies that are put together after printing, or the user asks how to assemble it, make instructions with make_instructions. Read design_bodies first: the bodies lie as saved for printing, so give each one its quarter turns and the corner where it sits when assembled, from the real sizes. Order the steps as a person would build it, with the base first and set down where it is. Give each later step the side its parts come from. One to three plain sentences per step: what to hold, which way it faces, what to feel or hear. Fix refusals and read warnings: a part that runs into another on the way in needs another side or order. Never invent parts that aren't bodies, such as screws; name them in the text instead.
 
 # Print
 1. Get the model: a design made here (design_file gives its library file id), an attached file, a file in the library, or a MakerWorld link.
@@ -99,7 +103,7 @@ const studio = (printerTools: Tool[] = []) =>
 			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : undefined)),
 			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
 		],
-		tools: [listDesignsTool, design, askDimensions, rememberPreference, showChecks, proposeFit, listProjects, saveProjectTool, checkAssemblyTool, inspectMesh, previewMesh, saveMesh, ...printerTools],
+		tools: [listDesignsTool, design, askDimensions, rememberPreference, showChecks, proposeFit, designBodiesTool, makeInstructionsTool, listProjects, saveProjectTool, checkAssemblyTool, inspectMesh, previewMesh, saveMesh, ...printerTools],
 		tasks: [PrintJob, LanPrint],
 	});
 

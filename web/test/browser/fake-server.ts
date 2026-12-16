@@ -31,8 +31,8 @@ type State = {
 };
 
 /** Stands in for the CAD program: a box as wide as the parameter `span`. */
-function box([x, y, z]: readonly number[]): Buffer {
-	const corner = (n: number) => [n & 1 ? x! : 0, n & 2 ? y! : 0, n & 4 ? z! : 0];
+function box([x, y, z]: readonly number[], [ox, oy, oz] = [0, 0, 0]): Buffer {
+	const corner = (n: number) => [ox + (n & 1 ? x! : 0), oy + (n & 2 ? y! : 0), oz + (n & 4 ? z! : 0)];
 	const faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
 	const triangles = faces.flatMap(([a, b, c, d]) => [[a!, b!, c!], [a!, c!, d!]]);
 	const stl = Buffer.alloc(84 + triangles.length * 50);
@@ -183,6 +183,21 @@ const designs = (): Design[] => [
 		versions: [version(2, "Grip ribs under the foot.", 2, [80.5, 80.5, 12], [A, B, A], "sd"), version(1, "First shape.", 3, [80, 80, 10], [B], "sd")],
 	},
 	{ id: "cable-clip", name: "Cable clip", kind: "one-off", versions: [version(1, "First shape.", 5, [18, 12, 9], [B, A], "cc")] },
+	{
+		id: "cable-box",
+		name: "Cable box",
+		kind: "one-off",
+		versions: [version(1, "Box, lid and knob.", 4, [130, 40, 20], [A, B], "cb")],
+		instructions: [{
+			id: "c".repeat(32), design: "cable-box", version: 1, title: "Cable box", createdAt: at(4),
+			parts: [{ name: "Box" }, { name: "Lid" }, { name: "Knob" }],
+			steps: [
+				{ title: "Set down the box", text: "Open side up, the cable slot facing you.", parts: [0] },
+				{ title: "Put on the lid", text: "Lip down. Press until it clicks on both long sides.", parts: [1], from: "top", distance: 20 },
+				{ title: "Push in the knob", text: "Square peg into the square hole in the middle of the lid.", parts: [2], from: "top", distance: 15, warning: "Knob runs into Lid on the way in from the top, 4 mm out. Check the side and the order." },
+			],
+		}],
+	},
 	{
 		id: "shelf-bracket",
 		name: "Shelf bracket",
@@ -603,6 +618,8 @@ const server = createServer(async (request, response) => {
 		const open = s.chats.find(({ id, open }) => pathname === `/api/draft/${id}/${open?.revision}/model.stl`)?.open;
 		return open ? binary("model.stl", box([width(open.parameters), 20, 4])) : json(404, { error: "Not found" });
 	}
+	const part = /^\/api\/instructions\/c{32}\/([0-2])\.stl$/.exec(pathname)?.[1];
+	if (part) return binary("part.stl", [box([60, 40, 20]), box([60, 40, 3], [0, 0, 20]), box([10, 10, 6], [25, 15, 23])][Number(part)]!);
 	if (pathname.startsWith("/api/gcode/")) return binary("headphone-hook_v3.gcode", layers());
 	if (/^\/api\/designs\/.*\.stl$/.test(pathname)) return binary("model.stl", box([30, 20, 4]));
 	if (/^\/api\/designs\/.*\.json$/.test(pathname)) return binary("model.json", JSON.stringify(saved.get(pathname) ?? (await plate())));
