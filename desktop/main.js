@@ -1,4 +1,5 @@
 import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell } from "electron";
+import { desktopSpeech } from "./speech.js";
 import { desktopUpdates } from "./updates.js";
 import { startLocal } from "./local.js";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -182,6 +183,7 @@ function openStudio(studio, checked = false, embedded = false) {
 				{ label: "Design Library", click: () => void show("/designs") },
 				{ label: "Prints", click: () => void show("/prints") },
 				{ type: "separator" },
+				...desktopSpeech(win, onStudio),
 				{ label: "Change Studio…", click: () => showSetup(embedded ? "" : studio.origin) },
 				{
 					label: "Copy Studio Page Link",

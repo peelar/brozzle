@@ -1,6 +1,15 @@
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 
+declare global {
+	interface Window {
+		brozzleSpeech?: {
+			transcribe(pcm: ArrayBuffer): Promise<string | null>;
+			cancel(): void;
+		};
+	}
+}
+
 export type Voice = { phase: "requesting" | "recording" | "loading" | "transcribing"; seconds: number };
 type Update = { voice: Voice | null; text?: string; error?: string };
 
@@ -83,6 +92,17 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 			if (signal.aborted) return;
 			const samples = decoded.getChannelData(0).slice();
 			if (!samples.some((sample) => Math.abs(sample) > 0.003)) return fail("No speech detected. Check your microphone.");
+			const native = window.brozzleSpeech;
+			if (native) {
+				emit({ voice: { phase: "transcribing", seconds: 0 } });
+				const cancel = () => native.cancel();
+				signal.addEventListener("abort", cancel);
+				const text = await native.transcribe(samples.buffer).catch(() => null);
+				signal.removeEventListener("abort", cancel);
+				if (signal.aborted) return;
+				if (text) return end({ voice: null, text });
+				emit({ voice: { phase: "loading", seconds: 0 } });
+			}
 			const worker = new Worker(new URL("./speech.worker.ts", import.meta.url), { type: "module" });
 			const timeout = setTimeout(() => fail("Local dictation timed out. Try a shorter recording."), 180000);
 			signal.addEventListener("abort", () => {

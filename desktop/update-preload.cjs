@@ -1,5 +1,11 @@
 // The isolated preload owns the button. The page gets no Node or update API.
-const { ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer } = require("electron");
+if (process.isMainFrame && process.platform === "darwin" && process.arch === "arm64") {
+	contextBridge.exposeInMainWorld("brozzleSpeech", {
+		transcribe: pcm => ipcRenderer.invoke("speech:transcribe", pcm),
+		cancel: () => ipcRenderer.send("speech:cancel"),
+	});
+}
 let observer;
 const buttons = new Map();
 ipcRenderer.on("updates:ready", (_, version) => {

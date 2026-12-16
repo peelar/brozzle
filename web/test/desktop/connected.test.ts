@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { _electron as electron, type Browser, type ElectronApplication, type Page } from "playwright";
@@ -168,6 +169,62 @@ it("shows a staged version in the sidebar without giving web pages an update API
 	assert.equal(await app.evaluate(() => "ipcRenderer" in window || "studioSetup" in window), false);
 	await desktopApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("updates:ready", ""));
 	await button.waitFor({ state: "detached" });
+});
+
+it("dictates on this Mac with Cohere without fetching Whisper", {
+	timeout: 90_000,
+	skip: process.platform !== "darwin" || process.arch !== "arm64" ||
+		!existsSync(join(homedir(), "Library/Caches/Brozzle/cohere-transcribe-2.0-Q8_0.gguf")) ||
+		(!packaged && !existsSync(join(desktop, "dist/speech/cohere"))),
+}, async () => {
+	await app.goto(url);
+	const speech = join(profile, "speech.wav");
+	execFileSync("say", ["-v", "Samantha", "-o", speech, "--data-format=LEI16@16000", "Please design a small box for my desk."]);
+	const requests: string[] = [];
+	const record = (request: import("playwright").Request) => requests.push(request.url());
+	app.on("request", record);
+	try {
+		await app.evaluate((wav) => {
+			const getUserMedia = async () => {
+				const audio = new AudioContext();
+				const output = audio.createMediaStreamDestination();
+				const source = audio.createBufferSource();
+				source.buffer = await audio.decodeAudioData(Uint8Array.from(atob(wav), c => c.charCodeAt(0)).buffer);
+				source.connect(output);
+				source.onended = () => document.body.dataset.spoken = "yes";
+				source.start(audio.currentTime + 0.25);
+				return output.stream;
+			};
+			Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia } });
+		}, readFileSync(speech).toString("base64"));
+		assert.equal(await app.evaluate(() => typeof window.brozzleSpeech?.transcribe), "function");
+		assert.equal(await app.evaluate(() => window.brozzleSpeech!.transcribe(new ArrayBuffer(3))), null);
+		await app.getByRole("button", { name: "Dictate" }).click();
+		await app.waitForFunction(() => document.body.dataset.spoken);
+		await app.waitForTimeout(250);
+		await app.getByRole("button", { name: "Done", exact: true }).click();
+		await app.waitForFunction(() => document.querySelector("textarea"), undefined, {timeout: 45_000});
+		assert.match(await app.getByLabel("Message", { exact: true }).inputValue(), /small box for my desk/i);
+		assert.ok(!requests.some(url => url.includes("speech.worker") || url.includes("/engines/speech/")));
+		assert.equal(await app.evaluate(() => {
+			const pending = window.brozzleSpeech!.transcribe(new Float32Array(16000).buffer);
+			window.brozzleSpeech!.cancel();
+			return pending;
+		}), null);
+		await writeFile(join(profile, "use-whisper"), "");
+		await app.getByLabel("Message", { exact: true }).fill("");
+		await app.evaluate(() => delete document.body.dataset.spoken);
+		await app.getByRole("button", { name: "Dictate" }).click();
+		await app.waitForFunction(() => document.body.dataset.spoken);
+		await app.waitForTimeout(250);
+		await app.getByRole("button", { name: "Done", exact: true }).click();
+		await app.waitForFunction(() => document.querySelector("textarea"), undefined, {timeout: 45_000});
+		assert.match(await app.getByLabel("Message", { exact: true }).inputValue(), /box/i);
+		assert.ok(requests.some(url => url.includes("speech.worker")));
+	} finally {
+		app.off("request", record);
+		await app.goto(url);
+	}
 });
 
 it("keeps the renderer sandboxed and opens the studio file picker from the desktop menu", { timeout: 30_000 }, async () => {

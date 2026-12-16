@@ -69,7 +69,12 @@ Brozzle uses Better Auth with email and a password of at least 12 characters. Ea
 
 Use **Add photos** for JPEG, PNG or WebP references. The paperclip also accepts STL, STEP, STP and 3MF models and small UTF-8 specifications in TXT, Markdown, CSV or JSON. Paste or drop files into the message, then remove any you don’t want to send. Text references can total 64 KB per message. The entire upload must fit in 100 MB.
 
-Press **Dictate**, allow microphone access, then choose **Done** to transcribe. Edit the text before sending. Cancel or press Escape to discard the recording. Clips stop automatically at two minutes. On first use the app loads a multilingual Whisper model (about 60 MB) from the studio and caches it on the device when possible. Audio stays on the device. Only the edited message goes to your AI provider when you send it. Dictation needs HTTPS or localhost and has no cloud fallback. For a source install run `npm run engines -- speech`. The Docker image and packaged Mac app include the model.
+Press **Dictate**, allow microphone access, then choose **Done** to transcribe. Edit the text before sending. Cancel or press Escape to discard the recording. Clips stop automatically at two minutes. Audio stays on your device. The AI provider sees the message you send. Dictation needs HTTPS or localhost and has no cloud fallback.
+
+On Apple silicon, Brozzle Desktop defaults to **Cohere Transcribe 2** for both local and remote studios. The first dictation offers a 2.35 GB download from Hugging Face. The app verifies the model before use and caches it in `~/Library/Caches/Brozzle`. Choose **Studio → Cohere Transcribe 2…** to switch models or retry a download. The app uses Whisper during the download and if native transcription fails.
+
+Browsers use multilingual Whisper Base (about 60 MB), loaded from the studio and cached on the device when possible. For a source install run `npm run engines -- speech`. Both Docker and the Mac app include Whisper.
+
 
 
 If measurements are missing, Brozzle can pause and show a small sketch with editable dimensions in millimetres. Suggested sizes are estimates. Check the fit and choose **Use dimensions**, or **Skip** to leave the choices to the designer. The sketch illustrates proportions. Inspect the finished CAD before printing.
@@ -201,8 +206,9 @@ Only a SolidCraft design has dimensions to change. The others come in as a fixed
 
 ## Engines
 
-`npm run engines` downloads these and checks each file against [`src/engines.json`](src/engines.json). They aren't part of this repository.
+`npm run engines` downloads the browser engines and checks each file against [`src/engines.json`](src/engines.json). They aren't part of this repository.
 
+- [Cohere Transcribe 2](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), Q8_0, Apache-2.0, with [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp/tree/v0.6.0), MIT. The Mac app downloads this model separately.
 - [Whisper Base](https://github.com/openai/whisper), multilingual Q5_1 from [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp), with [whisper.node](https://github.com/mybigday/whisper.node) in a browser worker, MIT
 - [SolidCraft](https://github.com/tangency-labs/solidcraft) 0.63.0, MIT or Apache-2.0
 - [gantry3d/slicer-engine-wasm](https://github.com/gantry3d/slicer-engine-wasm) 0.2.0, the Bambu Studio slicing engine, AGPL-3.0. It runs unmodified, in its own worker in the browser and its own process on the server, and the Slicing tab links to its source.
