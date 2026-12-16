@@ -2,7 +2,7 @@ FROM node:24-slim AS web
 WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
-COPY src/api.ts src/presets.ts src/portable.ts src/project.ts ../src/
+COPY src/api.ts src/presets.ts src/portable.ts src/project.ts src/portal.js src/portal.css ../src/
 COPY web ./
 RUN npm run build
 
