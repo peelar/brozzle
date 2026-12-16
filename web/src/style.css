@@ -1140,6 +1140,24 @@ code {
 .prompt:focus-within {
 	border-color: var(--accent);
 }
+.photo-picker { display: flex; }
+.voice-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 6px;
+	background: var(--slab);
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	font-weight: 600;
+}
+.voice-time { font-variant-numeric: tabular-nums; color: var(--red); }
+.finish-dictation { margin-left: auto; }
+@media (max-width: 430px) {
+	.prompt { flex-wrap: wrap; align-items: center; }
+	.prompt .grow { order: -1; flex: 0 0 100%; }
+	.prompt .photo-picker { margin-right: auto; }
+}
 .prompt .icon-button {
 	border-radius: 50%;
 }

@@ -1,3 +1,4 @@
+import type { Voice } from "./dictation.ts";
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -100,6 +101,7 @@ const StudioModel = Schema.Struct({
 	decided: Schema.Array(Schema.String),
 	/** By chat, see `draftKey`. */
 	drafts: Schema.Record(Schema.String, Draft),
+	voice: wire<Voice | null>(),
 	atBottom: Schema.Boolean,
 	/** What the open chat has open. Null until the first update, and when nothing was designed there. */
 	openDesign: Schema.NullOr(wire<OpenDesign>()),
@@ -145,6 +147,7 @@ export const Message = UiSchema.TaggedEnum({
 	SettledCheck: { error: Schema.NullOr(Schema.String) },
 	ClickedPrinterLater: {},
 	UpdatedText: { text: Schema.String },
+	Dictation: { chat: ChatId, voice: wire<Voice | null>(), text: Schema.optional(Schema.String), error: Schema.optional(Schema.String) },
 	AddedFiles: { files: Files },
 	RejectedFiles: {},
 	RemovedFile: { index: Schema.Number },

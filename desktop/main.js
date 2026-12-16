@@ -114,11 +114,13 @@ function openStudio(studio, checked = false, embedded = false) {
 	contents.on("will-frame-navigate", restrictNavigation);
 	contents.on("will-redirect", restrictNavigation);
 
-	const clipboardWrite = (requestingContents, permission, address) =>
-		requestingContents === contents && permission === "clipboard-sanitized-write" && onStudio(address);
-	contents.session.setPermissionCheckHandler(clipboardWrite);
-	contents.session.setPermissionRequestHandler((requestingContents, permission, reply, { requestingUrl }) =>
-		reply(clipboardWrite(requestingContents, permission, requestingUrl)),
+	const permitted = (source, permission, address, audioOnly) =>
+		source === contents && onStudio(address) && (permission === "clipboard-sanitized-write" || (permission === "media" && audioOnly));
+	contents.session.setPermissionCheckHandler((source, permission, address, details) =>
+		permitted(source, permission, address, details.mediaType === "audio" && details.isMainFrame),
+	);
+	contents.session.setPermissionRequestHandler((source, permission, reply, details) =>
+		reply(permitted(source, permission, details.requestingUrl, details.isMainFrame && details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio")),
 	);
 
 	let externalPrompt = false;

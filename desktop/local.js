@@ -20,6 +20,7 @@ export async function startLocal(onStopped) {
 			PATH: app.isPackaged ? "/usr/bin:/bin:/usr/sbin:/sbin" : process.env.PATH,
 			SOLIDCRAFT: app.isPackaged ? join(root, "solidcraft/solidcraft-cli") : process.env.SOLIDCRAFT,
 			OPENAI_BASE_URL: process.env.OPENAI_BASE_URL, OPENAI_MODEL: process.env.OPENAI_MODEL,
+			TRANSCRIPTION_MODEL: process.env.TRANSCRIPTION_MODEL,
 			DATA_DIR: data, HOST: "127.0.0.1", BROZZLE_DESKTOP: "1",
 			PORT: String(Number.isInteger(port) && port > 1023 && port <= 65535 ? port : 0),
 		},

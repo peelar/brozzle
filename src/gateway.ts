@@ -27,6 +27,7 @@ export function worker(id: string, origin: string): Promise<string> {
 		"SOLIDCRAFT",
 		"OPENAI_BASE_URL",
 		"OPENAI_MODEL",
+		"TRANSCRIPTION_MODEL",
 		"AGENT_MODEL",
 		"DESIGNER_MODEL",
 		"POLL_MS",

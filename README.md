@@ -65,6 +65,12 @@ Brozzle uses Better Auth with email and a password of at least 12 characters. Ea
 
 **Upgrade from the single-user server**. Back up the old data first. This release creates fresh workspaces under `DATA_DIR/workspaces`. It leaves old files in place and does not adopt previous credentials, queue entries, chats or designs. Export designs you need before upgrading. Finish pending jobs first, then register, reconnect printers and create new agent keys. Global printer and MCP credentials no longer configure the server.
 
+## Describe a part in chat
+
+Use **Add photos** for JPEG, PNG or WebP references. The paperclip also accepts STL, STEP, STP and 3MF models and small UTF-8 specifications in TXT, Markdown, CSV or JSON. Paste or drop files into the message, then remove any you don’t want to send. Text references can total 64 KB per message. The entire upload must fit in 100 MB.
+
+Press **Dictate**, allow microphone access, then choose **Done** to transcribe. Edit the text before sending. Cancel or press Escape to discard the recording. Clips stop automatically at two minutes. Brozzle sends the audio to the connected provider and does not save it in chat. Dictation requires HTTPS or localhost. ChatGPT uses its dictation service. API providers must support multipart audio transcription at `/audio/transcriptions` and may charge for it.
+
 ## Use your own AI client over MCP
 
 Sign in to Brozzle, open **Settings → Integrations**, name the client and choose an expiry. Clear **Allow printer status and held jobs** for design-only access. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
@@ -168,6 +174,7 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 | `ENGINES_DIR` | `./engines` | The slicer, and the engines for the browser |
 | `SOLIDCRAFT` | `solidcraft-cli` | Path to the CAD program |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | API base URL for token access. Use HTTPS or loopback HTTP |
+| `TRANSCRIPTION_MODEL` | `gpt-4o-mini-transcribe` | Audio transcription model for API token connections |
 | `OPENAI_MODEL` | `gpt-4.1` | Chat and design with a token |
 | `AGENT_MODEL` | `gpt-6.1-terra` | Talks to you, slices, queues and watches the printer |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | Models the part |

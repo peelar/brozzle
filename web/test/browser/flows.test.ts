@@ -470,7 +470,9 @@ for (const [label, viewport, mobile] of [
 			await page.dispatchEvent(".log", "drop", { dataTransfer: model });
 			await page.getByText("dropped.3mf").waitFor();
 			await page.dispatchEvent(".log", "drop", { dataTransfer: await dataTransfer("notes.txt") });
-			await page.getByText("Only STL").waitFor();
+			await page.getByText("notes.txt").waitFor();
+			await page.dispatchEvent(".log", "drop", { dataTransfer: await dataTransfer("unsupported.bin") });
+			await page.getByText("Attach STL").waitFor();
 		});
 
 		it("has touch targets of at least 44 px", async () => {

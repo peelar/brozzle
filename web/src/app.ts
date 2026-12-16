@@ -192,6 +192,7 @@ const StudioNoDeps = StudioDef.make({
 			prints: {},
 			decided: [],
 			drafts: {},
+			voice: null,
 			column: null,
 			slices: [],
 			ownSlices: [],
@@ -202,7 +203,7 @@ const StudioNoDeps = StudioDef.make({
 	update: {
 		ChangedRoute: ($, { route }) => {
 			const chat = chatOf(route);
-			return $.evolve({ route, menu: false, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
+			return $.evolve({ route, menu: false, voice: null, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
 		},
 		ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
 		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make()),
@@ -266,16 +267,22 @@ const StudioNoDeps = StudioDef.make({
 		},
 		ClickedPrinterLater: ($) => $.evolve({ printerLater: true }).run(PutPrinterOff.make().pipe(Command.asNoop)),
 
+		Dictation: ($, { chat, voice, text, error }) => {
+			if (chat !== $.model.chat) return $.model;
+			const draft = draftOf($.model, chat);
+			const change = text ? { ...CHANGED, text: [draft.text.trimEnd(), text].filter(Boolean).join(" ") } : { error: error ?? null };
+			return $.evolve({ voice, ...withDraft($.model, chat, change) });
+		},
 		UpdatedText: ($, { text }) => $.evolve(withDraft($.model, $.model.chat, { ...CHANGED, text })),
 		AddedFiles: ($, { files }) =>
 			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: [...draftOf($.model, $.model.chat).files, ...files] })),
-		RejectedFiles: ($) => $.evolve(withDraft($.model, $.model.chat, { error: "Only STL, STEP, 3MF and JPEG, PNG or WebP pictures fit here." })),
+		RejectedFiles: ($) => $.evolve(withDraft($.model, $.model.chat, { error: "Attach STL, STEP, 3MF, JPEG, PNG, WebP, TXT, MD, CSV or JSON." })),
 		RemovedFile: ($, { index }) =>
 			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: draftOf($.model, $.model.chat).files.filter((_, i) => i !== index) })),
 		SubmittedMessage: ($, message) => {
 			const { chat } = $.model;
 			const { text, files, sending, messageId } = draftOf($.model, chat);
-			if (sending || $.model.account?.signedIn === false || (!text.trim() && files.length === 0)) return $.model;
+			if ($.model.voice || sending || $.model.account?.signedIn === false || (!text.trim() && files.length === 0)) return $.model;
 			if (files.reduce((size, file) => size + file.size, 0) > 100 * 1024 * 1024) {
 				return $.evolve(withDraft($.model, chat, { error: "The files are larger than 100 MB together." }));
 			}

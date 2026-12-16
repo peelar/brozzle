@@ -1,3 +1,4 @@
+import { Dictate } from "./dictation.ts";
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
@@ -430,6 +431,7 @@ const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").match
 const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<typeof Message.Type>) => {
 	const submit = () => Message.SubmittedMessage({ id: newId() });
 	const isSignedOut = model.account?.signedIn === false;
+	const { chat, voice } = model;
 	const isEmpty = draft.text.trim() === "" && draft.files.length === 0;
 	return h.form
 		.class("composer")
@@ -446,8 +448,21 @@ const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<
 						),
 					),
 				),
+			voice && h.div.key("voice").class("voice-bar").onMount(Dictate({}).pipe(Mount.map(update => Message.Dictation({ chat, ...update })))).children(
+				IconButton(h, { icon: "close", label: "Cancel dictation", onPress: Message.Dictation({ chat, voice: null }) }),
+				h.span.attr("role", "status").children(voice.phase === "requesting" ? "Opening microphone…" : voice.phase === "transcribing" ? "Transcribing…" : "Recording"),
+				voice.phase === "recording" && h.span.class("voice-time").children(`${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`),
+				voice.phase === "recording" && h.button.class("button primary finish-dictation").attr("type", "button").children(Icon(h, "check"), "Done"),
+			),
 			h.div.class("prompt").children(
-				attach.class("icon-button").attrs({ "aria-label": "Attach files", title: "Attach files" }).children(Icon(h, "attach")),
+				attach.class("icon-button").attrs({ "aria-label": "Attach files", title: "Attach a CAD model, picture or text file" }).children(Icon(h, "attach")),
+				FileDrop(h, {
+					props: { accept: PHOTOS, multiple: true, disabled: draft.sending },
+					onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
+					view: photo => photo.root(h.div.class("photo-picker")).children(
+						photo.trigger(h.button).class("icon-button").attrs({ "aria-label": "Add photos", title: "Add photos" }).children(Icon(h, "photo")),
+					),
+				}),
 				h.div.class("grow").attr("data-text", draft.text).children(
 					h.textarea
 						.attrs({
@@ -467,10 +482,12 @@ const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<
 							{ preventDefault: true },
 						),
 				),
+				!voice && IconButton(h, { icon: "mic", label: "Dictate", disabled: draft.sending || isSignedOut,
+					onPress: Message.Dictation({ chat, voice: { phase: "requesting", seconds: 0 } }) }),
 				// While the agent works, Stop stands in for Send until there is something to send.
 				model.live.busy && isEmpty && !draft.sending
 					? IconButton(h, { icon: "stop", label: "Stop the answer", onPress: Message.ClickedStop() }).key("stop").class("stop")
-					: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty } })
+					: Button(h, { props: { type: "submit", disabled: !!voice || draft.sending || isSignedOut || isEmpty } })
 							.key("send")
 							.class("icon-button send")
 							.attrs({ "aria-label": draft.sending ? "Sending" : "Send", title: "Send" })
@@ -491,7 +508,7 @@ export const missingChat = (h: H, { missing }: StudioModel) =>
 export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H, model: StudioModel, content: C) => {
 	const draft = draftOf(model, model.chat);
 	return FileDrop(h, {
-		props: { accept: [".stl", ".step", ".stp", ".3mf", ...PHOTOS], multiple: true, disabled: draft.sending },
+		props: { accept: [".stl", ".step", ".stp", ".3mf", ".txt", ".md", ".csv", ".json", ...PHOTOS], multiple: true, disabled: draft.sending },
 		onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
 		view: (drop) =>
 			drop.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop)))).children(
