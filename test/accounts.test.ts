@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { access, register } from "./access.ts";
+import { access, invitation, register } from "./access.ts";
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 test("two private studios, revocable keys, sessions and shared copies", { timeout: 60000, skip: !hasCad }, async (t) => {
@@ -19,12 +19,11 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 		await exit;
 		rmSync(data, { recursive: true, force: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
 	const get = (path: string, cookie = "") => fetch(origin + path, { headers: { cookie } });
 	const post = (path: string, body: object, cookie = "") => access(origin, path, body, cookie);
 	assert.equal((await post("/access/signup", {})).status, 403);
-	const a = await register(origin, invitation);
+	const a = await register(origin, invitation(data));
 	const b = await register(origin, "");
 	assert.notEqual(a.workspace, b.workspace);
 	assert.equal((await get("/api/designs")).status, 401);

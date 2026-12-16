@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launch, openMenu } from "../web/test/browser/launch.ts";
-import { register } from "./access.ts";
+import { invitation, register } from "./access.ts";
 
 test("choose a ChatGPT model and manage memories across visits from workspace settings", { timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "brozzle-settings-"));
@@ -19,10 +19,9 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 		await exit;
 		rmSync(data, { recursive: true, force: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const [port] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + port;
-	const { cookie } = await register(origin, invitation);
+	const { cookie } = await register(origin, invitation(data));
 	const browser = await launch();
 	t.after(() => browser.close());
 	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

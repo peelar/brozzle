@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { access, cookies, ownerCode, signInOwner } from "./access.ts";
+
+test("the Mac app's code signs one browser in, once, without a password", { timeout: 60000 }, async (t) => {
+	const data = mkdtempSync(join(tmpdir(), "pairing-"));
+	const server = fork(new URL("../src/server.ts", import.meta.url), [], { env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data } });
+	t.after(async () => {
+		const exit = once(server, "exit");
+		server.kill();
+		await exit;
+		rmSync(data, { recursive: true, force: true });
+	});
+	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
+	const get = (path: string, cookie = "", agent = "") => fetch(origin + path, { headers: { cookie, "user-agent": agent } });
+	const pair = (code: string) => access(origin, "/access/pair", { code });
+
+	const app = await signInOwner(server, origin);
+	const me = await (await get("/access", app.cookie, "Electron/45")).json();
+	assert.deepEqual([me.app, me.password, me.passwords], [true, false, false]);
+
+	// Another browser gets its own session of the same account.
+	const code = await ownerCode(server);
+	const page = await get("/pair");
+	assert.equal(page.status, 200);
+	assert.equal((await fetch(origin + "/access/pair", { method: "POST", headers: { origin: "https://example.com" }, body: JSON.stringify({ code }) })).status, 403);
+	const paired = await pair(code);
+	assert.equal(paired.status, 200);
+	assert.match(paired.headers.getSetCookie()[0]!, /HttpOnly/i);
+	const phone = cookies(paired);
+	assert.notEqual(phone, app.cookie);
+	assert.equal((await (await get("/access", phone)).json()).workspace, app.workspace);
+	assert.equal((await pair(code)).status, 403);
+	assert.equal((await pair("")).status, 403);
+
+	const db = new DatabaseSync(join(data, "accounts.sqlite"));
+	t.after(() => db.close());
+	assert.equal(db.prepare("SELECT count(*) AS users FROM user").get()!.users, 1);
+	const late = await ownerCode(server);
+	assert.ok(!JSON.stringify(db.prepare("SELECT * FROM pairings").all()).includes(late));
+	db.prepare("UPDATE pairings SET expires = ?").run(Date.now() - 1);
+	assert.equal((await pair(late)).status, 403);
+
+	// The app can sign the phone out, and stays signed in itself.
+	const { sessions } = await (await get("/settings", app.cookie)).json();
+	assert.equal(sessions.length, 2);
+	const { id } = sessions.find((session: { current: boolean }) => !session.current);
+	assert.ok((await access(origin, "/access/revoke", { id }, app.cookie)).ok);
+	assert.equal((await get("/settings", phone)).status, 401);
+	assert.equal((await get("/settings", app.cookie)).status, 200);
+});

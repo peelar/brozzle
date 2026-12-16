@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { access, register } from "./access.ts";
+import { access, invitation, register } from "./access.ts";
 import { until } from "./driver.ts";
 
 // Capture Cloudflare requests only in the server and CLI children. No messages leave the test.
@@ -49,7 +49,6 @@ test("only verified studio accounts can recover by email, and reset codes work o
 		}
 		rmSync(data, { recursive: true, force: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
 	const messages: Message[] = [];
 	server.on("message", (mail) => messages.push(mail as Message));
@@ -71,7 +70,7 @@ test("only verified studio accounts can recover by email, and reset codes work o
 	};
 	assert.equal((await info()).mail, true);
 	assert.equal((await access(origin, "/access/send-verification", {})).status, 401);
-	const a = await register(origin, invitation);
+	const a = await register(origin, invitation(data));
 	const verify = await codeFor(a.credentials.email);
 	const b = await register(origin, "");
 	await codeFor(b.credentials.email);

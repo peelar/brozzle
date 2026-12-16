@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { access, register } from "./access.ts";
+import { access, register, signInOwner } from "./access.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,10 +44,9 @@ for (const connected of [false, true])
 				await printer?.close();
 				rmSync(data, { recursive: true, force: true });
 			});
-			const [{ invitation }] = await once(child, "message");
 			const [port] = await once(child, "message");
 			const origin = "http://127.0.0.1:" + port;
-			const { cookie, workspace } = await register(origin, invitation);
+			const { cookie, workspace } = await signInOwner(child, origin);
 			const folder = join(data, "workspaces", workspace);
 			mkdirSync(folder, { recursive: true });
 			if (printer) writeFileSync(join(folder, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "Mini", ...printer.address }] }));
@@ -150,9 +149,8 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 		await exit;
 		rmSync(data, { force: true, recursive: true });
 	});
-	const [{ invitation }] = await once(child, "message");
 	const origin = "http://127.0.0.1:" + (await once(child, "message"))[0];
-	const { cookie } = await register(origin, invitation);
+	const { cookie } = await signInOwner(child, origin);
 	async function connect(session: string, permissions: object) {
 		const client = new Client({ name: "test", version: "1" });
 		const { key } = await (await access(origin, "/access/key", { name: "Editor", ...permissions }, session)).json();

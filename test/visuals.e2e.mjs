@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launch } from "../web/test/browser/launch.ts";
-import { register } from "./access.ts";
+import { signInOwner } from "./access.ts";
 
 test("a saved enclosure, automatic checks and a fit result across clients", { timeout: 90000 }, async t => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-checks-"));
@@ -42,9 +42,8 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 		await exited;
 		await rm(data, { force: true, recursive: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
-	const { cookie, workspace } = await register(origin, invitation);
+	const { cookie, workspace } = await signInOwner(server, origin);
 	process.env.DATA_DIR = join(data, "workspaces", workspace);
 	const { oneAtATime, withCad, writeVersion } = await import("../src/designs.ts");
 	const { command } = await import("../src/cad.ts");

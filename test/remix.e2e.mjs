@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { launch } from "../web/test/browser/launch.ts";
-import { register } from "./access.ts";
+import { signInOwner } from "./access.ts";
 
 test("repair an upload, move a hole and collect only the saved copy on another computer", { timeout: 120000 }, async t => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-remix-"));
@@ -20,9 +20,8 @@ test("repair an upload, move a hole and collect only the saved copy on another c
 		await exited;
 		await rm(data, { force: true, recursive: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
-	const { cookie, workspace } = await register(origin, invitation);
+	const { cookie, workspace } = await signInOwner(server, origin);
 	process.env.DATA_DIR = join(data, "workspaces", workspace);
 	const { openCad, command, run } = await import("../src/cad.ts");
 	const client = await openCad([data]);

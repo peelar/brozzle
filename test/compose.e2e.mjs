@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launch, reportPicker } from "../web/test/browser/launch.ts";
-import { access, register } from "./access.ts";
+import { access, signInOwner } from "./access.ts";
 
 test("photos, files, dictation and a durable optional measurement form", { timeout: 90000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "compose-"));
@@ -83,10 +83,9 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 		api.close();
 		rmSync(data, { recursive: true, force: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const [port] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + port;
-	const { cookie } = await register(origin, invitation);
+	const { cookie } = await signInOwner(server, origin);
 	assert.ok((await access(origin, "/api/token", { key }, cookie)).ok);
 	const endpoint = origin + "/api/dictation";
 	const pcm = (session, signal, size = 64000) =>

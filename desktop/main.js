@@ -108,7 +108,23 @@ function openStudio(studio, checked = false, embedded = false) {
 		const url = URL.parse(address);
 		return url?.protocol === studio.protocol && url.origin === studio.origin && !url.username && !url.password;
 	};
+	// This Mac's own studio needs no login: the app gets a code from its server and signs the window in.
+	// When that just happened and didn't hold, the login page says what else to do.
+	let pairedAt = -Infinity;
+	const pair = async (path) => {
+		const host = await local;
+		if (!host || win.isDestroyed()) return;
+		pairedAt = performance.now();
+		const address = await host.pair(path);
+		if (!win.isDestroyed()) await win.loadURL(address);
+	};
+	const needsPairing = ({ url, isMainFrame }) =>
+		embedded && isMainFrame && new URL(url).pathname === "/login" && performance.now() - pairedAt > 10_000;
 	const restrictNavigation = (event) => {
+		if (onStudio(event.url) && needsPairing(event)) {
+			event.preventDefault();
+			return void pair(new URL(event.url).searchParams.get("next") ?? "/").catch((error) => console.error(error.message));
+		}
 		if (onStudio(event.url) || (!event.isMainFrame && event.url === "about:blank")) return;
 		event.preventDefault();
 	};
@@ -124,6 +140,13 @@ function openStudio(studio, checked = false, embedded = false) {
 		reply(permitted(source, permission, details.requestingUrl, details.isMainFrame && details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio")),
 	);
 
+	/** The address for a browser on this Mac, which isn't signed in to the studio yet. */
+	const forBrowser = async (address) => {
+		if (!embedded || !onStudio(address)) return address;
+		const { pathname, search } = new URL(address);
+		return (await local).pair(pathname + search);
+	};
+
 	let externalPrompt = false;
 	async function offerBrowser(address) {
 		const url = URL.parse(address);
@@ -137,7 +160,7 @@ function openStudio(studio, checked = false, embedded = false) {
 				defaultId: 0,
 				cancelId: 0,
 			});
-			if (response === 1) await shell.openExternal(url.href);
+			if (response === 1) await shell.openExternal(await forBrowser(url.href));
 		} finally {
 			externalPrompt = false;
 		}
@@ -198,7 +221,7 @@ function openStudio(studio, checked = false, embedded = false) {
 					click: () => {
 						if (win.isDestroyed()) return;
 						const url = contents.getURL();
-						if (onStudio(url)) void shell.openExternal(url).catch((error) => console.error(error.message));
+						if (onStudio(url)) void forBrowser(url).then((address) => shell.openExternal(address)).catch((error) => console.error(error.message));
 					},
 				},
 			],
@@ -207,7 +230,7 @@ function openStudio(studio, checked = false, embedded = false) {
 		{ label: "View", submenu: [{ role: "reload" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
 		{ role: "windowMenu" },
 	]));
-	void show(embedded && studio.hash ? "/login" + studio.hash : "/");
+	void show("/");
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();

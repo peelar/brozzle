@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { register, access } from "./access.ts";
+import { access, signInOwner } from "./access.ts";
 
 const data = mkdtempSync(join(tmpdir(), "brozzle-benchmark-"));
 process.env.DATA_DIR = data;
@@ -49,9 +49,8 @@ const native = async (call, name, commands) => {
 	return JSON.parse(result.output[0].text).total.volume_mm3;
 };
 try {
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
-	const { cookie } = await register(origin, invitation);
+	const { cookie } = await signInOwner(server, origin);
 	const { key } = await (await access(origin, "/access/key", { name: "Benchmark" }, cookie)).json();
 	await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin), { requestInit: { headers: { Authorization: "Bearer " + key } } }));
 	const rows = [];

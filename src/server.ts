@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { accounts, db, digest, invite, workspaceFor } from "./accounts.ts";
+import { accounts, db, digest, hasPassword, owner, pair, redeem, workspaceFor } from "./accounts.ts";
 import { mailEnabled, sendCode } from "./mail.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { PAGE, serveWeb } from "./web.ts";
@@ -94,6 +94,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 			name: user?.name,
 			email: user?.email,
 			workspace,
+			// The Mac app's own window signs itself in, so signing it out does nothing.
+			app: desktop && /Electron\//.test(req.headers["user-agent"] ?? ""),
+			password: !!user && hasPassword(user.id),
+			// A studio made by the Mac app has no passwords at all, so a login form would only mislead.
+			passwords: !db.prepare("SELECT 1 FROM user LIMIT 1").get() || !!db.prepare("SELECT 1 FROM account WHERE password IS NOT NULL LIMIT 1").get(),
 			open: process.env.OPEN_REGISTRATION === "1" && !!db.prepare("SELECT id FROM user LIMIT 1").get(),
 		});
 	if (post && path.startsWith("/access/")) {
@@ -131,6 +136,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 					signup ? "Couldn’t create account. Check the email and use at least 12 password characters." : "Check your email and password.",
 				);
 			}
+		}
+		if (path === "/access/pair") {
+			const paired = redeem(String(data.code ?? ""));
+			if (!paired) return error(res, 403, "This code was used or ran out. Make a new one.");
+			const { headers: set } = await api.openSession({ body: { owner: paired }, headers: new Headers({ "user-agent": req.headers["user-agent"] ?? "" }), returnHeaders: true });
+			res.setHeader("set-cookie", set.getSetCookie());
+			return json(res, {});
 		}
 		if (mailEnabled && path === "/access/forgot") {
 			// Return the same response without waiting for the provider or revealing membership.
@@ -203,7 +215,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		return json(res, {});
 	}
 	if (path.startsWith("/shared/") || path === "/links") return shares(req, res, url, workspace, json);
-	if (!post && (path === "/login" || /^\/s\/[\w-]+$/.test(path))) return page(res);
+	if (!post && (path === "/login" || path === "/pair" || /^\/s\/[\w-]+$/.test(path))) return page(res);
 	if (!session || !workspace) {
 		if (post || path.startsWith("/api/") || path === "/settings") return error(res, 401, "Sign in first.");
 		return res.writeHead(302, { location: "/login?next=" + encodeURIComponent(path + url.search) }).end();
@@ -253,7 +265,10 @@ server.once("listening", async () => {
 	resume(origin);
 	void prepareSpeech();
 	if (desktop) {
-		if (!db.prepare("SELECT id FROM user LIMIT 1").get()) process.send!({ invitation: invite() });
+		// The app's window is the owner's. It asks for a code whenever the window has no session.
+		process.on("message", (message) => {
+			if (message === "pair") void owner(api).then((id) => process.send!({ code: pair(id) }));
+		});
 		process.send!(address.port);
 	} else console.log("Listening on " + origin);
 });

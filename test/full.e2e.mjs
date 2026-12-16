@@ -12,6 +12,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { launch } from "../web/test/browser/launch.ts";
 import { createPrinter } from "./printer.ts";
 import { until } from "./driver.ts";
+import { invitation } from "./access.ts";
 
 test("from a private studio and code mode to a human approval and a shared copy", { timeout: 120000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "brozzle-flow-"));
@@ -47,7 +48,6 @@ test("from a private studio and code mode to a human approval and a shared copy"
 		await printer.close();
 		rmSync(data, { recursive: true, force: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
 	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 	const other = await browser.newPage();
@@ -70,7 +70,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 		assert.equal(await tab.getByText(/Connect an agent|Create key/).count(), 0);
 		return (await (await tab.request.get(origin + "/access")).json()).workspace;
 	}
-	const id = await signup(page, invitation);
+	const id = await signup(page, invitation(data));
 	const folder = join(data, "workspaces", id);
 	mkdirSync(folder, { recursive: true });
 	writeFileSync(join(folder, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "Mini", ...printer.address }] }));

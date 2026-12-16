@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { Project } from "../src/api.ts";
 import { stlCorners } from "../src/project.ts";
-import { access, register } from "./access.ts";
+import { access, register, signInOwner } from "./access.ts";
 import { createStudio } from "./driver.ts";
 
 const part = {
@@ -30,9 +30,8 @@ test("project links stay within one workspace and concurrent edits never overwri
 		await exit;
 		await rm(data, { recursive: true, force: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
-	const a = await register(origin, invitation);
+	const a = await signInOwner(server, origin);
 	const b = await register(origin, "");
 	const list = async (cookie: string): Promise<Project[]> => (await fetch(origin + "/api/projects", { headers: { cookie } })).json();
 	const save = (body: object, cookie = a.cookie) => access(origin, "/api/projects", body, cookie);

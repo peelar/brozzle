@@ -165,11 +165,11 @@ For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL`
 
 On an Apple silicon Mac, [download Brozzle](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip), unzip it, and move `Brozzle.app` to Applications. The app is ad-hoc signed. It includes Node, SolidCraft, the slicer and a local Brozzle server.
 
-1. Open Brozzle and create your local account. The first invitation is filled in for you. Sign in with ChatGPT or use an OpenAI-compatible API token, then set up a printer or skip it. You can also open a design instead.
+1. Open Brozzle. There is no account to create. Sign in with ChatGPT or use an OpenAI-compatible API token, then set up a printer or skip it. You can also open a design instead.
 2. You can save designs, download an STL for your own slicer or export G-code from **Printing → Add item**. To print directly from Brozzle, add a Bambu printer under **Settings → Connections**. You still approve each print.
 3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. Save to **Studio** to share a version. Chats, saved studio designs, the queue and print history belong to the same server. Unsaved changes, browser-only saves and browser-only print previews stay in that client.
 
-The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac’s loopback interface and remembers its port when available. Sign in separately in each browser. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway. The public web app has its own browser library.
+The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac’s loopback interface and remembers its port when available. **Open Page in Browser** signs that browser in with a code that works once. **Settings → Account → Devices** signs it out again. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway. The public web app has its own browser library.
 
 **Studio → Change Studio…** switches between **Use this Mac** and an existing server. A previously saved server still opens on upgrade. Switching keeps each studio’s data separate. Remote servers need HTTPS, with HTTP also allowed on loopback. Keep them on a trusted network.
 

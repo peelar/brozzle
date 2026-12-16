@@ -1,4 +1,4 @@
-import { access, register } from "./access.ts";
+import { access, signInOwner } from "./access.ts";
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -52,12 +52,11 @@ test("a token connects a printerless studio, survives restart and stays on the s
 			env: { ...process.env, HOST: "127.0.0.1", PORT: "0", DATA_DIR: data, BROZZLE_DESKTOP: "1",
 				BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "", OPENAI_BASE_URL: `http://127.0.0.1:${address.port}/v1`, OPENAI_MODEL: "test-model" },
 		});
-		const [[first]] = await Promise.all([Promise.race([
+		const [[port]] = await Promise.all([Promise.race([
 			once(child, "message"),
 			once(child, "exit").then(() => { throw new Error("Studio exited before listening"); }),
 		])]);
-		const port = first.invitation ? (await once(child, "message"))[0] : first;
-		return { child, code: first.invitation, origin: "http://127.0.0.1:" + port };
+		return { child, origin: "http://127.0.0.1:" + port };
 	};
 	t.after(() => {
 		api.closeAllConnections();
@@ -65,7 +64,7 @@ test("a token connects a printerless studio, survives restart and stays on the s
 		rmSync(data, { recursive: true, force: true });
 	});
 	let studio = await start();
-	const { cookie, workspace } = await register(studio.origin, studio.code);
+	const { cookie, workspace } = await signInOwner(studio.child, studio.origin);
 	t.after(async () => {
 		if (studio.child.exitCode !== null) return;
 		const exit = once(studio.child, "exit");

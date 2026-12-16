@@ -77,12 +77,6 @@ it("starts locally, shares a saved design with the browser and recovers when its
 	try {
 		instance = await launchDesktop(clean);
 		const first = await instance.firstWindow();
-		const email = crypto.randomUUID() + "@example.org";
-		const password = crypto.randomUUID();
-		await first.getByLabel("Name", {exact:true}).fill("Desktop");
-		await first.getByLabel("Email").fill(email);
-		await first.getByLabel(/New password/).fill(password);
-		await first.getByRole("button", { name: "Create account" }).click();
 		await first.getByText("Step 1 of 2").waitFor();
 		const origin = new URL(first.url()).origin;
 		assert.equal(new URL(origin).hostname, "127.0.0.1");
@@ -97,9 +91,17 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		await first.locator(".popup").getByRole("button", { name: "Save", exact: true }).click();
 		await first.waitForURL(/designs\/.*v=1/);
 		await tab.goto(origin + "/designs");
-		await tab.getByLabel("Email").fill(email);
-		await tab.getByLabel("Password").fill(password);
-		await tab.getByRole("button", {name:"Sign in",exact:true}).click();
+		await tab.getByRole("heading", { name: "Connect this browser" }).waitFor();
+		const asked = await instance.evaluate(async ({ Menu, BrowserWindow, shell }) => {
+			const opened = new Promise<string>((resolve) => { shell.openExternal = async (address: string) => resolve(address); });
+			const menu = Menu.getApplicationMenu()?.items.find(({ label }: { label: string }) => label === "Studio")?.submenu;
+			const item = menu?.items.find(({ label }: { label: string }) => label === "Open Page in Browser");
+			item!.click(item, BrowserWindow.getAllWindows()[0]!, {} as never);
+			return opened;
+		});
+		await tab.goto(asked);
+		await tab.waitForURL(/designs\/.*v=1/);
+		await tab.goto(origin + "/designs");
 		await tab.getByText("Studio sample", { exact: true }).waitFor();
 		await instance.close();
 		instance = undefined;
@@ -125,7 +127,7 @@ it("remembers a remote address and can switch back to this Mac", { timeout: 90_0
 	try {
 		instance = await launchDesktop(cleanProfile);
 		const local = await instance.firstWindow();
-		await local.getByRole("button", { name: "Create account" }).waitFor();
+		await local.getByText("Step 1 of 2").waitFor();
 		const setup = await changeStudio(instance);
 		const address = setup.getByLabel("Studio address");
 		await address.fill("http://example.test");
@@ -145,10 +147,10 @@ it("remembers a remote address and can switch back to this Mac", { timeout: 90_0
 		assert.equal(await settings.getByLabel("Studio address").inputValue(), url);
 		const switched = instance.waitForEvent("window");
 		await settings.getByRole("button", { name: "Use this Mac" }).click();
-		await (await switched).getByRole("button", { name: "Create account" }).waitFor();
+		await (await switched).getByText("Step 1 of 2").waitFor();
 		await instance.close();
 		instance = await launchDesktop(cleanProfile);
-		await (await instance.firstWindow()).getByRole("button", { name: "Create account" }).waitFor();
+		await (await instance.firstWindow()).getByText("Step 1 of 2").waitFor();
 	} finally {
 		await instance?.close();
 		await rm(cleanProfile, { recursive: true, force: true });

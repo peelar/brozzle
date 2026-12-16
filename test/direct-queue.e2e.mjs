@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launch } from "../web/test/browser/launch.ts";
-import { access, register } from "./access.ts";
+import { access, signInOwner } from "./access.ts";
 import { until } from "./driver.ts";
 import { createPrinter } from "./printer.ts";
 
@@ -30,9 +30,8 @@ test("queue a saved design without AI and send it once, only after approval", { 
 		env: { ...process.env, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1", POLL_MS: "100", COHERE_HELPER: "" },
 	});
 
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
-	const { cookie, workspace } = await register(origin, invitation);
+	const { cookie, workspace } = await signInOwner(server, origin);
 	const folder = join(data, "workspaces", workspace);
 	mkdirSync(folder, { recursive: true });
 	writeFileSync(join(folder, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "Workshop", ...printer.address }] }));

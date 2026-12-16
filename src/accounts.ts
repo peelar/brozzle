@@ -4,9 +4,12 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { sendCode } from "./mail.ts";
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthPlugin } from "better-auth";
+import { createAuthEndpoint } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { getMigrations } from "better-auth/db/migration";
 import { apiKey } from "@better-auth/api-key";
+import { z } from "zod";
 
 process.umask(0o077);
 export const root = resolve(process.env.DATA_DIR ?? "data");
@@ -24,6 +27,7 @@ db.exec(`
 	PRAGMA journal_mode = WAL;
 	CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, owner TEXT UNIQUE NOT NULL);
 	CREATE TABLE IF NOT EXISTS invitations (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+	CREATE TABLE IF NOT EXISTS pairings (digest TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL);
 	CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, design TEXT NOT NULL,
 		version INTEGER NOT NULL, title TEXT NOT NULL, expires INTEGER, created INTEGER NOT NULL);
 `);
@@ -37,6 +41,50 @@ export function invite() {
 export function workspaceFor(owner: string) {
 	db.prepare("INSERT OR IGNORE INTO workspaces VALUES (?, ?)").run(randomUUID(), owner);
 	return String(db.prepare("SELECT id FROM workspaces WHERE owner = ?").get(owner)!.id);
+}
+
+/** Long enough to walk over to the other device. */
+const PAIRING_VALID_MS = 10 * 60000;
+/** A year, in seconds. A paired browser has no password to come back with, and Settings can sign it out at any time. */
+const PAIRED_FOR = 365 * 86400;
+
+/** A code that signs one browser in to this account, once. */
+export function pair(owner: string) {
+	const code = randomBytes(24).toString("base64url");
+	db.prepare("DELETE FROM pairings WHERE expires <= ?").run(Date.now());
+	db.prepare("INSERT INTO pairings VALUES (?, ?, ?)").run(digest(code), owner, Date.now() + PAIRING_VALID_MS);
+	return code;
+}
+
+/** Whose code it is. It's used up by asking. */
+export function redeem(code: string) {
+	const row = db.prepare("DELETE FROM pairings WHERE digest = ? AND expires > ? RETURNING owner").get(digest(code), Date.now());
+	return row && String(row.owner);
+}
+
+/** Whether an account has a password. The one the Mac app makes has none. */
+export const hasPassword = (owner: string) => !!db.prepare("SELECT 1 FROM account WHERE userId = ? AND password IS NOT NULL").get(owner);
+
+/** Only the server calls these. They have no path, and Better Auth's own routes aren't served. */
+const pairing = {
+	id: "pairing",
+	endpoints: {
+		addOwner: createAuthEndpoint.serverOnly({ method: "POST" }, async ({ context }) =>
+			(await context.internalAdapter.createUser({ name: "Owner", email: "owner@brozzle.invalid", emailVerified: false }, { method: "admin" })).id),
+		openSession: createAuthEndpoint.serverOnly({ method: "POST", body: z.object({ owner: z.string() }) }, async (ctx) => {
+			const { internalAdapter } = ctx.context;
+			const user = await internalAdapter.findUserById(ctx.body.owner);
+			if (!user) throw new Error("Unknown Brozzle account");
+			const session = await internalAdapter.createSession(user.id, false, { expiresAt: new Date(Date.now() + PAIRED_FOR * 1000) }, true);
+			await setSessionCookie(ctx, { session, user }, false, { maxAge: PAIRED_FOR });
+		}),
+	},
+} satisfies BetterAuthPlugin;
+
+/** The account of whoever runs the Mac app: the first one, made when there is none. */
+export async function owner(api: Awaited<ReturnType<typeof accounts>>) {
+	const first = db.prepare("SELECT id FROM user ORDER BY createdAt LIMIT 1").get();
+	return first ? String(first.id) : api.addOwner();
 }
 
 export async function accounts(origin: string, recovery?: (token: string) => void) {
@@ -57,6 +105,7 @@ export async function accounts(origin: string, recovery?: (token: string) => voi
 		},
 		session: { expiresIn: 30 * 86400, disableSessionRefresh: true },
 		plugins: [
+			pairing,
 			emailOTP({
 				otpLength: 8, expiresIn: 600, storeOTP: "hashed", disableSignUp: true,
 				sendVerificationOTP: async ({ email, otp, type }) => {

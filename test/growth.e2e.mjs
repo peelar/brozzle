@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launch } from "../web/test/browser/launch.ts";
-import { register } from "./access.ts";
+import { signInOwner } from "./access.ts";
 
 const box = (corner, length, width, height, operation) => ({ command: "solid.box", params: { corner, length, width, height, operation } });
 const windows = [10, 32, 54].map((x) => box([x, -1, 14], 16, 6, 24, "cut"));
@@ -51,9 +51,8 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 		await exited;
 		await rm(data, { force: true, recursive: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
-	const { cookie } = await register(origin, invitation);
+	const { cookie } = await signInOwner(server, origin);
 	const browser = await launch();
 	t.after(() => browser.close());
 	const open = async (width, height) => {

@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { access, register } from "./access.ts";
+import { access, register, signInOwner } from "./access.ts";
 
 test("connector keys can only collect explicitly sent versions in their own workspace", async t => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-transfer-"));
@@ -19,9 +19,8 @@ test("connector keys can only collect explicitly sent versions in their own work
 		await exited;
 		await rm(data, { force: true, recursive: true });
 	});
-	const [{ invitation }] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
-	const { cookie, workspace } = await register(origin, invitation);
+	const { cookie, workspace } = await signInOwner(server, origin);
 	const other = await register(origin, "");
 	const manage = (body: object, session = cookie) => access(origin, "/api/connector", body, session);
 	const pair = async (session: string) => {

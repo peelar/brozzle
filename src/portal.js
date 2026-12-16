@@ -39,7 +39,9 @@ export async function renderPortal(root, path, changed) {
 			view.innerHTML = `<section><h1>${title}</h1><p>${hint}</p>
 			${form(mode, fields, label)}<div class="actions">${actions}</div></section>`;
 		};
-		if (mode === "forgot") {
+		if (mode === "login" && !me.passwords) {
+			view.innerHTML = "<section><h1>Connect this browser</h1><p>In Brozzle on your Mac, choose <strong>Studio → Open Page in Browser</strong>.</p></section>";
+		} else if (mode === "forgot") {
 			const previous = $('[name="email"]')?.value;
 			show("Forgot password?", "Enter your studio email to request a recovery code.", email, "Send recovery code", action("reset", "I have a code") + " " + back);
 			if (previous) $('[name="email"]').value = previous;
@@ -68,17 +70,24 @@ export async function renderPortal(root, path, changed) {
 		</form>`;
 	}
 
+	const device = (agent = "") => {
+		const named = (names) => Object.entries(names).find(([, mark]) => mark.test(agent))?.[0];
+		const app = named({ "Brozzle app": /Electron\//, Edge: /Edg/, Firefox: /Firefox|FxiOS/, Chrome: /Chrome|CriOS/, Safari: /Safari/ });
+		const on = named({ iPhone: /iPhone/, iPad: /iPad/, Android: /Android/, Mac: /Macintosh/, Windows: /Windows/, Linux: /Linux/ });
+		return [app ?? "Browser", on].filter(Boolean).join(" · ");
+	};
+
 	async function account() {
 		const { sessions } = await request("/settings");
-		view.innerHTML = `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>
-		${me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
+		view.innerHTML = `${me.password ? `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>` : ""}
+		${me.password && me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
 		<p>Verify your address to recover your password by email.</p>
 		${form("verify", codeField("Verification code"), "Verify email")}
 		<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
 		<section><h2>Workspace</h2>
-		<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${action("logout", "Sign out")}</section>
-		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span>${s.current ? "<strong>This device</strong>" : escape(s.userAgent || "Browser")}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
-		<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>`;
+		<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${me.app ? "" : action("logout", "Sign out")}</section>
+		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span><strong>${escape(device(s.userAgent))}</strong>${s.current ? " · This device" : ""}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
+		${me.password ? `<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>` : ""}`;
 	}
 	const memoryIcons = {
 		add: "M5 12h14M12 5v14",
@@ -338,9 +347,19 @@ export async function renderPortal(root, path, changed) {
 		}
 		me = await request("/access");
 		if (me.workspace && $("nav")) $("nav").innerHTML = '<a href="/designs">Designs</a><a href="/account">Settings</a>';
-		if (path === "/login") {
+		if (path === "/login" || path === "/pair") {
 			if (me.workspace) location.replace(target);
-			else {
+			else if (path === "/pair") {
+				const code = location.hash.slice(1);
+				history.replaceState(null, "", location.pathname + location.search);
+				try {
+					await request("/access/pair", { code });
+					changed(target);
+				} catch (error) {
+					login("login");
+					throw error;
+				}
+			} else {
 				const code = new URLSearchParams(location.hash.slice(1)).get("invite");
 				login(code ? "signup" : "login");
 				if (code) {
