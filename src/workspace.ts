@@ -21,7 +21,7 @@ import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { design, type DesignDetails } from "./designer.ts";
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
-import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
+import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
 import { askDimensions, Measurements } from "./dimensions.ts";
@@ -293,7 +293,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 		const chat = await chats.find(id);
 		if (chat) {
 			send("draft", getDraft(id));
-			untilClosed(onDraftChanged((chat) => chat === id && send("draft", getDraft(id))));
+			untilClosed(onDraftChanged((chat, draft) => chat === id && send("draft", draft)));
 			untilClosed(await showChat(chat, send));
 		} else send("chat", null);
 	}
@@ -443,6 +443,9 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 
 	const [, design] = /^\/api\/designs\/([a-z0-9-]+\/v\d+\/(?:[a-z]+\.png|model\.(?:stl|sc)))$/.exec(pathname) ?? [];
 	const [, chat, revision, draft] = /^\/api\/draft\/(\d+)\/(\d+)\/(model\.(?:stl|json)|preview\.png)$/.exec(pathname) ?? [];
+	const [, grownIn, grownTo, step] = /^\/api\/draft\/(\d+)\/(\d+)\/step-(\d+)\.stl$/.exec(pathname) ?? [];
+	const grown = step && draftStep(grownIn!, Number(grownTo), Number(step));
+	if (grown) return sendFile(response, "step.stl", grown, FOREVER);
 	const exported = draft && (await draftFile(chat!, Number(revision), draft));
 	if (exported) return sendFile(response, draft, exported, FOREVER);
 	const [, sliced] = /^\/api\/gcode\/(\d+)$/.exec(pathname) ?? [];

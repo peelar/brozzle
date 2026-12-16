@@ -1,0 +1,95 @@
+// A design that the AI sends in two batches grows step by step in the chat and on its page, with the real CAD program.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { launch } from "../web/test/browser/launch.ts";
+import { register } from "./access.ts";
+
+const box = (corner, length, width, height, operation) => ({ command: "solid.box", params: { corner, length, width, height, operation } });
+const windows = [10, 32, 54].map((x) => box([x, -1, 14], 16, 6, 24, "cut"));
+const steps = [
+	["new_design", { name: "Desk holder" }],
+	["batch", { commands: [box([0, 0, 0], 80, 50, 4, "new"), box([0, 0, 4], 80, 4, 44, "join"), box([0, 4, 4], 4, 30, 30, "join"), box([76, 4, 4], 4, 30, 30, "join")] }],
+	["batch", { commands: [...windows, box([12, 18, -1], 56, 20, 6, "cut"), box([0, 46, 4], 80, 4, 8, "join")] }],
+	["save_version", { name: "Desk holder", kind: "one-off", note: "First shape." }],
+];
+
+test("a design grows on the page as it was built", { timeout: 90000 }, async (t) => {
+	const data = await mkdtemp(join(tmpdir(), "brozzle-growth-"));
+	const left = [...steps];
+	let asked = false;
+	const provider = createServer(async (req, res) => {
+		let body = "";
+		for await (const chunk of req) body += chunk;
+		const input = JSON.parse(body);
+		if (!input.stream) return res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+		const isDesigner = input.tools.some((tool) => tool.function.name === "new_design");
+		const call = isDesigner ? left.shift() : !asked && ["design", { task: "A desk holder", follow_up: false }];
+		if (!isDesigner) asked = true;
+		// A model thinks between its steps.
+		if (isDesigner) await new Promise((resolve) => setTimeout(resolve, 2600));
+		const delta = call
+			? { role: "assistant", tool_calls: [{ index: 0, id: "call_" + left.length, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }] }
+			: { role: "assistant", content: "The holder is 80 × 50 × 48 mm and prints flat." };
+		res.writeHead(200, { "Content-Type": "text/event-stream" });
+		res.end("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] }) + "\n\ndata: [DONE]\n\n");
+	});
+	provider.listen(0, "127.0.0.1");
+	await once(provider, "listening");
+	t.after(() => provider.close());
+	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
+		env: { OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1", PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1", COHERE_HELPER: "" },
+	});
+	t.after(async () => {
+		const exited = once(server, "exit");
+		server.kill();
+		await exited;
+		await rm(data, { force: true, recursive: true });
+	});
+	const [{ invitation }] = await once(server, "message");
+	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
+	const { cookie } = await register(origin, invitation);
+	const browser = await launch();
+	t.after(() => browser.close());
+	const open = async (width, height) => {
+		const page = await browser.newPage({ viewport: { width, height } });
+		page.setDefaultTimeout(20000);
+		await page.context().addCookies(cookie.split("; ").map((s) => ({ name: s.slice(0, s.indexOf("=")), value: s.slice(s.indexOf("=") + 1), url: origin })));
+		await page.addInitScript(() => {
+			window.seen = [];
+			new MutationObserver((changes) => changes.forEach(({ target }) => window.seen.push(Number(target.dataset.triangles)))).observe(document, { subtree: true, attributeFilter: ["data-triangles"] });
+		});
+		return page;
+	};
+	const phone = await open(390, 844);
+	const desktop = await open(1280, 850);
+	const post = (path, options) => phone.request.post(origin + path, { headers: { origin }, ...options });
+	assert.ok((await post("/api/token", { data: { key: crypto.randomUUID() } })).ok());
+	const { chat } = await (await post("/api/messages", { multipart: { id: crypto.randomUUID(), text: "Design a desk holder for pens and cards" } })).json();
+	await Promise.all([phone.goto(`${origin}/chats/${chat}`), desktop.goto(`${origin}/chats/${chat}/draft`)]);
+	const canvas = (page, step) => page.locator(`.model-view canvas[data-step="${step}"]`).waitFor();
+	const proof = async (page, name) => process.env.PROOF && page.screenshot({ path: join(process.env.PROOF, name + ".png") });
+	await Promise.all([phone, desktop].map(async (page, i) => {
+		const name = ["phone", "desktop"][i];
+		await canvas(page, 2);
+		await proof(page, name + "-1");
+		await canvas(page, 4);
+		await proof(page, name + "-2");
+		await canvas(page, 5);
+		await proof(page, name + "-3");
+		// Four shapes and five more. Each is another one than the one before.
+		const seen = await page.evaluate(() => window.seen);
+		assert.ok(seen.length >= 9, String(seen));
+	}));
+	await phone.getByText("The holder is 80 × 50 × 48 mm and prints flat.", { exact: true }).waitFor();
+	assert.equal(await phone.locator(".live-model").count(), 0);
+	// Opening the page later shows the design as it is.
+	await desktop.reload();
+	await desktop.locator("canvas[data-triangles]").waitFor();
+	assert.equal(await desktop.locator("canvas[data-step]").count(), 0);
+});

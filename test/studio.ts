@@ -6,7 +6,8 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { checkConnection, context, openStudio } from "../src/agent.ts";
 import { ChatsDoc, listChats } from "../src/chats.ts";
 import { listDesigns } from "../src/designs.ts";
-import { changeDraft, getDraft } from "../src/draft.ts";
+import type { Draft } from "../src/api.ts";
+import { changeDraft, draftStep, getDraft, onDraftChanged } from "../src/draft.ts";
 import { requestQueueReview } from "../src/external.ts";
 import { addFile } from "../src/library.ts";
 import { changeMemories, MemoriesDoc } from "../src/memories.ts";
@@ -31,7 +32,7 @@ function agent(messages: Messages) {
 	return task ? call("design", { task, follow_up: more !== undefined }) : fauxAssistantMessage("Done.");
 }
 
-/** "design copy" saves what is open already. "design box 20" saves a 20 mm box in as many steps as it takes. Anything else uses one tool, then takes its time, and says how many tasks it knows of. */
+/** "design copy" saves what is open already. "design box 20" saves a 20 mm box in as many steps as it takes. "design tower" sends three boxes and a sketch at once, then changes the first one's size. Anything else uses one tool, then takes its time, and says how many tasks it knows of. */
 async function designer(messages: Messages) {
 	// The chat's earlier messages come along, so this one goes first.
 	if (/design copy/.test(JSON.stringify(messages))) {
@@ -46,6 +47,15 @@ async function designer(messages: Messages) {
 		];
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		return steps[messages.filter(({ role, isError }) => role === "toolResult" && !isError).length] ?? fauxAssistantMessage("Saved.");
+	}
+	if (/design tower/.test(JSON.stringify(messages))) {
+		const box = (z: number, operation?: string) => ({ command: "solid.box", params: { corner: [0, 0, z], length: z ? 10 : "base", width: 10, height: 5, ...(operation && { operation }) } });
+		const steps = [
+			call("new_design", { name: "Tower" }),
+			call("batch", { commands: [{ command: "parameters.change", params: { name: "base", value: "20 mm" } }, box(0), box(5, "join"), { command: "sketch.create", params: { plane: "XY" } }, box(10, "join")] }),
+			call("call_command", { id: "parameters.change", params: { name: "base", value: "30 mm" } }),
+		];
+		return steps[messages.filter(({ role }) => role === "toolResult").length] ?? fauxAssistantMessage("Built.");
 	}
 	const tasks = messages.filter(({ role, content }) => role === "user" && /design /.test(JSON.stringify(content)));
 	if (messages.at(-1)?.role === "user") return call("list_designs", {});
@@ -64,6 +74,10 @@ faux.setResponses(
 const models = createModels();
 models.setProvider(faux.provider);
 const { harness, chats } = await openStudio(models);
+
+/** What a page that watches would have heard of each chat's open design, with the sizes of the shapes on the way. */
+const told: { chat: string; draft: Draft; shapes: number[] }[] = [];
+onDraftChanged((chat, draft) => void told.push({ chat, draft, shapes: Array.from({ length: draft.steps ?? 0 }, (_, i) => draftStep(chat, draft.revision, i + 1)?.length ?? 0) }));
 
 /** Chats are called by name. The name stands for the first message, so a name finds its chat again, also after a crash. */
 const open = (name = "first") => chats.start(name, name);
@@ -111,6 +125,7 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		file: async () => addFile(args.name, args.path ? readFileSync(args.path) : Buffer.from(args.data), args.facts ?? null).id,
 		saved: listDesigns,
 		draft: async () => getDraft(String(chat.id)),
+		told: async () => told.filter((one) => one.chat === String(chat.id)),
 		/** Changes the open design by hand, and answers with what was wrong. */
 		change: () => changeDraft({ chat: String(chat.id), ...args.change }).then(() => null, (error: Error) => error.message),
 		/** Designs that still have work to do. */

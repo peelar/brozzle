@@ -111,10 +111,20 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await tabs(), [...(mobile ? [] : ["New chat"]), "Projects", "Designs", "Printing"]);
 			const box = page.getByLabel("Message", { exact: true });
 			await box.fill("Design a cable hook and print it");
+			const steps = await page.evaluateHandle(() => {
+				const seen: string[] = [];
+				new MutationObserver((changes) => {
+					for (const { target } of changes) seen.push((target as HTMLElement).dataset.step!);
+				}).observe(document.body, { subtree: true, attributeFilter: ["data-step"] });
+				return seen;
+			});
 			await page.locator(".send").click();
-			await page.locator(".job-link", { hasText: "Live" }).waitFor();
+			await page.locator(".live-model .job-link", { hasText: "Live" }).waitFor();
 			const chat = page.url();
 			assert.match(chat, /\/chats\/\d+$/);
+			// The design came in one go. It is shown in the chat as it was built.
+			await page.locator('.live-model canvas[data-step="3"]').waitFor();
+			assert.deepEqual(await steps.jsonValue(), ["1", "2", "3"]);
 			await shot("job-designing");
 			await box.fill("and make it blue");
 

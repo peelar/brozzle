@@ -65,6 +65,8 @@ function referenceMesh({ shape, color, access }: Overlay, stl?: Uint8Array) {
 export type Viewer = {
 	/** Shows a binary STL. The camera stays unless `fit`. */
 	show(stl: Uint8Array, fit: boolean, point?: readonly number[]): void;
+	/** Moves the camera so that a model has room before it is shown. Not once the person turned it, unless `anyway`. */
+	makeRoom(stl: Uint8Array, anyway: boolean): void;
 	fit(): void;
 	setVisible(layer: number, visible: boolean): void;
 	snapshot(): Promise<Blob | null>;
@@ -103,16 +105,26 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 	}
 
 	let frame = 0;
+	let isTurned = false;
+	/** What the camera was last moved for. */
+	let seen: Sphere | undefined;
+	controls.addEventListener("start", () => (isTurned = true));
 	const draw = () => void (frame ||= requestAnimationFrame(() => ((frame = 0), renderer.render(scene, camera))));
 	controls.addEventListener("change", draw);
 
-	const fit = () => {
+	/** All that can be seen: the model and what it's checked against. */
+	const everything = () => {
 		const bounds = body.geometry.boundingSphere?.clone() ?? new Sphere(new Vector3(), 50);
 		for (const { mesh } of layers.slice(1)) {
 			mesh.geometry.computeBoundingSphere();
 			bounds.union(mesh.geometry.boundingSphere!);
 		}
-		const { center, radius } = bounds;
+		return bounds;
+	};
+	const fit = (sphere = everything()) => {
+		const { center, radius } = sphere;
+		seen = sphere.clone();
+		isTurned = false;
 		const distance = (radius * 1.15) / Math.sin(((camera.aspect < 1 ? camera.fov * camera.aspect : camera.fov) * Math.PI) / 360);
 		controls.target.copy(center);
 		camera.position.copy(center).add(new Vector3(-0.75, -1, 0.75).setLength(distance));
@@ -155,7 +167,15 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 			if (shouldFit) fit();
 			else draw();
 		},
-		fit,
+		makeRoom(stl, anyway) {
+			const geometry = stlGeometry(stl);
+			geometry.computeBoundingSphere();
+			const next = geometry.boundingSphere!;
+			geometry.dispose();
+			const isInside = seen && seen.center.distanceTo(next.center) + next.radius <= seen.radius * 1.05;
+			if (anyway || (!isTurned && !isInside)) fit(next);
+		},
+		fit: () => fit(),
 		setVisible(layer, visible) {
 			const { mesh, outline } = layers[layer]!;
 			mesh.visible = outline.visible = visible;

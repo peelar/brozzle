@@ -371,10 +371,10 @@ const all = () =>
 		emit(client, "chats", list());
 	});
 const prints = () => clients.forEach((client) => emit(client, "prints", s.prints));
-const openDesign = (chat: Talk, change: Partial<Draft>) => {
+const openDesign = (chat: Talk, change: Partial<Draft>, steps?: number) => {
 	const before = chat.open ?? noDraft();
 	chat.open = { ...before, ...change, revision: before.revision + 1 };
-	clients.forEach((client) => client.chat === chat.id && emit(client, "draft", chat.open));
+	clients.forEach((client) => client.chat === chat.id && emit(client, "draft", steps ? { ...chat.open!, steps } : chat.open));
 };
 const slice = (change: Partial<Slice>) => {
 	s.slices = [{ ...s.slices[0]!, ...change }, ...s.slices.slice(1)];
@@ -449,7 +449,7 @@ function job(chat: Talk) {
 	chat.entries.push({ id: id(), type: "assistant", parts: [make] });
 	step("new_design");
 	soon(300, () => {
-		openDesign(chat, { name: "Cable hook", bodies: 1, parameters: [parameter("span", "30 mm")], undo: 1 });
+		openDesign(chat, { name: "Cable hook", bodies: 1, parameters: [parameter("span", "30 mm")], undo: 1 }, 3);
 		step("batch");
 	});
 	soon(1200, () => openDesign(chat, { parameters: [parameter("span", "40 mm"), parameter("wall", "2.4 mm")], undo: 2 }));
@@ -598,6 +598,8 @@ const server = createServer(async (request, response) => {
 	const binary = (name: string, data: Buffer | string) =>
 		void response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${name}"` }).end(data);
 	if (pathname.startsWith("/api/draft/")) {
+		const [, step] = /\/step-(\d)\.stl$/.exec(pathname) ?? [];
+		if (step) return binary("step.stl", box([30, 20, (4 * Number(step)) / 3]));
 		const open = s.chats.find(({ id, open }) => pathname === `/api/draft/${id}/${open?.revision}/model.stl`)?.open;
 		return open ? binary("model.stl", box([width(open.parameters), 20, 4])) : json(404, { error: "Not found" });
 	}

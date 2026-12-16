@@ -37,6 +37,23 @@ for (const [where, env, skip] of [
 		assert.equal(result!.isError, false);
 	});
 
+	it("shows a design that came in one go as it was built", async () => {
+		await studio.ask("say", { text: "design tower" });
+		const told = await until("the page heard of every change", async () => {
+			const told = await studio.ask<{ draft: Draft; shapes: number[] }[]>("told");
+			return told.length === 3 && told;
+		});
+		const [empty, built, changed] = told;
+		assert.equal(empty!.draft.bodies, 0);
+		// Three boxes. The sketch between them changes nothing that can be seen.
+		assert.equal(built!.draft.steps, 3);
+		assert.ok(built!.shapes.every((size) => size > 0));
+		// A change of an earlier step has no way to show.
+		assert.equal(changed!.draft.steps, undefined);
+		assert.ok(changed!.draft.revision > built!.draft.revision);
+		assert.equal((await studio.ask<Draft>("draft")).steps, undefined);
+	});
+
 	it("goes on with the same helper after a crash", async () => {
 		await studio.ask("begin", { text: "design a hook" });
 		await until("the helper works", isWorking);

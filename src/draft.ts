@@ -13,6 +13,7 @@ import type { Draft, DraftRequest, SavedVersion } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, openCad, run } from "./cad.ts";
 import { createQueue, DESIGNS, listDesigns, listDesignsTool, oneAtATime, readJson, versionNumbers, writeVersion } from "./designs.ts";
+import { growth } from "./growth.ts";
 import { callMcp, mcpTools, type Output, type Tool } from "./mcp.ts";
 import { Refused } from "./portable.ts";
 
@@ -34,7 +35,15 @@ type Session = {
 	isWorking: boolean;
 	program?: Promise<Client>;
 	idle?: NodeJS.Timeout;
+	/** The steps of the design's history. */
+	features?: readonly unknown[] | undefined;
+	/** Done once every change so far was announced, in order. */
+	told: Promise<void>;
+	/** The shapes on the way to the newest revisions, see `Draft.steps`. */
+	grown: Map<number, Buffer[]>;
 };
+
+const untold = () => ({ told: Promise.resolve(), grown: new Map<number, Buffer[]>() });
 
 /** By chat. */
 const sessions = new Map<string, Session>();
@@ -45,13 +54,24 @@ function inTurn<T>(chat: string, work: () => Promise<T>): Promise<T> {
 	return queues.get(chat)!(work);
 }
 
-const listeners = new Set<(chat: string) => void>();
-export function onDraftChanged(listener: (chat: string) => void): () => void {
+type Listener = (chat: string, draft: Draft) => void;
+const listeners = new Set<Listener>();
+export function onDraftChanged(listener: Listener): () => void {
 	listeners.add(listener);
 	return () => listeners.delete(listener);
 }
-const announce = ({ notes }: Session) => {
-	for (const listener of listeners) listener(notes.chat);
+/** Tells of a change after those before it. `grow` finds the shapes on the way there first. */
+const announce = (session: Session, grow?: () => Promise<Buffer[]>) => {
+	const { chat, draft } = session.notes;
+	session.told = session.told.then(async () => {
+		const shapes = (await grow?.()) ?? [];
+		if (shapes.length) {
+			session.grown.set(draft.revision, shapes);
+			// A page may still be showing the changes before this one.
+			for (const old of [...session.grown.keys()].slice(0, -3)) session.grown.delete(old);
+		}
+		for (const listener of listeners) listener(chat, shapes.length ? { ...draft, steps: shapes.length } : draft);
+	});
 };
 export const getDraft = (chat: string): Draft | null => sessions.get(chat)?.notes.draft ?? null;
 
@@ -81,7 +101,7 @@ export async function loadDrafts(): Promise<void> {
 		known.add(designer);
 		// Ids ascend, so the highest one is the last designer.
 		if (designer < (sessions.get(notes.chat)?.designer ?? 0)) continue;
-		sessions.set(notes.chat, { designer, notes: { ...notes, draft: withoutSteps(notes.draft) }, isWorking: false });
+		sessions.set(notes.chat, { designer, notes: { ...notes, draft: withoutSteps(notes.draft) }, isWorking: false, ...untold() });
 	}
 	// Before per-chat notes, a designer could leave just a .sc file for crash recovery.
 	for (const { designer } of sessions.values()) known.delete(designer);
@@ -104,7 +124,7 @@ export const openDraft = (chat: string, designer: ConversationId) =>
 		// The revision starts at the time, so that a number isn't used again after a restart.
 		const empty: Notes = { chat, news: [], draft: { revision: Date.now(), name: "", base: null, bodies: 0, parameters: [], undo: 0, redo: 0, problems: [] } };
 		const notes = before ? { ...before.notes, draft: withoutSteps(before.notes.draft) } : empty;
-		const session: Session = { designer, notes, isWorking: true };
+		const session: Session = { designer, notes, isWorking: true, ...untold() };
 		await keepNotes(session, {});
 		sessions.set(chat, session);
 		if (before) await remove(before.designer);
@@ -158,13 +178,21 @@ function cad(session: Session): Promise<Client> {
 	return starting;
 }
 
-/** Call it after every change, in turn. */
-async function keep(session: Session, client: Client, base: Draft["base"] = session.notes.draft.base): Promise<void> {
+/** Call it after every change, in turn. `isBuilding` when the change may have added steps to the design. */
+async function keep(session: Session, client: Client, base: Draft["base"] = session.notes.draft.base, isBuilding = false): Promise<void> {
 	await run(client, "save", { path: fileOf(session.designer), overwrite: true });
 	const revision = Math.max(Date.now(), session.notes.draft.revision + 1);
-	await keepNotes(session, { draft: { revision, base, ...(await inspect(client)) } });
-	announce(session);
+	const before = session.features;
+	const { features, ...shape } = await inspect(client);
+	session.features = features;
+	await keepNotes(session, { draft: { revision, base, ...shape } });
+	// Only steps added at the end show how it grew. An earlier one that changed gives a new shape at once.
+	const hasGrown = isBuilding && listeners.size > 0 && before && features && features.length > before.length + 1 && before.every((id, i) => id === features[i]);
+	announce(session, hasGrown ? await growth(FOLDER, fileOf(session.designer), before.length, features.length).catch(() => undefined) : undefined);
 }
+
+/** One of the shapes on the way to a revision, from 1. */
+export const draftStep = (chat: string, revision: number, step: number): Buffer | undefined => sessions.get(chat)?.grown.get(revision)?.[step - 1];
 
 /** The design open in a chat as a file, or nothing when it has changed since. */
 export async function draftFile(chat: string, revision: number, name: string): Promise<Buffer | undefined> {
@@ -199,6 +227,7 @@ export const changeDraft = (request: DraftRequest): Promise<void> =>
 			}
 			await keep(session, client);
 			await keepNotes(session, { news: [...session.notes.news, ...said].slice(-50) });
+			await session.told;
 		} finally {
 			closeWhenIdle(session);
 		}
@@ -238,8 +267,9 @@ export async function designTools(): Promise<Tool[]> {
 	const tools = await mcpTools(client, CAD_TOOLS, async (name, args, signal, designer) => {
 		if (!CHANGING.has(name)) return callMcp(await cad(sessionOf(designer)), name, args, signal);
 		return change(designer, async (client, session) => {
+			session.features ??= (await inspect(client)).features;
 			const result = await callMcp(client, name, args, signal);
-			await keep(session, client);
+			await keep(session, client, undefined, true);
 			return result;
 		});
 	});

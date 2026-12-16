@@ -1,7 +1,7 @@
 import { Effect, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Parameter } from "../../src/api.ts";
+import type { Draft, Parameter } from "../../src/api.ts";
 import { Icon, IconButton } from "./ui.ts";
 
 /** A picture of a model, from the same side every time, so that versions can be compared. Nothing without WebGL. */
@@ -25,8 +25,19 @@ export async function pictureOf(stl: Uint8Array): Promise<Blob | null> {
 	}
 }
 
-/** `view` names the model: the camera stays while it is the same. */
-const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Schema.String, point: Schema.optional(Schema.Array(Schema.Number)) } }, (canvas: HTMLCanvasElement, _args, changes) =>
+/** How long each shape of a design that grows stays, and the most that all of them take. */
+const STEP_MS = 450;
+const ALL_STEPS_MS = 6_000;
+/** What was played already, so that a design doesn't grow again when its page is opened. */
+const played = new Set<string>();
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const load = async (url: string) => {
+	const response = await fetch(url);
+	return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
+};
+
+/** `view` names the model: the camera stays while it is the same. `steps` are the shapes on the way to `stl`, which is the last of them. */
+const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Schema.String, steps: Schema.optional(Schema.Array(Schema.String)), point: Schema.optional(Schema.Array(Schema.Number)) } }, (canvas: HTMLCanvasElement, _args, changes) =>
 	Effect.gen(function* () {
 		// Three.js is large, and most visits don't need it.
 		const { createViewer } = yield* Effect.tryPromise(() => import("./viewer.ts"));
@@ -36,13 +47,43 @@ const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Sc
 		);
 		canvas.ondblclick = () => viewer.fit();
 		let last: string | undefined;
-		yield* Stream.runForEach(changes, ({ stl, view, point }) =>
-			Effect.tryPromise(async () => {
-				const response = await fetch(stl);
-				// The design changed again before this one loaded.
-				if (!response.ok) { canvas.dataset.failed = ""; return; }
+		/** Changes that came while another one was playing. */
+		let waiting = 0;
+		const grow = async (steps: readonly string[], isNew: boolean, signal: AbortSignal) => {
+			const shapes = (await Promise.all(steps.map(load))).filter((shape) => shape !== undefined);
+			const final = shapes.at(-1);
+			if (!final || signal.aborted) return false;
+			viewer.makeRoom(final, isNew);
+			for (const [i, shape] of shapes.entries()) {
+				if (signal.aborted) return true;
+				viewer.show(shape, false);
+				canvas.dataset.step = String(i + 1);
+				if (i < shapes.length - 1) await wait(waiting > 0 ? 80 : Math.min(STEP_MS, ALL_STEPS_MS / shapes.length));
+			}
+			return true;
+		};
+		const arriving = changes.pipe(
+			Stream.tap(() => Effect.sync(() => void waiting++)),
+			Stream.buffer({ capacity: "unbounded" }),
+		);
+		yield* Stream.runForEach(arriving, ({ stl, view, point, steps }) =>
+			Effect.tryPromise(async (signal) => {
+				waiting--;
+				const isNew = view !== last;
+				const isPlayed = played.has(stl);
+				played.add(stl);
+				if (steps?.length && !isPlayed && !matchMedia("(prefers-reduced-motion: reduce)").matches && (await grow(steps, isNew, signal))) {
+					delete canvas.dataset.failed;
+					last = view;
+					return;
+				}
+				const model = await load(stl);
+				// The design changed again before this one loaded, and the next one is on its way.
+				if (!model && waiting > 0) return;
+				if (!model) { canvas.dataset.failed = ""; return; }
 				delete canvas.dataset.failed;
-				viewer.show(new Uint8Array(await response.arrayBuffer()), view !== last, point);
+				if (steps && !isNew) viewer.makeRoom(model, false);
+				viewer.show(model, isNew, point);
 				last = view;
 			}).pipe(Effect.catch(() => Effect.sync(() => void (canvas.dataset.failed = "")))),
 		);
@@ -56,15 +97,31 @@ const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Sc
 
 export const ModelView = <M, C extends View.Children<M>>(
 	h: Html.H<M>,
-	{ stl, view, label, busy = false, point }: { point?: readonly number[]; stl: string | null; view: string; label: string; busy?: boolean },
+	{ stl, view, label, busy = false, point, steps, isStill = false }: {
+		point?: readonly number[];
+		stl: string | null;
+		view: string;
+		label: string;
+		busy?: boolean;
+		/** Set for a design that is being made, also when it is empty: the camera then makes room as it grows. */
+		steps?: readonly string[];
+		/** A picture that can't be turned, such as one inside a link. */
+		isStill?: boolean;
+	},
 	tools: C,
 ) =>
-	h.div.class("model-view").attr("aria-busy", busy ? "true" : undefined).children(
-		stl !== null && h.canvas.attrs({ role: "img", "aria-label": label, tabindex: "0" }).onMount(ShowModel({ stl, view, ...(point && { point }) })),
+	h.div.class("model-view").attrs({ "aria-busy": busy ? "true" : undefined, "data-still": isStill ? "" : undefined }).children(
+		stl !== null && h.canvas.attrs({ role: "img", "aria-label": label, tabindex: isStill ? undefined : "0" }).onMount(ShowModel({ stl, view, ...(point && { point }), ...(steps && { steps }) })),
 		h.p.class("model-view-failed").children("This browser can't show 3D."),
 		busy && h.span.class("spinner").attrs({ role: "status", "aria-label": "Building the shape" }),
 		h.div.class("model-tools").children(tools),
 	);
+
+/** The design open in a chat, as `ModelView` takes it. */
+export const liveModel = (chat: string, { revision, steps = 0, base, name }: Draft) => {
+	const url = (file: string) => `api/draft/${chat}/${revision}/${file}`;
+	return { stl: url("model.stl"), steps: Array.from({ length: steps }, (_, i) => url(`step-${i + 1}.stl`)), view: `${chat}/${base?.id ?? name}`, label: name };
+};
 
 const FieldMessage = UiSchema.TaggedEnum({ Typed: { text: Schema.String }, Left: {}, Submitted: {}, Stepped: { by: Schema.Number }, Replaced: {} });
 const FieldEvents = UiSchema.TaggedEnum({ Changed: { expression: Schema.String } });

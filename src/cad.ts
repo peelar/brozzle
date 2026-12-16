@@ -49,13 +49,15 @@ type Inspected = {
 	name: string;
 	bodies: Body[];
 	params: { name: string; expression: string; value: number | null; unit: string; model: boolean; comment: string; error: string | null }[];
-	timeline?: { name?: string; error?: string | null }[];
+	timeline?: { id?: number; name?: string; error?: string | null }[];
+	marker?: number;
 	undo: number;
 	redo: number;
 };
 
 export async function inspect(client: Client) {
-	const { name, bodies, params, timeline, undo, redo } = await read<Inspected>(client, "inspect_design");
+	const { name, bodies, params, timeline, marker, undo, redo } = await read<Inspected>(client, "inspect_design");
+	const features = (timeline ?? []).map(({ id }) => id);
 	return {
 		name,
 		undo,
@@ -65,6 +67,8 @@ export async function inspect(client: Client) {
 			model ? [] : [{ name, expression, value, unit, comment, ...(error ? { error } : {}) }],
 		),
 		problems: (timeline ?? []).flatMap((step) => (step.error ? [`${step.name}: ${step.error}`] : [])),
+		/** The steps of the history, when all of them are built. */
+		features: marker === features.length ? features : undefined,
 	};
 }
 

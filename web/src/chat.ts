@@ -11,6 +11,7 @@ import { Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKey
 import type { AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { awaiting } from "./chats.ts";
 import { needsPrinterSetup, printerStep, signIn } from "./connections.ts";
+import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
@@ -215,7 +216,10 @@ const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
 	if (running.length > 0) return running.map((slice) => sliceLink(h, slice));
 	if (chat === null || !live.progress || !openDesign?.bodies) return false;
 	const { name, parameters } = openDesign;
-	return jobLink(h, { icon: "designs", title: name || "New design", meta: parameters.length ? `Live, ${parameters.length} ${parameters.length === 1 ? "dimension" : "dimensions"}` : "Live", href: AppRoute.Draft.href({ params: { id: chat } }) });
+	return h.div.key(`live-${chat}`).class("live-model").children(
+		ModelView(h, { ...liveModel(chat, openDesign), isStill: true }, []),
+		jobLink(h, { icon: "designs", title: name || "New design", meta: parameters.length ? `Live, ${parameters.length} ${parameters.length === 1 ? "dimension" : "dimensions"}` : "Live", href: AppRoute.Draft.href({ params: { id: chat } }) }),
+	);
 };
 const sliceLink = (h: H, { id, file, stage, progress }: Slice) =>
 	jobLink(h, { icon: "slicing", title: `Slicing ${file}`, meta: [stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting", href: AppRoute.Slicing.href({ search: { job: id } }), progress }).key(id);

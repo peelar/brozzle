@@ -2177,6 +2177,9 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .model-view canvas:active {
 	cursor: grabbing;
 }
+.model-view[data-still] canvas {
+	pointer-events: none;
+}
 .model-view .spinner {
 	position: absolute;
 	top: 12px;
@@ -2333,6 +2336,30 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 }
 .job-link:hover {
 	background: var(--wall-dark);
+}
+/* One link: the picture of the design that is being made, and its name. */
+.live-model {
+	position: relative;
+	border: 1.5px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--slab);
+	overflow: hidden;
+}
+.live-model .model-view {
+	height: clamp(200px, 34dvh, 340px);
+	min-height: 0;
+	border: 0;
+	border-radius: 0;
+}
+.live-model .job-link {
+	border: 0;
+	border-top: 1.5px solid var(--line);
+	border-radius: 0;
+}
+.live-model .job-link::after {
+	content: "";
+	position: absolute;
+	inset: 0;
 }
 .job-link-text {
 	display: grid;

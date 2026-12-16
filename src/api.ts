@@ -251,6 +251,8 @@ export type Parameter = {
 export type Draft = {
 	/** Changes with the shape. `api/draft/<chat>/<revision>/model.stl` and `model.json` are this one. */
 	revision: number;
+	/** How many shapes show the way here, the last being this one: `api/draft/<chat>/<revision>/step-<n>.stl`, from 1. */
+	steps?: number;
 	name: string;
 	/** The version it was opened from or last saved as. */
 	base: { id: string; version: number } | null;
