@@ -65,6 +65,23 @@ describe("a print on the studio's own printer needs one approval and starts once
 	});
 	afterEach(kill);
 
+	it("the queue and chat share one approval, and a removed job cannot get another", async () => {
+		const item = await queue();
+		const job = await request(item);
+		const review = () => ask<{ url?: string; error?: string }>("review", { queueItemId: item });
+		const result = await review();
+		assert.match(result.url!, /^\/prints\/[a-f0-9-]{36}$/);
+		assert.deepEqual(await review(), result);
+		assert.deepEqual(Object.keys(await ask<object>("prints")), [job]);
+		assert.equal((await ask<unknown[]>("chats")).length, 1);
+		await ask("decide", { job, allow: false });
+		await status(item, "done");
+		assert.equal((await use("delete_queue_item", { queue_item_id: item })).isError, false);
+		assert.match((await review()).error!, /no queue item/i);
+		assert.equal(printer.files.size, 0);
+		assert.equal(printer.starts.length, 0);
+	});
+
 	it("prints what was approved, and says how it ended", async () => {
 		const item = await queue();
 		const job = await request(item);

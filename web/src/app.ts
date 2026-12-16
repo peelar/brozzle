@@ -29,6 +29,8 @@ import {
 	Message,
 	Navigation,
 	Prints,
+	QueuePrinters,
+	QueueRequest,
 	PutPrinterOff,
 	ReloadDesigns,
 	ReloadPrints,
@@ -203,6 +205,7 @@ const StudioNoDeps = StudioDef.make({
 			column: null,
 			slices: [],
 			ownSlices: [],
+			targetPrinter: null, selectedTray: null, queueAction: null, queueError: null,
 			browserPrinterChosen: defaults !== undefined,
 			sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false, ...defaults },
 		};
@@ -210,7 +213,7 @@ const StudioNoDeps = StudioDef.make({
 	update: {
 		ChangedRoute: ($, { route }) => {
 			const chat = chatOf(route);
-			return $.evolve({ route, menu: false, voice: null, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
+			return $.evolve({ route, menu: false, voice: null, queueError: null, selectedTray: null, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
 		},
 		ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
 		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make()),
@@ -255,9 +258,26 @@ const StudioNoDeps = StudioDef.make({
 				(hasDesigns ? Navigation.Designs.push() : Navigation.Open.push()).pipe(Command.asNoop),
 			),
 		ChangedSliceSettings: ($, { settings }) => $.evolve({ sliceSettings: (now) => ({ ...now, ...settings }) }),
+		SelectedTarget: ($, { printer }) => $.evolve({ targetPrinter: printer, queueError: null }),
+		SelectedTray: ($, { tray }) => $.evolve({ selectedTray: tray, queueError: null }),
+		RequestedQueueAction: ($, { action }) => {
+			if ($.model.queueAction) return $.model;
+			const next = $.evolve({ queueAction: action, queueError: null }).run(QueueRequest.make({ action }));
+			return action.kind === "prepare" ? next.run(Navigation.Slicing.push({ search: { job: action.request } }).pipe(Command.asNoop)) : next;
+		},
+		SettledQueueAction: ($, { error }) => {
+			const { queueAction: action, route } = $.model;
+			const next = $.evolve({ queueAction: null, queueError: error });
+			if (!error && action?.kind === "add") {
+				const updated = next.evolve({ column: "planned" }).run(ReloadPrints.make());
+				return route._tag === "Slicing" && route.search.job === action.slice ? updated.run(Navigation.Prints.push().pipe(Command.asNoop)) : updated;
+			}
+			return next;
+		},
 		SelectedSliceDesign: ($, { design }) => $.run(Navigation.Slicing.replace({ search: { design } }).pipe(Command.asNoop)),
 		ClickedSlice: ($, { id, design, version, name, stl }) =>
 			$.evolve({
+				targetPrinter: null,
 				ownSlices: (slices) => [{ id, design: { id: design, version }, name, stl, settings: $.model.sliceSettings, status: "slicing", stage: "Waiting", progress: 0 }, ...slices],
 			}).run(Navigation.Slicing.push({ search: { job: id } }).pipe(Command.asNoop)),
 		ProgressedSlice: ($, { id, change }) => $.evolve({ ownSlices: (slices) => slices.map((slice) => (slice.id === id ? { ...slice, ...change } : slice)) }),
@@ -365,6 +385,7 @@ const StudioNoDeps = StudioDef.make({
 						),
 						!account.signedIn && h.footer.children(
 							h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead"),
+							h.a.attr("href", AppRoute.Prints.href()).children(Icon(h, "prints"), "Printing"),
 							document.documentElement.dataset.workspace && h.a.attrs({ href: "/account", rel: "external" }).children("Settings"),
 						),
 					),
@@ -416,7 +437,7 @@ const StudioNoDeps = StudioDef.make({
 });
 
 export const Studio = StudioNoDeps.pipe(
-	Component.provide(Layer.mergeAll(Surroundings.layer, Designs.layer, Prints.layer, ReloadDesigns.layer, ReloadPrints.layer)),
+	Component.provide(Layer.mergeAll(Surroundings.layer, Designs.layer, QueuePrinters.layer, Prints.layer, ReloadDesigns.layer, ReloadPrints.layer)),
 );
 
 /** The toasts wrap the studio because a component can only send to a provider above it. */

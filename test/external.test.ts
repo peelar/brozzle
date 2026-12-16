@@ -114,11 +114,27 @@ for (const connected of [false, true])
 			const [card] = await run("return await queue.status()");
 			assert.equal(card.status, "awaiting_approval");
 			assert.equal(link.url, origin + "/prints/" + card.review);
+			const review = (queueItemId: unknown) => access(origin, "/api/queue/review", { queueItemId }, cookie);
+			assert.equal((await access(origin, "/api/queue/review", { queueItemId: queue_item_id })).status, 401);
+			for (const bad of [null, 0, -1, 1.5, String(queue_item_id), {}, Number.MAX_SAFE_INTEGER + 1])
+				assert.equal((await review(bad)).status, 400);
+			assert.deepEqual(await (await review(queue_item_id)).json(), { url: "/prints/" + card.review });
 			assert.ok((await fetch(link.url, { headers: { cookie } })).ok);
 			assert.equal(printer.files.size, 0);
+			for (const job of [null, "", undefined]) assert.equal((await access(origin, "/api/decisions", { job, allow: true }, cookie)).status, 400);
 			assert.equal((await access(origin, "/api/decisions", { job: card.job, allow: true }, cookie)).ok, false);
 			assert.ok((await access(origin, "/api/decisions", { job: card.review, allow: false }, cookie)).ok);
 			await until("declined", async () => (await run("return await queue.status()"))[0].note === "Declined");
+			const [a, b] = await Promise.all([review(queue_item_id), review(queue_item_id)]);
+			assert.equal(a.status, 200);
+			assert.deepEqual(await a.json(), await b.json());
+			const history = await run("return await queue.status()");
+			assert.equal(history.length, 2);
+			assert.notEqual(history[0].review, card.review);
+			assert.equal(history[0].agent, "Print queue");
+			assert.equal(history[0].status, "awaiting_approval");
+			assert.equal((await access(origin, "/api/decisions", { job: history[0].job, allow: true }, cookie)).status, 400);
+			assert.equal(printer.files.size, 0);
 			assert.equal(printer.starts.length, 0);
 		},
 	);

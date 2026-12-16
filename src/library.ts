@@ -50,7 +50,7 @@ export type Job = {
 };
 
 let opened: DatabaseSync | undefined;
-/** Opened when it is first needed, so a studio with Bambuddy or without a printer has none. */
+/** Opened when the studio first keeps a local file, preview or job. */
 function database(): DatabaseSync {
 	if (opened) return opened;
 	mkdirSync(FOLDER, { recursive: true });
@@ -60,6 +60,7 @@ function database(): DatabaseSync {
 		PRAGMA journal_mode = WAL;
 		PRAGMA synchronous = FULL;
 		CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sha256 TEXT NOT NULL, facts TEXT, createdAt TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS prepared (slice TEXT PRIMARY KEY, backend TEXT NOT NULL, settings TEXT NOT NULL, fileId INTEGER NOT NULL, sha256 TEXT NOT NULL, request TEXT UNIQUE, job INTEGER);
 		CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, fileId INTEGER NOT NULL REFERENCES files, printerId INTEGER NOT NULL, printerName TEXT NOT NULL, tray INTEGER NOT NULL, trayName TEXT NOT NULL, state TEXT NOT NULL, note TEXT, dispatch TEXT UNIQUE, createdAt TEXT NOT NULL, sentAt TEXT, endedAt TEXT);
 		INSERT INTO sqlite_sequence (name, seq) SELECT name, ${FIRST} FROM (SELECT 'files' AS name UNION SELECT 'jobs') WHERE name NOT IN (SELECT name FROM sqlite_sequence);
 	`);
@@ -148,4 +149,30 @@ export function setJob(id: number, dispatch: string, state: Exclude<JobState, "h
 	database()
 		.prepare("UPDATE jobs SET state = ?, note = ?, endedAt = ? WHERE id = ? AND dispatch = ? AND state IN ('sending', 'printing')")
 		.run(state, note, state === "printing" ? null : now(), id, dispatch);
+}
+
+/** A server preview and its one queue submission. The client never chooses a library file. */
+type Prepared = { slice: string; backend: string; settings: string; fileId: number; sha256: string; request: string | null; job: number | null };
+export const prepared = (id: string) => database().prepare("SELECT * FROM prepared WHERE slice = ?").get(id) as Prepared | undefined;
+export function keepPrepared({ slice, backend, settings, fileId, sha256 }: Omit<Prepared, "request" | "job">): void {
+	database().prepare("INSERT INTO prepared (slice, backend, settings, fileId, sha256) VALUES (?, ?, ?, ?, ?)").run(slice, backend, settings, fileId, sha256);
+}
+export function recordQueued(slice: string, job: number): void {
+	database().prepare("UPDATE prepared SET job = ? WHERE slice = ?").run(job, slice);
+}
+
+/** For LAN, commit the job and the claim together. For Bambuddy, commit before the POST in case its reply is lost. */
+export function claimPrepared(slice: string, request: string, local?: Parameters<typeof addJob>[0]): number | "claimed" | "duplicate" {
+	const db = database();
+	db.exec("BEGIN IMMEDIATE");
+	try {
+		const claim = db.prepare("UPDATE OR IGNORE prepared SET request = ? WHERE slice = ? AND request IS NULL").run(request, slice);
+		const job = claim.changes && local ? addJob(local).id : undefined;
+		if (job !== undefined) recordQueued(slice, job);
+		db.exec("COMMIT");
+		return job ?? (claim.changes ? "claimed" : "duplicate");
+	} catch (error) {
+		db.exec("ROLLBACK");
+		throw error;
+	}
 }

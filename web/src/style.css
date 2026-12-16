@@ -2498,7 +2498,7 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .previews { max-width: 640px; }
 .previews h2 { font-size: 17px; margin-bottom: 10px; }
 .page.wide .previews { margin-top: 24px; }
-.prepare-intro { color: var(--dust); }
+.item .review-print { position: relative; margin-top: 12px; padding-inline: 12px; }
 
 .slice-form {
 	display: grid;

@@ -268,7 +268,7 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL("**/designs/headphone-hook?v=4");
 		});
 
-		it("previews a prepared item and drafts a queue request without sending or approving it", async () => {
+		it("opens the same version for printer preparation from an older preview", async () => {
 			await start("/prints");
 			await page.getByRole("link", { name: "Add item", exact: true }).click();
 			await heading("Add item");
@@ -284,9 +284,11 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await small(), []);
 			const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "G-code" }).click()]);
 			assert.equal(download.suggestedFilename(), "headphone-hook_v3.gcode");
-			await page.getByRole("button", { name: "Ask to queue" }).click();
-			await page.waitForURL(`${url}/`);
-			assert.match(await page.getByLabel("Message", { exact: true }).inputValue(), /^Queue .*library file 82/);
+			await page.getByRole("link", { name: "Prepare for printer" }).click();
+			await page.waitForURL(/slicing\?design=headphone-hook&v=3/);
+			await page.getByRole("combobox", { name: "Printer", exact: true }).waitFor();
+			assert.equal(await posts("queue/add"), 0);
+			assert.equal(await posts("queue/prepare"), 0);
 			assert.equal(await posts("messages"), 0);
 			assert.equal(await posts("decisions"), 0);
 		});
@@ -314,6 +316,7 @@ for (const [label, viewport, mobile] of [
 		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {
 			await start("/designs/headphone-hook?v=2");
 			await page.getByRole("link", { name: "Prepare", exact: true }).click();
+			await page.getByRole("combobox", { name: "Printer", exact: true }).selectOption("0");
 			await page.getByRole("button", { name: "Prototype" }).click();
 			await page.getByRole("button", { name: "PETG" }).click();
 			await shot("slice-form");
@@ -330,6 +333,10 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("AGPL-3.0-only").waitFor();
 			await shot("sliced-here");
 			assert.equal(await page.locator(".jobs a").count(), 2);
+			await page.getByRole("link", { name: "Prepare for printer" }).click();
+			const printer = page.getByRole("combobox", { name: "Printer", exact: true });
+			assert.equal(await printer.inputValue(), "1");
+			assert.equal(await page.getByRole("combobox", { name: "Design", exact: true }).locator("option:checked").innerText(), "Headphone hook v2");
 		});
 
 		it("edits a design in SolidCraft and saves it", { skip: without("solidcraft") }, async () => {
@@ -382,7 +389,7 @@ for (const [label, viewport, mobile] of [
 				await page.getByRole("region", { name: "Prepare a print" }).getByRole("button", { name: "Prepare", exact: true }).click();
 				await page.getByText("AGPL-3.0-only").waitFor();
 				assert.equal(await page.getByRole("link", { name: "Connect a printer" }).count(), 0);
-				assert.equal(await page.getByRole("button", { name: "Ask to queue" }).count(), 0);
+				assert.equal(await page.getByRole("button", { name: "Add to queue" }).count(), 0);
 				await page.locator("main").getByRole("link", { name: "Printing", exact: true }).click();
 				await page.waitForURL(`${url}/prints`);
 				await heading("Printing");

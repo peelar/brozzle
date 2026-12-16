@@ -2,7 +2,7 @@ import type { Voice } from "./dictation.ts";
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Account, Board, Chat, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, Draft as OpenDesign, DraftRequest, Engines, Events, Health, MessageAnswer, Print, Slice, StopRequest } from "../../src/api.ts";
+import type { Account, Board, Chat, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, DirectPrinter, Draft as OpenDesign, DraftRequest, Engines, Events, Health, MessageAnswer, Print, Slice, StopRequest } from "../../src/api.ts";
 import { copy } from "./insecure.ts";
 import type { SliceSettings } from "../../src/project.ts";
 import { slice } from "./slicing/slicer.ts";
@@ -38,6 +38,11 @@ export const AppRoute = Route.union({
 export const Navigation = Router.navigable(AppRoute);
 
 export type Result = Extract<ChatEntry, { type: "result" }>;
+export type QueueAction =
+	| { kind: "prepare"; request: string; design: string; version: number; printer: number; mode: SliceSettings["mode"]; filament: string; supports: boolean }
+	| { kind: "add"; request: string; slice: string; tray?: number }
+	| { kind: "review"; queueItemId: number };
+
 export type Column = "planned" | "printing" | "done";
 
 /** A slicing in this browser. The agent's come from the server as `Slice`. */
@@ -112,6 +117,10 @@ const StudioModel = Schema.Struct({
 	ownSlices: wire<readonly OwnSlice[]>(),
 	browserPrinterChosen: Schema.Boolean,
 	sliceSettings: wire<SliceSettings>(),
+	targetPrinter: Schema.NullOr(Schema.Number),
+	selectedTray: Schema.NullOr(Schema.Number),
+	queueAction: Schema.NullOr(wire<QueueAction>()),
+	queueError: Schema.NullOr(Schema.String),
 	/** The board column a phone shows, once picked. */
 	column: Schema.NullOr(wire<Column>()),
 });
@@ -134,6 +143,10 @@ export const Message = UiSchema.TaggedEnum({
 	SettledDraft: { chat: Schema.String, error: Schema.NullOr(Schema.String) },
 	SelectedPrinter: { defaults: wire<Pick<SliceSettings, "profile" | "filament">>(), hasDesigns: Schema.Boolean },
 	ChangedSliceSettings: { settings: wire<Partial<SliceSettings>>() },
+	SelectedTarget: { printer: Schema.Number },
+	SelectedTray: { tray: Schema.Number },
+	RequestedQueueAction: { action: wire<QueueAction>() },
+	SettledQueueAction: { error: Schema.NullOr(Schema.String) },
 	SelectedSliceDesign: { design: Schema.String },
 	ClickedSlice: { id: Schema.String, design: Schema.String, version: Schema.Number, name: Schema.String, stl: Schema.String },
 	ProgressedSlice: { id: Schema.String, change: wire<Partial<OwnSlice>>() },
@@ -197,6 +210,19 @@ export async function post<T = object>(path: string, body: FormData | object, si
 
 const request = <T = object>(path: string, body: FormData | object) =>
 	Effect.tryPromise({ try: (signal) => post<T>(path, body, signal), catch: (error) => (error as Error).message });
+
+export const QueueRequest = Command.make("QueueRequest", { args: { action: wire<QueueAction>() } }, ({ action }) => {
+	const { kind, ...body } = action;
+	return request<{ url?: string }>(`queue/${kind}`, body).pipe(
+		Effect.tap(({ url }) => Effect.sync(() => {
+			if (kind === "review" && url && /^\/prints\/[a-f0-9-]{36}$/.test(url) && location.pathname === "/prints") location.assign(url);
+		})),
+		Effect.match({
+			onSuccess: () => Message.SettledQueueAction({ error: null }),
+			onFailure: (error) => Message.SettledQueueAction({ error }),
+		}),
+	);
+});
 
 export const SendMessage = Command.make(
 	"SendMessage",
@@ -291,6 +317,15 @@ export class Designs extends Query.Service<Designs>()("Designs", {
 			Effect.zipWith(Effect.promise(localDesigns), (studio, local) => [...local, ...studio].sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt))),
 		),
 	);
+}
+
+export class QueuePrinters extends Query.Service<QueuePrinters>()("QueuePrinters", {
+	success: wire<readonly DirectPrinter[]>(),
+	error: Schema.String,
+	staleTime: "5 seconds",
+	refetchInterval: "10 seconds",
+}) {
+	static readonly layer = this.toLayer(() => load<readonly DirectPrinter[]>("queue/printers"));
 }
 
 export class Prints extends Query.Service<Prints>()("Prints", {
@@ -402,6 +437,11 @@ export const StudioDef = Html.component({
 	queries: {
 		setup: { query: Surroundings, args: () => ({}), restore: false },
 		designs: { query: Designs, args: () => ({}), restore: false },
+		targets: {
+			query: QueuePrinters,
+			args: ({ model }) => model.route._tag === "Slicing" && model.connection?.step === "ready" ? {} : undefined,
+			restore: false,
+		},
 		board: {
 			query: Prints,
 			args: ({ model }) => (model.route._tag === "Prints" || isRunning(model.prints) ? {} : undefined),

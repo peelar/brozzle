@@ -20,7 +20,8 @@ import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { design, type DesignDetails } from "./designer.ts";
 import { DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
-import { serveMcp } from "./external.ts";
+import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
+import { requestQueueReview, serveMcp } from "./external.ts";
 import { askDimensions, Measurements } from "./dimensions.ts";
 import type { DimensionRequest } from "./api.ts";
 import { images } from "./images.ts";
@@ -350,7 +351,7 @@ async function message(form: FormData): Promise<MessageAnswer> {
 
 async function decide({ job, allow }: DecisionRequest): Promise<void> {
 	const { prints } = (await harness.snapshot(PrintsDoc, context))!;
-	const task = Object.keys(prints).find(id => (prints[id]!.review ?? id) === job);
+	const task = typeof job === "string" && job && Object.keys(prints).find(id => prints[id]!.review === job || (!prints[id]!.agent && id === job));
 	if (!task || typeof allow !== "boolean") throw new BadRequest("There is no such print");
 	// Only the first answer counts. A second one is "duplicate" or "closed" and changes nothing.
 	await harness.signal(task as never, Decision, DECISION_KEY, { allow, at: Date.now() }, context);
@@ -395,6 +396,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		}));
 	}
 	if (pathname === "/api/chat-model") return json(response, 200, await chatSettings());
+	if (pathname === "/api/queue/printers") return json(response, 200, directPrinters(getConnection()));
 	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
 	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn } satisfies Health);
 
@@ -428,6 +430,12 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 async function post(pathname: string, request: IncomingMessage): Promise<unknown> {
 	const body = new Response(Readable.toWeb(request) as ReadableStream, { headers: { "Content-Type": request.headers["content-type"] ?? "" } });
 	switch (pathname) {
+		case "/api/queue/prepare":
+			return preparePrint(getConnection(), await body.json().catch(() => null));
+		case "/api/queue/add":
+			return enqueuePrint(getConnection(), await body.json().catch(() => null));
+		case "/api/queue/review":
+			return requestQueueReview(await body.json().catch(() => null), chats, harness);
 		case "/api/messages":
 			return message(await body.formData());
 		case "/api/memories": {
@@ -498,6 +506,10 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 		if (request.headers.origin && request.headers.origin !== ORIGIN) return json(response, 403, { error: "Unexpected origin" });
 		if (request.method !== "POST") return json(response, 405, { error: "Use POST" });
 		return serveMcp(request, response, ORIGIN, chats, harness);
+	}
+	if (url.pathname.startsWith("/api/queue/")) {
+		response.setHeader("Cache-Control", "no-store");
+		if (Number(request.headers["content-length"]) > 4096) return json(response, 413, { error: "Queue request too large." });
 	}
 	if (url.pathname === "/api/memories") {
 		response.setHeader("Cache-Control", "no-store");

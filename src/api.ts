@@ -187,7 +187,15 @@ export type Draft = {
 
 export type Mode = "prototype" | "standard" | "production";
 
+export type DirectPrinter = {
+	id: number;
+	name: string;
+	profile: string;
+	trays: { id: number; name: string; type: string | null; color: string | null }[];
+};
+
 export type Slice = {
+	direct?: { title: string; printer: number; name: string; material: string; warnings: string[]; queueItemId?: number };
 	agent?: string;
 	id: string;
 	/** The chat it was sliced in. */

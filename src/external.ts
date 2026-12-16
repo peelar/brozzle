@@ -10,6 +10,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { context, printerTools } from "./agent.ts";
 import { hasPrinter } from "./backend.ts";
+import { BambuddyError } from "./bambuddy.ts";
 import { run } from "./cad.ts";
 import type { createChats } from "./chats.ts";
 import { modeling } from "./designer.ts";
@@ -19,6 +20,7 @@ import { execute } from "./execute.ts";
 import { lanTools } from "./lan-tools.ts";
 import { addFile } from "./library.ts";
 import { programOutput, text, type Output, type Tool as Capability } from "./mcp.ts";
+import { Refused } from "./portable.ts";
 import { PLATES } from "./presets.ts";
 import { PrintsDoc } from "./print-job.ts";
 import { slice, type SliceJob } from "./slicer.ts";
@@ -131,7 +133,7 @@ function unpack(result: Output, images: Output["output"]) {
 		.filter((p) => p.type === "text")
 		.map((p) => p.text)
 		.join("\n");
-	if (result.isError) throw new Error(parts);
+	if (result.isError) throw new Refused(parts);
 	for (const item of result.output) if (item.type === "image" && images.length < 6) images.push(item);
 	try {
 		return JSON.parse(parts);
@@ -145,6 +147,31 @@ async function invoke(tool: Capability, args: object, owner: Conversation, image
 	const api = { conversationId: owner.id, callId: randomUUID(), commit: owner.commit.bind(owner), agentName: agent } as unknown as ToolExecutionApi;
 	const result = (await programOutput.run(true, () => tool.execute(args, api, Object.create(context, { abortSignal: { value: signal } })))) as Output;
 	return unpack(result, images);
+}
+
+/** Use the same held-job checks and durable approval task as a print request from MCP.
+ * The queue's hidden owner receives no messages and never needs a model or a subscription. */
+export async function requestQueueReview(input: unknown, chats: ReturnType<typeof createChats>, harness: Harness) {
+	const id = input && typeof input === "object" && "queueItemId" in input && input.queueItemId;
+	if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) throw new Refused("Choose a queue item to review.");
+	const ask = printerTools().find((tool) => tool.name === "request_print");
+	if (!ask) throw new Refused("Check your printer connection before requesting a print.");
+	const owner = await chats.start("print-queue", "Print queue", true);
+	try {
+		await invoke(ask, { queue_item_id: id }, owner, [], AbortSignal.timeout(120_000), "Print queue");
+	} catch (error) {
+		if (error instanceof BambuddyError && error.status === 404) throw new Refused("That item is no longer in the queue.");
+		throw error;
+	}
+	// A chat may already be showing this card. Assign its URL atomically so concurrent
+	// clicks open the same review and the original chat can still decide it.
+	const review = await harness.commit(async (tx) => {
+		const { prints } = await tx.doc(PrintsDoc);
+		const card = Object.values(prints).find((p) => p.queueItemId === id && p.status === "awaiting_approval");
+		if (!card) throw new Refused("This print is no longer waiting for approval.");
+		return card.review ??= randomUUID();
+	}, context);
+	return { url: "/prints/" + review };
 }
 
 async function saved(id: unknown, version?: unknown) {

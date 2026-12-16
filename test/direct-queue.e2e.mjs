@@ -1,0 +1,108 @@
+// A real workspace and slicer, no model provider, and only the local printer simulator.
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { launch } from "../web/test/browser/launch.ts";
+import { access, register } from "./access.ts";
+import { until } from "./driver.ts";
+import { createPrinter } from "./printer.ts";
+
+test("queue a saved design without AI and send it once, only after approval", { timeout: 120000 }, async (t) => {
+	const data = mkdtempSync(join(tmpdir(), "brozzle-direct-"));
+	let browser, printer, server;
+	t.after(async () => {
+		await browser?.close();
+		if (server && server.exitCode === null && server.signalCode === null) {
+			const exited = once(server, "exit");
+			server.kill();
+			await exited;
+		}
+		await printer?.close();
+		rmSync(data, { recursive: true, force: true });
+	});
+	printer = await createPrinter("03000A000000005");
+	browser = await launch();
+	server = fork(new URL("../src/server.ts", import.meta.url), [], {
+		env: { ...process.env, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1", POLL_MS: "100", COHERE_HELPER: "" },
+	});
+
+	const [{ invitation }] = await once(server, "message");
+	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
+	const { cookie, workspace } = await register(origin, invitation);
+	const folder = join(data, "workspaces", workspace);
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(join(folder, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "Workshop", ...printer.address }] }));
+	assert.ok((await access(origin, "/api/connection", {}, cookie)).ok);
+	const source = JSON.parse(readFileSync(new URL("../web/verify/fixtures/plate.json", import.meta.url), "utf8"));
+	const save = { name: "Mounting plate", kind: "one-off", design: null, base: null, source, request: crypto.randomUUID(), note: "Single mounting hole" };
+	const saved = await access(origin, "/api/designs", save, cookie);
+	assert.ok(saved.ok, await saved.text());
+
+	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+	page.setDefaultTimeout(12000);
+	const [name, value] = cookie.split(";")[0].split("=");
+	await page.context().addCookies([{ url: origin, name, value }]);
+	const posts = [];
+	page.on("request", (req) => {
+		if (req.method() === "POST") posts.push(new URL(req.url()).pathname);
+	});
+	const button = (name) => page.getByRole("button", { name, exact: true });
+	const shot = async (step) => {
+		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+		if (process.env.BROZZLE_QUEUE_PROOF) {
+			await page.screenshot({ path: join(process.env.BROZZLE_QUEUE_PROOF, "direct-queue-" + step + ".png"), fullPage: true, animations: "disabled" });
+		}
+	};
+
+	await page.goto(origin + "/");
+	await page.getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
+	await shot("welcome");
+	await page.getByRole("link", { name: "Printing", exact: true }).click();
+	await page.getByRole("link", { name: "Add item" }).click();
+	await page.getByRole("combobox", { name: "Printer", exact: true }).selectOption({ label: "Workshop" });
+	await button("Prototype").click();
+	await button("PETG").click();
+	await shot("prepare");
+	await button("Prepare").click();
+	await button("Add to queue").waitFor({ timeout: 45000 });
+	await page.getByText(/Layer \d+ of \d+/).waitFor();
+	await shot("preview");
+	const board = async () => (await (await page.request.get(origin + "/api/board")).json()).planned;
+	assert.deepEqual(await board(), []);
+	await button("Add to queue").click();
+	await page.waitForURL(origin + "/prints");
+	await button("Start print").waitFor();
+	const held = await board();
+	assert.equal(held.length, 1);
+	assert.equal(held[0].state, "held");
+	assert.equal(held[0].printer, "Workshop");
+	assert.match(held[0].filament, /PETG/);
+	assert.equal(printer.files.size, 0);
+	assert.equal(printer.starts.length, 0);
+	await shot("held");
+
+	// Reloading must recover the held job and opening it must only request a decision.
+	await page.reload();
+	await button("Start print").click();
+	await page.waitForURL(/\/prints\/[a-f0-9-]{36}$/);
+	await button("Approve print").waitFor();
+	await page.locator(".row", { hasText: /Printer.*Workshop/ }).waitFor();
+	await page.locator(".row", { hasText: /Filament.*PETG.*AMS A2/ }).waitFor();
+	await page.locator(".row", { hasText: /Layer.*0\.28 mm/ }).waitFor();
+	await shot("review");
+	assert.equal(printer.files.size, 0);
+	assert.equal(printer.starts.length, 0);
+	assert.ok(!posts.includes("/api/decisions"));
+	await button("Approve print").click();
+	await until("the simulator received the approved job", async () => printer.starts.length > 0, 20);
+	await page.reload();
+	await page.getByRole("link", { name: "Print history" }).waitFor();
+	assert.equal(printer.starts.length, 1);
+	assert.deepEqual(printer.starts[0].ams_mapping, [1]);
+	assert.equal(posts.filter((path) => path === "/api/decisions").length, 1);
+	assert.ok(!posts.includes("/api/messages"));
+});

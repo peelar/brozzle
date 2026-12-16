@@ -1,7 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
-import { Progress, ToggleGroup } from "effect/ui/kit";
-import type { BoardItem } from "../../src/api.ts";
+import { Button, Progress, ToggleGroup } from "effect/ui/kit";
+import type { BoardItem, Design } from "../../src/api.ts";
 import { needsPrinterSetup } from "./connections.ts";
 import { previews } from "./slicing-page.ts";
 import { printerStatus } from "./printing.ts";
@@ -32,19 +32,28 @@ const discuss = (h: H, text: string) => IconButton(h, { icon: "chat", label: "Di
 const title = (h: H, text: string, design: BoardItem["design"]) =>
 	h.h3.children(design ? h.a.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } })).children(text) : text);
 
-const printItem = (h: H, item: BoardItem) =>
-	h.li.key(item.id).class("item").children(
-		Picture(h, item.picture),
+const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[]) => {
+	const design = item.design && designs.find(d => d.id === item.design?.id);
+	const version = design?.versions.find(v => v.number === item.design?.version);
+	const queueItemId = Number(item.id.replace(/^queue-/, ""));
+	const reviewing = model.queueAction?.kind === "review" && model.queueAction.queueItemId === queueItemId;
+	return h.li.key(item.id).class("item").children(
+		Picture(h, item.picture ?? version?.pictures[0]),
 		h.div.class("item-text").children(
-			title(h, item.title, item.design),
+			title(h, design && version && item.title === `${design.id}-v${version.number}.gcode.3mf` ? `${design.name} v${version.number}` : item.title, item.design),
 			h.p.class("meta").children(
 				h.span.class("sticker").attr("data-state", item.state).children(STATE[item.state]),
+				item.printer && h.span(item.printer),
 				item.minutes !== null && h.span(duration(item.minutes)),
 				item.grams !== null && h.span(weight(item.grams)),
 				item.filament && h.span(item.filament),
 				!["held", "queued", "printing"].includes(item.state) && h.span(date(item.at)),
 			),
 			item.note && h.p.class("item-note").children(item.note),
+			item.state === "held" && Button(h, {
+				props: { disabled: model.queueAction !== null },
+				onPress: Message.RequestedQueueAction({ action: { kind: "review", queueItemId } }),
+			}).class("button primary review-print").children(Icon(h, "prints"), reviewing ? "Opening…" : "Start print"),
 			item.state === "printing" &&
 				Progress(h, {
 					key: item.id,
@@ -58,6 +67,7 @@ const printItem = (h: H, item: BoardItem) =>
 		),
 		discuss(h, `About the print "${item.title}" (${item.id}): `),
 	);
+}
 
 export const printsView = StudioDef.fragment((h, model: StudioModel, standalone: boolean) =>
 	h.main.class("page wide").children(
@@ -66,6 +76,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel, standalone:
 			h.span.class("gap"),
 			h.a.class("button primary add-item").attr("href", AppRoute.Slicing.href()).children(Icon(h, "plus"), "Add item"),
 		),
+		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
 		model.connection && printerStatus(model.connection) === "attention" &&
 			h.a.class("job-link").attr("href", AppRoute.Connections.href()).children(
 				Icon(h, "alert"),
@@ -79,10 +90,11 @@ export const printsView = StudioDef.fragment((h, model: StudioModel, standalone:
 			onInitial: () => h.div.class("board").attrs({ "aria-busy": "true", "aria-label": "Loading prints" }),
 			onFailure: () => Failed(h, "The printer's queue couldn't be loaded.", Message.ClickedReload()),
 			onSuccess: ({ value: board }) => {
+				const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 				const items: Record<Column, ReturnType<typeof printItem>[]> = {
-					planned: board.planned.map((item) => printItem(h, item)),
-					printing: board.printing.map((item) => printItem(h, item)),
-					done: board.done.map((item) => printItem(h, item)),
+					planned: board.planned.map((item) => printItem(h, item, model, designs)),
+					printing: board.printing.map((item) => printItem(h, item, model, designs)),
+					done: board.done.map((item) => printItem(h, item, model, designs)),
 				};
 				const shown = model.column ?? "planned";
 				return h.div.class("board").children(

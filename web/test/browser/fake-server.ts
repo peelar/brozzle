@@ -580,6 +580,8 @@ const server = createServer(async (request, response) => {
 		case "/api/designs":
 			if (request.method === "GET") return json(200, s.designs);
 			break;
+		case "/api/queue/printers":
+			return json(200, [{ id: 1, name: "Workshop", profile: "Bambu Lab P1S 0.4 nozzle", trays: [] }]);
 		case "/api/board":
 			return fails.board ? json(500, { error: "No board" }) : json(200, s.board);
 	}

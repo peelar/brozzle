@@ -85,6 +85,19 @@ describe("a print needs one approval and starts once", { skip: !BAMBUDDY && "TES
 		assert.equal(await held(item), true);
 	});
 
+	it("the queue reopens a held review after a restart without releasing it", async () => {
+		const queueItemId = await queue();
+		const review = () => ask<{ url: string }>("review", { queueItemId });
+		const result = await review();
+		assert.match(result.url, /^\/prints\/[a-f0-9-]{36}$/);
+		await kill();
+		await open();
+		assert.deepEqual(await review(), result);
+		assert.equal((await card(queueItemId)).status, "awaiting_approval");
+		assert.equal(await held(queueItemId), true);
+		assert.equal(starts, 0);
+	});
+
 	it("waits for the approval, also across a crash", async () => {
 		const item = await queue();
 		const job = await request(item);

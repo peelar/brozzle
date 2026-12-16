@@ -7,6 +7,7 @@ import { checkConnection, context, openStudio } from "../src/agent.ts";
 import { ChatsDoc, listChats } from "../src/chats.ts";
 import { listDesigns } from "../src/designs.ts";
 import { changeDraft, getDraft } from "../src/draft.ts";
+import { requestQueueReview } from "../src/external.ts";
 import { addFile } from "../src/library.ts";
 import { changeMemories, MemoriesDoc } from "../src/memories.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
@@ -85,6 +86,7 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			return harness.snapshot(MemoriesDoc, context);
 		},
 		prints: async () => (await harness.snapshot(PrintsDoc, context))?.prints,
+		review: () => requestQueueReview(args, chats, harness).catch((error: Error) => ({ error: error.message })),
 		decide: () => harness.signal(args.job, Decision, DECISION_KEY, { allow: args.allow, at: Date.now() }, context),
 		events: async () => (await read()).filter(({ kind }) => kind === "studio.event").map(({ data }) => (data as { text: string }).text),
 		/** How each design call ended, oldest first. */

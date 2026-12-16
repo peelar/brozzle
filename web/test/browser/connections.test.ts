@@ -244,7 +244,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Layer 11 of 20").waitFor();
 			await link("G-code").waitFor();
 			await link("Connect a printer").waitFor();
-			assert.equal(await button("Ask to queue").count(), 0);
+			assert.equal(await button("Add to queue").count(), 0);
 			await shot("prepare-no-printer");
 			await link("Connect a printer").click();
 			await page.waitForURL("**/connections");

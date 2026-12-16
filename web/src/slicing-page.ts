@@ -1,12 +1,12 @@
-// Everything that was sliced, by the agent and in this browser, with its layers.
+// Studio and browser print previews, with their layers.
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
-import type { Design, Mode } from "../../src/api.ts";
+import type { Design, DirectPrinter, Mode, Slice } from "../../src/api.ts";
 import { printerStatus } from "./printing.ts";
 import { needsPrinterSetup } from "./connections.ts";
 import { Layers } from "./layers.ts";
-import { PROFILES, FILAMENT_NAMES, type SliceSettings } from "../../src/project.ts";
+import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { Blank, duration, Icon, IconLink, weight } from "./ui.ts";
@@ -22,6 +22,7 @@ const MODES = [
 const modeName = (mode: Mode) => MODES.find(({ value }) => value === mode)!.label;
 
 type Job = {
+	direct?: Slice["direct"];
 	id: string;
 	title: string;
 	design: { id: string; version: number } | null;
@@ -38,8 +39,6 @@ type Job = {
 	file: string;
 	warnings: readonly string[];
 	error: string | undefined;
-	/** The agent's, already in the print library. */
-	libraryFileId: number | null;
 };
 
 const jobs = ({ slices, ownSlices }: StudioModel): Job[] => [
@@ -60,31 +59,34 @@ const jobs = ({ slices, ownSlices }: StudioModel): Job[] => [
 			file: `${name} v${design.version}`,
 			warnings: result?.warnings ?? [],
 			error,
-			libraryFileId: null,
 		}),
 	),
 	...slices.map(
 		({ error, libraryFileId, ...slice }): Job => ({
 			...slice,
-			title: slice.agent ? `${slice.file} · ${slice.agent}` : slice.file,
+			title: slice.direct ? slice.direct.title : slice.agent ? `${slice.file} · ${slice.agent}` : slice.file,
 			gcode: libraryFileId === null ? null : `api/gcode/${libraryFileId}`,
-			warnings: [],
+			// This flow never requests a timelapse.
+			warnings: [...new Set(slice.direct?.warnings)].filter(w => w !== "not_support_traditional_timelapse"),
 			error,
-			libraryFileId,
 		}),
 	),
 ];
 
 export const running = (model: StudioModel) => jobs(model).filter(({ status }) => status === "slicing");
 
-const form = (h: H, designs: readonly Design[], id: string, v: number | undefined, settings: SliceSettings) => {
+const form = (h: H, designs: readonly Design[], id: string, v: number | undefined, model: StudioModel, targets: readonly DirectPrinter[], loading: boolean, browser: boolean) => {
 	const design = designs.find((design) => design.id === id);
 	if (!design) return Blank(h, "Design missing", "This design is gone.");
-	const printer = PROFILES[settings.profile];
+	const choices = isLocal(id) ? [] : targets;
+	const target = model.targetPrinter === null ? choices[0] : choices.find(p => p.id === model.targetPrinter);
+	const settings = model.sliceSettings;
+	const profile = target?.profile ?? settings.profile;
+	const printer = PROFILES[profile]!;
 	const materials = FILAMENT_NAMES.filter((name) => printer.filaments[name]);
+	const filament = materials.includes(settings.filament) ? settings.filament : materials[0]!;
 	const version = design.versions.find(({ number }) => number === v) ?? design.versions[0]!;
 	return h.section.class("slice-form").attr("aria-label", "Prepare a print").children(
-		h.p.class("prepare-intro").children("Check the layers, print time and material before you queue a print."),
 		h.label.class("field").children(
 			"Design",
 			h.select
@@ -92,7 +94,17 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 				.on("change", ({ value }) => Message.SelectedSliceDesign({ design: value }))
 				.children(designs.map((other) => h.option.key(other.id).attrs({ value: other.id, selected: other === design ? "" : undefined }).children(`${other.name} v${other === design ? version.number : other.versions[0]!.number}`))),
 		),
-		h.p.class("meta").children(settings.profile, " · ", printer.filaments[settings.filament]!.split(" @")[0]),
+		choices.length > 0 && h.label.class("field").children(
+			"Printer",
+			h.select.value(String(target?.id ?? 0))
+				.on("change", ({ value }) => Message.SelectedTarget({ printer: Number(value) }))
+				.children(
+					choices.map(p => h.option.key(String(p.id)).attr("value", String(p.id)).children(p.name)),
+					browser && h.option.attr("value", "0").children("Preview only"),
+				),
+		),
+		h.p.class("meta").children(profile, " · ", printer.filaments[filament]!.split(" @")[0]),
+		isLocal(id) && targets.length > 0 && h.p.class("meta").children("Save this design to the studio to queue a print."),
 		h.div.class("field").children(
 			h.span.attr("id", "quality").children("Quality"),
 			ToggleGroup(h, {
@@ -108,7 +120,7 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 		h.div.class("field").children(
 			h.span.attr("id", "filament").children("Filament"),
 			ToggleGroup(h, {
-				props: { value: [settings.filament], items: materials.map((value) => ({ value })) },
+				props: { value: [filament], items: materials.map((value) => ({ value })) },
 				onEmit: ({ value: [value] }) => {
 					const filament = materials.find((name) => name === value);
 					return filament && Message.ChangedSliceSettings({ settings: { filament } });
@@ -120,23 +132,31 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 			h.input.attrs({ type: "checkbox" }).checked(settings.supports).on("change", () => Message.ChangedSliceSettings({ settings: { supports: !settings.supports } })),
 			"Supports",
 		),
-		Button(h, { onPress: Message.ClickedSlice({ id: newId(), design: design.id, version: version.number, name: design.name, stl: version.stl }) })
+		Button(h, {
+			props: { disabled: loading || (!target && !browser) || model.queueAction !== null },
+			onPress: target
+				? Message.RequestedQueueAction({ action: { kind: "prepare", request: newId(), design: design.id, version: version.number, printer: target.id, mode: settings.mode, filament, supports: settings.supports } })
+				: Message.ClickedSlice({ id: newId(), design: design.id, version: version.number, name: design.name, stl: version.stl }),
+		})
 			.class("button primary")
 			.children(Icon(h, "slicing"), "Prepare"),
 	);
 };
 
-const detail = (h: H, job: Job, { engines, connected }: Setup, connection: StudioModel["connection"]) => {
-	const needsSetup = needsPrinterSetup(connection?.step);
-	const attention = printerStatus(connection) === "attention";
-	const available = connection?.step === "ready" && connection.printers.some(p => p.state !== "offline" && !p.problem);
-	const ask = job.libraryFileId !== null
-		? `Queue ${job.file} (library file ${job.libraryFileId}) for later. Leave it on hold.`
-		: job.design && `Queue ${job.title} (${job.design.id}) for later using ${job.profile}, ${job.mode}, ${job.filament}. Leave it on hold.`;
+const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioModel, targets: readonly DirectPrinter[]) => {
+	const { direct, design } = job;
+	const needsSetup = needsPrinterSetup(model.connection?.step);
+	const attention = printerStatus(model.connection) === "attention";
+	const printer = targets.find(p => p.id === direct?.printer);
+	const trays = printer?.trays.filter(t => t.type === direct?.material) ?? [];
+	const tray = trays.find(t => t.id === model.selectedTray) ?? (trays.length === 1 ? trays[0] : undefined);
+	const queued = direct?.queueItemId !== undefined;
+	const adding = model.queueAction?.kind === "add" && model.queueAction.slice === job.id;
+	const prepare = design && !isLocal(design.id) && AppRoute.Slicing.href({ search: { design: design.id, v: design.version } });
 	return h.section.class("slice-detail").attrs({ "aria-label": job.title, "data-status": job.status }).children(
 		h.header.children(
 			h.h2.children(job.design ? h.a.attr("href", AppRoute.Design.href({ params: { id: job.design.id }, search: { v: job.design.version } })).children(job.title) : job.title),
-			h.p.class("meta").children(h.span(modeName(job.mode)), h.span(job.filament), h.span(job.profile)),
+			h.p.class("meta").children(direct && h.span(direct.name), h.span(modeName(job.mode)), h.span(direct?.material ?? job.filament), h.span(job.profile)),
 		),
 		job.status === "slicing" &&
 			Progress(h, {
@@ -152,13 +172,24 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, connection: Studi
 		job.minutes !== null && job.grams !== null && h.dl.class("figures").children(h.div(h.dt("Time"), h.dd(duration(job.minutes))), h.div(h.dt("Weight"), h.dd(weight(job.grams)))),
 		job.warnings.length > 0 && h.p.class("warning").children(Icon(h, "alert"), job.warnings.join(" ")),
 		job.gcode && Layers(h, { key: job.gcode, props: { gcode: job.gcode } }),
+		job.gcode && !queued && trays.length > 1 && h.label.class("field").children(
+			"Spool",
+			h.select.value(String(tray?.id ?? "")).on("change", ({ value }) => Message.SelectedTray({ tray: Number(value) })).children(
+				h.option.attrs({ value: "", disabled: "" }).children("Choose a spool"),
+				trays.map(t => h.option.key(String(t.id)).attr("value", String(t.id)).children([t.name, t.type, t.color].filter(Boolean).join(" · "))),
+			),
+		),
+		job.gcode && direct && !queued && printer && h.p.class("meta").children("The job stays on hold until you approve it."),
 		job.gcode &&
 			h.div.class("actions").children(
 				h.a.class("button").attrs({ href: job.gcode, download: `${job.file}.gcode` }).children(Icon(h, "download"), "G-code"),
-				// Opens a draft. The user decides whether to send it.
-				connected && (needsSetup || attention) &&
-					h.a.class("button").attr("href", AppRoute.Connections.href()).children(Icon(h, "prints"), needsSetup ? "Connect a printer" : "Check printer"),
-				available && ask && !(job.design && isLocal(job.design.id)) && Button(h, { onPress: Message.ClickedDiscuss({ text: ask }) }).class("button primary").children(Icon(h, "chat"), "Ask to queue"),
+				queued ? h.a.class("button").attr("href", AppRoute.Prints.href()).children(Icon(h, "prints"), "View queue")
+					: direct && printer ? Button(h, {
+						props: { disabled: model.queueAction !== null || (trays.length > 1 && !tray) },
+						onPress: Message.RequestedQueueAction({ action: { kind: "add", request: newId(), slice: job.id, ...(tray && { tray: tray.id }) } }),
+					}).class("button primary").children(Icon(h, "plus"), adding ? "Adding…" : "Add to queue")
+					: connected && (needsSetup || attention) ? h.a.class("button").attr("href", AppRoute.Connections.href()).children(Icon(h, "prints"), needsSetup ? "Connect a printer" : "Check printer")
+					: prepare && targets.length > 0 && h.a.class("button").attr("href", prepare).children(Icon(h, "prints"), "Prepare for printer"),
 			),
 		job.gcode?.startsWith("blob:") &&
 			engines.slicer &&
@@ -187,25 +218,29 @@ export const previews = (h: H, model: StudioModel) => previewList(h, jobs(model)
 export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Setup, search: { design?: string | undefined; v?: number | undefined; job?: string | undefined }) => {
 	const all = jobs(model);
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
-	const first = setup.engines.slicer && designs[0]?.id;
-	const selected = setup.engines.slicer && (search.design ?? (!search.job ? first : undefined));
+	const targets = model.connection?.step === "ready" ? AsyncResult.getOrElse(h.queries.targets, () => []) : [];
+	const checking = setup.connected && (!model.connection || model.connection.step === "checking" || (model.connection.step === "ready" && AsyncResult.isInitial(h.queries.targets)));
+	const first = designs[0]?.id;
+	const selected = (setup.engines.slicer || targets.length) && (search.design ?? (!search.job ? first : undefined));
 	const shown = search.job ? all.find(({ id }) => id === search.job) : selected ? undefined : all[0];
 	const loading = AsyncResult.isInitial(h.queries.designs);
 	return h.main.class("page slicing").children(
 		h.header.class("bar").children(
 			IconLink(h, { icon: "back", label: "Printing", href: AppRoute.Prints.href() }),
-			h.h1.class("tag").children(shown ? "Print preview" : "Add item"),
+			h.h1.class("tag").children(search.job || shown ? "Print preview" : "Add item"),
 		),
-		shown ? detail(h, shown, setup, model.connection)
+		model.queueError && shown?.status !== "failed" && h.p.class("problem").attr("role", "alert").children(model.queueError),
+		shown ? detail(h, shown, setup, model, targets)
+			: search.job && model.queueAction?.kind === "prepare" ? h.p.attr("role", "status").children("Preparing print…")
 			: search.job ? Blank(h, "Preview unavailable", "Open the saved design to prepare another preview.", [
 				h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
 			])
 			: loading ? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" })
-			: selected ? form(h, designs, selected, search.v, model.sliceSettings)
+			: selected ? form(h, designs, selected, search.v, model, targets, checking, !!setup.engines.slicer)
 			: !designs.length ? Blank(h, "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
 				h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
 			])
-			: Blank(h, "No previews yet", setup.connected ? "Ask for a print or an estimate in chat." : "This page has no slicer."),
+			: Blank(h, "No previews yet", setup.connected ? "Check that the studio has a slicer and a supported printer connected." : "This page has no slicer."),
 		previewList(h, all, shown),
 	);
 });

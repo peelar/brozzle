@@ -30,13 +30,14 @@ export const getSlices = () => slices;
 
 let writing: Promise<void> = Promise.resolve();
 /** Adds a slicing, or changes the one with the same id. */
-export function putSlice(slice: Slice): void {
+export function putSlice(slice: Slice): Promise<void> {
 	const isKnown = slices.some(({ id }) => id === slice.id);
 	slices = isKnown ? slices.map((other) => (other.id === slice.id ? slice : other)) : [slice, ...slices].slice(0, KEPT);
 	for (const listener of changed) listener();
-	writing = writing
+	const pending = writing
 		.then(() => mkdir(DATA_DIR, { recursive: true }))
 		.then(() => writeFile(`${FILE}.tmp`, JSON.stringify(slices)))
-		.then(() => rename(`${FILE}.tmp`, FILE))
-		.catch((error) => console.error("The slicings weren't saved:", error));
+		.then(() => rename(`${FILE}.tmp`, FILE));
+	writing = pending.catch((error) => console.error("The slicings weren't saved:", error));
+	return pending;
 }
