@@ -2,6 +2,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { emailOTP } from "better-auth/plugins/email-otp";
+import { sendCode } from "./mail.ts";
 import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { apiKey } from "@better-auth/api-key";
@@ -48,10 +50,22 @@ export async function accounts(origin: string, recovery?: (token: string) => voi
 			enabled: true,
 			minPasswordLength: 12,
 			revokeSessionsOnPasswordReset: true,
-			sendResetPassword: async ({ token }) => recovery?.(token),
+			sendResetPassword: async ({ token, user }) => {
+				if (recovery) recovery(token);
+				else if (user.emailVerified) await sendCode(origin, user.email, "recover", token);
+			},
 		},
 		session: { expiresIn: 30 * 86400, disableSessionRefresh: true },
-		plugins: [apiKey({ defaultPrefix: "brz_", rateLimit: { enabled: true, timeWindow: 60000, maxRequests: 180 } })],
+		plugins: [
+			emailOTP({
+				otpLength: 8, expiresIn: 600, storeOTP: "hashed", disableSignUp: true,
+				sendVerificationOTP: async ({ email, otp, type }) => {
+					if (type !== "email-verification") throw new Error("Unsupported email request");
+					await sendCode(origin, email, "verify", otp);
+				},
+			}),
+			apiKey({ defaultPrefix: "brz_", rateLimit: { enabled: true, timeWindow: 60000, maxRequests: 180 } }),
+		],
 	});
 	await (await getMigrations(auth.options)).runMigrations();
 	return auth.api;

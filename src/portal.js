@@ -38,21 +38,32 @@ const target = next.startsWith("/") && new URL(next, location.origin).origin ===
 const password = field("password", "New password · 12 characters minimum", "password", 'minlength="12" autocomplete="new-password"');
 let me;
 let secret;
-function login(mode) {
+const codeField = (label) => field("code", label, "text", 'autocomplete="one-time-code" autocapitalize="none" spellcheck="false"');
+function login(mode, requested = false) {
 	$("main").className = "compact";
 	const email = field("email", "Email", "email", 'autocomplete="username"');
-	const signup = mode === "signup";
-	const reset = mode === "reset";
-	const title = signup ? "Create your studio" : reset ? "Reset password" : "Welcome back";
-	const fields = reset
-		? field("code", "Recovery code") + password
-		: signup
-			? field("name", "Name") + email + password + (me.open ? "" : field("code", "Invitation code"))
-			: email + field("password", "Password", "password", 'autocomplete="current-password"');
-	view.innerHTML = `<section><h1>${title}</h1>
-	<p>${reset ? "Ask the host to run npm run access -- recover with your email." : signup ? "Create your private workspace. You can connect AI and a printer next." : "Sign in to your private Brozzle workspace."}</p>
-	${form(mode, fields, signup ? "Create account" : reset ? "Save password" : "Sign in")}
-	<div class="actions">${signup || reset ? action("login", "Back to sign in") : action("signup", "Create account") + " " + action("reset", "Forgot password?")}</div></section>`;
+	const back = action("login", "Back to sign in");
+	const recovery = action(me.mail ? "forgot" : "reset", "Forgot password?");
+	const show = (title, hint, fields, label, actions = back) => {
+		view.innerHTML = `<section><h1>${title}</h1><p>${hint}</p>
+		${form(mode, fields, label)}<div class="actions">${actions}</div></section>`;
+	};
+	if (mode === "forgot") {
+		const previous = $('[name="email"]')?.value;
+		show("Forgot password?", "Enter your studio email to request a recovery code.", email, "Send recovery code", action("reset", "I have a code") + " " + back);
+		if (previous) $('[name="email"]').value = previous;
+	} else if (mode === "reset") {
+		const hint = requested
+			? "If you verified this email in Brozzle, check your inbox for a code. Otherwise, ask your studio host for one."
+			: me.mail ? "Enter the code from your email or studio host." : "Ask your studio host for a single-use recovery code.";
+		show("Reset password", hint, codeField("Recovery code") + password, "Save password", me.mail ? action("forgot", "Request a code") + " " + back : back);
+	} else if (mode === "signup") {
+		show("Create your studio", me.mail ? "We’ll email you a code. Enter it in Settings to enable password recovery." : "Create your private workspace. You can connect AI and a printer next.",
+			field("name", "Name") + email + password + (me.open ? "" : field("code", "Invitation code")), "Create account");
+	} else {
+		show("Welcome back", "Sign in to your private Brozzle workspace.",
+			email + field("password", "Password", "password", 'autocomplete="current-password"'), "Sign in", action("signup", "Create account") + " " + recovery);
+	}
 }
 function conversationModel({ models, defaultModel, model, usingToken, apiModel }, saved = false) {
 	const label = models.find(m => m.id === defaultModel)?.name ?? defaultModel;
@@ -68,7 +79,11 @@ function conversationModel({ models, defaultModel, model, usingToken, apiModel }
 
 async function account() {
 	const [{ sessions }, choice] = await Promise.all([request("/settings"), request("/api/chat-model").catch(() => null)]);
-	view.innerHTML = `<h1>${escape(me.name)}</h1><p>${escape(me.email)}</p>
+	view.innerHTML = `<h1>${escape(me.name)}</h1><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>
+	${me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
+	<p>Verify your address to recover your password by email.</p>
+	${form("verify", codeField("Verification code"), "Verify email")}
+	<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
 	<section><h2>Workspace</h2><p class="workspace-links">${link("/memories", "Memories")} ${link("/agents", "Integrations")} ${link("/sharing", "Shared designs")} ${link("/connections", "Connections")}</p>
 	<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${action("logout", "Sign out")}</section>
 	<section id="conversation">${choice ? conversationModel(choice) : "Couldn’t load conversation models. Reload to try again."}</section>
@@ -236,7 +251,16 @@ async function run(id, data) {
 	}
 	if (id.startsWith("memory-")) return changeMemory(id.slice(7), data);
 	const value = data.id;
-	if (["signup", "login", "reset"].includes(id) && !data.password) return login(id);
+	if (["signup", "login", "reset", "forgot"].includes(id) && "id" in data) return login(id);
+	if (id === "send-verification") {
+		const status = $('#verification [role="status"]');
+		status.textContent = "";
+		await request("/access/send-verification", {});
+		status.textContent = "Check your inbox for a new code.";
+		$('#verification [name="code"]').focus();
+		return;
+	}
+	if (id === "verify" || id === "reset") data.code = data.code.trim();
 	if (id === "share") {
 		const [design, version] = data.model.split(":");
 		await request("/links", { design, version: +version, days: +data.days });
@@ -283,6 +307,8 @@ async function run(id, data) {
 		return notice("Connected · " + result.result.tools.map((t) => t.name).join(", "));
 	}
 	const result = await request("/access/" + id, data);
+	if (id === "forgot") return login("reset", true);
+	if (id === "verify") me = await request("/access");
 	if (id === "key") {
 		secret = result.key;
 		return instructions();

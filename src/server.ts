@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { accounts, db, digest, invite, workspaceFor } from "./accounts.ts";
+import { mailEnabled, sendCode } from "./mail.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { PAGE, serveWeb } from "./web.ts";
 import { dictate, prepareSpeech, speechAvailable } from "./speech.ts";
@@ -12,6 +13,20 @@ let origin = process.env.ORIGIN ?? `http://localhost:${port}`;
 let api: Awaited<ReturnType<typeof accounts>>;
 const attempts = new Map<string, number>();
 setInterval(() => attempts.clear(), 60000).unref();
+const sent = new Map<string, number>();
+function limited(key: string) {
+	const now = Date.now();
+	for (const [id, at] of sent) if (now - at >= 60000) sent.delete(id);
+	if (sent.has(key)) return true;
+	sent.set(key, now);
+	return false;
+}
+// Better Auth catches errors from its delivery hook. Send here so Settings can report a rejected message.
+async function verifyAddress(email: string) {
+	const code = await api.createVerificationOTP({ body: { email, type: "email-verification" } });
+	await sendCode(origin, email, "verify", code);
+}
+const mailFailure = () => console.error("Could not send account email. Check Cloudflare Email Sending and the studio mail settings.");
 const activeAgents = new Map<ServerResponse, string>();
 const streams = new Map<ServerResponse, { id: string; headers: Headers }>();
 async function checkStreams() {
@@ -69,6 +84,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	const workspace = user && workspaceFor(user.id);
 	if (!post && path === "/access")
 		return json(res, {
+			mail: mailEnabled,
+			verified: !!user?.emailVerified,
 			name: user?.name,
 			email: user?.email,
 			workspace,
@@ -98,6 +115,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				const result = signup
 					? await api.signUpEmail({ body: { email, password, name: String(data.name || email.split("@")[0]).slice(0, 80) }, returnHeaders: true })
 					: await api.signInEmail({ body: { email, password }, returnHeaders: true });
+				if (signup && mailEnabled) void api.sendVerificationOTP({ body: { email, type: "email-verification" } }).catch(mailFailure);
 				res.setHeader("set-cookie", result.headers.getSetCookie());
 				return json(res, { workspace: workspaceFor(result.response.user.id) });
 			} catch {
@@ -109,6 +127,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				);
 			}
 		}
+		if (mailEnabled && path === "/access/forgot") {
+			// Return the same response without waiting for the provider or revealing membership.
+			if (email.length <= 254 && db.prepare("SELECT 1 FROM user WHERE email = ? AND emailVerified = 1").get(email) && !limited("recover:" + email))
+				void api.requestPasswordReset({ body: { email } }).catch(mailFailure);
+			return json(res, {});
+		}
 		if (path === "/access/reset") {
 			await api.resetPassword({ body: { token: String(data.code), newPassword: password } });
 			await checkStreams();
@@ -116,6 +140,24 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		}
 		if (!session || !user) return error(res, 401, "Sign in first.");
 		switch (path) {
+			case "/access/send-verification":
+				if (!mailEnabled || user.emailVerified) return error(res, 400, "Email verification is unavailable.");
+				if (limited("verify:" + user.id)) return error(res, 429, "Wait a minute before requesting another code.");
+				try {
+					await verifyAddress(user.email);
+				} catch {
+					mailFailure();
+					return error(res, 502, "Couldn’t send the code. Contact your studio host.");
+				}
+				break;
+			case "/access/verify":
+				if (!mailEnabled || user.emailVerified) return error(res, 400, "Email verification is unavailable.");
+				try {
+					await api.verifyEmailOTP({ body: { email: user.email, otp: String(data.code ?? "").trim() } });
+				} catch {
+					return error(res, 400, "Invalid or expired verification code. Request a new code.");
+				}
+				break;
 			case "/access/logout": {
 				const result = await api.signOut({ headers, returnHeaders: true });
 				res.setHeader("set-cookie", result.headers.getSetCookie());
