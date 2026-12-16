@@ -38,7 +38,7 @@ export const AppRoute = Route.union({
 export const Navigation = Router.navigable(AppRoute);
 
 export type Result = Extract<ChatEntry, { type: "result" }>;
-export type Column = "designing" | "planned" | "printing" | "done";
+export type Column = "planned" | "printing" | "done";
 
 /** A slicing in this browser. The agent's come from the server as `Slice`. */
 export type OwnSlice = {
@@ -299,7 +299,11 @@ export class Prints extends Query.Service<Prints>()("Prints", {
 	staleTime: "5 seconds",
 	refetchInterval: "10 seconds",
 }) {
-	static readonly layer = this.toLayer(() => load<Board>("board"));
+	static readonly layer = this.toLayer(() =>
+		Effect.promise(loadSetup).pipe(
+			Effect.flatMap(({ connected }) => connected ? load<Board>("board") : Effect.succeed<Board>({ planned: [], printing: [], done: [] })),
+		),
+	);
 }
 
 export class ReloadDesigns extends Command.Service<ReloadDesigns>()("ReloadDesigns", { invalidates: () => [Designs, Surroundings] }) {

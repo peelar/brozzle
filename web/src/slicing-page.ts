@@ -3,6 +3,8 @@ import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { Design, Mode } from "../../src/api.ts";
+import { printerStatus } from "./printing.ts";
+import { needsPrinterSetup } from "./connections.ts";
 import { Layers } from "./layers.ts";
 import { PROFILES, FILAMENT_NAMES, type SliceSettings } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
@@ -81,7 +83,8 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 	const printer = PROFILES[settings.profile];
 	const materials = FILAMENT_NAMES.filter((name) => printer.filaments[name]);
 	const version = design.versions.find(({ number }) => number === v) ?? design.versions[0]!;
-	return h.section.class("slice-form").attr("aria-label", "Slice a design").children(
+	return h.section.class("slice-form").attr("aria-label", "Prepare a print").children(
+		h.p.class("prepare-intro").children("Check the layers, print time and material before you queue a print."),
 		h.label.class("field").children(
 			"Design",
 			h.select
@@ -119,12 +122,17 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 		),
 		Button(h, { onPress: Message.ClickedSlice({ id: newId(), design: design.id, version: version.number, name: design.name, stl: version.stl }) })
 			.class("button primary")
-			.children(Icon(h, "slicing"), "Slice"),
+			.children(Icon(h, "slicing"), "Prepare"),
 	);
 };
 
-const detail = (h: H, job: Job, { engines }: Setup, printer: boolean) => {
-	const ask = job.libraryFileId !== null ? `Print ${job.file} (library file ${job.libraryFileId}).` : job.design && `Print ${job.title} (${job.design.id}), ${job.mode}, ${job.filament}.`;
+const detail = (h: H, job: Job, { engines, connected }: Setup, connection: StudioModel["connection"]) => {
+	const needsSetup = needsPrinterSetup(connection?.step);
+	const attention = printerStatus(connection) === "attention";
+	const available = connection?.step === "ready" && connection.printers.some(p => p.state !== "offline" && !p.problem);
+	const ask = job.libraryFileId !== null
+		? `Queue ${job.file} (library file ${job.libraryFileId}) for later. Leave it on hold.`
+		: job.design && `Queue ${job.title} (${job.design.id}) for later using ${job.profile}, ${job.mode}, ${job.filament}. Leave it on hold.`;
 	return h.section.class("slice-detail").attrs({ "aria-label": job.title, "data-status": job.status }).children(
 		h.header.children(
 			h.h2.children(job.design ? h.a.attr("href", AppRoute.Design.href({ params: { id: job.design.id }, search: { v: job.design.version } })).children(job.title) : job.title),
@@ -147,8 +155,10 @@ const detail = (h: H, job: Job, { engines }: Setup, printer: boolean) => {
 		job.gcode &&
 			h.div.class("actions").children(
 				h.a.class("button").attrs({ href: job.gcode, download: `${job.file}.gcode` }).children(Icon(h, "download"), "G-code"),
-				// Only says so in the chat. The agent puts it up there for approval.
-				printer && ask && !(job.design && isLocal(job.design.id)) && Button(h, { onPress: Message.ClickedDiscuss({ text: ask }) }).class("button primary").children(Icon(h, "chat"), "Ask to print"),
+				// Opens a draft. The user decides whether to send it.
+				connected && (needsSetup || attention) &&
+					h.a.class("button").attr("href", AppRoute.Connections.href()).children(Icon(h, "prints"), needsSetup ? "Connect a printer" : "Check printer"),
+				available && ask && !(job.design && isLocal(job.design.id)) && Button(h, { onPress: Message.ClickedDiscuss({ text: ask }) }).class("button primary").children(Icon(h, "chat"), "Ask to queue"),
 			),
 		job.gcode?.startsWith("blob:") &&
 			engines.slicer &&
@@ -156,31 +166,46 @@ const detail = (h: H, job: Job, { engines }: Setup, printer: boolean) => {
 	);
 };
 
-export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Setup, printer: boolean, search: { design?: string | undefined; v?: number | undefined; job?: string | undefined }) => {
-	const all = jobs(model);
-	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
-	const isAsking = search.design !== undefined && setup.engines.slicer !== undefined;
-	const shown = isAsking ? undefined : (all.find(({ id }) => id === search.job) ?? all[0]);
-	return h.main.class("page slicing").children(
-		h.header.class("bar").children(
-			h.h1.class("tag").children("Slicing"),
-			h.span.class("gap"),
-			setup.engines.slicer && designs[0] && IconLink(h, { icon: "plus", label: "Slice a design", href: AppRoute.Slicing.href({ search: { design: designs[0].id } }) }),
-		),
-		isAsking && (AsyncResult.isInitial(h.queries.designs) ? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" }) : form(h, designs, search.design!, search.v, model.sliceSettings)),
-		shown && detail(h, shown, setup, printer),
-		!isAsking && all.length === 0 && Blank(h, "Nothing sliced yet", setup.connected && (printer || !setup.engines.slicer) ? "Ask for a print or an estimate in the chat." : setup.engines.slicer ? "Slice a design to see its time, weight and layers." : "This page has no slicer."),
-		all.length > 0 &&
-			h.ol.class("jobs").attr("aria-label", "Slicings").children(
-				all.map((job) =>
-					h.li.key(job.id).children(
-						h.a.attrs({ href: AppRoute.Slicing.href({ search: { job: job.id } }), "aria-current": job === shown ? "true" : undefined }).children(
-							job.status === "slicing" ? h.span.class("spinner") : Icon(h, job.status === "failed" ? "alert" : "check"),
-							h.span.class("jobs-title").children(job.title),
-							h.span.class("meta").children(job.status === "slicing" ? `${Math.round(job.progress ?? 0)}%` : job.minutes !== null ? `${duration(job.minutes)}, ${weight(job.grams ?? 0)}` : "Failed"),
-						),
+const previewList = (h: H, all: Job[], shown?: Job) =>
+	all.length > (shown ? 1 : 0) && h.section.class("previews").children(
+		h.h2("Print previews"),
+		h.ol.class("jobs").attr("aria-label", "Print previews").children(
+			all.map((job) =>
+				h.li.key(job.id).children(
+					h.a.attrs({ href: AppRoute.Slicing.href({ search: { job: job.id } }), "aria-current": job === shown ? "true" : undefined }).children(
+						job.status === "slicing" ? h.span.class("spinner") : Icon(h, job.status === "failed" ? "alert" : "check"),
+						h.span.class("jobs-title").children(job.title),
+						h.span.class("meta").children(job.status === "slicing" ? `${Math.round(job.progress ?? 0)}%` : job.minutes !== null ? `${duration(job.minutes)}, ${weight(job.grams ?? 0)}` : "Failed"),
 					),
 				),
 			),
+		),
+	);
+
+export const previews = (h: H, model: StudioModel) => previewList(h, jobs(model));
+
+export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Setup, search: { design?: string | undefined; v?: number | undefined; job?: string | undefined }) => {
+	const all = jobs(model);
+	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
+	const first = setup.engines.slicer && designs[0]?.id;
+	const selected = setup.engines.slicer && (search.design ?? (!search.job ? first : undefined));
+	const shown = search.job ? all.find(({ id }) => id === search.job) : selected ? undefined : all[0];
+	const loading = AsyncResult.isInitial(h.queries.designs);
+	return h.main.class("page slicing").children(
+		h.header.class("bar").children(
+			IconLink(h, { icon: "back", label: "Printing", href: AppRoute.Prints.href() }),
+			h.h1.class("tag").children(shown ? "Print preview" : "Add item"),
+		),
+		shown ? detail(h, shown, setup, model.connection)
+			: search.job ? Blank(h, "Preview unavailable", "Open the saved design to prepare another preview.", [
+				h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
+			])
+			: loading ? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" })
+			: selected ? form(h, designs, selected, search.v, model.sliceSettings)
+			: !designs.length ? Blank(h, "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
+				h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
+			])
+			: Blank(h, "No previews yet", setup.connected ? "Ask for a print or an estimate in chat." : "This page has no slicer."),
+		previewList(h, all, shown),
 	);
 });

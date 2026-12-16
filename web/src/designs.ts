@@ -175,8 +175,8 @@ const DesignPage = Html.component({
 				h.div.class("next-steps").children(
 					setup && cadFor(setup) && h.a.class("button").attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } })).children(Icon(h, "adjust"), "Adjust"),
 					setup?.engines.slicer
-						? h.a.class("button").attr("href", AppRoute.Slicing.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "slicing"), "Slice")
-						: printer && !isOwn && Button(h, { onPress: PageMessage.Asked({ text: `Slice ${design.name} v${version.number} (${design.id}).` }) }).class("button").children(Icon(h, "slicing"), "Slice"),
+						? h.a.class("button").attr("href", AppRoute.Slicing.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "slicing"), "Prepare")
+						: printer && !isOwn && Button(h, { onPress: PageMessage.Asked({ text: `Slice ${design.name} v${version.number} (${design.id}).` }) }).class("button").children(Icon(h, "slicing"), "Prepare"),
 					h.a.class("button primary").attrs({ href: version.stl, download: "", "aria-label": "Download STL" }).children(Icon(h, "download"), "STL"),
 				),
 				h.p.class("version-note").children(version.note),

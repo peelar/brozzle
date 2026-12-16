@@ -363,7 +363,7 @@ for (const [label, viewport, mobile] of [
 			await openMenu(page);
 			assert.deepEqual(
 				await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))),
-				["Designs", "Slicing", "Prints", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Connections"],
+				["Designs", "Printing", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Connections"],
 			);
 			assert.equal(await menu.locator("[aria-current]").innerText(), "Drawer dividers for the workshop");
 			assert.equal(await menu.locator(".menu-scroll").evaluate(el => el.scrollWidth - el.clientWidth), 0, "Long chat titles must leave status icons in view");
@@ -380,7 +380,7 @@ for (const [label, viewport, mobile] of [
 			await menu.waitFor({ state: "detached" });
 			assert.equal(new URL(page.url()).pathname, "/chats/5");
 
-			for (const [name, path] of [["Designs", "/designs"], ["Prints", "/prints"], ["Connections", "/connections"]] as const) {
+			for (const [name, path] of [["Designs", "/designs"], ["Printing", "/prints"], ["Connections", "/connections"]] as const) {
 				await openMenu(page);
 				await menu.getByRole("link", { name }).click();
 				await page.waitForURL(url + path);
@@ -474,12 +474,8 @@ for (const [label, viewport, mobile] of [
 		it("takes a print to the chat and says when the board can't be loaded", async () => {
 			await start("/prints");
 			await shot("prints");
-			if (mobile) await page.locator(".column-picker button").nth(1).click();
-			await page
-				.locator(".item:visible")
-				.getByLabel("Discuss in chat")
-				.nth(mobile ? 1 : 2)
-				.click();
+			const queue = page.getByRole("region", { name: "Queue", exact: true });
+			await queue.locator(".item", { hasText: "Drawer divider x4" }).getByLabel("Discuss in chat").click();
 			await page.waitForURL(`${url}/`);
 			assert.match(await box.inputValue(), /Drawer divider x4/);
 			await fake("fail?path=board");

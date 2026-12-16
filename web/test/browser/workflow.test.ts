@@ -108,7 +108,7 @@ for (const [label, viewport, mobile] of [
 
 		it("carries one message to the approval card, and shows the same job on every tab", async () => {
 			await start();
-			assert.deepEqual(await tabs(), [...(mobile ? [] : ["New chat"]), "Designs", "Slicing", "Prints"]);
+			assert.deepEqual(await tabs(), [...(mobile ? [] : ["New chat"]), "Designs", "Printing"]);
 			const box = page.getByLabel("Message", { exact: true });
 			await box.fill("Design a cable hook and print it");
 			await page.locator(".send").click();
@@ -125,10 +125,13 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "and make it blue");
 			await shot("job-draft");
 
-			await visit("Slicing");
+			await visit("Printing");
+			const preview = page.locator(".jobs a", { hasText: "cable-hook_v1" });
+			await preview.filter({ hasText: "%" }).waitFor();
+			assert.match((await shown(".badge")).join(), /%/);
+			await preview.click();
 			await page.locator(".slice-detail", { hasText: "cable-hook_v1" }).getByText("Generating infill").waitFor();
 			await shot("job-slicing");
-			assert.match((await shown(".badge")).join(), /%/);
 			await page.getByText("24 min", { exact: true }).waitFor();
 			await page.getByText("Layer 11 of 20").waitFor();
 			await page.getByText("2 prints need your OK").click();
@@ -237,7 +240,7 @@ for (const [label, viewport, mobile] of [
 			await shot("adjust");
 			assert.deepEqual(await small(), []);
 
-			await goBack(await visit("Prints"));
+			await goBack(await visit("Printing"));
 			await model();
 			assert.equal(await span.inputValue(), "32");
 			await span.fill("wide");
@@ -265,8 +268,13 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL("**/designs/headphone-hook?v=4");
 		});
 
-		it("looks through the layers of a slicing and asks for a print in the chat only", async () => {
-			await start("/slicing");
+		it("previews a prepared item and drafts a queue request without sending or approving it", async () => {
+			await start("/prints");
+			await page.getByRole("link", { name: "Add item", exact: true }).click();
+			await heading("Add item");
+			if (!without("slicer")) await page.getByRole("region", { name: "Prepare a print" }).waitFor();
+			await page.locator(".jobs a", { hasText: "headphone-hook_v3" }).click();
+			await page.waitForURL("**/slicing?job=c3");
 			await page.getByText("Layer 11 of 20").waitFor();
 			const lines = () => page.locator(".layers canvas").getAttribute("data-lines");
 			assert.ok(Number(await lines()) > 0);
@@ -276,9 +284,9 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await small(), []);
 			const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "G-code" }).click()]);
 			assert.equal(download.suggestedFilename(), "headphone-hook_v3.gcode");
-			await page.getByRole("button", { name: "Ask to print" }).click();
+			await page.getByRole("button", { name: "Ask to queue" }).click();
 			await page.waitForURL(`${url}/`);
-			assert.match(await page.getByLabel("Message", { exact: true }).inputValue(), /library file 82/);
+			assert.match(await page.getByLabel("Message", { exact: true }).inputValue(), /^Queue .*library file 82/);
 			assert.equal(await posts("messages"), 0);
 			assert.equal(await posts("decisions"), 0);
 		});
@@ -305,16 +313,16 @@ for (const [label, viewport, mobile] of [
 
 		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {
 			await start("/designs/headphone-hook?v=2");
-			await page.getByRole("link", { name: "Slice", exact: true }).click();
+			await page.getByRole("link", { name: "Prepare", exact: true }).click();
 			await page.getByRole("button", { name: "Prototype" }).click();
 			await page.getByRole("button", { name: "PETG" }).click();
 			await shot("slice-form");
 			assert.deepEqual(await small(), []);
-			await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice" }).click();
+			await page.getByRole("region", { name: "Prepare a print" }).getByRole("button", { name: "Prepare", exact: true }).click();
 			await page.waitForURL(/job=/);
 			await visit("Designs");
 			await heading("Designs");
-			await visit("Slicing");
+			await visit("Printing");
 			const own = page.locator(".jobs a", { hasText: "Headphone hook v2" });
 			await own.filter({ hasText: " g" }).waitFor({ timeout: 60_000 });
 			await own.click();
@@ -336,7 +344,7 @@ for (const [label, viewport, mobile] of [
 			assert.equal(name, "Headphone hook");
 			await page.waitForTimeout(2500);
 			await shot("solidcraft");
-			await goBack(await visit("Prints"));
+			await goBack(await visit("Printing"));
 			await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).click();
 			await page.locator(".popup").getByRole("button", { name: "Save" }).click();
 			await page.waitForURL("**/designs/headphone-hook?v=4");
@@ -349,7 +357,7 @@ for (const [label, viewport, mobile] of [
 			await start("/", "alone");
 			await heading("Designs");
 			await shot("alone");
-			assert.deepEqual(await tabs(), ["Designs", "Slicing"]);
+			assert.deepEqual(await tabs(), ["Designs", "Printing"]);
 			await page.getByRole("link", { name: "Open a file" }).first().click();
 			for (const format of ["plate.json", "block.sc", "block.step", "block.stl", "block.3mf"]) {
 				const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose a file" }).click()]);
@@ -370,10 +378,18 @@ for (const [label, viewport, mobile] of [
 				await shot("alone-saved");
 				await page.reload();
 				await page.getByText("31 ×").waitFor();
-				await page.getByRole("link", { name: "Slice", exact: true }).click();
-				await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice" }).click();
+				await page.getByRole("link", { name: "Prepare", exact: true }).click();
+				await page.getByRole("region", { name: "Prepare a print" }).getByRole("button", { name: "Prepare", exact: true }).click();
 				await page.getByText("AGPL-3.0-only").waitFor();
-				assert.equal(await page.getByRole("button", { name: "Ask to print" }).count(), 0);
+				assert.equal(await page.getByRole("link", { name: "Connect a printer" }).count(), 0);
+				assert.equal(await page.getByRole("button", { name: "Ask to queue" }).count(), 0);
+				await page.locator("main").getByRole("link", { name: "Printing", exact: true }).click();
+				await page.waitForURL(`${url}/prints`);
+				await heading("Printing");
+				await page.locator(".jobs a", { hasText: "Wall plate v1" }).waitFor();
+				assert.equal(await page.getByRole("link", { name: "Connect a printer" }).count(), 0);
+				await page.getByRole("link", { name: "Add item", exact: true }).click();
+				await page.getByRole("region", { name: "Prepare a print" }).waitFor();
 				await page.goto(`${url}/open`);
 			}
 			await visit("Designs");

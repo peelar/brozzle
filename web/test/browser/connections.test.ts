@@ -181,15 +181,74 @@ for (const [label, viewport, mobile] of [
 		it("keeps the page of a link while something is missing", async () => {
 			await account({ signedIn: false });
 			await connection({ step: "unconfigured" });
-			for (const [path, name] of [["designs", "Designs"], ["prints", "Prints"], ["connections", "Connections"]] as const) {
+			for (const [path, name] of [["designs", "Designs"], ["slicing", "Add item"], ["prints", "Printing"], ["connections", "Connections"]] as const) {
 				// Let the initial queries finish before navigating away from each deep link.
 				await page.goto(`${url}/${path}`, { waitUntil: "networkidle" });
 				await page.getByRole("heading", { level: 1, name }).waitFor();
 				assert.equal(new URL(page.url()).pathname, `/${path}`);
+				if (path === "slicing") await page.getByText("No designs yet", { exact: true }).waitFor();
 			}
 			await page.goto(`${url}/prints`);
 			await link("Connect a printer").click();
 			await page.waitForURL("**/connections");
+		});
+
+		it("updates the Printing indicator as printer availability changes", async () => {
+			await page.goto(`${url}/designs`);
+			if (mobile) await openMenu(page);
+			const printing = page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Printing", exact: true });
+			const status = printing.locator(".printer-status");
+			const connected = status.and(page.locator('[data-state="connected"]'));
+			const attention = status.and(page.locator('[data-state="attention"]'));
+			await connected.waitFor();
+			await shot("printing-connected");
+			await connection({ step: "unreachable", problem: "Printer offline" });
+			await attention.waitFor();
+			await shot("printing-attention");
+			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy" }] });
+			await connected.waitFor();
+			for (const change of [{ state: "offline" }, { problem: "Check printer setup" }]) {
+				await connection({ ...ready, printers: [WORKSHOP, { ...WORKSHOP, id: 2, name: "Garage", ...change }] });
+				await attention.waitFor();
+				await connection(ready);
+				await connected.waitFor();
+			}
+			for (const step of ["checking", "unconfigured", "no-printer"]) {
+				await connection({ step });
+				await status.waitFor({ state: "detached" });
+				await printing.waitFor();
+				await connection(ready);
+				await connected.waitFor();
+			}
+		});
+
+		it("keeps preparation available without a printer and offers setup from both printing views", async () => {
+			await fake("reset");
+			await connection({ step: "unconfigured" });
+			await page.goto(`${url}/designs`);
+			if (mobile) await openMenu(page);
+			await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Printing" }).click();
+			await page.waitForURL(`${url}/prints`);
+			await page.getByRole("heading", { name: "Printing", level: 1 }).waitFor();
+			await link("Connect a printer").waitFor();
+			await shot("queue-no-printer");
+			await link("Add item").click();
+			await page.waitForURL(`${url}/slicing`);
+			await page.getByRole("heading", { name: "Add item", level: 1 }).waitFor();
+			await page.locator(".jobs a", { hasText: "headphone-hook_v3" }).waitFor();
+			await shot("add-item-no-printer");
+			await page.locator("main").getByRole("link", { name: "Printing", exact: true }).click();
+			await page.waitForURL(`${url}/prints`);
+			await page.locator(".jobs a", { hasText: "headphone-hook_v3" }).click();
+			await page.waitForURL("**/slicing?job=c3");
+			await page.getByText("Layer 11 of 20").waitFor();
+			await link("G-code").waitFor();
+			await link("Connect a printer").waitFor();
+			assert.equal(await button("Ask to queue").count(), 0);
+			await shot("prepare-no-printer");
+			await link("Connect a printer").click();
+			await page.waitForURL("**/connections");
+			assert.deepEqual(await posts(), []);
 		});
 
 		it("shows what is in the way of the printer, and that it came back", async () => {

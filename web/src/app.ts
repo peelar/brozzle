@@ -12,6 +12,7 @@ import { connectionsView, needsPrinterSetup, printerStep, signIn } from "./conne
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { OpenPage } from "./open.ts";
+import { printerStatus, statusLabel } from "./printing.ts";
 import { printsView } from "./prints.ts";
 import { running, slicingView } from "./slicing-page.ts";
 import {
@@ -94,15 +95,18 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 	const download = downloadUrl();
 	const { isDesigning, sliced, printing } = jobsOf(model);
 	const isDesigns = (here === "Open" && !inCloud()) || ["Designs", "Design", "Adjust", "Editor", "Draft"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
-	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string };
+	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string; status?: ReturnType<typeof printerStatus> };
 	const views: (View | false)[] = [
 		// The menu has a button for it.
 		!isAlone && place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
 		isAlone && inCloud() && { href: AppRoute.Open.href(), icon: "open", label: "Open a design", active: here === "Open" },
 		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
-		{ href: AppRoute.Slicing.href(), icon: "slicing", label: "Slicing", active: here === "Slicing", badge: share(sliced), about: "sliced" },
+		{
+			href: AppRoute.Prints.href(), icon: "prints", label: "Printing", active: here === "Slicing" || here === "Prints",
+			badge: share(printing) || share(sliced), about: printing.length ? "printed" : "prepared",
+			status: isAlone ? undefined : printerStatus(model.connection),
+		},
 		isAlone && inCloud() && { href: AppRoute.BrowserPrinter.href(), icon: "prints", label: "Printer profile", active: here === "BrowserPrinter" },
-		!isAlone && { href: AppRoute.Prints.href(), icon: "prints", label: "Prints", active: here === "Prints", badge: share(printing), about: "printed" },
 	];
 	return [
 		NavigationLinks(h, {
@@ -110,11 +114,14 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 			view: (links) =>
 				links.root(h.nav.attr("aria-label", "Views")).children(
 					links.list(h.ul).children(
-						views.filter((view) => view !== false).map(({ href, icon, label, active, badge, about }) =>
+						views.filter((view) => view !== false).map(({ href, icon, label, active, badge, about, status }) =>
 							links.item(h.li.key(label)).children(
-								links.link({ element: h.a.attr("href", href).on("click", () => Message.ToggledMenu({ open: false })), active }).children(
+								links.link({ element: h.a.attrs({ href, "aria-description": status && statusLabel[status] }).on("click", () => Message.ToggledMenu({ open: false })), active }).children(
 									Icon(h, icon),
 									h.span.class("label").children(label),
+									status && h.span.class("printer-status").attrs({
+										"data-state": status, "aria-hidden": "true", title: statusLabel[status],
+									}).children(status === "attention" && "!"),
 									badge && h.span.class("badge").children(badge, h.span.class("hidden").children(` ${about}`)),
 								),
 							),
@@ -399,8 +406,8 @@ const StudioNoDeps = StudioDef.make({
 				Draft: () => (isAlone ? designsView(h, model, setup) : draftView(h, model)),
 				Open: () =>
 					setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true"),
-				Slicing: ({ search }) => (setup ? slicingView(h, model, setup, printer, search) : h.main.class("page").attr("aria-busy", "true")),
-				Prints: () => printsView(h, model),
+				Slicing: ({ search }) => (setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true")),
+				Prints: () => setup ? printsView(h, model, isAlone) : h.main.class("page").attr("aria-busy", "true"),
 				Connections: () => connectionsView(h, model, setup),
 				NotFound: () => h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist.")),
 			}),

@@ -256,7 +256,8 @@ it("streams a desktop task to the web and shows the same held job and print hist
 	await Promise.all([held(app).waitFor(), held(web).waitFor()]);
 
 	for (const page of [app, web]) {
-		await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Prints" }).click();
+		await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Printing" }).click();
+		await page.waitForURL(`${url}/prints`);
 		await page.getByRole("heading", { name: "Cable clip", exact: true }).waitFor();
 	}
 	const requests: string[] = await (await fetch(`${url}/fake/log`)).json();

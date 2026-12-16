@@ -116,7 +116,7 @@ For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL`
 On an Apple silicon Mac, [download Brozzle](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip), unzip it, and move `Brozzle.app` to Applications. The app is ad-hoc signed. It includes Node, SolidCraft, the slicer and a local Brozzle server.
 
 1. Open Brozzle and create your local account. The first invitation is filled in for you. Sign in with ChatGPT or use an OpenAI-compatible API token, then set up a printer or skip it. You can also open a design instead.
-2. You can save designs, download an STL for your own slicer or export G-code from **Slicing**. To print directly from Brozzle, add a Bambu printer under **Connections**. You still approve each print.
+2. You can save designs, download an STL for your own slicer or export G-code from **Printing → Add item**. To print directly from Brozzle, add a Bambu printer under **Connections**. You still approve each print.
 3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. Save to **Studio** to share a version. Chats, saved studio designs, the queue and print history belong to the same server. Unsaved changes, browser-only saves and manual slice previews stay in that client.
 
 The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac’s loopback interface and remembers its port when available. Sign in separately in each browser. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway. The public web app has its own browser library.
@@ -151,6 +151,12 @@ The updater checks the ZIP size and SHA-256 digest published by GitHub, validate
 With Xcode Command Line Tools installed, run `npm run release:mac --prefix desktop` on macOS to build the Apple silicon release. It creates `brozzle-macos-arm64.zip` and its SHA-256 checksum in `desktop/dist/v<version>/`, using the version in `desktop/package.json`. The ZIP preserves the ad-hoc signature and the app bundle's symlinks. The build checks the Node and SolidCraft downloads against pinned SHA-256 digests and installs the server’s production dependencies from the root lockfile. Test the extracted app by setting `BROZZLE_DESKTOP_BINARY` to the absolute path of `Brozzle.app/Contents/MacOS/Brozzle` when running `npm test --prefix desktop`.
 
 Attach the ZIP and its checksum to the versioned GitHub release. Keep the asset filename `brozzle-macos-arm64.zip` so the studio can link directly to the latest download.
+
+## Prepare a print
+
+Open **Printing → Add item**, choose a design, quality and filament, then select **Prepare**. Brozzle slices the model into layers to estimate print time and material use. You can inspect the layers and download G-code without a printer.
+
+With a printer connected, **Ask to queue** opens a draft in chat. Send it to ask the agent to queue the job on hold. Only the approval button starts a print. **Printing** shows the queue, print history and previews. A green dot means connected. An amber warning means a printer or its connection needs attention.
 
 ## Connect a printer
 
@@ -222,7 +228,7 @@ Only a SolidCraft design has dimensions to change. The others come in as a fixed
 - [Cohere Transcribe 2](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), Q8_0, Apache-2.0, with [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp/tree/v0.6.0), MIT. The studio server and Mac app download this model separately.
 - [Whisper Base](https://github.com/openai/whisper), multilingual Q5_1 from [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp), with [whisper.node](https://github.com/mybigday/whisper.node) in a browser worker, MIT
 - [SolidCraft](https://github.com/tangency-labs/solidcraft) 0.63.0, MIT or Apache-2.0
-- [gantry3d/slicer-engine-wasm](https://github.com/gantry3d/slicer-engine-wasm) 0.2.0, the Bambu Studio slicing engine, AGPL-3.0. It runs unmodified, in its own worker in the browser and its own process on the server, and the Slicing tab links to its source.
+- [gantry3d/slicer-engine-wasm](https://github.com/gantry3d/slicer-engine-wasm) 0.2.0, the Bambu Studio slicing engine, AGPL-3.0. It runs unmodified, in its own worker in the browser and its own process on the server, and each local print preview links to its source.
 
 ## License
 
