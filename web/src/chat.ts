@@ -28,7 +28,8 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				let following = true;
-				let reported = true;
+				// Returning from another view remounts this log at the end but keeps the old chat state.
+				let reported: boolean | undefined;
 				let last = 0;
 				let touched = -Infinity;
 				const isNear = () => node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_BOTTOM;
@@ -49,7 +50,7 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 				};
 				const observer = new ResizeObserver(() => {
 					if (following) node.scrollTop = node.scrollHeight;
-					else follow(isNear());
+					follow(isNear());
 				});
 				observer.observe(node);
 				observer.observe(node.firstElementChild!);

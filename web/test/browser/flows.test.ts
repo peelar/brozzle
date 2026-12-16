@@ -122,6 +122,25 @@ for (const [label, viewport, mobile] of [
 			assert.ok((await gap()) < 4);
 		});
 
+		it("hides Latest when returning to the same chat at its end", async () => {
+			await start();
+			await page.getByText("Not now").click();
+			await page.locator(".approval").getByText("Declined").waitFor();
+			await page.locator(".log").evaluate((log) => {
+				log.dispatchEvent(new Event("touchmove"));
+				log.scrollTop = 100;
+			});
+			const latest = page.getByRole("button", { name: "Latest", exact: true });
+			await latest.waitFor();
+			if (mobile) await openMenu(page);
+			await page.getByRole("link", { name: "Designs", exact: true }).click();
+			await page.waitForURL(url + "/designs");
+			await page.goBack();
+			await page.locator(".approval").getByText("Declined").waitFor();
+			await latest.waitFor({ state: "detached" });
+			assert.ok((await gap()) < 4);
+		});
+
 		it("doesn't scroll when a tool call is opened", async () => {
 			await start("/", "reset?empty=1");
 			await box.fill("hi");
