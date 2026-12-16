@@ -372,10 +372,9 @@ for (const [label, viewport, mobile] of [
 		it("works without a studio: opens every format, adjusts, saves and slices", { skip: without("cad") || without("slicer") }, async () => {
 			page.setDefaultTimeout(60_000);
 			await start("/", "alone");
-			await heading("Designs");
+			await heading("Open a design");
 			await shot("alone");
-			assert.deepEqual(await tabs(), ["Designs", "Printing"]);
-			await page.getByRole("link", { name: "Open a file" }).first().click();
+			assert.deepEqual(await tabs(), []);
 			for (const format of ["plate.json", "block.sc", "block.step", "block.stl", "block.3mf"]) {
 				const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose a file" }).click()]);
 				await chooser.setFiles(join(FIXTURES, format));
@@ -400,21 +399,14 @@ for (const [label, viewport, mobile] of [
 				await page.getByText("AGPL-3.0-only").waitFor();
 				assert.equal(await page.getByRole("link", { name: "Connect a printer" }).count(), 0);
 				assert.equal(await page.getByRole("button", { name: "Add to queue" }).count(), 0);
-				await page.locator("main").getByRole("link", { name: "Printing", exact: true }).click();
-				await page.waitForURL(`${url}/prints`);
-				await heading("Printing");
-				await page.locator(".jobs a", { hasText: "Wall plate v1" }).waitFor();
-				assert.equal(await page.getByRole("link", { name: "Connect a printer" }).count(), 0);
-				await page.getByRole("link", { name: "Add item", exact: true }).click();
-				await page.getByRole("region", { name: "Prepare a print" }).waitFor();
+				await page.getByRole("link", { name: "Back to the design" }).click();
+				await page.getByRole("heading", { name: "Wall plate" }).waitFor();
+				await page.getByRole("button", { name: "Design actions" }).click();
+				await page.getByRole("button", { name: "Delete" }).click();
+				await page.locator(".popup").getByRole("button", { name: "Delete" }).click();
+				await heading("Open a design");
 				await page.goto(`${url}/open`);
 			}
-			await visit("Designs");
-			await page.getByText("Wall plate").click();
-			await page.getByRole("button", { name: "Design actions" }).click();
-			await page.getByRole("button", { name: "Delete" }).click();
-			await page.locator(".popup").getByRole("button", { name: "Delete" }).click();
-			await page.getByText("No designs yet").waitFor();
 		});
 	});
 }

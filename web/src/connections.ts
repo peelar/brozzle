@@ -1,3 +1,4 @@
+import { BrowserPrinter } from "./browser-printer.ts";
 import { Connector } from "./connector.ts";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
@@ -140,11 +141,16 @@ function accountHelp(account: Account | null) {
 	return account.usingToken ? "Chat and design use the studio’s API token." : "The agent runs on your ChatGPT plan.";
 }
 
-export const connectionsView = StudioDef.fragment((h, { account, connection, checkingConnection, copied }: StudioModel, setup: Setup | undefined) =>
+export const connectionsView = StudioDef.fragment((h, { account, connection, checkingConnection, copied, sliceSettings }: StudioModel, setup: Setup | undefined) =>
 	setup?.connected === false
-		? h.div.children(
-				Blank(h, "Nothing to connect", "This page works by itself. Designs stay in this browser.", [h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Designs")]),
-			)
+		? document.documentElement.dataset.library
+			? BrowserPrinter(h, {
+					props: { settings: sliceSettings },
+					onEmit: { Selected: ({ defaults }) => Message.SelectedPrinter({ defaults }) },
+				})
+			: h.div.children(
+					Blank(h, "Nothing to connect", "This page works by itself. Designs stay in this browser.", [h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Designs")]),
+				)
 		: h.div.class("connections").children(
 				h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
 					h.header(h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),

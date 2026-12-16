@@ -2872,7 +2872,6 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 	font-weight: 400;
 }
 .mac-download .icon { width: 16px; height: 16px; }
-.studio-choice footer .mac-download { color: var(--dust); font-size: 13px; font-weight: 400; }
 .menu > .desktop-restart, .studio-choice > .desktop-restart { margin: 0 16px 16px; }
 
 .finish-sign-in { width: 100%; max-width: 460px; margin-top: 12px; text-align: left; }
@@ -2953,6 +2952,26 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .studio-picker { display: flex; align-items: end; gap: 6px; }
 .studio-picker .field { flex: 1; min-width: 0; }
 .studio-picker .icon-button { color: var(--dust); }
-.studio-choice section > .or { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 14px; }
-.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--wall-dark); }
 .studio-choice details > form { margin-top: 16px; }
+
+/* Without a studio: one bar above the page instead of the views. */
+.shell.viewer { display: flex; }
+.viewer-bar .wordmark::after { bottom: 0; }
+.viewer-bar {
+	flex-direction: row;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px var(--gutter);
+	min-height: 60px;
+}
+.viewer-bar .wordmark { font-size: 30px; line-height: 1; }
+.viewer-bar a { min-height: 44px; display: inline-flex; align-items: center; }
+.viewer-bar .get-app { gap: 8px; padding-inline: 8px; font-weight: 700; }
+.viewer-bar [aria-current] { color: var(--accent); }
+.viewer > .page { grid-column: auto; grid-row: auto; }
+.studio-choice .install { display: grid; gap: 10px; }
+.studio-choice .install .copy-row pre { flex: 1; font-size: 13px; }
+/* No menu button lies over the bar. */
+.viewer .bar { padding-left: var(--gutter); }
+@media (max-width: 899px) { .viewer .bar { top: 0; } }

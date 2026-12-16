@@ -2,8 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FILAMENT_NAMES, PROFILES, type SliceSettings } from "../../src/project.ts";
-import { AppRoute, wire } from "./studio.ts";
-import { Icon, Wordmark } from "./ui.ts";
+import { wire } from "./studio.ts";
 
 type Defaults = Pick<SliceSettings, "profile" | "filament">;
 const storageKey = () => `brozzle.slicing.${document.documentElement.dataset.library}`;
@@ -32,13 +31,13 @@ export const RememberPrinter = Command.make("RememberPrinter", { args: { default
 const Change = UiSchema.TaggedEnum({
 	Printer: { value: Schema.String },
 	Material: { value: Schema.String },
-	Continue: {},
 });
 const Events = UiSchema.TaggedEnum({ Selected: { defaults: wire<Defaults>() } });
 
+/** The slicing defaults of this browser, in the settings. Each choice is saved at once. */
 export const BrowserPrinter = Html.component({
 	name: "BrowserPrinter",
-	props: Schema.Struct({ settings: wire<SliceSettings>(), hasDesigns: Schema.Boolean }),
+	props: Schema.Struct({ settings: wire<SliceSettings>() }),
 	model: wire<Defaults>(),
 	message: Change,
 	events: Events,
@@ -48,35 +47,33 @@ export const BrowserPrinter = Html.component({
 	update: {
 		Printer: ($, { value }) => {
 			const filament = $.model.filament;
-			return $.evolve({ profile: value, filament: PROFILES[value].filaments[filament] ? filament : "PLA" });
+			const defaults = { profile: value, filament: PROFILES[value].filaments[filament] ? filament : "PLA" as const };
+			return $.set(defaults).emit(Events.Selected({ defaults }));
 		},
-		Material: ($, { value }) => $.evolve({ filament: FILAMENT_NAMES.find((name) => name === value) ?? "PLA" }),
-		Continue: ($) => $.emit(Events.Selected({ defaults: $.model })),
+		Material: ($, { value }) => {
+			const defaults = { ...$.model, filament: FILAMENT_NAMES.find((name) => name === value) ?? "PLA" };
+			return $.set(defaults).emit(Events.Selected({ defaults }));
+		},
 	},
 	view: (h, { profile, filament }) => {
 		const { space, filaments } = PROFILES[profile];
-		return h.main.class("onboarding").children(
-			h.div.class("studio-choice").children(
-				h.header.children(Wordmark(h), h.a.attr("href", AppRoute.ChatStart.href()).children(Icon(h, "back"), "Back")),
-				h.section.children(
-					h.h1("Choose a printer"),
-					h.p("Set the defaults for slicing in this browser. To connect a printer, use Brozzle for Mac or your own server."),
-					h.label.class("field").children(
-						"Printer model",
-						h.select.value(profile).on("change", ({ value }) => Change.Printer({ value })).children(
-							Object.keys(PROFILES).map((name) => h.option.key(name).attr("value", name).children(name.replace(" 0.4 nozzle", ""))),
-						),
+		return h.div.class("connections").children(
+			h.section.attr("aria-labelledby", "printer").children(
+				h.header(h.h2.attr("id", "printer").children("Printer")),
+				h.p("Set the defaults for slicing in this browser. To connect a printer, use Brozzle for Mac or your own server."),
+				h.label.class("field").children(
+					"Printer model",
+					h.select.value(profile).on("change", ({ value }) => Change.Printer({ value })).children(
+						Object.keys(PROFILES).map((name) => h.option.key(name).attr("value", name).children(name.replace(" 0.4 nozzle", ""))),
 					),
-					h.p.class("meta").children(`${space.join(" × ")} mm · 0.4 mm nozzle · Textured PEI`),
-					h.label.class("field").children(
-						"Filament",
-						h.select.value(filament).on("change", ({ value }) => Change.Material({ value })).children(
-							FILAMENT_NAMES.filter((name) => filaments[name]).map((name) => h.option.key(name).attr("value", name).children(filaments[name]!.split(" @")[0])),
-						),
-					),
-					h.button.class("button primary").on("click", () => Change.Continue()).children(h.props.hasDesigns ? "Save and view designs" : "Save and open a design", Icon(h, "next")),
 				),
-				h.footer.children(h.a.attr("href", h.props.hasDesigns ? AppRoute.Designs.href() : AppRoute.Open.href()).children("Skip for now")),
+				h.p.class("meta").children(`${space.join(" × ")} mm · 0.4 mm nozzle · Textured PEI`),
+				h.label.class("field").children(
+					"Filament",
+					h.select.value(filament).on("change", ({ value }) => Change.Material({ value })).children(
+						FILAMENT_NAMES.filter((name) => filaments[name]).map((name) => h.option.key(name).attr("value", name).children(filaments[name]!.split(" @")[0])),
+					),
+				),
 			),
 		);
 	},

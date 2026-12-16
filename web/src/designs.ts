@@ -166,7 +166,9 @@ const DesignPage = Html.component({
 		});
 		return h.main.class("page design").children(
 			h.header.class("bar").children(
-				IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
+				setup?.connected === false
+					? IconLink(h, { icon: "back", label: "Open another design", href: AppRoute.Open.href() })
+					: IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
 				h.h1.attr("title", design.name).children(design.name),
 				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
 				menu("actions"),

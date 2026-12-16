@@ -26,6 +26,14 @@ $("#stl").onclick = () => {
 	setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 };
 redraw();
+$("#copy").onclick = async () => {
+	try {
+		await navigator.clipboard.writeText($(".command code").textContent);
+		$("#copy span").textContent = "Copied";
+	} catch {
+		getSelection().selectAllChildren($(".command code"));
+	}
+};
 
 const dialog = $("dialog"), form = $("form"), password = form.elements.password;
 const error = $("form [role=alert]"), submit = $("button[type=submit]");

@@ -125,7 +125,6 @@ const StudioModel = Schema.Struct({
 	slices: wire<readonly Slice[]>(),
 	/** Newest first. Kept here, so that they go on while another tab is shown. */
 	ownSlices: wire<readonly OwnSlice[]>(),
-	browserPrinterChosen: Schema.Boolean,
 	sliceSettings: wire<SliceSettings>(),
 	targetPrinter: Schema.NullOr(Schema.Number),
 	selectedTray: Schema.NullOr(Schema.Number),
@@ -153,7 +152,7 @@ export const Message = UiSchema.TaggedEnum({
 	ReceivedSlices: { slices: wire<readonly Slice[]>() },
 	ChangedDraft: { change: wire<DraftChange>() },
 	SettledDraft: { chat: Schema.String, error: Schema.NullOr(Schema.String) },
-	SelectedPrinter: { defaults: wire<Pick<SliceSettings, "profile" | "filament">>(), hasDesigns: Schema.Boolean },
+	SelectedPrinter: { defaults: wire<Pick<SliceSettings, "profile" | "filament">>() },
 	ChangedSliceSettings: { settings: wire<Partial<SliceSettings>>() },
 	SelectedTarget: { printer: Schema.Number },
 	SelectedTray: { tray: Schema.Number },

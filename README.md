@@ -35,7 +35,7 @@ The printers' access codes are held by the server. The setup form sends the code
 
 ## Try it in the browser
 
-[Open Brozzle](https://brozzle.peelar.dev/chat) and choose **Continue in browser**. Pick a printer profile and filament or skip to an editable key tag or your own file. Browser slicing defaults to a Bambu Lab P1S with a 0.4 mm nozzle, textured PEI plate and Bambu PLA Basic. Change the defaults under **Printer profile**. The browser keeps designs and settings locally. To connect a printer or design with AI, [get the Mac app](#desktop-app) or run your own server.
+[Open Brozzle](https://brozzle.peelar.dev/chat) and choose **Try it in the browser**. Open your own file, a shared link or an editable key tag to look at, adjust, slice and download. Browser slicing defaults to a Bambu Lab P1S with a 0.4 mm nozzle, textured PEI plate and Bambu PLA Basic. Change the defaults under **Settings → Printer**. The browser keeps designs and settings locally. To connect a printer or design with AI, [get the Mac app](#desktop-app) or run your own server.
 
 ## Run it from source
 

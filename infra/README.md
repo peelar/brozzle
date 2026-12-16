@@ -2,11 +2,11 @@
 
 This optional Alchemy v2 stack publishes a landing page and browser studio on a Worker named `brozzle-studio`. Visitors can open models, adjust them, share them and preview slices. Saved projects live in the browser's storage for that origin. Clearing site data removes them. Export a file to move a design between origins.
 
-Visitors see a standalone welcome screen after they select **Open studio** or sign in. Visitors can continue in the browser, download the Mac app or open their own studio. The browser remembers the addresses of those studios. Each one opens at its own address and keeps its own sign-in, so nothing from it passes through this site. Chat, ChatGPT connections, the print queue, approvals and LAN printer controls run on the Mac or a separately hosted server. There is no public bridge into a home network. A self-hosted install needs neither Cloudflare nor this package. The Worker has no model upload endpoint or printer settings. Share links keep the design in the URL fragment.
+The landing page leads with the command that installs the Mac app. **Connect to your studio**, or signing in, opens a standalone welcome screen where visitors open their own studio or try the browser studio. The browser remembers the addresses of those studios. Each one opens at its own address and keeps its own sign-in, so nothing from it passes through this site. Chat, ChatGPT connections, the print queue, approvals and LAN printer controls run on the Mac or a separately hosted server. There is no public bridge into a home network. A self-hosted install needs neither Cloudflare nor this package. The Worker has no model upload endpoint or printer settings. Share links keep the design in the URL fragment.
 
 ## Browser setup
 
-On first use, choose a Bambu printer profile and filament or skip ahead. The browser remembers these slicing defaults separately for each local library. Change them under **Printer profile**. An empty library opens the file picker page with an editable key tag to try. The profile only sets up slicing. Connect a physical printer through the Mac app or a separately hosted server.
+The browser studio opens one design at a time, from a file, a shared link or an editable key tag, with no design library or print queue. Slicing defaults to a Bambu Lab P1S and Bambu PLA Basic. Change them under **Settings → Printer**. The browser remembers them separately for each account. They only set up slicing. Connect a physical printer through the Mac app or a separately hosted server.
 
 ## Accounts
 

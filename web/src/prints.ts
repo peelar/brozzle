@@ -69,7 +69,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 	);
 }
 
-export const printsView = StudioDef.fragment((h, model: StudioModel, standalone: boolean) =>
+export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 	h.main.class("page wide").children(
 		h.header.class("bar").children(
 			h.h1.class("tag").children("Printing"),
@@ -83,8 +83,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel, standalone:
 				h.span.class("job-link-text").children(h.strong("Printer needs attention"), h.span.class("meta").children(model.connection.problem ?? model.connection.printers.find(p => p.problem)?.problem ?? "Check your printer connection.")),
 				Icon(h, "next"),
 			),
-		standalone ? (!model.ownSlices.length && Blank(h, "No previews yet", "Add an item to estimate print time and download G-code."))
-		: needsPrinterSetup(model.connection?.step) ? Blank(h, "No printer yet", "You can preview a print and download G-code. Connect a printer to queue it here.", [
+		needsPrinterSetup(model.connection?.step) ? Blank(h, "No printer yet", "You can preview a print and download G-code. Connect a printer to queue it here.", [
 			h.a.class("button primary").attr("href", AppRoute.Connections.href()).children("Connect a printer"),
 		]) : AsyncResult.match(h.queries.board, {
 			onInitial: () => h.div.class("board").attrs({ "aria-busy": "true", "aria-label": "Loading prints" }),

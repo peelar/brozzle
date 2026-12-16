@@ -323,13 +323,14 @@ for (const [label, viewport, mobile] of [
 			await fake("alone");
 			await page.goto(url + "/chat");
 			await page.getByRole("heading", { name: "Get started" }).waitFor();
-			assert.equal(await link("Download for Mac").isVisible(), !mobile);
+			assert.equal(await button("Copy the install command").isVisible(), !mobile);
 			const streams: string[] = [];
 			page.on("request", (request) => {
 				if (new URL(request.url()).pathname === "/api/events") streams.push(request.url());
 			});
 			await page.goto(url);
-			await page.getByRole("heading", { level: 1, name: "Designs" }).waitFor();
+			await page.getByRole("heading", { level: 1, name: "Open a design" }).waitFor();
+			assert.equal(await page.getByRole("navigation", { name: "Views" }).count(), 0);
 			assert.equal(await page.getByText("Sign in").count(), 0);
 			await page.goto(`${url}/connections`);
 			await page.getByText("Nothing to connect").waitFor();
@@ -346,7 +347,7 @@ for (const [label, viewport, mobile] of [
 			};
 			await start();
 			await shot("studios-none");
-			await page.getByText("Connect to an existing studio").click();
+			await page.getByText("Connect to your studio").click();
 			await page.getByLabel("Studio address").fill("javascript:alert(1)");
 			await button("Open studio").click();
 			await page.getByRole("alert").getByText("Enter an address").waitFor();

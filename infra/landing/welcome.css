@@ -36,6 +36,14 @@ section p{font-size:clamp(19px,1.67vw,26px);font-weight:500;max-width:19em;line-
 .cta{background:var(--gold);box-shadow:4px 5px var(--ink);font-size:21px;padding:0 25px;min-height:62px;gap:32px;font-weight:800}
 .cta:hover,#stl:hover{transform:translate(-1px,-2px);box-shadow:5px 7px var(--ink)}
 .cta:active,#stl:active{transform:translate(2px,2px);box-shadow:1px 2px var(--ink)}
+.install{display:grid;gap:10px;justify-items:start;max-width:34em}
+#install-label{font-weight:700}
+.command{display:flex;align-items:stretch;width:100%;background:var(--gold);border:2px solid var(--ink);border-radius:11px;box-shadow:4px 5px var(--ink);overflow:hidden}
+.command code{flex:1;min-width:0;padding:14px 16px;font:600 15px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;user-select:all}
+#copy{gap:6px;padding:0 16px;border-left:2px solid var(--ink);background:#fffdf6}
+#copy svg{width:19px}
+.secondary{gap:10px;font-size:19px;margin-top:14px}
+.secondary svg{width:20px;height:20px}
 .formats{margin-top:24px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:650;color:#5a5951}
 i{border-radius:50%;background:currentColor;width:3px;height:3px}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
@@ -76,6 +84,11 @@ small{font-size:14px;color:#56564e;margin-top:-6px}
  h1>span{margin-left:.21em}
  section p{font-size:clamp(16px,4.35vw,21px);margin:14px auto 19px;max-width:20em}
  .cta{min-height:50px;font-size:18px;gap:22px;padding:0 19px}
+ .install{justify-items:center;margin-inline:auto;text-align:left}
+ .command code{font-size:13px;padding:11px 12px}
+ #copy span{display:none}
+ #copy{padding:0 12px}
+ .secondary{font-size:16px;margin-top:8px}
  .formats{justify-content:center;margin-top:16px;font-size:12px}
  figure{width:min(100%,51svh,530px);margin-top:12px}
  figcaption{width:100%;gap:11px;font-size:15px}

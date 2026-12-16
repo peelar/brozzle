@@ -9,7 +9,7 @@ import { Blank, Failed, Icon, IconLink, type IconName, Picture, size } from "./u
 const empty: Project = { id: "", revision: 0, name: "", chats: [], designs: [], parts: [] };
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 
-export const projectsView = StudioDef.fragment((h, model: StudioModel, alone: boolean, id?: string, view?: string, pin?: string) => {
+export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: string, view?: string, pin?: string) => {
 	const projects = AsyncResult.getOrElse(h.queries.projects, () => []);
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []).filter(d => !isLocal(d.id));
 	const chats = model.chats ?? [];
@@ -21,12 +21,11 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, alone: bo
 	const header = h.header.class("bar").children(
 		id && IconLink(h, { icon: "back", label: "All projects", href: AppRoute.Projects.href() }),
 		h.h1.class("tag").children(project.name || "Projects"), h.span.class("gap"),
-		!alone && (!id ? action("name", "New project", "plus", -1, true) : project.id && [
+		!id ? action("name", "New project", "plus", -1, true) : project.id && [
 			action("name", "Edit project", "compose"), action("delete", "Delete project", "trash"),
-		]),
+		],
 	);
 	const page = h.main.key(id ?? "projects").class("page projects");
-	if (alone) return page.children(header, Blank(h, "Studio required", "Connect to a studio to use projects across devices."));
 	if (AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs))
 		return page.children(header, Failed(h, "Couldn't load the project library.", Message.ClickedReload()));
 	if (AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs))

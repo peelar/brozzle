@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f3e9">
 <title>Brozzle — 3D print studio</title>
-<meta name="description" content="Edit 3D models and preview print layers in your browser. Open STEP, STL, 3MF and SolidCraft files.">
+<meta name="description" content="A 3D print studio for your Mac. Design parts with AI, slice them and send them to your printer, then open it from any browser.">
 <link rel="icon" href="/icon.svg">
 <link rel="preload" href="/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/welcome.css">
@@ -22,8 +22,12 @@
 <main>
  <section>
   <h1>3D print<br><span>studio<span class="dot">.</span></span></h1>
-  <p>Edit 3D models and preview every print layer in your browser.</p>
-  <a class="cta" href="/chat">Open studio <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg></a>
+  <p>Design parts with AI, slice them and send them to your printer. It runs on your Mac, and you open it from any browser.</p>
+  <div class="install">
+   <span id="install-label">Install on your Mac, in Terminal</span>
+   <div class="command"><code aria-labelledby="install-label">curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/desktop/install.sh | sh</code><button id="copy" aria-label="Copy the install command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
+  </div>
+  <a class="secondary" href="/chat">Connect to your studio <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg></a>
   <div class="formats">STL <i></i> STEP <i></i> 3MF <i></i> SolidCraft</div>
  </section>
  <figure>

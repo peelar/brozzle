@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { copy } from "./insecure.ts";
 import { StudioDef } from "./studio.ts";
 import { Icon, IconButton, Wordmark } from "./ui.ts";
 
@@ -42,21 +43,30 @@ const Change = UiSchema.TaggedEnum({
 	Typed: { text: Schema.String },
 	Submitted: {},
 	Forgot: {},
+	Copy: {},
+	CopiedCommand: { isCopied: Schema.Boolean },
 });
+
+const CopyCommand = Command.make("CopyCommand", { args: { text: Schema.String } }, ({ text }) =>
+	Effect.promise(async () => Change.CopiedCommand({ isCopied: await copy(text) })),
+);
 
 const Start = Html.component({
 	name: "Start",
-	props: Schema.Struct({ href: Schema.String }),
+	/** `command` installs the Mac app from Terminal. Without it, `download` is the app itself. */
+	props: Schema.Struct({ href: Schema.String, download: Schema.NullOr(Schema.String), command: Schema.NullOr(Schema.String) }),
 	/** No studio is chosen while the address of another one is typed. */
-	model: Schema.Struct({ studios: Schema.Array(Schema.String), chosen: Schema.String, text: Schema.String, isWrong: Schema.Boolean }),
+	model: Schema.Struct({ studios: Schema.Array(Schema.String), chosen: Schema.String, text: Schema.String, isWrong: Schema.Boolean, isCopied: Schema.Boolean }),
 	message: Change,
 	restore: false,
 }).make({
 	init: () => {
 		const studios = remembered();
-		return { studios, chosen: studios[0] ?? "", text: "", isWrong: false };
+		return { studios, chosen: studios[0] ?? "", text: "", isWrong: false, isCopied: false };
 	},
 	update: {
+		Copy: ($) => $.props.command ? $.run(CopyCommand.make({ text: $.props.command })) : $.model,
+		CopiedCommand: ($, { isCopied }) => $.evolve({ isCopied }),
 		Chose: ($, { origin }) => $.evolve({ chosen: origin, isWrong: false }),
 		Typed: ($, { text }) => $.evolve({ text, isWrong: false }),
 		Submitted: ($) => {
@@ -70,7 +80,7 @@ const Start = Html.component({
 			return $.evolve({ studios, chosen: studios[0] ?? "" }).run(Remember.make({ studios, open: null }).pipe(Command.asNoop));
 		},
 	},
-	view: (h, { studios, chosen, text, isWrong }) => {
+	view: (h, { studios, chosen, text, isWrong, isCopied }) => {
 		const address = [
 			h.label.children(
 				"Studio address",
@@ -87,13 +97,22 @@ const Start = Html.component({
 		];
 		const open = h.button.class("button primary").attr("type", "submit").children("Open studio");
 		const form = () => h.form.class("fields").attrs({ novalidate: "" }).on("submit", () => Change.Submitted());
-		const inBrowser = h.a.class("button", !studios.length && "primary").attr("href", h.props.href).children(Icon(h, "designs"), "Continue in browser", Icon(h, "next"));
+		const { download, command } = h.props;
+		const app = download && h.a.attrs({ href: download, target: "_blank", rel: "noopener noreferrer" });
 		if (!studios.length) {
 			return h.section.key("none").children(
 				h.h1("Get started"),
-				h.p("Edit and slice models in your browser. Connect a studio for AI design and direct printing."),
-				inBrowser,
-				h.details.children(h.summary.children(Icon(h, "plug"), "Connect to an existing studio", Icon(h, "next")), form().children(address, open)),
+				h.p("Brozzle runs on your Mac. It designs parts with AI, slices them and sends them to your printer. Then open it here from any browser."),
+				command
+					? h.div.class("install only-wide").children(
+							h.p.class("meta").children("To install it, paste this into Terminal on your Mac:"),
+							h.div.class("copy-row").children(
+								h.pre.attr("tabindex", "0").children(command),
+								IconButton(h, { icon: isCopied ? "check" : "copy", label: isCopied ? "Copied" : "Copy the install command", onPress: Change.Copy() }),
+							),
+						)
+					: app && app.class("button primary only-wide").children(Icon(h, "download"), "Download for Mac", Icon(h, "next")),
+				h.details.children(h.summary.children(Icon(h, "plug"), "Connect to your studio", Icon(h, "next")), form().children(address, open)),
 			);
 		}
 		return h.section.key("some").children(
@@ -112,8 +131,6 @@ const Start = Html.component({
 				!chosen && address,
 				open,
 			),
-			h.p.class("or").children("or"),
-			inBrowser,
 		);
 	},
 });
@@ -122,14 +139,14 @@ export const accountLink = StudioDef.fragment((h, library: string | undefined) =
 	library && h.a.class("cloud-account").attrs({ href: library === "guest" ? "/#login" : "/", rel: "external" }).children(Icon(h, "back"), library === "guest" ? "Log in" : "Account"),
 );
 
-export const chatEntry = StudioDef.fragment((h, library: string | undefined, download: string | undefined, start: string) =>
+export const chatEntry = StudioDef.fragment((h, library: string | undefined, download: string | undefined, command: string | undefined, start: string) =>
 	h.main.class("onboarding").children(
 		h.div.class("studio-choice").children(
 			h.header.children(Wordmark(h), accountLink(h, library)),
-			Start(h, { props: { href: start } }),
+			Start(h, { props: { href: start, download: download ?? null, command: command ?? null } }),
 			h.footer.children(
-				h.a.attr("href", "https://github.com/peelar/brozzle#run-it-from-source").children("Set up a studio"),
-				download && h.a.class("only-wide mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
+				h.a.attr("href", start).children("Try it in the browser"),
+				h.a.attr("href", "https://github.com/peelar/brozzle#run-it-from-source").children("Run it on a server"),
 			),
 		),
 	),

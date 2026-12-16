@@ -4,12 +4,12 @@ import { Command, Component, Router } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
-import { BrowserPrinter, browserDefaults, RememberPrinter } from "./browser-printer.ts";
+import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { accountLink, chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
-import { connectionsView, needsPrinterSetup, printerStep, signIn } from "./connections.ts";
+import { needsPrinterSetup, printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { OpenPage } from "./open.ts";
@@ -95,26 +95,26 @@ const cloudLibrary = () => typeof document === "undefined" ? undefined : documen
 const inCloud = () => !!cloudLibrary();
 const inDesktop = () => globalThis.navigator?.userAgent.includes("Electron/");
 const downloadUrl = () => inDesktop() ? undefined : desktopDownload;
+/** The install script fetches the official release, so a build pointed at another one offers only its download. */
+const installCommand = () => downloadUrl() === officialDesktopDownload ? "curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/desktop/install.sh | sh" : undefined;
 
 /** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
-const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, place: "rail" | "menu") => {
+const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "menu") => {
 	const { _tag: here } = model.route;
 	const download = downloadUrl();
 	const { isDesigning, sliced, printing } = jobsOf(model);
-	const isDesigns = (here === "Open" && !inCloud()) || ["Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here) || (isAlone && ["NewChat", "Chats", "Chat"].includes(here));
+	const isDesigns = ["Open", "Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here);
 	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string; status?: ReturnType<typeof printerStatus> };
 	const views: (View | false)[] = [
 		// The menu has a button for it.
-		!isAlone && place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
-		isAlone && inCloud() && { href: AppRoute.Open.href(), icon: "open", label: "Open a design", active: here === "Open" },
-		!isAlone && { href: AppRoute.Projects.href(), icon: "open", label: "Projects", active: here === "Projects" || here === "Project" },
+		place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
+		{ href: AppRoute.Projects.href(), icon: "open", label: "Projects", active: here === "Projects" || here === "Project" },
 		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
 		{
 			href: AppRoute.Prints.href(), icon: "prints", label: "Printing", active: here === "Slicing" || here === "Prints",
 			badge: share(printing) || share(sliced), about: printing.length ? "printed" : "prepared",
-			status: isAlone ? undefined : printerStatus(model.connection),
+			status: printerStatus(model.connection),
 		},
-		isAlone && inCloud() && { href: AppRoute.BrowserPrinter.href(), icon: "prints", label: "Printer profile", active: here === "BrowserPrinter" },
 	];
 	return [
 		NavigationLinks(h, {
@@ -138,18 +138,17 @@ const navigation = StudioDef.fragment((h, model: StudioModel, isAlone: boolean, 
 				),
 		}),
 		accountLink(h, cloudLibrary()),
-		!isAlone &&
-			(model.chats?.length ?? 0) > 0 &&
+		(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
-		place === "rail" && (!isAlone || download) && h.footer.children(
+		place === "rail" && h.footer.children(
 			download && h.a.class("mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
-			!isAlone && settingsLink(h, model),
+			settingsLink(h, model),
 		),
 	];
 });
 
 /** The one way around on a phone. A page below another one has its way back in the same place instead. */
-const menu = StudioDef.fragment((h, model: StudioModel, isAlone: boolean) => {
+const menu = StudioDef.fragment((h, model: StudioModel) => {
 	const { isDesigning, sliced, printing } = jobsOf(model);
 	const isBusy = isDesigning || sliced.length > 0 || printing.length > 0;
 	const close = () => Message.ToggledMenu({ open: false });
@@ -176,12 +175,11 @@ const menu = StudioDef.fragment((h, model: StudioModel, isAlone: boolean) => {
 								Wordmark(h),
 								drawer.close(h.button.class("icon-button").attrs({ "aria-label": "Close the menu", title: "Close" })).children(Icon(h, "close")),
 							),
-							h.div.class("menu-scroll").children(navigation(h, model, isAlone, "menu")),
-							!isAlone &&
-								h.footer.children(
-									h.a.class("button primary").attr("href", AppRoute.NewChat.href()).on("click", close).children(Icon(h, "compose"), "New chat"),
-									settingsLink(h, model).on("click", close),
-								),
+							h.div.class("menu-scroll").children(navigation(h, model, "menu")),
+							h.footer.children(
+								h.a.class("button primary").attr("href", AppRoute.NewChat.href()).on("click", close).children(Icon(h, "compose"), "New chat"),
+								settingsLink(h, model).on("click", close),
+							),
 						),
 					),
 				),
@@ -211,7 +209,6 @@ const StudioNoDeps = StudioDef.make({
 			slices: [],
 			ownSlices: [],
 			targetPrinter: null, selectedTray: null, queueAction: null, queueError: null,
-			browserPrinterChosen: defaults !== undefined,
 			sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false, ...defaults },
 		};
 	},
@@ -259,11 +256,8 @@ const StudioNoDeps = StudioDef.make({
 			$.run(ReloadDesigns.make(), Navigation.Design.replace({ params: { id: design }, search: { v: version } }).pipe(Command.asNoop)),
 		ClickedDelete: ($, { design }) => $.run(DeleteDesign.make({ design }), Navigation.Designs.replace().pipe(Command.asNoop)),
 
-		SelectedPrinter: ($, { defaults, hasDesigns }) =>
-			$.evolve({ browserPrinterChosen: true, sliceSettings: (now) => ({ ...now, ...defaults }) }).run(
-				RememberPrinter.make({ defaults }).pipe(Command.asNoop),
-				(hasDesigns ? Navigation.Designs.push() : Navigation.Open.push()).pipe(Command.asNoop),
-			),
+		SelectedPrinter: ($, { defaults }) =>
+			$.evolve({ sliceSettings: (now) => ({ ...now, ...defaults }) }).run(RememberPrinter.make({ defaults }).pipe(Command.asNoop)),
 		ChangedSliceSettings: ($, { settings }) => $.evolve({ sliceSettings: (now) => ({ ...now, ...settings }) }),
 		SelectedTarget: ($, { printer }) => $.evolve({ targetPrinter: printer, queueError: null }),
 		SelectedTray: ($, { tray }) => $.evolve({ selectedTray: tray, queueError: null }),
@@ -376,7 +370,6 @@ const StudioNoDeps = StudioDef.make({
 		const printer = model.connection !== null && !needsPrinterSetup(model.connection.step);
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
-		const hasDesigns = AsyncResult.getOrElse(h.queries.designs, () => []).length > 0;
 		if (here === "NewChat" && (inDesktop() || (typeof document !== "undefined" && document.documentElement.dataset.workspace)) && !isAlone && !model.lost && !waiting.length) {
 			const { account, connection } = model;
 			if (!account) return h.main.attr("aria-busy", "true");
@@ -400,46 +393,63 @@ const StudioNoDeps = StudioDef.make({
 				);
 			}
 		}
-		if (here === "BrowserPrinter" && inCloud()) {
-			return BrowserPrinter(h, {
-				props: { settings: model.sliceSettings, hasDesigns },
-				onEmit: { Selected: ({ defaults }) => Message.SelectedPrinter({ defaults, hasDesigns }) },
-			});
-		}
 		if (here === "ChatStart" && !setup?.connected) {
-			const start = inCloud() && !model.browserPrinterChosen ? AppRoute.BrowserPrinter : hasDesigns ? AppRoute.Designs : AppRoute.Open;
-			return setup || inCloud() ? chatEntry(h, cloudLibrary(), downloadUrl(), start.href()) : h.main.attr("aria-busy", "true");
+			return setup || inCloud() ? chatEntry(h, cloudLibrary(), downloadUrl(), installCommand(), AppRoute.Open.href()) : h.main.attr("aria-busy", "true");
+		}
+		const open = () => setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true");
+		const slicingPage = (search: Parameters<typeof slicingView>[3]) => (setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true"));
+		if (isAlone) {
+			// Without a studio, the page only opens a design from a file or a link, to look at, adjust, slice and download.
+			return h.div.class("shell viewer").children(
+				h.header.class("side viewer-bar").children(
+					h.a.attrs({ href: AppRoute.Open.href(), "aria-label": "Brozzle, open a design" }).children(Wordmark(h)),
+					h.span.class("gap"),
+					inCloud() && settingsLink(h, model),
+					h.a.class("get-app").attr("href", AppRoute.ChatStart.href()).children(Icon(h, "download"), "Get Brozzle"),
+				),
+				(() => {
+					const { route } = model;
+					switch (route._tag) {
+						case "Design": return designView(h, "show", route.params.id, route.search.v, setup, false);
+						case "Adjust": return designView(h, "adjust", route.params.id, route.search.v, setup, false);
+						case "Editor": return designView(h, "editor", route.params.id, route.search.v, setup, false);
+						case "Slicing": return slicingPage(route.search);
+						case "BrowserPrinter": case "Connections": return settingsView(h, model, setup, "Connections");
+						case "NotFound": return h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist."));
+						default: return open();
+					}
+				})(),
+			);
 		}
 		// The cards are in the chat itself, not on its other views. Those of the open chat go first.
 		const elsewhere = waiting.filter(({ chat }) => here !== "Chat" || chat !== model.chat);
 		const next = elsewhere.find(({ chat }) => chat === model.chat) ?? elsewhere[0];
 		return h.div.class("shell").children(
-			h.div.class("side rail").children(Wordmark(h), navigation(h, model, isAlone, "rail")),
+			h.div.class("side rail").children(Wordmark(h), navigation(h, model, "rail")),
 			next &&
 				h.a.class("notice").attr("rel", next.agent ? "external" : "").attr("href", next.agent ? `/prints/${next.review}` : AppRoute.Chat.href({ params: { id: next.chat } })).children(
 					Icon(h, "prints"),
 					elsewhere.length === 1 ? "A print needs your OK" : `${elsewhere.length} prints need your OK`,
 					Icon(h, "next"),
 				),
-			menu(h, model, isAlone),
+			menu(h, model),
 			AppRoute.match(model.route, {
-				NewChat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
-				Chats: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
-				BrowserPrinter: () => connectionsView(h, model, setup),
+				NewChat: () => chatView(h, model),
+				Chats: () => chatView(h, model),
+				BrowserPrinter: () => settingsView(h, model, setup, "Connections"),
 				ChatStart: () => chatView(h, model),
-				Chat: () => (isAlone ? designsView(h, model, setup) : chatView(h, model)),
-				Projects: () => projectsView(h, model, isAlone),
-				Project: ({ params, search }) => projectsView(h, model, isAlone, params.id, search.view, search.pin),
+				Chat: () => chatView(h, model),
+				Projects: () => projectsView(h, model),
+				Project: ({ params, search }) => projectsView(h, model, params.id, search.view, search.pin),
 				Remix: ({ search }) => remixPage(h, setup?.connected, search.design, search.v),
 				Designs: () => designsView(h, model, setup),
 				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),
 				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup, printer),
 				Editor: ({ params, search }) => designView(h, "editor", params.id, search.v, setup, printer),
-				Draft: () => (isAlone ? designsView(h, model, setup) : draftView(h, model)),
-				Open: () =>
-					setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true"),
-				Slicing: ({ search }) => (setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true")),
-				Prints: () => setup ? printsView(h, model, isAlone) : h.main.class("page").attr("aria-busy", "true"),
+				Draft: () => draftView(h, model),
+				Open: open,
+				Slicing: ({ search }) => slicingPage(search),
+				Prints: () => setup ? printsView(h, model) : h.main.class("page").attr("aria-busy", "true"),
 				Account: () => settingsView(h, model, setup, "Account"),
 				Connections: () => settingsView(h, model, setup, "Connections"),
 				Memories: () => settingsView(h, model, setup, "Memories"),

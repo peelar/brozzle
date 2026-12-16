@@ -38,7 +38,10 @@ export const OpenPage = Html.component({
 					onEmit: { Picked: ({ files: [file] }) => (file ? OpenMessage.Picked({ file }) : undefined), Rejected: () => OpenMessage.Rejected() },
 					view: (drop) =>
 						drop.root(h.main.class("page")).children(
-							h.header.class("bar").children(IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }), h.h1.class("tag").children("Open a design")),
+							h.header.class("bar").children(
+								h.props.setup.connected && IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
+								h.h1.class("tag").children("Open a design"),
+							),
 							h.div.class("open-drop", drop.dragOver && "over").children(
 								Icon(h, "open"),
 								h.p("SolidCraft and shared designs keep their dimensions. STEP, STL and 3MF open as a plain shape."),

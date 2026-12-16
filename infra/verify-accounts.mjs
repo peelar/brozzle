@@ -44,7 +44,7 @@ export async function verifyAccounts(browser, origin) {
 	const chooseServer = async () => {
 		assert.equal(await phone.locator(".shell").count(), 0);
 		assert.equal(await phone.getByLabel("Studio address").isVisible(), false);
-		await phone.getByText("Connect to an existing studio").click();
+		await phone.getByText("Connect to your studio").click();
 		assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	};
 	const scope = () => phone.locator("html").getAttribute("data-library");
@@ -64,13 +64,12 @@ export async function verifyAccounts(browser, origin) {
 	await phone.locator("#login").waitFor();
 	const replay = await fetch(origin+"/account/session",{headers:{Cookie:cookies.map(c=>c.name+"="+c.value).join("; ")}});
 	assert.equal((await replay.json()).user,null);
-	await phone.locator(".cta").first().click();
+	await phone.getByRole("link", { name: "Connect to your studio" }).click();
 	await phone.waitForURL(origin+"/chat");
 	assert.equal(await scope(),"guest");
 	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
 	await chooseServer();
-	await phone.getByRole("link", { name: "Continue in browser" }).click();
-	await phone.getByRole("link", { name: "Skip for now" }).click();
+	await phone.getByRole("link", { name: "Try it in the browser" }).click();
 	await phone.getByRole("button", { name: "Try an editable key tag" }).waitFor();
 	await phone.goto(origin + "/chat");
 	await phone.locator(".onboarding").waitFor();
@@ -86,7 +85,7 @@ export async function verifyAccounts(browser, origin) {
 	await phone.waitForURL(origin+"/chat");
 	assert.equal(await scope(),id);
 	await openAccount();
-	await phone.getByRole("link", { name: "Open studio" }).click();
+	await phone.getByRole("link", { name: "Connect to your studio" }).click();
 	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
 	const studio = "https://studio.example.com/";
 	await phone.route(studio, (route) => route.fulfill({ contentType: "text/html", body: "<h1>New chat in self-hosted studio</h1>" }));

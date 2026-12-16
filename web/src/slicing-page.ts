@@ -236,9 +236,12 @@ export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Set
 	const selected = (setup.engines.slicer || targets.length) && (search.design ?? (!search.job ? first : undefined));
 	const shown = search.job ? all.find(({ id }) => id === search.job) : selected ? undefined : all[0];
 	const loading = AsyncResult.isInitial(h.queries.designs);
+	const design = shown?.design ?? (search.design ? { id: search.design, version: search.v } : null);
 	return h.main.class("page slicing").children(
 		h.header.class("bar").children(
-			IconLink(h, { icon: "back", label: "Printing", href: AppRoute.Prints.href() }),
+			setup.connected
+				? IconLink(h, { icon: "back", label: "Printing", href: AppRoute.Prints.href() })
+				: IconLink(h, { icon: "back", label: "Back to the design", href: design ? AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } }) : AppRoute.Open.href() }),
 			h.h1.class("tag").children(search.job || shown ? "Print preview" : "Add item"),
 		),
 		model.queueError && shown?.status !== "failed" && h.p.class("problem").attr("role", "alert").children(model.queueError),
