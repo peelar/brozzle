@@ -134,6 +134,11 @@ export async function renderPortal(root, path, changed) {
 		} else memories(updated);
 	}
 
+	function keyAccess(key) {
+		const permissions = key.permissions?.studio ?? [];
+		return ["Design", permissions.includes("workspace") && "Projects, checks and remixes", permissions.includes("print") && "Print requests"].filter(Boolean).join(" · ");
+	}
+
 	async function agents() {
 		secret = undefined;
 		const { keys } = await request("/settings");
@@ -142,10 +147,11 @@ export async function renderPortal(root, path, changed) {
 			"key",
 			field("name", "Agent name", "text", 'placeholder="Codex · Laptop" maxlength="32"') +
 				period +
+				'<label><input name="workspace" type="checkbox"> Allow projects, assembly checks, fit tests and remixes</label>' +
 				'<label><input name="print" type="checkbox" checked> Allow printer status and held jobs</label>',
 			"Create key",
 		)}</section>
-		<div id="drafts"></div><section><h2>Agent keys</h2>${keys.length ? keys.map((k) => `<div class="row"><span><strong>${escape(k.name)}</strong><br>${k.permissions?.studio?.includes("print") ? "Design and print requests" : "Design only"}<br><small>${k.lastRequest ? "Last used " + date(k.lastRequest) : "Never used"} · ${k.expiresAt ? "Expires " + date(k.expiresAt) : "No expiry"}</small></span>${action("remove-key", "Revoke", k.id)}</div>`).join("") : "No agents connected yet."}</section>`;
+		<div id="drafts"></div><section><h2>Agent keys</h2>${keys.length ? keys.map((k) => `<div class="row"><span><strong>${escape(k.name)}</strong><br>${keyAccess(k)}<br><small>${k.lastRequest ? "Last used " + date(k.lastRequest) : "Never used"} · ${k.expiresAt ? "Expires " + date(k.expiresAt) : "No expiry"}</small></span>${action("remove-key", "Revoke", k.id)}</div>`).join("") : "No agents connected yet."}</section>`;
 		void previews($("#drafts"));
 	}
 	async function previews(panel, lastDrafts = "") {

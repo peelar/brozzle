@@ -74,13 +74,15 @@ export async function shutdown() {
 	rmSync(sockets, { recursive: true, force: true });
 }
 
+export type AgentAccess = { id: string; name: string; print: boolean; workspace: boolean };
+
 export async function forward(
 	req: IncomingMessage,
 	res: ServerResponse,
 	origin: string,
 	id: string,
 	session: string,
-	agent?: { id: string; name: string; print: boolean },
+	agent?: AgentAccess,
 ) {
 	const socketPath = await worker(id, origin);
 	if (res.destroyed) return;

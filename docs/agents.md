@@ -2,7 +2,7 @@
 
 Use the Streamable HTTP URL and key from **Settings → Integrations**. The client runs the model. Brozzle stores the editable document and performs CAD, slicing and printer operations. No model connection on the server is required for this workflow.
 
-Give each client a separate key. A design key can read and change the workspace library and slice models. Enabling printer access adds printer status, held jobs and print requests. Neither key can manage accounts, create sharing links or approve a job. Download and review URLs require the owner's browser session.
+Give each client a separate key. A design key can read and change the workspace library and slice models. Enabling printer access adds printer status, held jobs and print requests. The separate workspace permission adds projects, checks, fit proposals and saved mesh edits. No key can manage accounts, pair a computer, send it a file, create sharing links or approve a job. Download and review URLs require the owner's browser session.
 
 ## Discover the available operations
 
@@ -42,6 +42,19 @@ return await slicer.estimate(candidate, {
 ```
 
 The temporary candidate is consumed by the estimate and expires when the program ends. For a permanent slice, use the saved version’s library file ID or obtain it from `designs.file("sample",1)`. Check actual profiles and loaded filament before choosing a preset.
+
+## Projects and mesh edits
+
+With workspace access, use `projects.list()` and `projects.list({id})`. Pass the complete current project to `projects.save`, preserving its revision and unrelated entries. Use `projects.check({id,revision,design,version})` for assembly checks. Call `designs.checks({design,version})` before `fits.propose`. Private chat links and the fit result record stay in the studio.
+
+Inspect a saved version with `remix.inspect({design,version})`. Hole indices start at zero. Use absolute millimetres. For example, after checking the detected plate and its holes, preview a new diameter.
+
+```js
+const edit = {design:"plate", version:1, operation:"hole", hole:0, diameter:5}
+return await remix.preview(edit)
+```
+
+Review the report and note. To keep the result, call `remix.save` with the same fields plus the returned `hash`, a new design `name` and a unique `request` string (a UUID works). Reuse it for retries. For a uniform scale use `operation:"scale", percent:110`. For face repairs use `operation:"repair"`. Raw STL uploads go through the studio.
 
 ## Request approval
 

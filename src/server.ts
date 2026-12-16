@@ -70,6 +70,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 			id: v.key.id,
 			name: v.key.name ?? "Agent",
 			print: v.key.permissions.studio.includes("print"),
+			workspace: v.key.permissions.studio.includes("workspace"),
 		});
 	}
 	if (req.headers.authorization) return error(res, 403, "Agent keys only work on /mcp");
@@ -183,7 +184,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 					body: {
 						userId: user.id,
 						name: String(data.name).trim().slice(0, 32),
-						permissions: { studio: data.print ? ["model", "print"] : ["model"] },
+						permissions: { studio: ["model", ...(data.print ? ["print"] : []), ...(data.workspace === true || data.workspace === "on" ? ["workspace"] : [])] },
 						...(expiresIn ? { expiresIn } : {}),
 					},
 				});

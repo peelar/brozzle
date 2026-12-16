@@ -138,3 +138,113 @@ for (const connected of [false, true])
 			assert.equal(printer.starts.length, 0);
 		},
 	);
+
+test("MCP workspace access is opt-in, keeps chat links private and cannot choose a fit or start a print", { skip: !hasCad, timeout: 60000 }, async t => {
+	const data = mkdtempSync(join(tmpdir(), "mcp-projects-"));
+	const child = fork(new URL("../src/server.ts", import.meta.url), [], {
+		env: { PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, PORT: "0", DATA_DIR: data, BROZZLE_DESKTOP: "1", OPEN_REGISTRATION: "1" },
+	});
+	t.after(async () => {
+		const exit = once(child, "exit");
+		child.kill();
+		await exit;
+		rmSync(data, { force: true, recursive: true });
+	});
+	const [{ invitation }] = await once(child, "message");
+	const origin = "http://127.0.0.1:" + (await once(child, "message"))[0];
+	const { cookie } = await register(origin, invitation);
+	async function connect(session: string, permissions: object) {
+		const client = new Client({ name: "test", version: "1" });
+		const { key } = await (await access(origin, "/access/key", { name: "Editor", ...permissions }, session)).json();
+		const headers = { Authorization: "Bearer " + key };
+		await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin), { requestInit: { headers } }));
+		t.after(() => client.close());
+		async function call(name: string, args: Record<string, unknown>, error = false) {
+			const result = await client.callTool({ name, arguments: args });
+			const value = (result.content as { text: string }[])[0].text;
+			assert.equal(result.isError, error, value);
+			return !error && /^[[{]/.test(value) ? JSON.parse(value) : value;
+		}
+		const run = (code: string, error = false) => call("execute", { code, request_id: crypto.randomUUID() }, error);
+		const search = (query: string) => call("search", { query });
+		return { client, headers, run, search, call };
+	}
+	const previous = await connect(cookie, { print: true });
+	assert.doesNotMatch(await previous.search("api"), /projects\.|designs\.checks|fits\.|remix\./);
+	await previous.run("return await projects.list()", true);
+	await previous.run("return await remix.inspect({design:'case',version:1})", true);
+	const { client, run, call, search, headers } = await connect(cookie, { workspace: true, print: false });
+	assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ["execute", "search"]);
+	assert.equal((await fetch(origin + "/api/projects", { headers })).status, 403);
+	await call("request_print", { queue_item_id: 1 }, true);
+	const overview = await search("api");
+	for (const method of ["projects.list", "projects.save", "projects.check", "designs.checks", "fits.propose", "remix.inspect", "remix.preview", "remix.save"]) {
+		assert.ok(overview.includes(method), method);
+		assert.equal((await search(method)).nativeSchema.type, "object");
+	}
+	assert.equal((await search("projects.save")).nativeSchema.properties.chats, undefined);
+	await run("return await queue.status()", true);
+	await run("return await fits.answer({choice:'B'})", true);
+	await run("return await memories.list()", true);
+
+	const design = await run(`await cad.newDesign("Case")
+		await cad.command("parameters.change",{name:"opening",value:"12 mm"})
+		await cad.command("solid.box",{length:30,width:2.4,height:22})
+		await cad.command("solid.box",{corner:[5,-1,5],length:"opening",width:5,height:8,operation:"cut"})
+		return await designs.save("Case","Cable opening")`);
+	assert.equal(design.design_id, "case");
+	const source = { design: "case", version: 1 };
+	assert.equal((await run("return await remix.inspect(" + JSON.stringify(source) + ")")).closed, true);
+	const edit = { ...source, operation: "scale", percent: 110 };
+	const preview = await run("return await remix.preview(" + JSON.stringify(edit) + ")");
+	assert.match(preview.hash, /^[a-f0-9]{64}$/);
+	const copy = { ...edit, hash: preview.hash, name: "Larger", request: crypto.randomUUID() };
+	const saveCopy = "return await remix.save(" + JSON.stringify(copy) + ")";
+	assert.deepEqual(await run(saveCopy), { design: "larger", version: 1 });
+	assert.deepEqual(await run(saveCopy), { design: "larger", version: 1 });
+	const checks = () => run('return await designs.checks({design:"case",version:1})');
+	assert.equal((await checks()).widths_mm[0].name, "opening");
+	const test = await run('return await fits.propose({design:"case",version:1,parameter:"opening",height:8,wall:2.4,widths:[12,12.5,13]})');
+	assert.ok((await fetch(test.stl, { headers: { cookie } })).ok);
+	assert.equal(test.url, origin + "/designs/case?v=1");
+	assert.equal((await checks()).fits[0].id, test.id);
+	const answered = await access(origin, "/api/fits/result", { id: test.id, choice: "other", printer: "Test printer" }, cookie);
+	assert.ok(answered.ok);
+	assert.equal((await answered.json()).result.choice, "other");
+	assert.equal((await checks()).fits[0].result, undefined);
+	const project = {
+		id: "", revision: 0, name: "Bench",
+		designs: [{ design: "case", version: 1, fit: test.id, requirement: "Plug clearance" }],
+		parts: [{ id: "plug", name: "Plug", source: "", url: "", variant: "Straight", quantity: 1, owned: false,
+			reference: { width: 10, depth: 5, height: 6, x: 6, y: -1, z: 6, holes: [] } }],
+	};
+	const save = (input: object, error = false) => run("return await projects.save(" + JSON.stringify(input) + ")", error);
+	const first = await save(project);
+	assert.equal(first.revision, 1);
+	assert.ok(!("chats" in first));
+	assert.equal((await run("return await projects.list()")).projects[0].id, first.id);
+	const read = () => run('return await projects.list({id:"' + first.id + '"})');
+	assert.deepEqual(await read(), first);
+	const check = `return await projects.check({id:"${first.id}",revision:1,design:"case",version:1})`;
+	const report = await run(check);
+	assert.equal(report.checks[0].status, "pass");
+	assert.equal(report.url, origin + "/projects/" + first.id + "?view=assembly&pin=case.v1");
+	const message = new FormData();
+	message.set("id", crypto.randomUUID());
+	message.set("text", "Cable clearance");
+	const { chat } = await (await fetch(origin + "/api/messages", { method: "POST", headers: { origin, cookie }, body: message })).json();
+	assert.ok(chat);
+	assert.ok((await access(origin, "/api/projects", { ...first, chats: [chat] }, cookie)).ok);
+	const current = await read();
+	assert.ok(!("chats" in current));
+	await save({ ...current, chats: [] }, true);
+	await save({ ...current, name: "New name" });
+	const [stored] = await (await fetch(origin + "/api/projects", { headers: { cookie } })).json();
+	assert.deepEqual(stored.chats, [chat]);
+	assert.equal(stored.name, "New name");
+	await save(current, true);
+	await run(check, true);
+	const other = await connect((await register(origin, "")).cookie, { workspace: "on" });
+	assert.deepEqual(await other.run("return await projects.list()"), { projects: [] });
+	await other.run('return await projects.list({id:"' + first.id + '"})', true);
+});

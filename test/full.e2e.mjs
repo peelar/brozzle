@@ -81,12 +81,20 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.getByRole("button", { name: "More settings" }).click();
 	await page.getByRole("link", { name: "Integrations", exact: true }).click();
 	await page.getByLabel("Agent name").fill("Test agent");
+	const workspace = page.getByLabel("Allow projects, assembly checks, fit tests and remixes");
+	assert.equal(await workspace.isChecked(), false);
+	await workspace.check();
+	if (process.env.PROOF) {
+		await page.evaluate(() => document.fonts.ready);
+		await page.screenshot({ path: join(process.env.PROOF, "mcp-permissions.png") });
+	}
 	await page.getByText("Create key").click();
 	const key = await page.locator("#secret").innerText();
 	await page.getByText("Test connection").click();
 	await page.getByText(/Connected · search/).waitFor();
 	await page.getByRole("button", { name: "Done", exact: true }).click();
 	await page.getByLabel("Agent name").waitFor();
+	await page.getByText("Design · Projects, checks and remixes · Print requests").waitFor();
 	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"), { requestInit: { headers: { Authorization: "Bearer " + key } } }));
 	const run = async (code) => {

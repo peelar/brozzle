@@ -137,7 +137,7 @@ Memory is on by default. The chat and design agents include saved preferences in
 
 ## Use your own AI client over MCP
 
-Sign in to Brozzle, open **Settings → Integrations**, name the client and choose an expiry. Clear **Allow printer status and held jobs** for design-only access. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
+Sign in to Brozzle, open **Settings → Integrations**, name the client and choose an expiry. Leave both permissions off for design and slicing alone. Enable **Allow projects, assembly checks, fit tests and remixes** to work on projects and saved meshes. **Allow printer status and held jobs** separately enables status and requests for human review. Existing keys retain their permissions. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
 
 ```sh
 codex mcp add brozzle --url http://localhost:8080/mcp --bearer-token-env-var BROZZLE_MCP_TOKEN

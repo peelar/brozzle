@@ -36,10 +36,10 @@ const reference = obj({
 	holes: arr(obj({ x: coordinate, y: coordinate, diameter: length }), { maxItems: 64 }),
 	access: opt(obj({ face: oneOf(["left", "right", "front", "back", "top", "bottom"]), distance: length })),
 }, { description: "Reference only, in mm. Minimum XYZ corner in model coordinates, local XY through-hole centres and optional straight access from a face." });
-const parameters = obj({
+// External agents share these fields. Only the studio can read or change private chat links.
+export const projectFields = {
 	...key,
 	name,
-	chats: arr(str({ pattern: "^[0-9]+$", maxLength: 20 }), { uniqueItems: true, maxItems: 100 }),
 	designs: arr(obj({
 		design: str({ pattern: "^[a-z0-9][a-z0-9-]*$", maxLength: 100 }),
 		version: int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
@@ -58,6 +58,10 @@ const parameters = obj({
 		cost: opt(str({ maxLength: 60, description: "Estimated unit cost including currency" })),
 		reference: opt(reference),
 	}), { maxItems: 100 }),
+};
+const parameters = obj({
+	...projectFields,
+	chats: arr(str({ pattern: "^[0-9]+$", maxLength: 20 }), { uniqueItems: true, maxItems: 100 }),
 });
 const schema = compile(parameters);
 const deletion = compile(obj(key));
