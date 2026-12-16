@@ -120,6 +120,12 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	await page.locator(".prompt").getByText("Recording").waitFor();
 	assert.equal(await message.isVisible(), false);
 	assert.ok(await page.locator(".prompt").evaluate((box) => box.scrollWidth <= box.clientWidth));
+	// The synthetic tone must draw real amplitude away from the centre line.
+	await page.waitForFunction(() => {
+		const canvas = document.querySelector(".prompt canvas");
+		const ctx = canvas.getContext("2d");
+		return ctx.getImageData(0, 0, canvas.width, canvas.height / 4).data.some((n) => n > 0);
+	});
 	await page.waitForTimeout(450);
 	await button("Done").click();
 	await page.waitForFunction(() => document.querySelector("textarea")?.value === "Design a drawer insert");

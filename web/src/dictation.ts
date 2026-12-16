@@ -4,6 +4,48 @@ import { Mount } from "effect/ui";
 export type Voice = { phase: "requesting" | "recording" | "transcribing"; seconds: number };
 type Update = { voice: Voice | null; text?: string; error?: string };
 
+// Read the microphone without routing it to the speakers. Each bar is 40 ms of input.
+function waveform(node: HTMLElement, audio: AudioContext, stream: MediaStream) {
+	const analyser = audio.createAnalyser();
+	analyser.fftSize = 2048;
+	audio.createMediaStreamSource(stream).connect(analyser);
+	const samples = new Float32Array(analyser.fftSize);
+	const levels: number[] = [];
+	return setInterval(() => {
+		const canvas = node.querySelector("canvas");
+		const ctx = canvas?.getContext("2d");
+		if (!canvas || !ctx || !canvas.clientWidth) return;
+		const width = canvas.clientWidth;
+		const height = canvas.clientHeight;
+		const ratio = window.devicePixelRatio || 1;
+		if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+			canvas.width = Math.round(width * ratio);
+			canvas.height = Math.round(height * ratio);
+		}
+		analyser.getFloatTimeDomainData(samples);
+		let energy = 0;
+		for (const value of samples) energy += value * value;
+		const rms = Math.sqrt(energy / samples.length);
+		levels.push(Math.min(1, Math.sqrt(rms * 5)));
+		const bars = Math.floor(width / 5);
+		if (levels.length > bars) levels.splice(0, levels.length - bars);
+		ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+		ctx.clearRect(0, 0, width, height);
+		ctx.strokeStyle = getComputedStyle(canvas).color;
+		ctx.lineWidth = 3;
+		ctx.lineCap = "round";
+		for (let i = 0; i < bars; i++) {
+			const x = 2.5 + i * 5;
+			const amplitude = (levels[i] ?? 0) * (height / 2 - 2);
+			ctx.globalAlpha = i < levels.length ? 1 : 0.22;
+			ctx.beginPath();
+			ctx.moveTo(x, height / 2 - amplitude);
+			ctx.lineTo(x, height / 2 + amplitude + 0.1);
+			ctx.stroke();
+		}
+	}, 40);
+}
+
 // A recording belongs to one mounted composer. Leaving it discards audio, including a late permission grant.
 function capture(node: HTMLElement, emit: (update: Update) => void) {
 	const controller = new AbortController();
@@ -11,7 +53,12 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 	let recorder: MediaRecorder | undefined;
 	let stream: MediaStream | undefined;
 	let timer: ReturnType<typeof setInterval> | undefined;
+	let audio: AudioContext | undefined;
+	let meter: ReturnType<typeof setInterval> | undefined;
 	const release = () => {
+		clearInterval(meter);
+		void audio?.close().catch(() => {});
+		audio = undefined;
 		clearInterval(timer);
 		stream?.getTracks().forEach((track) => track.stop());
 	};
@@ -58,6 +105,14 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				if (!signal.aborted) void upload(new Blob(chunks, { type: capture.mimeType || type }));
 			};
 			capture.start();
+			try {
+				audio = new AudioContext();
+				void audio.resume().catch(() => {});
+				meter = waveform(node, audio, stream);
+			} catch {
+				// MediaRecorder can still work when Web Audio is unavailable.
+				node.classList.add("no-waveform");
+			}
 			const started = Date.now();
 			emit({ voice: { phase: "recording", seconds: 0 } });
 			timer = setInterval(() => {

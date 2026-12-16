@@ -1147,7 +1147,25 @@ code {
 	font-weight: 600;
 	flex-wrap: nowrap;
 }
+.no-waveform .waveform { display: none; }
+.no-waveform .hidden { position: static; width: auto; height: auto; clip-path: none; }
+.waveform {
+	flex: 1;
+	min-width: 0;
+	height: 36px;
+	color: var(--ink);
+}
+.voice-time::before {
+	content: "";
+	display: inline-block;
+	border-radius: 50%;
+	width: 8px;
+	height: 8px;
+	margin-right: 5px;
+	background: currentColor;
+}
 .voice-time {
+	margin: 0 6px;
 	font-variant-numeric: tabular-nums;
 	color: var(--red);
 }
