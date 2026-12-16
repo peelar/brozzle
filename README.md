@@ -71,6 +71,8 @@ Use **Add photos** for JPEG, PNG or WebP references. The paperclip also accepts 
 
 Press **Dictate**, allow microphone access, then choose **Done** to transcribe. Edit the text before sending. Cancel or press Escape to discard the recording. Clips stop automatically at two minutes. Brozzle sends the audio to the connected provider and does not save it in chat. Dictation requires HTTPS or localhost. ChatGPT uses its dictation service. API providers must support multipart audio transcription at `/audio/transcriptions` and may charge for it.
 
+If measurements are missing, Brozzle can pause and show a small sketch with editable dimensions in millimetres. Suggested sizes are estimates. Check the fit and choose **Use dimensions**, or **Skip** to leave the choices to the designer. The sketch illustrates proportions. Inspect the finished CAD before printing.
+
 ## Use your own AI client over MCP
 
 Sign in to Brozzle, open **Settings → Integrations**, name the client and choose an expiry. Clear **Allow printer status and held jobs** for design-only access. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run

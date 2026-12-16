@@ -1,3 +1,4 @@
+import { dimensionForm } from "./dimensions.ts";
 import { Dictate } from "./dictation.ts";
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
@@ -216,6 +217,10 @@ const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioMo
 	parts.map((part, index) => {
 		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
 		const result = results[part.id];
+		if (part.name === "ask_dimensions" && !result?.isError) {
+			if (!result) return false;
+			return h.p.key(part.id).class("meta").children(result.text.startsWith("The user skipped measurements.") ? "Measurements skipped" : result.text);
+		}
 		const now = !result && progress?.callId === part.id ? progress : undefined;
 		return h.div.key(part.id).children(
 			ToolCall(h, { key: part.id, props: { call: part, ...(result && { result }), ...(now && { step: STEPS[now.step ?? ""] ?? "Thinking" }) } }),
@@ -405,7 +410,8 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					// Only the last answer can have a call that runs, so the others needn't be drawn again.
 					entries.map((entry, index) => h.lazy(entryView, entry, model.results, index === lastAnswer ? progress : undefined)),
 				),
-				busy &&
+				model.live.dimensions && model.chat && dimensionForm(h, model.chat, model.live.dimensions),
+				busy && !model.live.dimensions &&
 					h.div.class("entry assistant").attr("aria-live", "off").children(
 						assistantParts(h, draft, model.results),
 						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), "Working…"),

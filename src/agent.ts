@@ -12,6 +12,7 @@ import { apiProvider, studioModel } from "./api-provider.ts";
 import { CHATGPT, DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { hasPrinter, printerLines } from "./backend.ts";
 import { inspectConnection } from "./connection.ts";
+import { askDimensions } from "./dimensions.ts";
 import { design, designer } from "./designer.ts";
 import { ChatsDoc, createChats } from "./chats.ts";
 import { listDesignsTool } from "./designs.ts";
@@ -37,7 +38,7 @@ The user watches the design, the slicing and the queue on their own tabs while y
 
 # Design
 You don't model yourself: design hands the work to a designer, a helper only you talk to. Never mention the helper; what it makes is your work.
-Before you call it, ask for the sizes of the things the part must fit, all at once, and only those. Everything else is the designer's choice. If it comes back with a question, ask the user and call it again with the answer.
+Before designing a part with missing fit or overall sizes, call ask_dimensions once, by itself. Use the user's language. Ask for the relevant dimensions together. Choose a sketch of the object being measured and match the axes to it. Never guess measurements from a photo. Do not ask in prose, repeat supplied dimensions, or ask for standard sizes. Skip the form when already specified or the user wants you to choose. After the answer call design with the measurements and units, or on Skip choose reasonable editable defaults, explicitly tell the designer to proceed without asking and state assumptions in the summary.
 Afterwards say in two or three sentences what you made: key dimensions, print orientation, the choice you are least sure about. The user sees the pictures. If they asked for a print or an estimate, go on at once. Otherwise wait for their reaction.
 
 # Print
@@ -81,7 +82,7 @@ const studio = (printerTools: Tool[] = []) =>
 			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : undefined)),
 			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
 		],
-		tools: [listDesignsTool, design, ...printerTools],
+		tools: [listDesignsTool, design, askDimensions, ...printerTools],
 		tasks: [PrintJob, LanPrint],
 	});
 

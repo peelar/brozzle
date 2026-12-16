@@ -21,6 +21,8 @@ import { design, type DesignDetails } from "./designer.ts";
 import { DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { serveMcp } from "./external.ts";
+import { askDimensions, Measurements } from "./dimensions.ts";
+import type { DimensionRequest } from "./api.ts";
 import { MAX_AUDIO, transcribe } from "./dictation.ts";
 import { images } from "./images.ts";
 import { Refused } from "./portable.ts";
@@ -98,6 +100,25 @@ type Live = {
 };
 const liveOf = (docs: ConversationView["docs"]) => docs["pi.live"] as unknown as Live | undefined;
 
+function pendingDimensions(live: Live | undefined) {
+	return live?.tools?.find(tool => tool.name === askDimensions.name && tool.status !== "done" && tool.details)?.details as DimensionRequest | undefined;
+}
+
+async function answerDimensions({ chat, task, values, skip }: { chat: string; task: string; values: number[]; skip: boolean }) {
+	const pending = pendingDimensions(liveOf(await docsOf(await chatOf(chat))));
+	if (!pending || pending.task !== task) throw new BadRequest("This form is no longer waiting for an answer.");
+	if (typeof skip !== "boolean" || !Array.isArray(values) || values.length !== (skip ? 0 : pending.fields.length) ||
+		values.some(value => !Number.isFinite(value) || value < 0.01 || value > 100000))
+		throw new BadRequest("Enter a size from 0.01 to 100000 mm for each measurement.");
+	const size = (axis: string) => values[pending.fields.findIndex(field => field.axis === axis)];
+	const bore = size("bore");
+	const diameter = size("diameter");
+	if (bore !== undefined && diameter !== undefined && bore >= diameter)
+		throw new BadRequest("The bore must be smaller than the outside diameter.");
+	const result = await harness.signal(task as never, Measurements, "fit", { skip, values }, context);
+	if (result !== "delivered") throw new BadRequest("This form has already been answered.");
+}
+
 /** What goes on in a chat now. */
 async function docsOf(chat: Conversation): Promise<ConversationView["docs"]> {
 	const view = await chat.watch(context, { min: 1 });
@@ -164,7 +185,9 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 		const failure = live?.runFailure && live.runFailure.reason !== "aborted" ? (savedToken() ? apiFailure : live.runFailure.detail ?? live.runFailure.reason) : undefined;
 		// The sign-in may be what failed.
 		if (failure) void account.check();
+		const dimensions = pendingDimensions(live);
 		const update: ChatUpdate = {
+			...(dimensions && { dimensions }),
 			entries: added.flatMap((entry) => chatEntry(entry) ?? []),
 			draft: assistantParts(live?.generation?.message?.content ?? []),
 			busy: live?.run !== undefined,
@@ -394,6 +417,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 	switch (pathname) {
 		case "/api/messages":
 			return message(await body.formData());
+		case "/api/dimensions":
+			return answerDimensions(await body.json());
 		case "/api/decisions":
 			return decide((await body.json()) as DecisionRequest);
 		case "/api/draft":

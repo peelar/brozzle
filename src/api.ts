@@ -64,7 +64,15 @@ export type Chat = {
 	busy: boolean;
 };
 
+export type DimensionRequest = {
+	task: string;
+	title: string;
+	shape: "box" | "tray" | "bracket" | "cylinder" | "tube";
+	fields: { label: string; axis: "width" | "depth" | "height" | "diameter" | "bore" | "wall" | "other"; suggested: number }[];
+};
+
 export type ChatUpdate = {
+	dimensions?: DimensionRequest;
 	/** Entries that are new on this connection, oldest first. The first update has the whole history. */
 	entries: ChatEntry[];
 	/** The answer being written now. Replaced by an entry when it is complete. */

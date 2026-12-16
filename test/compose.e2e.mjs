@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { launch, reportPicker } from "../web/test/browser/launch.ts";
+import { access, register } from "./access.ts";
+
+test("photos, files, dictation and a durable optional measurement form", { timeout: 90000 }, async (t) => {
+	const data = mkdtempSync(join(tmpdir(), "compose-"));
+	const key = crypto.randomUUID();
+	const calls = [];
+	const clips = [];
+	const dimensions = {
+		title: "Drawer insert",
+		shape: "tray",
+		fields: [
+			{ label: "Inside width", axis: "width", suggested: 80 },
+			{ label: "Inside depth", axis: "depth", suggested: 54 },
+			{ label: "Height", axis: "height", suggested: 22 },
+			{ label: "Wall thickness", axis: "wall", suggested: 3 },
+		],
+	};
+	const api = createServer(async (req, res) => {
+		if (req.headers.authorization !== "Bearer " + key) return res.writeHead(401).end();
+		const chunks = [];
+		for await (const chunk of req) chunks.push(chunk);
+		const body = Buffer.concat(chunks);
+		if (req.url === "/v1/audio/transcriptions") {
+			const form = await new Response(body, { headers: { "content-type": req.headers["content-type"] } }).formData();
+			clips.push({ size: form.get("file").size, model: form.get("model") });
+			return res.end(JSON.stringify({ text: "a drawer insert" }));
+		}
+		const input = JSON.parse(body);
+		if (!input.stream) return res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+		calls.push(input);
+		const ask = calls.length % 2 === 1;
+		const delta = ask
+			? {
+					role: "assistant",
+					tool_calls: [
+						{ index: 0, id: "fit_" + calls.length, type: "function", function: { name: "ask_dimensions", arguments: JSON.stringify(dimensions) } },
+					],
+				}
+			: { role: "assistant", content: "Measurements received " + calls.length };
+		res.writeHead(200, { "content-type": "text/event-stream" });
+		res.end("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: ask ? "tool_calls" : "stop" }] }) + "\n\ndata: [DONE]\n\n");
+	});
+	api.listen(0, "127.0.0.1");
+	await once(api, "listening");
+	const start = (port) =>
+		fork(new URL("../src/server.ts", import.meta.url), [], {
+			env: {
+				...process.env,
+				DATA_DIR: data,
+				PORT: String(port),
+				BROZZLE_DESKTOP: "1",
+				OPENAI_BASE_URL: "http://127.0.0.1:" + api.address().port + "/v1",
+				TRANSCRIPTION_MODEL: "test-asr",
+			},
+		});
+	let server = start(0);
+	const stop = async () => {
+		const exit = once(server, "exit");
+		server.kill();
+		await exit;
+	};
+	t.after(async () => {
+		await stop();
+		api.closeAllConnections();
+		api.close();
+		rmSync(data, { recursive: true, force: true });
+	});
+	const [{ invitation }] = await once(server, "message");
+	const [port] = await once(server, "message");
+	const origin = "http://127.0.0.1:" + port;
+	const { cookie } = await register(origin, invitation);
+	assert.ok((await access(origin, "/api/token", { key }, cookie)).ok);
+	const browser = await launch();
+	t.after(() => browser.close());
+	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+	page.setDefaultTimeout(12000);
+	await reportPicker(page);
+	const pageErrors = [];
+	page.on("pageerror", (e) => pageErrors.push(e.message));
+	const [name, value] = cookie.split(";")[0].split("=");
+	await page.context().addCookies([{ url: origin, name, value }]);
+	await page.addInitScript(() => {
+		if (!navigator.mediaDevices) return;
+		const getUserMedia = async () => {
+			if (window.deny) throw new DOMException("Denied", "NotAllowedError");
+			const audio = new AudioContext();
+			const output = audio.createMediaStreamDestination();
+			const oscillator = audio.createOscillator();
+			oscillator.connect(output);
+			oscillator.start();
+			window.track = output.stream.getAudioTracks()[0];
+			return output.stream;
+		};
+		Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia } });
+	});
+	await page.goto(origin + "/");
+	const button = (name) => page.getByRole("button", { name, exact: true });
+	await button("Skip for now").click();
+	const message = page.getByLabel("Message", { exact: true });
+	await message.fill("Design");
+	await page.evaluate(() => (window.deny = true));
+	await button("Dictate").click();
+	await page.getByText("Allow microphone access to dictate.").waitFor();
+	await page.evaluate(() => (window.deny = false));
+	await button("Dictate").click();
+	await button("Cancel dictation").click();
+	assert.equal(await message.inputValue(), "Design");
+	assert.equal(clips.length, 0);
+	await button("Dictate").click();
+	await button("Done").waitFor();
+	await page.waitForTimeout(450);
+	await button("Done").click();
+	await page.waitForFunction(() => document.querySelector("textarea")?.value === "Design a drawer insert");
+	assert.equal(await page.evaluate(() => window.track.readyState), "ended");
+	assert.equal(clips.length, 1);
+	assert.ok(clips[0].size > 0);
+	assert.equal(clips[0].model, "test-asr");
+	assert.equal(calls.length, 0);
+	for (const [label, file] of [
+		[
+			"Add photos",
+			{
+				name: "photo.png",
+				mimeType: "image/png",
+				buffer: Buffer.from(await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]), "base64"),
+			},
+		],
+		["Attach files", { name: "spec.md", mimeType: "text/markdown", buffer: Buffer.from("Leave a gap for cables.") }],
+	]) {
+		const [picker] = await Promise.all([page.waitForEvent("filechooser"), button(label).click()]);
+		await picker.setFiles(file);
+		await page.getByLabel("Remove " + file.name).waitFor();
+	}
+	await button("Send").click();
+	const form = page.getByRole("form", { name: "Dimensions" });
+	await form.waitFor();
+	assert.ok(calls[0].tools.some((t) => t.function.name === "ask_dimensions"));
+	assert.match(JSON.stringify(calls[0].messages), /Leave a gap for cables/);
+	assert.match(JSON.stringify(calls[0].messages), /image_url/);
+	const current = page.url();
+	await page.goto("about:blank");
+	await stop();
+	server = start(port);
+	assert.equal((await once(server, "message"))[0], port);
+	await page.goto(current);
+	await form.waitFor();
+	const preview = () => form.locator("canvas").evaluate((canvas) => canvas.toDataURL());
+	const before = await preview();
+	await form.getByLabel("Inside width").fill("112.5");
+	assert.notEqual(before, await preview());
+	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+	const [submission] = await Promise.all([page.waitForRequest(origin + "/api/dimensions"), button("Use dimensions").click()]);
+	await page.getByText("Measurements received 2").waitFor();
+	assert.match(JSON.stringify(calls[1].messages.at(-1)), /112.5/);
+	assert.equal((await access(origin, "/api/dimensions", submission.postDataJSON(), cookie)).status, 400);
+	await page.getByText(/Inside width 112[.]5 mm/).waitFor();
+	dimensions.title = "Pipe sleeve";
+	dimensions.shape = "tube";
+	dimensions.fields = [
+		{ label: "Outside diameter", axis: "diameter", suggested: 30 },
+		{ label: "Bore", axis: "bore", suggested: 24 },
+		{ label: "Height", axis: "height", suggested: 50 },
+	];
+	await message.fill("Make a pipe sleeve");
+	await button("Send").click();
+	await form.waitFor();
+	await form.getByLabel("Bore").fill("32");
+	await button("Use dimensions").click();
+	await form.getByText("The bore must be smaller than the outside diameter.").waitFor();
+	await form.getByLabel("Height").fill("");
+	await button("Skip").click();
+	await page.getByText("Measurements received 4").waitFor();
+	await page.getByText("Measurements skipped").waitFor();
+	assert.match(JSON.stringify(calls[3].messages.at(-1)), /skipped measurements/);
+	assert.deepEqual(pageErrors, []);
+});
