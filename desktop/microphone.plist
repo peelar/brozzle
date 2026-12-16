@@ -2,6 +2,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate a chat message. Brozzle sends the recording to your connected AI provider for transcription.</string>
+	<string>Dictate a chat message. Brozzle transcribes speech on this Mac. Audio stays on your device.</string>
 </dict>
 </plist>

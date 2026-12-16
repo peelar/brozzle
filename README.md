@@ -47,7 +47,7 @@ To run the self-hosted studio from source, you need:
 
 ```sh
 npm ci && (cd web && npm ci && npm run build)
-npm run engines   # the slicer, and SolidCraft's editor for the browser
+npm run engines   # the slicer, local dictation and SolidCraft's editor for the browser
 npm run access -- invite
 npm start
 ```
@@ -69,7 +69,8 @@ Brozzle uses Better Auth with email and a password of at least 12 characters. Ea
 
 Use **Add photos** for JPEG, PNG or WebP references. The paperclip also accepts STL, STEP, STP and 3MF models and small UTF-8 specifications in TXT, Markdown, CSV or JSON. Paste or drop files into the message, then remove any you don’t want to send. Text references can total 64 KB per message. The entire upload must fit in 100 MB.
 
-Press **Dictate**, allow microphone access, then choose **Done** to transcribe. Edit the text before sending. Cancel or press Escape to discard the recording. Clips stop automatically at two minutes. Brozzle sends the audio to the connected provider and does not save it in chat. Dictation requires HTTPS or localhost. ChatGPT uses its dictation service. API providers must support multipart audio transcription at `/audio/transcriptions` and may charge for it.
+Press **Dictate**, allow microphone access, then choose **Done** to transcribe. Edit the text before sending. Cancel or press Escape to discard the recording. Clips stop automatically at two minutes. On first use the app loads a multilingual Whisper model (about 60 MB) from the studio and caches it on the device when possible. Audio stays on the device. Only the edited message goes to your AI provider when you send it. Dictation needs HTTPS or localhost and has no cloud fallback. For a source install run `npm run engines -- speech`. The Docker image and packaged Mac app include the model.
+
 
 If measurements are missing, Brozzle can pause and show a small sketch with editable dimensions in millimetres. Suggested sizes are estimates. Check the fit and choose **Use dimensions**, or **Skip** to leave the choices to the designer. The sketch illustrates proportions. Inspect the finished CAD before printing.
 
@@ -176,7 +177,6 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 | `ENGINES_DIR` | `./engines` | The slicer, and the engines for the browser |
 | `SOLIDCRAFT` | `solidcraft-cli` | Path to the CAD program |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | API base URL for token access. Use HTTPS or loopback HTTP |
-| `TRANSCRIPTION_MODEL` | `gpt-4o-mini-transcribe` | Audio transcription model for API token connections |
 | `OPENAI_MODEL` | `gpt-4.1` | Chat and design with a token |
 | `AGENT_MODEL` | `gpt-6.1-terra` | Talks to you, slices, queues and watches the printer |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | Models the part |
@@ -203,6 +203,7 @@ Only a SolidCraft design has dimensions to change. The others come in as a fixed
 
 `npm run engines` downloads these and checks each file against [`src/engines.json`](src/engines.json). They aren't part of this repository.
 
+- [Whisper Base](https://github.com/openai/whisper), multilingual Q5_1 from [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp), with [whisper.node](https://github.com/mybigday/whisper.node) in a browser worker, MIT
 - [SolidCraft](https://github.com/tangency-labs/solidcraft) 0.63.0, MIT or Apache-2.0
 - [gantry3d/slicer-engine-wasm](https://github.com/gantry3d/slicer-engine-wasm) 0.2.0, the Bambu Studio slicing engine, AGPL-3.0. It runs unmodified, in its own worker in the browser and its own process on the server, and the Slicing tab links to its source.
 

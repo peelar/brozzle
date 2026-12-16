@@ -60,7 +60,8 @@ jobs:
           curl -fsSLo solidcraft.tar.gz "https://github.com/tangency-labs/solidcraft/releases/download/v$version/solidcraft-cli-$version-linux-x86_64.tar.gz"
           echo "$(sed -n 's/^ARG SHA256=//p' Dockerfile)  solidcraft.tar.gz" | sha256sum --check
           sudo tar -xzf solidcraft.tar.gz --strip-components=1 -C /usr/local/bin --wildcards '*/solidcraft-cli'
-      - run: npm run engines -- slicer
+      - run: npm run engines -- slicer speech
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng
       - run: npm ci --prefix web && npm run build --prefix web
       - run: npx playwright install --with-deps chromium
         working-directory: web

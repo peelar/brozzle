@@ -27,7 +27,7 @@ cp ../package.json ../package-lock.json "$out/"
 npm ci --prefix "$out" --omit=dev --ignore-scripts --no-bin-links --no-audit --no-fund
 cp -R ../src "$out/"
 cp -R ../web/dist "$out/web/"
-for engine in solidcraft slicer cad; do
+for engine in solidcraft slicer cad speech; do
 	test -s "../engines/$engine/pin.json" || { echo "Install the $engine engine before packaging." >&2; exit 1; }
 	cp -R "../engines/$engine" "$out/engines/"
 done

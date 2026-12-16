@@ -1,7 +1,7 @@
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 
-export type Voice = { phase: "requesting" | "recording" | "transcribing"; seconds: number };
+export type Voice = { phase: "requesting" | "recording" | "loading" | "transcribing"; seconds: number };
 type Update = { voice: Voice | null; text?: string; error?: string };
 
 // Read the microphone without routing it to the speakers. Each bar is 40 ms of input.
@@ -73,18 +73,42 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		if (recorder?.state !== "recording" || signal.aborted) return;
 		recorder.stop();
 		release();
-		emit({ voice: { phase: "transcribing", seconds: 0 } });
+		emit({ voice: { phase: "loading", seconds: 0 } });
 	};
-	const upload = async (clip: Blob) => {
+	const transcribe = async (clip: Blob) => {
 		if (signal.aborted) return;
 		if (!clip.size) return fail("No recording captured. Check the microphone and try again.");
 		try {
-			const response = await fetch("/api/dictation", { method: "POST", body: clip, signal });
-			const result = await response.json();
-			if (!response.ok || !result.text) return fail(result.error || "Couldn’t transcribe that recording.");
-			end({ voice: null, text: result.text });
+			const decoded = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await clip.arrayBuffer());
+			if (signal.aborted) return;
+			const samples = decoded.getChannelData(0).slice();
+			if (!samples.some((sample) => Math.abs(sample) > 0.003)) return fail("No speech detected. Check your microphone.");
+			const worker = new Worker(new URL("./speech.worker.ts", import.meta.url), { type: "module" });
+			const timeout = setTimeout(() => fail("Local dictation timed out. Try a shorter recording."), 180000);
+			signal.addEventListener("abort", () => {
+				clearTimeout(timeout);
+				worker.terminate();
+			});
+			let ready = false;
+			const failed = () =>
+				fail(
+					ready
+						? "This device couldn’t transcribe that clip. Try a shorter recording."
+						: "Couldn’t load local dictation. Check your connection and the studio’s speech engine.",
+				);
+			worker.onerror = failed;
+			worker.onmessage = ({ data }) => {
+				if (signal.aborted) return;
+				if (data.ready) {
+					ready = true;
+					emit({ voice: { phase: "transcribing", seconds: 0 } });
+				} else if (data.error) failed();
+				else if (!data.text) fail("No speech detected. Try again closer to the microphone.");
+				else end({ voice: null, text: data.text });
+			};
+			worker.postMessage(samples, [samples.buffer]);
 		} catch {
-			fail("Dictation didn’t reach the studio. Check your connection.");
+			fail("This browser couldn’t read the recording for local dictation.");
 		}
 	};
 	const start = async () => {
@@ -102,7 +126,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 			capture.onerror = () => fail("Recording failed. Check your microphone.");
 			capture.onstop = () => {
 				release();
-				if (!signal.aborted) void upload(new Blob(chunks, { type: capture.mimeType || type }));
+				if (!signal.aborted) void transcribe(new Blob(chunks, { type: capture.mimeType || type }));
 			};
 			capture.start();
 			try {

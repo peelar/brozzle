@@ -23,7 +23,6 @@ import { changeDraft, draftFile, getDraft, onDraftChanged, takeNews, UPLOADS } f
 import { serveMcp } from "./external.ts";
 import { askDimensions, Measurements } from "./dimensions.ts";
 import type { DimensionRequest } from "./api.ts";
-import { MAX_AUDIO, transcribe } from "./dictation.ts";
 import { images } from "./images.ts";
 import { Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
@@ -478,13 +477,6 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== ORIGIN) return json(response, 403, { error: `Open the studio at ${ORIGIN}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
-	if (url.pathname === "/api/dictation") {
-		if (Number(request.headers["content-length"]) > MAX_AUDIO) return json(response, 413, { error: "Recording exceeds 12 MB." });
-		const controller = new AbortController();
-		response.once("close", () => controller.abort());
-		const audio = await new Response(Readable.toWeb(request) as ReadableStream, { headers: { "Content-Type": request.headers["content-type"] ?? "" } }).blob();
-		return json(response, 200, await transcribe(audio, models, controller.signal));
-	}
 	if (url.pathname === "/api/printer-setup/connect" || url.pathname === "/api/token") {
 		response.setHeader("Cache-Control", "no-store");
 		const origin = new URL(ORIGIN);

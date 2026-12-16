@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
+import { execFileSync, fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,10 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	const data = mkdtempSync(join(tmpdir(), "compose-"));
 	const key = crypto.randomUUID();
 	const calls = [];
+	const speech = join(data, "speech.wav");
+	const phrase = "Please design a small box for my desk.";
+	if (process.platform === "darwin") execFileSync("say", ["-v", "Samantha", "-o", speech, "--data-format=LEI16@16000", phrase]);
+	else execFileSync("espeak-ng", ["-s", "145", "-w", speech, phrase]);
 	const clips = [];
 	const dimensions = {
 		title: "Drawer insert",
@@ -30,9 +34,8 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 		for await (const chunk of req) chunks.push(chunk);
 		const body = Buffer.concat(chunks);
 		if (req.url === "/v1/audio/transcriptions") {
-			const form = await new Response(body, { headers: { "content-type": req.headers["content-type"] } }).formData();
-			clips.push({ size: form.get("file").size, model: form.get("model") });
-			return res.end(JSON.stringify({ text: "a drawer insert" }));
+			clips.push(req.url);
+			return res.writeHead(400).end();
 		}
 		const input = JSON.parse(body);
 		if (!input.stream) return res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
@@ -59,7 +62,6 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 				PORT: String(port),
 				BROZZLE_DESKTOP: "1",
 				OPENAI_BASE_URL: "http://127.0.0.1:" + api.address().port + "/v1",
-				TRANSCRIPTION_MODEL: "test-asr",
 			},
 		});
 	let server = start(0);
@@ -88,25 +90,32 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	page.on("pageerror", (e) => pageErrors.push(e.message));
 	const [name, value] = cookie.split(";")[0].split("=");
 	await page.context().addCookies([{ url: origin, name, value }]);
-	await page.addInitScript(() => {
+	const requests = [];
+	page.context().on("request", (request) => requests.push(request));
+	await page.addInitScript((wav) => {
 		if (!navigator.mediaDevices) return;
 		const getUserMedia = async () => {
 			if (window.deny) throw new DOMException("Denied", "NotAllowedError");
 			const audio = new AudioContext();
 			const output = audio.createMediaStreamDestination();
-			const oscillator = audio.createOscillator();
-			oscillator.connect(output);
-			oscillator.start();
+			const source = audio.createBufferSource();
+			source.buffer = await audio.decodeAudioData(Uint8Array.from(atob(wav), (c) => c.charCodeAt(0)).buffer);
+			source.connect(output);
+			source.onended = () => {
+				if (window.track === output.stream.getAudioTracks()[0]) window.finished = true;
+			};
+			source.start(audio.currentTime + 0.25);
 			window.track = output.stream.getAudioTracks()[0];
 			return output.stream;
 		};
 		Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia } });
-	});
+	}, readFileSync(speech).toString("base64"));
 	await page.goto(origin + "/");
 	const button = (name) => page.getByRole("button", { name, exact: true });
 	await button("Skip for now").click();
 	const message = page.getByLabel("Message", { exact: true });
 	await message.fill("Design");
+	requests.length = 0;
 	await page.evaluate(() => (window.deny = true));
 	await button("Dictate").click();
 	await page.getByText("Allow microphone access to dictate.").waitFor();
@@ -120,19 +129,25 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	await page.locator(".prompt").getByText("Recording").waitFor();
 	assert.equal(await message.isVisible(), false);
 	assert.ok(await page.locator(".prompt").evaluate((box) => box.scrollWidth <= box.clientWidth));
-	// The synthetic tone must draw real amplitude away from the centre line.
+	// The synthetic speech must draw real amplitude away from the centre line.
 	await page.waitForFunction(() => {
 		const canvas = document.querySelector(".prompt canvas");
 		const ctx = canvas.getContext("2d");
 		return ctx.getImageData(0, 0, canvas.width, canvas.height / 4).data.some((n) => n > 0);
 	});
-	await page.waitForTimeout(450);
+	await page.waitForFunction(() => window.finished);
+	await page.waitForTimeout(250);
 	await button("Done").click();
-	await page.waitForFunction(() => document.querySelector("textarea")?.value === "Design a drawer insert");
+	await page.waitForFunction(() => document.querySelector("textarea") !== null, undefined, { timeout: 50000 });
+	assert.deepEqual(
+		requests.filter((r) => r.method() !== "GET").map((r) => r.url()),
+		[],
+	);
+	assert.ok(requests.every((r) => new URL(r.url()).origin === origin));
+	assert.ok(requests.some((r) => r.url().includes("/engines/speech/")));
+	assert.match(await message.inputValue(), /^Design .*box/i);
 	assert.equal(await page.evaluate(() => window.track.readyState), "ended");
-	assert.equal(clips.length, 1);
-	assert.ok(clips[0].size > 0);
-	assert.equal(clips[0].model, "test-asr");
+	assert.equal(clips.length, 0);
 	assert.equal(calls.length, 0);
 	for (const [label, file] of [
 		[

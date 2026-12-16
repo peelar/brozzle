@@ -13,6 +13,8 @@ await cp(fileURLToPath(new URL("../web/dist", import.meta.url)), OUT, { recursiv
 await cp(join(OUT, "index.html"), join(OUT, "404.html"));
 
 const engines = await installed();
+// Standalone has no chat and needs no speech model.
+delete engines.speech;
 for (const id of Object.keys(engines)) await cp(join(ENGINES, id), join(OUT, "engines", id), { recursive: true });
 for (const entry of await readdir(join(OUT, "engines"), { recursive: true })) {
 	const path = join(OUT, "engines", entry);

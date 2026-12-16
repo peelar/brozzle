@@ -240,7 +240,7 @@ export type BoardItem = {
 };
 
 /** `GET /engines/index.json`: the programs the browser can run, by id. Each is served from `/engines/<id>/`. */
-export type Engines = Partial<Record<"solidcraft" | "slicer" | "cad", Engine>>;
+export type Engines = Partial<Record<"solidcraft" | "slicer" | "cad" | "speech", Engine>>;
 
 export type Engine = {
 	name: string;
