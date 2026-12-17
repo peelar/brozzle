@@ -1,11 +1,15 @@
+import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { Command, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import type { Project } from "../../src/api.ts";
 import { workspace } from "./account-panel.ts";
 import { Assembly } from "./assembly-view.ts";
 import { LinksDialog } from "./links.ts";
-import { fitLabel, ProjectEditor, projectLink } from "./project-editor.ts";
+import { copy } from "./insecure.ts";
+import { type Context, type Edit, fitLabel, ProjectEditor, projectLink } from "./project-editor.ts";
 import { isLocal } from "./store.ts";
-import { AppRoute, Message, StudioDef, type StudioModel } from "./studio.ts";
+import { AppRoute, Message, Navigation, post, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, Failed, Icon, IconLink, type IconName, Picture, size } from "./ui.ts";
 
 const empty: Project = { id: "", revision: 0, name: "", chats: [], designs: [], parts: [] };
@@ -16,9 +20,61 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: stri
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []).filter(d => !isLocal(d.id));
 	const chats = model.chats ?? [];
 	const project = projects.find(p => p.id === id) ?? empty;
-	const action = (action: string, label: string, icon: IconName, index = -1, primary = false) =>
+	const failed = AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs);
+	if (!failed && (AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs)))
+		return h.main.class("page projects").attr("aria-busy", "true");
+	return Projects(h, { key: id ?? "projects", props: { context: { project, projects, designs, chats }, id, view, pin, failed },
+		onEmit: { Reload: () => Message.ClickedReload() } });
+});
+
+const Page = UiSchema.TaggedEnum({
+	Reload: {}, Open: { action: wire<Edit["action"]>(), index: Schema.Number },
+	Closed: { destination: Schema.NullOr(Schema.String) },
+	Copy: {}, Toggle: { index: Schema.Number }, Finished: { status: Schema.String },
+});
+const Copy = Command.make("CopyShoppingList", { args: { project: wire<Project>() } }, ({ project }) => Effect.promise(async () => {
+	const list = project.parts.filter(p => !p.owned).map(p => [p.quantity + " × " + p.name, p.variant, p.cost && p.cost + " each", p.url, ...p.links ?? []].filter(Boolean).join(" · ")).join("\n");
+	return Page.Finished({ status: await copy(list).catch(() => false) ? "Shopping list copied." : "Couldn't copy the list." });
+}));
+const Toggle = Command.make("TogglePart", { args: { project: wire<Project>(), part: Schema.String }, group: ["part"] }, ({ project }) =>
+	Effect.tryPromise({ try: signal => post("projects", project, signal), catch: error => (error as Error).message })
+		.pipe(Effect.match({ onSuccess: () => Page.Finished({ status: "" }), onFailure: status => Page.Finished({ status }) })));
+const Events = UiSchema.TaggedEnum({ Reload: {} });
+const Model = Schema.Struct({ edit: Schema.NullOr(wire<Edit>()), status: Schema.String });
+const ProjectsDef = Html.component({
+	name: "Projects",
+	props: Schema.Struct({ context: wire<Context>(), id: Schema.UndefinedOr(Schema.String), view: Schema.UndefinedOr(Schema.String), pin: Schema.UndefinedOr(Schema.String), failed: Schema.Boolean }),
+	model: Model, message: Page, events: Events, restore: false,
+});
+const Projects = ProjectsDef.make({
+	init: () => ({ edit: null, status: "" }),
+	update: {
+		Reload: $ => $.emit(Events.Reload()),
+		// Keep the revision the editor opened with, even when a newer one arrives over SSE.
+		Open: ($, { action, index }) => $.evolve({ edit: { action, index, context: $.props.context }, status: "" }),
+		Closed: ($, { destination }) => {
+			const next = $.evolve({ edit: null });
+			if (destination === null) return next;
+			return destination ? next.run(Navigation.Project.push({ params: { id: destination }, search: {} }).pipe(Command.asNoop))
+				: next.run(Navigation.Projects.push().pipe(Command.asNoop));
+		},
+		Copy: $ => $.run(Copy.make({ project: $.props.context.project })),
+		Toggle: ($, { index }) => {
+			const project = structuredClone($.props.context.project);
+			const part = project.parts[index]!;
+			part.owned = !part.owned;
+			return $.evolve({ status: "" }).run(Toggle.make({ project, part: part.id }));
+		},
+		Finished: ($, { status }) => $.evolve({ status }),
+	},
+	view: (h, model) => library(h, model),
+});
+
+const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
+	const { id, view, pin, failed, context: { project, projects, designs, chats } } = h.props;
+	const action = (action: Edit["action"] | "copy", label: string, icon: IconName, index = -1, primary = false) =>
 		h.button.class(primary ? "button primary" : "icon-button")
-			.attrs({ "data-project": action, "data-index": String(index), "aria-label": label, title: label })
+			.attrs({ "aria-label": label, title: label }).on("click", () => action === "copy" ? Page.Copy() : Page.Open({ action, index }))
 			.children(Icon(h, icon), primary && label);
 	const header = h.header.class("bar").children(
 		id && IconLink(h, { icon: "back", label: "All projects", href: AppRoute.Projects.href() }),
@@ -28,14 +84,11 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: stri
 			action("name", "Edit project", "compose"), action("delete", "Delete project", "trash"),
 		],
 	);
-	const page = h.main.key(id ?? "projects").class("page projects");
-	if (AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs))
-		return page.children(header, Failed(h, "Couldn't load the project library.", Message.ClickedReload()));
-	if (AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs))
-		return page.attr("aria-busy", "true");
-	if (id && !project.id) return page.children(header, Blank(h, "Project missing", "This project is no longer available."));
-	const main = page.onMount(ProjectEditor({ context: { project, projects, designs, chats } }));
-	const status = h.p.class("project-status").attr("role", "status");
+	const main = h.main.class("page projects");
+	const editor = model.edit && ProjectEditor(h, { key: "editor", props: { edit: model.edit }, onEmit: { Closed: e => Page.Closed(e) } });
+	if (failed) return main.children(header, editor, Failed(h, "Couldn't load the project library.", Page.Reload()));
+	if (id && !project.id) return main.children(header, editor, Blank(h, "Project missing", "This project is no longer available."));
+	const status = [editor, h.p.class("project-status").attr("role", "status").children(model.status)];
 	if (!id) return main.children(header, status, !projects.length ?
 		h.figure.class("empty-library").children(
 			h.div.class("sketch-fan").attr("aria-hidden", "true").children(
@@ -70,7 +123,7 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: stri
 			section("Parts", action("part", "Add part", "plus")),
 		!(shopping ? missing : parts).length && h.p.class("meta").children(shopping ? "Nothing left to buy." : "Add a board, cable or fastener."),
 		parts.map((p, index) => shopping && p.owned ? false : h.div.key(p.id).class("project-row").children(
-			h.button.class("icon-button", "part-state").attrs({ "data-project": "toggle", "data-index": String(index),
+			h.button.class("icon-button", "part-state").disabled(h.isRunning(Toggle, { part: p.id })).on("click", () => Page.Toggle({ index })).attrs({
 				"aria-pressed": p.owned ? "true" : "false", "aria-label": "Owned · " + p.name, title: p.owned ? "Mark as needed" : "Mark as owned" }).children(h.span.children(p.owned && Icon(h, "check"))),
 			h.div.class("project-text").children(
 				h.strong(p.quantity + " × " + p.name),
@@ -100,13 +153,9 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: stri
 				h.nav.attr("aria-label", "Check against").children(versions.map((v, i) =>
 					h.a.key(String(i)).attrs({ href: projectLink(id, "assembly", v.pin), "aria-current": v === selected ? "true" : undefined })
 						.children(v.design?.name ?? "Missing design", " · v" + v.version))),
-				h.div.key(selected.saved.stl + JSON.stringify(placed.map(p => [p.id, p.name, p.reference]))).class("project-analysis")
-					.onMount(Assembly({ stl: selected.saved.stl, parts: placed })).children(
-						h.div.children(h.div.class("project-scene"), h.p.class("meta").children("Reference only · One placement per part. Excluded from prints.")),
-						h.div.children(h.h2.class("tag").children("Assembly checks"), h.div.class("project-report").attr("role", "status")),
-					),
+				Assembly(h, { key: selected.saved.stl + JSON.stringify(placed.map(p => [p.id, p.name, p.reference])), props: { stl: selected.saved.stl, parts: placed } }),
 				h.div.class("project-placements").children(parts.map((p, i) => p.reference && h.button.key(p.id).class("button")
-					.attrs({ "data-project": "part", "data-index": String(i) }).children(Icon(h, "adjust"), p.name))),
+					.on("click", () => Page.Open({ action: "part", index: i })).children(Icon(h, "adjust"), p.name))),
 			));
 	}
 	return main.children(header, status, tabs, shopping ? purchased :

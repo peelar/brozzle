@@ -1,241 +1,162 @@
-// Assembly instructions as one panel: the saved parts in 3D, and the steps as the content beside or under them. A cover
-// shows every part first, each step brings its parts in, and the end shows the finished object.
-import { Effect, Schema } from "effect";
+// The cover shows every part, each step brings its parts in, and the end shows the finished object.
+import { Effect, Queue, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Mount } from "effect/ui";
+import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
+import { Html, HtmlSubscription } from "effect/ui/html";
 import type { Instructions, Side } from "../../src/api.ts";
 import { AppRoute, Message, StudioDef, wire } from "./studio.ts";
-import { Blank, Failed, ICONS, type IconName, IconLink } from "./ui.ts";
+import { Blank, Failed, Icon, IconButton, IconLink } from "./ui.ts";
 
 export const instructionsLink = (design: string, id: string) => AppRoute.Instructions.href({ params: { id: design, guide: id } });
 
 /** Which way the arrow beside a part's name turns, from the `down` icon. */
 const ARROW: Record<Side, number> = { top: 0, bottom: 180, left: -90, right: 90, front: 180, back: 0 };
-const SVG = "http://www.w3.org/2000/svg";
+const Position = { at: Schema.Number };
+const Action = UiSchema.TaggedEnum({ Go: Position, Replay: {} });
+const RememberStep = Command.make("RememberStep", { args: Position }, ({ at }) => Effect.sync(() => {
+	const url = new URL(location.href);
+	if (at) url.searchParams.set("step", String(at));
+	else url.searchParams.delete("step");
+	history.replaceState(history.state, "", url);
+	return Component.noop;
+}));
 
-function element<T extends keyof HTMLElementTagNameMap>(tag: T, className = "", text = "") {
-	const node = document.createElement(tag);
-	node.className = className;
-	node.textContent = text;
-	return node;
-}
-
-function icon(name: IconName) {
-	const glyph: { stroke: string; tint?: string; fill?: string } = ICONS[name];
-	const svg = document.createElementNS(SVG, "svg");
-	svg.setAttribute("class", "icon");
-	svg.setAttribute("viewBox", "0 0 24 24");
-	svg.setAttribute("aria-hidden", "true");
-	for (const [className, d] of [["icon-tint", glyph.tint], ["icon-fill", glyph.fill], ["", glyph.stroke]] as const) {
-		if (!d) continue;
-		const path = document.createElementNS(SVG, "path");
-		if (className) path.setAttribute("class", className);
-		path.setAttribute("d", d);
-		svg.append(path);
-	}
-	return svg;
-}
-
-const chip = (name: string, placed = false) => element("span", placed ? "assembly-guide-chip placed" : "assembly-guide-chip", name);
-const within = (target: EventTarget | null, selector: string) => target instanceof Element && !!target.closest(selector);
-
-// Plain DOM, as the assembly view: the step changes often and only this view knows it.
-const Player = Mount.make("Instructions", { args: { guide: wire<Instructions>(), back: Schema.String } }, (root: HTMLElement, { guide, back }) =>
+const ShowStep = Mount.make("ShowStep", { args: { guide: wire<Instructions>(), ...Position, replay: Schema.Number } }, (canvas: HTMLCanvasElement, { guide }, changes) =>
 	Effect.gen(function* () {
-		const controller = new AbortController();
-		const { signal } = controller;
-		let viewer: import("./steps-viewer.ts").StepsViewer | undefined;
+		const [{ createStepsViewer }, stls] = yield* Effect.tryPromise(signal => Promise.all([
+			import("./steps-viewer.ts"),
+			Promise.all(guide.parts.map(async (_, i) => {
+				const response = await fetch(`/api/instructions/${guide.id}/${i}.stl`, { signal });
+				if (!response.ok) throw new Error();
+				return new Uint8Array(await response.arrayBuffer());
+			})),
+		]));
+		const viewer = yield* Effect.acquireRelease(
+			Effect.try(() => createStepsViewer(canvas, guide, stls)),
+			viewer => Effect.sync(() => viewer.close()),
+		);
+		const fit = () => viewer.fit();
+		canvas.addEventListener("dblclick", fit);
+		yield* Effect.addFinalizer(() => Effect.sync(() => canvas.removeEventListener("dblclick", fit)));
 		const total = guide.steps.length;
-		/** 0 is the cover, 1 to `total` the steps, `total + 1` the finished object. */
-		const last = total + 1;
+		yield* Stream.runForEach(changes, ({ at }) => Effect.try(() => {
+			const step = at > 0 && at <= total;
+			viewer.show(step ? at - 1 : total, step);
+			if (at === total + 1) viewer.fit();
+		}));
+	}).pipe(Effect.scoped, Effect.catch(() => Effect.sync(() => void (canvas.dataset.failed = ""))), Effect.as(Component.noop)),
+);
+
+// A swipe on the caption strip chooses the step it stops on. Ignore intermediate rows when scrolling to a chosen step.
+const FollowStep = Mount.makeStream("FollowStep", { args: Position }, (list: HTMLOListElement, _, changes) =>
+	Stream.callback<number>(queue => Effect.gen(function* () {
 		const wide = matchMedia("(min-width: 900px)");
-		const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-		const frame = element("div", "model-view");
-		const canvas = element("canvas");
-		canvas.setAttribute("role", "img");
-		canvas.tabIndex = 0;
-		const count = element("p", "assembly-guide-count");
-		const number = element("span", "", "");
-		count.append(number, element("span", "", `of ${total}`));
-		const sticker = element("span", "sticker assembly-guide-sticker");
-		const replay = element("button", "icon-button");
-		replay.type = "button";
-		replay.setAttribute("aria-label", "Replay");
-		replay.title = "Replay";
-		replay.append(icon("reload"));
-		const tools = element("div", "model-tools");
-		tools.append(replay);
-		frame.append(canvas, element("p", "model-view-failed", "This browser can’t show 3D."), count, sticker, tools);
-
-		const rail = element("nav", "assembly-guide-rail");
-		rail.setAttribute("aria-label", "Steps");
-		const segments = guide.steps.map((step, i) => {
-			const segment = element("button");
-			segment.type = "button";
-			segment.setAttribute("aria-label", `Step ${i + 1}: ${step.title}`);
-			if (step.warning) segment.dataset.warning = "";
-			segment.onclick = () => go(i + 1);
-			rail.append(segment);
-			return segment;
-		});
-
-		const list = element("ol", "assembly-guide-steps");
-		const row = (title: string, label: string, body: (Node | false)[], warning?: string) => {
-			const item = element("li", "assembly-guide-step");
-			const head = element("button", "assembly-guide-head");
-			head.type = "button";
-			const mark = element("span", "assembly-guide-number stencil", label);
-			head.append(mark, element("h2", "", title));
-			if (warning) head.append(icon("alert"));
-			const inner = element("div");
-			inner.append(...body.filter((node): node is Node => !!node));
-			const wrap = element("div", "assembly-guide-body");
-			wrap.append(inner);
-			item.append(head, wrap);
-			list.append(item);
-			return { item, head, mark };
-		};
-		const parts = (names: Node[]) => {
-			const line = element("p", "assembly-guide-parts");
-			line.append(...names);
-			return line;
-		};
-		const rows = [
-			row(guide.title, "", [
-				element("p", "", `${guide.parts.length} ${guide.parts.length === 1 ? "part" : "parts"} · ${total} ${total === 1 ? "step" : "steps"}. Check that every part is printed.`),
-				parts(guide.parts.map(({ name }) => chip(name, true))),
-			]),
-			...guide.steps.map((step, i) => {
-				const side = step.from && element("span", "assembly-guide-side");
-				if (side && step.from) {
-					const arrow = icon("down");
-					arrow.style.rotate = `${ARROW[step.from]}deg`;
-					side.append(arrow, `from the ${step.from}`);
-				}
-				const warning = step.warning ? element("p", "warning") : undefined;
-				if (warning && step.warning) warning.append(icon("alert"), element("span", "", step.warning));
-				return row(step.title, String(i + 1), [
-					!!step.text && element("p", "", step.text),
-					parts([...step.parts.map(index => chip(guide.parts[index]!.name)), ...(side ? [side] : [])]),
-					warning || false,
-				], step.warning);
-			}),
-			row("Built", "", [element("p", "", `All ${guide.parts.length} parts are in place. Check the fit on the printed parts.`)]),
-		];
-		rows.forEach(({ head }, i) => (head.onclick = () => go(i)));
-
-		const previous = element("button", "button", "Back");
-		const next = element("button", "button primary", "Next");
-		const again = element("button", "button", "Start over");
-		const done = element("a", "button primary", "Back to the design");
-		done.href = back;
-		for (const button of [previous, next, again]) button.type = "button";
-		const nav = element("footer", "assembly-guide-nav");
-		nav.append(previous, again, next, done);
-		root.append(frame, rail, list, nav);
-
-		let at = -1;
-		/** Where a programmatic scroll goes, so the steps it passes don't take over. */
-		let scrolling: number | undefined;
-		const go = (position: number, animate = true) => {
-			position = Math.max(0, Math.min(position, last));
-			if (position === at) return;
-			at = position;
-			const step = position >= 1 && position <= total ? guide.steps[position - 1]! : undefined;
-			root.dataset.at = position === 0 ? "cover" : position === last ? "end" : "step";
-			number.textContent = step ? String(position) : "";
-			count.hidden = !step;
-			sticker.hidden = !(step?.warning || position === last);
-			sticker.textContent = position === last ? "Built" : "Check fit";
-			sticker.dataset.state = position === last ? "completed" : "failed";
-			replay.hidden = !step?.from;
-			rows.forEach(({ item, mark }, i) => {
-				if (i === position) item.setAttribute("aria-current", "step");
-				else item.removeAttribute("aria-current");
-				item.toggleAttribute("data-done", i > 0 && i < position && i <= total);
-				if (i > 0 && i <= total) mark.replaceChildren(i < position ? icon("check") : String(i));
-			});
-			segments.forEach((segment, i) => {
-				segment.dataset.state = i + 1 < position ? "done" : i + 1 === position ? "current" : "next";
-			});
-			previous.hidden = position === 0 || position === last;
-			next.hidden = position === last;
-			again.hidden = done.hidden = position !== last;
-			next.textContent = position === 0 ? "Start" : position === total ? "Finish" : "Next";
-			canvas.setAttribute("aria-label", step ? `${guide.title}, step ${position}: ${step.title}` : guide.title);
-			const url = new URL(location.href);
-			if (position) url.searchParams.set("step", String(position));
-			else url.searchParams.delete("step");
-			history.replaceState(history.state, "", url);
-			const { item } = rows[position]!;
-			if (wide.matches) item.scrollIntoView({ block: "nearest", behavior: still() ? "auto" : "smooth" });
-			else if (Math.abs(list.scrollLeft - item.offsetLeft) > 2) {
-				scrolling = position;
-				list.scrollTo({ left: item.offsetLeft, behavior: still() ? "auto" : "smooth" });
-			}
-			if (!viewer) return;
-			if (step) viewer.show(position - 1, animate);
-			else {
-				viewer.show(total, false);
-				if (position === last) viewer.fit();
-			}
-		};
-		previous.onclick = () => go(at - 1);
-		next.onclick = () => go(at + 1);
-		again.onclick = () => go(0);
-		replay.onclick = () => {
-			if (at >= 1 && at <= total) viewer?.show(at - 1, true);
-		};
-		canvas.ondblclick = () => viewer?.fit();
-		document.addEventListener("keydown", (event) => {
-			if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || within(event.target, "input, textarea, select, [contenteditable]")) return;
-			// Space already presses a focused button.
-			if (event.key === " " && within(event.target, "button, a")) return;
-			const to = { ArrowRight: at + 1, " ": at + 1, ArrowLeft: at - 1, Home: 0, End: total }[event.key];
-			if (to !== undefined) {
-				event.preventDefault();
-				go(to);
-			} else if (event.key === "r" || event.key === "R") replay.click();
-		}, { signal });
-
-		// A swipe on the caption strip of a phone chooses the step it stops on.
-		const observer = new IntersectionObserver((entries) => {
+		const rows = Array.from(list.children);
+		let scrolling: Element | undefined;
+		const observer = new IntersectionObserver(entries => {
 			if (wide.matches) return;
 			for (const entry of entries) {
-				if (!entry.isIntersecting) continue;
-				const position = rows.findIndex(({ item }) => item === entry.target);
-				if (scrolling !== undefined && position !== scrolling) continue;
+				if (entry.intersectionRatio < 0.6 || (scrolling && scrolling !== entry.target)) continue;
 				scrolling = undefined;
-				go(position);
+				Queue.offerUnsafe(queue, rows.indexOf(entry.target));
 			}
 		}, { root: list, threshold: 0.6 });
-		for (const { item } of rows) observer.observe(item);
-		yield* Effect.addFinalizer(() => Effect.sync(() => {
-			controller.abort();
-			observer.disconnect();
-			viewer?.close();
-		}));
-
-		go(Number(new URL(location.href).searchParams.get("step")) || 0, false);
-
-		yield* Effect.tryPromise(async () => {
-			const [{ createStepsViewer }, ...stls] = await Promise.all([
-				import("./steps-viewer.ts"),
-				...guide.parts.map(async (_, i) => {
-					const response = await fetch(`/api/instructions/${guide.id}/${i}.stl`, { signal });
-					if (!response.ok) throw new Error();
-					return new Uint8Array(await response.arrayBuffer());
-				}),
-			]);
-			if (signal.aborted) return;
-			viewer = createStepsViewer(canvas, guide, stls as Uint8Array[]);
-			const step = at >= 1 && at <= total;
-			viewer.show(step ? at - 1 : total, step);
-		}).pipe(Effect.catch(() => Effect.sync(() => void (frame.dataset.failed = ""))));
-		return yield* Effect.never;
-	}),
+		yield* Effect.addFinalizer(() => Effect.sync(() => observer.disconnect()));
+		for (const row of rows) observer.observe(row);
+		yield* Stream.runForEach(changes, ({ at }) => Effect.sync(() => {
+			const item = rows[at] as HTMLElement;
+			const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+			scrolling = undefined;
+			if (wide.matches) item.scrollIntoView({ block: "nearest", behavior });
+			else if (Math.abs(list.scrollLeft - item.offsetLeft) > 2) {
+				scrolling = item;
+				list.scrollTo({ left: item.offsetLeft, behavior });
+			}
+		})).pipe(Effect.forkScoped);
+	})),
 );
+
+/** 0 is the cover, 1 to `total` the steps, `total + 1` the finished object. */
+const position = (guide: Instructions, at: number) => Math.max(0, Math.min(Math.trunc(at), guide.steps.length + 1));
+const go = (at: number) => Action.Go({ at });
+const Player = Html.component({
+	name: "Instructions",
+	props: Schema.Struct({ guide: wire<Instructions>(), back: Schema.String }),
+	model: Schema.Struct({ ...Position, replay: Schema.Number }),
+	message: Action,
+	restore: false,
+}).make({
+	init: $ => {
+		const at = position($.props.guide, Number(new URLSearchParams(globalThis.location?.search).get("step")) || 0);
+		return $.set({ at, replay: 0 }).run(RememberStep.make({ at }));
+	},
+	update: {
+		Go: ($, action) => {
+			const at = position($.props.guide, action.at);
+			return at === $.model.at ? $.model : $.evolve({ at }).run(RememberStep.make({ at }));
+		},
+		Replay: $ => $.props.guide.steps[$.model.at - 1] ? $.evolve({ replay: $.model.replay + 1 }) : $.model,
+	},
+	subscriptions: ({ model: { at }, props: { guide } }) => [
+		HtmlSubscription.onDocument("keydown", ({ key, defaultPrevented, alt, ctrl, meta, editable }) => {
+			if (defaultPrevented || alt || ctrl || meta || editable) return;
+			// Space already presses a focused button.
+			if (key === " " && globalThis.document?.activeElement?.closest("button, a")) return;
+			if (key === "r" || key === "R") return Action.Replay();
+			const to = { ArrowRight: at + 1, " ": at + 1, ArrowLeft: at - 1, Home: 0, End: guide.steps.length }[key];
+			return to === undefined ? undefined : go(to);
+		}, { preventDefault: true }),
+	],
+	view: (h, { at, replay }) => {
+		const { guide, back } = h.props;
+		const { parts, steps } = guide;
+		const total = steps.length, end = at === total + 1;
+		const current = steps[at - 1];
+		const row = (i: number, title: string, body: View.Children<typeof Action.Type, never>, warning?: string) => {
+			const done = i > 0 && i < at;
+			return h.li.key(String(i)).class("assembly-guide-step").attrs({ "aria-current": i === at ? "step" : undefined, "data-done": done ? "" : undefined }).children(
+				h.button.class("assembly-guide-head").attr("type", "button").on("click", go(i)).children(
+					h.span.class("assembly-guide-number stencil").children(done ? Icon(h, "check") : i > 0 && i <= total && String(i)),
+					h.h2(title), warning && Icon(h, "alert"),
+				),
+				h.div.class("assembly-guide-body").children(h.div.children(body)),
+			);
+		};
+		return h.section.class("assembly-guide").attrs({ "aria-label": "Assembly instructions", "data-at": !at ? "cover" : end ? "end" : "step" }).children(
+			h.div.class("model-view").children(
+				h.canvas.attrs({ role: "img", tabindex: "0", "aria-label": current ? `${guide.title}, step ${at}: ${current.title}` : guide.title }).onMount(ShowStep({ guide, at, replay })),
+				h.p.class("model-view-failed").children("This browser can’t show 3D."),
+				current && h.p.class("assembly-guide-count").children(h.span(String(at)), h.span(`of ${total}`)),
+				(end || current?.warning) && h.span.class("sticker assembly-guide-sticker").attr("data-state", end ? "completed" : "failed").children(end ? "Built" : "Check fit"),
+				h.div.class("model-tools").children(current?.from && IconButton(h, { label: "Replay", icon: "reload", onPress: Action.Replay() })),
+			),
+			h.nav.class("assembly-guide-rail").attr("aria-label", "Steps").children(steps.map((step, i) =>
+				h.button.key(String(i)).attrs({ type: "button", "aria-label": `Step ${i + 1}: ${step.title}`, "data-warning": step.warning ? "" : undefined,
+					"data-state": i + 1 < at ? "done" : i + 1 === at ? "current" : "next" }).on("click", go(i + 1)))),
+			h.ol.class("assembly-guide-steps").onMount(FollowStep({ at }).pipe(Mount.map(go))).children(
+				row(0, guide.title, [
+					h.p(`${parts.length} ${parts.length === 1 ? "part" : "parts"} · ${total} ${total === 1 ? "step" : "steps"}. Check that every part is printed.`),
+					h.p.class("assembly-guide-parts").children(parts.map(({ name }) => h.span.class("assembly-guide-chip placed").children(name))),
+				]),
+				steps.map(({ title, text, parts: indexes, from, warning }, i) => row(i + 1, title, [
+					text && h.p(text),
+					h.p.class("assembly-guide-parts").children(
+						indexes.map(index => h.span.class("assembly-guide-chip").children(parts[index]!.name)),
+						from && h.span.class("assembly-guide-side").children(Icon(h, "down").style({ rotate: `${ARROW[from]}deg` }), `from the ${from}`),
+					),
+					warning && h.p.class("warning").children(Icon(h, "alert"), h.span(warning)),
+				], warning)),
+				row(total + 1, "Built", [h.p(`All ${parts.length} parts are in place. Check the fit on the printed parts.`)]),
+			),
+			h.footer.class("assembly-guide-nav").children(
+				current && h.button.class("button").on("click", go(at - 1)).children("Back"),
+				end && h.button.class("button").on("click", go(0)).children("Start over"),
+				end ? h.a.class("button primary").attr("href", back).children("Back to the design") :
+					h.button.key("next").class("button primary").on("click", go(at + 1)).children(!at ? "Start" : at === total ? "Finish" : "Next"),
+			),
+		);
+	},
+});
 
 export const instructionsView = StudioDef.fragment((h, design: string, id: string) =>
 	AsyncResult.match(h.queries.designs, {
@@ -252,7 +173,7 @@ export const instructionsView = StudioDef.fragment((h, design: string, id: strin
 					guide && h.span.class("design-version").children(`v${guide.version}`),
 				),
 				guide
-					? h.section.key(guide.id).class("assembly-guide").attr("aria-label", "Assembly instructions").onMount(Player({ guide, back }))
+					? Player(h, { key: guide.id, props: { guide, back } })
 					: Blank(h, "Instructions missing", "These instructions are gone.", [h.a.class("button").attr("href", back).children("Back to the design")]),
 			);
 		},

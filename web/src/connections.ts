@@ -4,9 +4,7 @@ import { Button } from "effect/ui/kit";
 import type { Account, Connection } from "../../src/api.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { AccountPanel, workspace } from "./account-panel.ts";
-import { ApiToken } from "./api-token.ts";
-import { FinishSignIn } from "./finish-sign-in.ts";
-import { PrinterSetup } from "./printer-setup.ts";
+import { ConnectionForm } from "./connection-forms.ts";
 import { Blank, Icon, IconButton } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -25,12 +23,7 @@ const isHere = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostn
 
 /** The one step to an agent that answers. */
 export const signIn = (h: H, { link, error, signedIn, api, usingToken }: Account, settings = false) => {
-	const finish = () =>
-		h.form.class("fields finish-sign-in").attrs({ autocomplete: "off", novalidate: "" }).onMount(FinishSignIn({})).children(
-			h.label.children("Address of the last page", h.input.attrs({ type: "text", inputmode: "url", autocapitalize: "none", spellcheck: "false", placeholder: "http://127.0.0.1:1455/…" })),
-			h.p.class("note-error").attr("role", "alert"),
-			h.button.class("button").attr("type", "submit").children("Finish sign-in"),
-		);
+	const finish = () => ConnectionForm(h, { props: { path: "sign-in/finish" } });
 	return link
 		? h.div.key("link").class("step").children(
 				h.p("Allow Brozzle in ChatGPT. Use an account on a paid plan."),
@@ -54,11 +47,7 @@ export const signIn = (h: H, { link, error, signedIn, api, usingToken }: Account
 					h.summary.class("text-button").children(usingToken ? "Update API token" : "Use an API token"),
 					h.p("The studio saves your token on the server. A short test request may incur a charge."),
 					h.p.class("meta").children(api.modelId, " · ", api.baseUrl),
-					h.form.class("fields").attrs({ autocomplete: "off" }).onMount(ApiToken({})).children(
-						h.label.children("API token", h.input.attrs({ type: "password", required: "", autocomplete: "off", maxlength: "900" })),
-						h.p.class("note-error").attr("role", "alert"),
-						h.button.class("button primary").attr("type", "submit").children("Check and save"),
-					),
+					ConnectionForm(h, { props: { path: "token" } }),
 				),
 			);
 };
@@ -173,7 +162,7 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 							: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
 					),
 					connection && printer(h, connection, copied),
-					connection && h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({})),
+					connection && ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
 					connection && needsPrinterSetup(connection.step) && h.details.children(
 						h.summary.class("text-button").children("Advanced settings"),
 						connection.step === "no-printer"
@@ -191,7 +180,7 @@ export const printerStep = (h: H) =>
 		h.h3("Connect a printer?"),
 		h.p("Queue and approve prints from Brozzle. Without one, you can still design and download files."),
 		guide(h),
-		h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({})),
+		ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
 		Button(h, { onPress: Message.ClickedPrinterLater() }).class("text-button").children("Skip for now"),
 	);
 
