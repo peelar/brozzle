@@ -169,9 +169,7 @@ export async function renderPortal(root, path, changed) {
 		${items.map(item => editing === item.id ? editor(item) :
 			`<div class="memory-item"><span>${escape(item.text)}</span>${editing === undefined ? memoryButton("edit", "Edit memory", item.id) + memoryButton("delete", "Delete memory", item.id) : ""}</div>`
 		).join("")}
-		${!items.length && editing === undefined ? `<div class="empty-memory"><strong>No memories yet</strong>
-			<p class="meta">Add a preference for Brozzle to keep in mind, or ask it to remember one in chat.</p>
-			${memoryButton("add", "Add memory", "", true)}</div>` : ""}
+		${!items.length && editing === undefined ? memoryButton("add", "Add first memory", "", true) : ""}
 		</section>`;
 		if (editing !== undefined) $("#memory-save textarea").focus();
 	}

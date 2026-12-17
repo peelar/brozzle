@@ -90,7 +90,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	const first = "I prefer rounded corners on storage trays.";
 	const second = "Use PETG for outdoor parts.";
 	for (const text of [first, second]) {
-		await button("Add memory").click();
+		await page.getByRole("button", { name: /^Add (first )?memory$/ }).click();
 		await page.getByLabel("New memory").fill(text);
 		await button("Save memory").click();
 		await page.getByText(text, { exact: true }).waitFor();
