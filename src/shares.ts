@@ -90,7 +90,7 @@ export async function shares(
 			const designs = await Promise.all(project.designs.map(async ({ design, version }) => ({
 				design, version, name: await designName(owner, design), size: (await versionOf(owner, design, version)).size,
 			})));
-			const parts = project.parts.map(({ name, variant, quantity, url }) => ({ name, variant, quantity, url: /^https:\/\//.test(url) ? url : "" }));
+			const parts = project.parts.map(({ name, variant, quantity, url }) => ({ name, variant, quantity, url: url.startsWith("https://") ? url : "" }));
 			return json(res, { kind: "project", name: project.name, designs, parts });
 		}
 		let [design, version] = [String(row.design), Number(row.version)];

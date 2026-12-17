@@ -8,7 +8,9 @@
   "scripts": {
     "start": "node src/server.ts",
     "connect": "node scripts/workspace-connect.ts",
-    "check": "tsc --noEmit",
+    "check": "npm run lint && tsc --noEmit",
+    "check:fast": "tsrs --fast --noEmit && tsrs --fast --noEmit -p web",
+    "lint": "node scripts/check-directives.mjs && oxlint --deny-warnings --disable-nested-config --report-unused-disable-directives-severity=error .",
     "test": "node --test test/*.test.ts",
     "engines": "node scripts/engines.ts",
     "cad": "node scripts/cad.ts",
@@ -34,6 +36,9 @@
   "devDependencies": {
     "@types/node": "26.6.12",
     "aedes": "1.2.0",
-    "typescript": "7.0.2"
+    "oxlint": "1.98.0",
+    "tsrs": "7.1.0-rc.5",
+    "typescript": "7.0.2",
+    "ultracite": "8.3.2"
   }
 }

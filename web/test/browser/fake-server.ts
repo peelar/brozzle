@@ -640,13 +640,14 @@ const server = createServer(async (request, response) => {
 		const name = pathname.slice("/api/".length);
 		const form = name === "messages" ? await body.formData() : undefined;
 		const data = form ? undefined : ((await body.json()) as any);
-		if (form) log.push(`id ${form.get("id")}`);
+		const startedBy = form?.get("id");
+		if (form && typeof startedBy === "string") log.push(`id ${startedBy}`);
 		if (failsNow(name)) return json(500, { error: "Bambuddy is restarting. Try again in a moment." });
 		if (form) {
-			const text = String(form.get("text"));
+			const text = form.get("text") ?? "";
+			if (typeof text !== "string" || typeof startedBy !== "string") return json(400, { error: "Invalid message" });
 			const files = form.getAll("files") as File[];
 			attachments = files;
-			const startedBy = String(form.get("id"));
 			let chat = s.chats.find(({ id, ...chat }) => (form.has("chat") ? id === form.get("chat") : chat.startedBy === startedBy));
 			if (!chat) s.chats.push((chat = { ...talk(String(n++), text || files.map((file) => file.name).join(", ")), startedBy }));
 			chat.at = Date.now();

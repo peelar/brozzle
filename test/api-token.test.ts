@@ -52,10 +52,10 @@ test("a token connects a printerless studio, survives restart and stays on the s
 			env: { ...process.env, HOST: "127.0.0.1", PORT: "0", DATA_DIR: data, BROZZLE_DESKTOP: "1",
 				BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "", OPENAI_BASE_URL: `http://127.0.0.1:${address.port}/v1`, OPENAI_MODEL: "test-model" },
 		});
-		const [[port]] = await Promise.all([Promise.race([
+		const [port] = await Promise.race([
 			once(child, "message"),
 			once(child, "exit").then(() => { throw new Error("Studio exited before listening"); }),
-		])]);
+		]);
 		return { child, origin: "http://127.0.0.1:" + port };
 	};
 	t.after(() => {

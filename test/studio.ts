@@ -93,7 +93,7 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 	const read = async () => (await chat.entries({}, 200, undefined, context)).items;
 	const commands: Record<string, () => Promise<unknown>> = {
 		say: async () => (await (await harness.submission(await say(args.text), context))!.wait(context)).status,
-		begin: async () => void (await say(args.text)),
+		begin: async () => { await say(args.text); },
 		stop: () => chat.abort(context),
 		idle: () => chat.waitForIdle(context),
 		reset: () => chat.reset(undefined, context),

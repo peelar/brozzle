@@ -53,7 +53,7 @@ export async function startLocal(onStopped) {
 		});
 		await writeFile(portFile, String(bound), { mode: 0o600 });
 		const url = new URL(`http://127.0.0.1:${bound}`);
-		exited.then(() => { if (!stopping) onStopped(url); });
+		void exited.then(() => { if (!stopping) onStopped(url); });
 		/** The address that signs a browser on this Mac in to the studio, once, and opens the page there. */
 		const login = (path) => new Promise((resolve, reject) => {
 			asked.push((code) => {

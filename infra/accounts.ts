@@ -79,8 +79,8 @@ export class Accounts {
 			if (Number(hits) > (key.startsWith("ip:") ? 30 : 10)) return reply({ error: "Too many attempts. Try again in five minutes." }, 429);
 		}
 		const signup = pathname === "/account/register";
-		const known = sql.exec("SELECT * FROM accounts WHERE name=?", name).toArray()[0];
-		const salt = String(known?.salt ?? random());
+		const known = sql.exec<{ id: string; name: string; salt: string; verifier: string }>("SELECT * FROM accounts WHERE name=?", name).toArray()[0];
+		const salt = known?.salt ?? random();
 		const check = await verifier(password, salt);
 		const secret = random();
 		const session = await hash(secret);

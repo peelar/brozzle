@@ -14,5 +14,7 @@ export async function openMenu(page: Page): Promise<void> {
 
 /** Playwright's WebKit reports a file picker opened with `click()` only. */
 export async function reportPicker(page: Page): Promise<void> {
-	if (isWebkit) await page.addInitScript(() => void (HTMLInputElement.prototype.showPicker = HTMLInputElement.prototype.click));
+	if (isWebkit) await page.addInitScript(() => {
+		HTMLInputElement.prototype.showPicker = function () { this.click(); };
+	});
 }

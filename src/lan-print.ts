@@ -3,7 +3,7 @@
 import { randomInt } from "node:crypto";
 import { bool, num, obj, opt } from "@earendil-works/pi-schema";
 import type { Context } from "@earendil-works/chord/context";
-import { defineTask, defineTool, type TaskRuntime } from "@earendil-works/pi-durable";
+import { defineTask, defineTool } from "@earendil-works/pi-durable";
 import type { Print } from "./api.ts";
 import { ChatsDoc } from "./chats.ts";
 import { EXTERNAL, type Status, type Tray } from "./lan.ts";
@@ -21,7 +21,6 @@ const CANCELLED = new Set([0x0300400c, 0x0500400e]);
 type Input = { jobId: number; approves: string; dispatch: string; name: string; ignoresFilamentCheck: boolean };
 type Sent = { sentAt: number; pauses: number; paused: boolean; seen: boolean };
 type State = { phase: "ask" } | { phase: "send" } | ({ phase: "watch" } & Sent);
-type Runtime = TaskRuntime<Input, State, null, object>;
 
 /** What the person saw on the card. Anything else needs a new approval. */
 const approves = (job: Job, { sha256 }: LibraryFile, tray: Tray | undefined) => JSON.stringify([job.id, job.fileId, sha256, job.printerId, job.tray, tray?.type ?? null, tray?.filamentId ?? null, tray?.color ?? null]);

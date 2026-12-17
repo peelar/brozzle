@@ -387,7 +387,7 @@ for (const [label, viewport, mobile] of [
 			const picker = page.getByRole("combobox", { name: "Studio" });
 			const offered = () => picker.locator("option").allTextContents();
 			assert.deepEqual(await offered(), ["home.example.com:8443", "Another studio…"]);
-			assert.ok(!(await page.evaluate(() => JSON.stringify({ ...localStorage }))).includes("secret-code"));
+			assert.ok(!(await page.evaluate(() => JSON.stringify(Object.entries(localStorage)))).includes("secret-code"));
 			await picker.selectOption("Another studio…");
 			await page.getByLabel("Studio address").fill("work.example.com");
 			await shot("studios-another");

@@ -393,7 +393,7 @@ export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin
 			let result: Output;
 			if (params.name === "search") result = await search(String(args.query));
 			else {
-				const doc = String(args.document ?? "main");
+				const doc = typeof args.document === "string" ? args.document : "main";
 				const owner = await chats.start(agent.id + "/" + doc, agent.name + " · " + doc, true);
 				if (params.name === "execute") result = await runProgram(owner, doc, String(args.request_id), String(args.code), signal);
 				else {

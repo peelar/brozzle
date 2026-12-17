@@ -31,6 +31,7 @@ const step = (command, params) => ({ command, params });
 const plate = step("solid.box", { length: 40, width: 20, height: 12 });
 const width = (value) => step("parameters.change", { name: "span", value: value + " mm" });
 const parametric = step("solid.box", { length: "span", width: 10, height: 5 });
+/** @type {[string, ReturnType<typeof step>[], number][]} */
 const cases = [
 	["Plate", [width(20), parametric], 1000],
 	["Pattern", [width(20), parametric, step("solid.pattern.rectangular", { bodies: ["Body1"], dir1: [1, 0, 0], count1: 3, spacing1: 25 })], 3000],

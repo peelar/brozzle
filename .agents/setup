@@ -64,6 +64,9 @@ step "system packages" apt_packages
 step "solidcraft-cli" solidcraft
 step "root dependencies" deps .
 step "web dependencies" deps web
+# Type-aware lint resolves imports in every package.
+step "infra dependencies" deps infra
+step "desktop dependencies" deps desktop
 step "playwright chromium" browsers
 # Every published engine, so browser tests that need one aren't skipped. Already installed ones are kept.
 step "engines" npm run engines --silent

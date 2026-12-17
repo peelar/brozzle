@@ -89,7 +89,7 @@ const sliceModel = defineTool({
 			libraryFileId: null,
 			at: new Date().toISOString(),
 		};
-		const show = (change: Partial<Slice>) => putSlice((slice = { ...slice, ...change }));
+		const show = (change: Partial<Slice>) => void putSlice((slice = { ...slice, ...change }));
 		let isStarted = false;
 		try {
 			const base = file.name.replace(/\.[^.]+$/, "");

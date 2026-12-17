@@ -211,7 +211,9 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 		context,
 	);
 	// Watching a document needs it to exist.
-	await harness.commit(async (tx) => void (await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc), tx.doc(MemoriesDoc), tx.doc(ProjectsDoc)])), context);
+	await harness.commit(async (tx) => {
+		await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc), tx.doc(MemoriesDoc), tx.doc(ProjectsDoc)]);
+	}, context);
 	await upgrade(harness);
 	const defaultModel = process.env.AGENT_MODEL || "gpt-6.2-sol";
 	// A saved preference may disappear from the provider's catalog after an upgrade.

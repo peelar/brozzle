@@ -217,7 +217,7 @@ function openStudio(studio, checked = false, embedded = false) {
 					click: () => {
 						if (win.isDestroyed()) return;
 						const url = contents.getURL();
-						if (onStudio(url)) clipboard.writeText(url);
+						if (onStudio(url)) void clipboard.writeText(url).catch(error => console.error("Couldn’t copy the studio link:", error));
 					},
 				},
 				// The page with the code that signs in a phone or another computer.

@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, experiment/effect-ui]
 
 permissions:
   contents: read
@@ -53,6 +53,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix web
+      - run: npm ci --prefix infra
+      - run: npm ci --prefix desktop --ignore-scripts
       - run: npm run check
       - name: Install SolidCraft
         run: |
@@ -62,7 +65,7 @@ jobs:
           sudo tar -xzf solidcraft.tar.gz --strip-components=1 -C /usr/local/bin --wildcards '*/solidcraft-cli'
       - run: npm run engines -- slicer speech
       - run: sudo apt-get update && sudo apt-get install -y espeak-ng
-      - run: npm ci --prefix web && npm run build --prefix web
+      - run: npm run build --prefix web
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: npm run test:e2e
