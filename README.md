@@ -214,6 +214,8 @@ To use an existing server for one launch, pass `--studio=https://studio.example.
 
 **Download for Mac** in the browser studio points to the latest desktop release. Use `VITE_DESKTOP_DOWNLOAD_URL` at build time to point a custom build to another HTTPS installer URL.
 
+The sidebar shows the Mac app's version, or in a browser the commit the studio was built from. Images and the Cloudflare studio pass it as `VITE_REVISION` at build time; a build without it shows none.
+
 To try both clients without a printer or account, build the web app with `npm run build --prefix web`, run `node web/test/browser/fake-server.ts` in one terminal, and open the printed address in the browser and in Desktop with `--studio`. This simulator resets when stopped. `npm run test --prefix desktop` checks the same two-client flow after the web build. Install Chromium with `npx --prefix web playwright install chromium` if needed and use `npm run engines -- solidcraft` to include the full editor check.
 
 ### Automatic Mac updates

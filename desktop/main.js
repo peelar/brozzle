@@ -96,7 +96,11 @@ function openStudio(studio, checked = false, embedded = false) {
 		title: "Brozzle",
 		width: 1280,
 		height: 850,
-		webPreferences: { ...sandbox, preload: join(import.meta.dirname, "update-preload.cjs") },
+		webPreferences: {
+			...sandbox,
+			preload: join(import.meta.dirname, "update-preload.cjs"),
+			additionalArguments: [`--brozzle-version=${app.getVersion()}`],
+		},
 	});
 	updates.attach(win);
 	const previous = studioWindow;

@@ -4,7 +4,9 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY src/api.ts src/assembly.ts src/fit-geometry.ts src/presets.ts src/portable.ts src/project.ts src/portal.js src/portal.css ../src/
 COPY web ./
-RUN npm run build
+# The commit this image is built from, shown in the studio's sidebar. CI passes it; without it nothing is shown.
+ARG REVISION=""
+RUN VITE_REVISION="$REVISION" npm run build
 
 FROM node:24-slim AS cad
 ARG SOLIDCRAFT=0.63.0

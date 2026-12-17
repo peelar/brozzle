@@ -26,6 +26,8 @@ jobs:
       url: https://brozzle.peelar.dev
     env:
       RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # Shown in the studio's sidebar.
+      VITE_REVISION: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
