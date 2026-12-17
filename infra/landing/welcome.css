@@ -3,13 +3,12 @@
 :root{--ink:#1d1d19;--pink:#ff609e;--gold:#ffda24;--paper:#f6f3e9;font:500 16px/1.35 Archivo,system-ui,sans-serif;color:var(--ink);background:var(--paper)}
 *{box-sizing:border-box}
 body{margin:0;min-height:100svh;background:linear-gradient(#f6f3e9b5,#f6f3e9b5),url(/concrete.svg);display:flex;flex-direction:column}
-[hidden]{display:none!important}
 button,a,input{font:inherit;color:inherit;touch-action:manipulation}
 button,a{cursor:pointer;text-decoration:none;background:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;min-height:44px;font-weight:720}
 button:hover,a:hover{text-decoration:underline;text-underline-offset:4px}
 :focus-visible{outline:3px solid #6f46db;outline-offset:4px}
 header,main{width:min(89%,1400px);margin-inline:auto}
-header,nav,figcaption{display:flex;align-items:center}
+header,figcaption{display:flex;align-items:center}
 header{height:clamp(84px,12vh,110px);justify-content:space-between;border-bottom:1.6px solid}
 .wordmark-l {
 	display: inline-block;
@@ -22,20 +21,15 @@ header{height:clamp(84px,12vh,110px);justify-content:space-between;border-bottom
 }
 .logo{font:44px/1 Marker;color:var(--pink);transform:rotate(-5deg);-webkit-text-stroke:3px var(--ink);paint-order:stroke;text-shadow:1px 2px var(--ink);position:relative}
 .logo:after{content:"";position:absolute;inset:auto -3% -4px 3%;height:8px;clip-path:polygon(0 60%,35% 12%,97% 5%,100% 50%,35% 70%,4% 100%);background:var(--gold);z-index:-1}
-.logo:hover,.dark:hover,.cta:hover,#stl:hover{text-decoration:none}
-nav{gap:28px;min-width:0}
-#username{max-width:32vw;overflow:hidden;text-overflow:ellipsis}
-.dark,.cta,#stl{border:2px solid var(--ink);border-radius:11px;transition:transform .15s,box-shadow .15s}
-.dark{color:var(--paper);background:var(--ink);padding:0 20px}
-.dark:hover{background:#393932}
+.logo:hover,#stl:hover{text-decoration:none}
+#stl{border:2px solid var(--ink);border-radius:11px;transition:transform .15s,box-shadow .15s}
 main{flex:1;display:grid;grid-template-columns:46% 54%;align-items:center;padding:clamp(32px,5vh,80px) 0 clamp(56px,8vh,115px)}
-h1,h2,p,figure{margin:0}
+h1,p,figure{margin:0}
 h1{font-size:clamp(82px,min(10.8vw,18svh),190px);line-height:.92;letter-spacing:-.045em;word-spacing:.04em;font-weight:900;font-stretch:83%;margin-left:-.035em}
 .dot{color:var(--pink);-webkit-text-stroke:.025em var(--ink)}
 section p{font-size:clamp(19px,1.67vw,26px);font-weight:500;max-width:19em;line-height:1.37;margin:1.4em 0;letter-spacing:-.022em}
-.cta{background:var(--gold);box-shadow:4px 5px var(--ink);font-size:21px;padding:0 25px;min-height:62px;gap:32px;font-weight:800}
-.cta:hover,#stl:hover{transform:translate(-1px,-2px);box-shadow:5px 7px var(--ink)}
-.cta:active,#stl:active{transform:translate(2px,2px);box-shadow:1px 2px var(--ink)}
+#stl:hover{transform:translate(-1px,-2px);box-shadow:5px 7px var(--ink)}
+#stl:active{transform:translate(2px,2px);box-shadow:1px 2px var(--ink)}
 .install{display:grid;gap:10px;justify-items:start;max-width:34em}
 #install-label{font-weight:700}
 .command{display:flex;align-items:stretch;width:100%;background:var(--gold);border:2px solid var(--ink);border-radius:11px;box-shadow:4px 5px var(--ink);overflow:hidden}
@@ -58,33 +52,16 @@ input::-webkit-slider-thumb{appearance:none;width:23px;height:23px;border:2px so
 input::-moz-range-thumb{width:21px;height:21px;border:2px solid;border-radius:50%;background:var(--pink);box-shadow:1px 2px}
 #stl{gap:6px;padding:0 14px;background:#fffdf6;box-shadow:2px 3px}
 #stl svg{width:19px}
-dialog{padding:34px;width:min(420px,92vw);color:var(--ink);background:var(--paper);border:2px solid;border-radius:18px;box-shadow:6px 7px}
-dialog::backdrop{background:#19191585;backdrop-filter:blur(5px)}
-.close{position:absolute;right:10px;top:10px;width:44px}
-form,form label{display:grid;gap:18px;min-width:0}
-h2{font-size:clamp(25px,8vw,34px);font-weight:850;letter-spacing:-.034em;line-height:1.1;margin:6px 0}
-form label{gap:6px;font-weight:700}
-form input{background:#fffef9;border:1.5px solid;border-radius:8px;min-height:49px;padding:0 12px;width:100%;font-weight:500}
-.password{position:relative}
-.password input{padding-right:70px}
-#show{position:absolute;right:0;top:0;width:65px;height:100%;font-size:14px}
-form .cta{min-height:52px;font-size:18px}
-small{font-size:14px;color:#56564e;margin-top:-6px}
-[role=alert]{color:#a12729}
-#notice{position:fixed;bottom:15px;left:5%;background:white;padding:12px}
 @media(max-width:800px){
  header,main{width:90%}
  header{height:74px}
  .logo{font-size:31px;-webkit-text-stroke-width:2px}
- nav{gap:15px;font-size:14px}
- .dark{padding:0 12px;border-radius:9px}
  main{display:flex;align-items:center;flex-direction:column;padding:clamp(26px,4svh,48px) 0 30px;justify-content:center}
  section{text-align:center}
  h1{font-size:clamp(46px,12.4vw,86px);letter-spacing:-.04em;line-height:1;font-stretch:81%}
  h1 br{display:none}
  h1>span{margin-left:.21em}
  section p{font-size:clamp(16px,4.35vw,21px);margin:14px auto 19px;max-width:20em}
- .cta{min-height:50px;font-size:18px;gap:22px;padding:0 19px}
  /* A phone can't run the installer. It opens the studio on the Mac by scanning the code the Mac shows. */
  .install{display:none}
  section p.on-phone{display:block;margin-top:0}
@@ -96,6 +73,4 @@ small{font-size:14px;color:#56564e;margin-top:-6px}
  figure{width:min(100%,51svh,530px);margin-top:12px}
  figcaption{width:100%;gap:11px;font-size:15px}
  #stl{padding-inline:10px}
- dialog{padding:24px}
 }
-@media(max-width:360px){.logo{font-size:26px}nav{gap:9px}.dark{padding:0 8px}#username{max-width:24vw}}

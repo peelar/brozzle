@@ -18,7 +18,7 @@ function checkMesh(bytes) {
 	}
 	assert.equal(edges.size,0);
 }
-export async function verifyAccounts(browser, origin) {
+export async function verifyLanding(browser, origin) {
 	for (const twist of [0,65,120]) checkMesh(stl(twist));
 	const phone = await browser.newPage({ viewport: { width:390, height:844 }, isMobile:true, hasTouch:true });
 	phone.setDefaultTimeout(7500);
@@ -32,41 +32,14 @@ export async function verifyAccounts(browser, origin) {
 	const file = await downloaded;
 	assert.equal(file.suggestedFilename(), "brozzle-cup-45.stl");
 	assert.deepEqual(await readFile(await file.path()), Buffer.from(stl(45)));
-	const openAccount = async () => {
-		await phone.getByRole("link", {name:"Account"}).click();
-		await phone.locator("#logout").waitFor();
-	};
-	const fill = async (pass) => {
-		await phone.fill("[name=username]", "workbench");
-		await phone.fill("[name=password]", pass);
-		await phone.locator("[type=submit]").click();
-	};
 	const chooseServer = async () => {
 		assert.equal(await phone.locator(".shell").count(), 0);
 		await phone.getByText("scan the code with this phone").waitFor();
 		assert.equal(await phone.getByText("Connect to your studio").isVisible(), false);
 		assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	};
-	const scope = () => phone.locator("html").getAttribute("data-library");
-	const password = crypto.randomUUID();
-	await phone.locator("#join").click();
-	await fill(password);
-	await phone.waitForURL(origin+"/chat");
-	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
-	const id = await scope();
-	assert.match(id,/^[a-f0-9]{64}$/);
-	await phone.reload();
-	assert.equal(await scope(),id);
-	const cookies = await phone.context().cookies();
-	assert.ok(cookies.some(c=>c.httpOnly && c.secure && c.sameSite==="Lax"));
-	await openAccount();
-	await phone.locator("#logout").click();
-	await phone.locator("#login").waitFor();
-	const replay = await fetch(origin+"/account/session",{headers:{Cookie:cookies.map(c=>c.name+"="+c.value).join("; ")}});
-	assert.equal((await replay.json()).user,null);
 	await phone.getByRole("link", { name: "Connect to your studio" }).click();
 	await phone.waitForURL(origin+"/chat");
-	assert.equal(await scope(),"guest");
 	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
 	await chooseServer();
 	await phone.getByRole("link", { name: "Open a design file" }).click();
@@ -74,19 +47,7 @@ export async function verifyAccounts(browser, origin) {
 	await phone.goto(origin + "/chat");
 	await phone.locator(".onboarding").waitFor();
 	await chooseServer();
-
-	await phone.getByRole("link",{name:"Log in"}).click();
-	await fill(crypto.randomUUID());
-	await phone.getByText("Check your username and password.").waitFor();
-	await fill(password);
-	await phone.waitForURL(origin+"/chat");
-	assert.equal(await scope(),id);
-	await openAccount();
-	await phone.getByRole("link", { name: "Connect to your studio" }).click();
-	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
-	await chooseServer();
-	assert.equal((await fetch(origin+"/account/logout",{method:"POST", headers:{Origin:"https://example.com"}})).status,403);
 	assert.deepEqual(errors,[]);
 	await phone.close();
-	console.log("Landing, STL geometry, signup, login, session isolation and logout passed");
+	console.log("Landing, STL geometry and the phone's Get started passed");
 }

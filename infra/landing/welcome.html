@@ -14,10 +14,6 @@
 <body>
 <header>
  <a href="/" class="logo">Brozz<span class="wordmark-l">l</span>e</a>
- <nav aria-label="Account">
-  <button id="login">Log in</button><button class="dark" id="join">Create account</button>
-  <span hidden id="username"></span><button hidden id="logout">Log out</button>
- </nav>
 </header>
 <main>
  <section>
@@ -39,17 +35,4 @@
   </figcaption>
  </figure>
 </main>
-<dialog aria-labelledby="heading">
- <button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
- <form method="post">
-  <h2 id="heading">Log in</h2>
-  <label>Username<input name="username" required minlength="3" maxlength="30" autocomplete="username" spellcheck="false" autocapitalize="off" pattern="[a-zA-Z0-9_\-]{3,30}" title="3–30 letters, numbers, underscores or hyphens"></label>
-  <label>Password<span class="password"><input name="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128"><button type="button" id="show">Show</button></span></label>
-  <small id="hint">At least 12 characters. Designs stay in this browser.</small>
-  <p role="alert" hidden></p>
-  <button class="cta" type="submit">Log in</button>
-  <button type="button" id="switch">Create account</button>
- </form>
-</dialog>
-<p id="notice" role="alert" hidden></p>
 </body></html>

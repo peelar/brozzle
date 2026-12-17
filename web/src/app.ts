@@ -5,7 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
-import { accountLink, chatEntry } from "./chat-entry.ts";
+import { chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
@@ -92,8 +92,7 @@ const jobsOf = (model: StudioModel) => ({
 	printing: Object.values(model.prints).filter(({ status }) => status === "printing"),
 });
 
-const cloudLibrary = () => typeof document === "undefined" ? undefined : document.documentElement.dataset.library;
-const inCloud = () => !!cloudLibrary();
+const inCloud = () => typeof document !== "undefined" && !!document.documentElement.dataset.library;
 const inDesktop = () => globalThis.navigator?.userAgent.includes("Electron/");
 
 declare global {
@@ -156,7 +155,6 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 					),
 				),
 		}),
-		accountLink(h, cloudLibrary()),
 		(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
 		// Its code signs in a phone or another computer, so it is one click away and not under the settings.
@@ -417,7 +415,7 @@ const StudioNoDeps = StudioDef.make({
 			}
 		}
 		if (here === "ChatStart" && !setup?.connected) {
-			return setup || inCloud() ? chatEntry(h, cloudLibrary(), downloadUrl(), installCommand(), AppRoute.Open.href()) : h.main.attr("aria-busy", "true");
+			return setup || inCloud() ? chatEntry(h, downloadUrl(), installCommand(), AppRoute.Open.href()) : h.main.attr("aria-busy", "true");
 		}
 		const open = () => setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true");
 		const slicingPage = (search: Parameters<typeof slicingView>[3]) => (setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true"));

@@ -10,6 +10,12 @@ const size = 20 * 1024 * 1024; // Cloudflare caps each static asset at 25 MiB.
 const files: Record<string, object> = {};
 const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 async function add(path: string, data: Buffer, gzip = false) {
+	// The app keeps this browser's designs in one library when the page carries this mark.
+	if (path === "/index.html") {
+		const page = data.toString().replace('<html lang="en">', '<html lang="en" data-library="guest">');
+		if (!page.includes("data-library")) throw new Error("index.html has no <html lang=\"en\"> to mark");
+		data = Buffer.from(page);
+	}
 	const chunks: string[] = [];
 	for (let start = 0; start < data.length; start += size) {
 		const part = data.subarray(start, start + size);

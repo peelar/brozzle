@@ -13,7 +13,6 @@ export default Alchemy.Stack(
 	Effect.gen(function* () {
 		const studio = yield* Cloudflare.Worker("Studio", {
 			name: "brozzle-studio",
-			env: { ACCOUNTS: Cloudflare.DurableObject("Accounts", { storage: "sqlite" }) },
 			main: "./worker.ts",
 			...(domain ? { domain } : {}),
 			compatibility: { date: "2026-11-17" },

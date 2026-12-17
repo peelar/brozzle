@@ -144,14 +144,10 @@ const Start = Html.component({
 	},
 });
 
-export const accountLink = StudioDef.fragment((h, library: string | undefined) =>
-	library && h.a.class("cloud-account").attrs({ href: library === "guest" ? "/#login" : "/", rel: "external" }).children(Icon(h, "back"), library === "guest" ? "Log in" : "Account"),
-);
-
-export const chatEntry = StudioDef.fragment((h, library: string | undefined, download: string | undefined, command: string | undefined, start: string) =>
+export const chatEntry = StudioDef.fragment((h, download: string | undefined, command: string | undefined, start: string) =>
 	h.main.class("onboarding").children(
 		h.div.class("studio-choice").children(
-			h.header.children(Wordmark(h), accountLink(h, library)),
+			h.header.children(Wordmark(h)),
 			Start(h, { props: { href: start, download: download ?? null, command: command ?? null } }),
 			h.footer.children(
 				// It has no chat and no printer: it opens, adjusts and slices a file.

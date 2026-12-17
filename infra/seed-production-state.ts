@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 const stage = { stack: "Brozzle", stage: "prod" };
 const worker = { ...stage, fqn: "Studio" };
 
-// Copy the existing Worker identity and stack output. The account data stays in its Durable Object.
+// Copy the existing Worker identity and stack output.
 await Effect.runPromise(Effect.gen(function* () {
 	const local = yield* Alchemist.State.store({ type: "local" });
 	const source = yield* local.get(worker);

@@ -15,13 +15,37 @@ const done = <T>(request: IDBRequest<T>) =>
 		request.onerror = () => reject(request.error);
 	});
 
+/**
+ * The public site used to have accounts, each signed in to its own library here, named by its 64-digit account ID.
+ * Their designs move into the one library, keeping their IDs, and each old library goes once its designs are in.
+ */
+async function mergeAccountLibraries(into: IDBDatabase) {
+	const names = (await indexedDB.databases?.() ?? []).flatMap(({ name }) => name && /^brozzle-[a-f0-9]{64}$/.test(name) ? [name] : []);
+	for (const name of names) {
+		const from = await done(indexedDB.open(name));
+		const designs = from.objectStoreNames.contains("designs") ? await done<Stored[]>(from.transaction("designs").objectStore("designs").getAll()) : [];
+		from.close();
+		const transaction = into.transaction("designs", "readwrite");
+		// A design already here came from this library in another tab. Keep that copy.
+		for (const design of designs) transaction.objectStore("designs").add(design).onerror = (event) => event.preventDefault();
+		await new Promise((resolve, reject) => {
+			transaction.oncomplete = resolve;
+			transaction.onabort = () => reject(transaction.error);
+		});
+		indexedDB.deleteDatabase(name);
+	}
+}
+
 let opening: Promise<IDBDatabase> | undefined;
 function database(): Promise<IDBDatabase> {
 	opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-		const library = document.documentElement.dataset.workspace ?? document.documentElement.dataset.library;
-		const request = indexedDB.open(library && library !== "guest" ? "brozzle-" + library : "brozzle", 1);
+		const workspace = document.documentElement.dataset.workspace;
+		const request = indexedDB.open(workspace ? "brozzle-" + workspace : "brozzle", 1);
 		request.onupgradeneeded = () => void request.result.createObjectStore("designs", { keyPath: "id" });
-		request.onsuccess = () => resolve(request.result);
+		// A failed merge leaves the old library in place for the next visit.
+		request.onsuccess = () => resolve(document.documentElement.dataset.library
+			? mergeAccountLibraries(request.result).then(() => request.result, () => request.result)
+			: request.result);
 		request.onerror = () => reject(new Error("This browser keeps no designs, maybe because the window is private."));
 	});
 	return opening;
