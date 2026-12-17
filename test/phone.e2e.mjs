@@ -51,8 +51,8 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	const mac = await browser.newPage({ viewport: { width: 1280, height: 850 } });
 	mac.setDefaultTimeout(8000);
 	tailscale.write({ status: { BackendState: "Running", CertDomains: [] }, serve: tailscale.read().serve });
-	await mac.goto(`http://127.0.0.1:${port}/login?next=/account#code=${await ownerCode(server)}`);
-	await mac.waitForURL(/\/account$/);
+	await mac.goto(`http://127.0.0.1:${port}/login?next=/devices#code=${await ownerCode(server)}`);
+	await mac.waitForURL(/\/devices$/);
 	await mac.getByText("Turn on HTTPS certificates").waitFor();
 	await shot(mac, "blocked");
 	tailscale.write({ serve: tailscale.read().serve });

@@ -7,6 +7,7 @@ import { Icon, IconLink } from "./ui.ts";
 
 const tabs = {
 	Account: "Account",
+	Devices: "Devices",
 	Agents: "Agents",
 	Printer: "Printer",
 	Memories: "Memories",
@@ -20,7 +21,7 @@ export const settingsLink = (h: Html.H<typeof Message.Type>, model: StudioModel)
 	IconLink(h, { icon: "settings", label: "Settings", href: workspace() ? AppRoute.Account.href() : document.documentElement.dataset.library ? AppRoute.Printer.href() : AppRoute.Agents.href() })
 		.attr("aria-current", Object.hasOwn(tabs, model.route._tag) || model.route._tag === "Connections" || model.route._tag === "Connect" ? "page" : undefined);
 
-const overflow = keys.slice(3);
+const overflow = keys.slice(4);
 const tabLink = (h: Html.H<typeof Message.Type>, key: Tab, selected: Tab, menu = false) =>
 	h.a.key(key).class(menu ? "design-action" : "settings-tab", !menu && overflow.includes(key) && "secondary-tab")
 		.attrs({ href: AppRoute[key].href(), "aria-current": key === selected ? "page" : undefined })

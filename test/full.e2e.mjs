@@ -188,7 +188,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.getByRole("link", { name: "MCP", exact: true }).click();
 	await page.getByRole("button", { name: "Revoke" }).click();
 	await page.getByText("No agents connected yet.", { exact: false }).waitFor();
-	await page.getByRole("link", { name: "Account", exact: true }).click();
+	await page.getByRole("link", { name: "Devices", exact: true }).click();
 	await page.getByRole("button", { name: "Sign out", exact: true }).click();
 	await page.waitForURL(origin + "/login");
 	assert.equal((await page.request.get(origin + "/api/designs")).status(), 401);

@@ -38,7 +38,9 @@ export const AppRoute = Route.union({
 	Slicing: Route.make("/slicing", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int), fit: Schema.optional(Schema.String), job: Schema.optional(Schema.String) } }),
 	Prints: Route.make("/prints"),
 	Account: Route.make("/account"),
-	/** The account, with the code that signs in a phone or another computer already shown. */
+	/** The browsers and phones signed in, and the code that signs in another. */
+	Devices: Route.make("/devices"),
+	/** Devices, with the code that signs in a phone or another computer already shown. */
 	Connect: Route.make("/connect"),
 	Memories: Route.make("/memories"),
 	/** Agent keys for MCP clients. A client's own requests to /mcp go to the server. */

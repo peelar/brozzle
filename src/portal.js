@@ -91,15 +91,15 @@ export async function renderPortal(root, path, changed) {
 	};
 	/** How other devices reach this studio, as it last said. */
 	let reach = {};
-	/** Connect a device shows the code at once. The account page waits for the button. */
+	/** Connect a device shows the code at once. The devices page waits for the button. */
 	let wanted = path === "/connect";
 	const heading = "<h2>Connect a device</h2>";
 	function connect({ address, tailscale }) {
 		const problem = blocked[tailscale];
 		if (!address && !tailscale)
-			return wanted ? `<section id="connect">${heading}<p>This studio has no address for other devices yet.</p><div class="actions">${action("account", "Check again")}</div></section>` : "";
+			return wanted ? `<section id="connect">${heading}<p>This studio has no address for other devices yet.</p><div class="actions">${action("devices", "Check again")}</div></section>` : "";
 		const body = problem
-			? `<p>${problem[0]}</p><div class="actions">${problem[1]} ${action("account", "Check again")}</div>`
+			? `<p>${problem[0]}</p><div class="actions">${problem[1]} ${action("devices", "Check again")}</div>`
 			: address
 				? `<p>${tailscale ? "The other device needs Tailscale too. Keep this computer awake and Brozzle running." : "Sign in a phone or another computer with a code, without a password."}</p>
 				<div class="actions">${submit("Show QR code").replace("<button", '<button type="button" data-do="new-code"')} ${tailscale ? action("phone-off", "Turn off") : ""}</div>`
@@ -114,7 +114,7 @@ export async function renderPortal(root, path, changed) {
 		$("#connect").innerHTML = `${heading}<div class="login-code"><div class="qr" role="img" aria-label="QR code that opens Brozzle on another device">${qr}</div>
 			<div><p>Scan this with a phone’s camera, or copy the link and open it in a browser on another computer. It signs in one device and works for 10 minutes.</p>
 			<p>${reach.tailscale ? "The other device needs Tailscale too, signed in to the same account. " : ""}On a phone, add Brozzle to the home screen from the Share menu afterwards, and it opens like an app.</p>
-			<div class="actions">${action("copy", "Copy link", "login-link")} ${action("account", "Done")}</div></div></div><span id="login-link" hidden>${escape(link)}</span>`;
+			<div class="actions">${action("copy", "Copy link", "login-link")} ${action("devices", "Done")}</div></div></div><span id="login-link" hidden>${escape(link)}</span>`;
 		const shown = $("#connect .qr");
 		const until = Date.now() + 10 * 60000;
 		const watch = async () => {
@@ -123,22 +123,25 @@ export async function renderPortal(root, path, changed) {
 			if (!shown.isConnected) return;
 			const added = sessions.find(({ id }) => !before.has(id));
 			if (!added && Date.now() < until) return setTimeout(watch, 2000);
-			await account();
+			await devices();
 			if (added) notice("Connected · " + device(added.userAgent));
 		};
 		setTimeout(watch, 2000);
 	}
 
-	async function account() {
-		const { sessions } = await request("/settings");
-		view.innerHTML = `${me.password ? `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>` : ""}
+	function account() {
+		view.innerHTML = `${me.password ? `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>`
+			: `<p>This studio has no password. Phones and other computers sign in with a code from <a href="/devices">Devices</a>.</p>`}
 		${me.password && me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
 		<p>Verify your address to recover your password by email.</p>
 		${form("verify", codeField("Verification code"), "Verify email")}
 		<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
-		<section id="connect">${heading}<p class="meta" role="status">Checking…</p></section>
-		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span><strong>${escape(device(s.userAgent))}</strong>${s.current ? " · This device" : ""}<br><small>${date(s.createdAt)}</small></span>${s.current ? (me.app ? "" : action("logout", "Sign out")) : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
 		${me.password ? `<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>` : ""}`;
+	}
+	async function devices() {
+		const { sessions } = await request("/settings");
+		view.innerHTML = `<section id="connect">${heading}<p class="meta" role="status">Checking…</p></section>
+		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span><strong>${escape(device(s.userAgent))}</strong>${s.current ? " · This device" : ""}<br><small>${date(s.createdAt)}</small></span>${s.current ? (me.app ? "" : action("logout", "Sign out")) : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>`;
 		// Tailscale can be slow to answer, and the rest of the page doesn't need it.
 		const section = $("#connect");
 		request("/phone").catch(() => ({})).then((found) => {
@@ -310,11 +313,11 @@ export async function renderPortal(root, path, changed) {
 	}
 	async function run(id, data) {
 		if (id === "agents") return agents();
-		if (id === "account") return account();
+		if (id === "devices") return devices();
 		if (id === "new-code") return showCode();
 		if (id === "phone-on" || id === "phone-off") {
 			await request("/access/phone", { on: id === "phone-on" });
-			return id === "phone-on" ? showCode() : account();
+			return id === "phone-on" ? showCode() : devices();
 		}
 		if (id === "chat-model") {
 			$("#conversation").innerHTML = conversationModel(await request("/api/chat-model", { model: data.model, designerModel: data.designerModel }), true);
@@ -375,7 +378,7 @@ export async function renderPortal(root, path, changed) {
 		if (id === "logout" || id === "reset") return changed("/login");
 		if (id === "login" || id === "signup") return changed(target);
 		if (id === "password") return changed("/login");
-		return account();
+		return id === "revoke" ? devices() : account();
 	}
 	root.addEventListener("submit", (e) => {
 		e.preventDefault();
@@ -427,7 +430,8 @@ export async function renderPortal(root, path, changed) {
 		} else if (path === "/memories") memories(await request("/api/memories"));
 		else if (path.startsWith("/s/")) await shared();
 		else if (path.startsWith("/prints/")) await print();
-		else await account();
+		else if (path === "/devices" || path === "/connect") await devices();
+		else account();
 	} catch (error) {
 		notice(error.message);
 	}
