@@ -14,6 +14,8 @@ The Mac app releases itself: when CI passes and the app changed since the last r
 
 ## Checks
 
+CI only checks types, runs the web unit tests and `test/boundaries.test.ts`. Run the checks that cover your change yourself before you push; CI won't catch the rest.
+
 | Command | Where | Covers |
 |---|---|---|
 | `npm run check` | root and `web/` | Types |
