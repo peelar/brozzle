@@ -130,8 +130,7 @@ export async function renderPortal(root, path, changed) {
 	}
 
 	function account() {
-		view.innerHTML = `${me.password ? `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>`
-			: `<p>This studio has no password. Phones and other computers sign in with a code from <a href="/devices">Devices</a>.</p>`}
+		view.innerHTML = `${me.password ? `<h2>${escape(me.name)}</h2><p>${escape(me.email)}${me.mail && me.verified ? ' <small>· Verified</small>' : ""}</p>` : ""}
 		${me.password && me.mail && !me.verified ? `<section id="verification"><h2>Verify your email</h2>
 		<p>Verify your address to recover your password by email.</p>
 		${form("verify", codeField("Verification code"), "Verify email")}

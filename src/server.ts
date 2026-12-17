@@ -294,7 +294,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		return forward(req, res, origin, workspace, session.session.id);
 	}
 	if (post) return error(res, 404, "Not found");
-	return serveWeb(path, req, res, workspace);
+	return serveWeb(path, req, res, workspace, hasPassword(session.user.id));
 }
 
 const server = createServer(

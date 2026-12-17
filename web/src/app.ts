@@ -9,7 +9,7 @@ import { chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
-import { workspace } from "./account-panel.ts";
+import { hasAccount, workspace } from "./account-panel.ts";
 import { needsPrinterSetup, printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
@@ -472,7 +472,7 @@ const StudioNoDeps = StudioDef.make({
 				Open: open,
 				Slicing: ({ search }) => slicingPage(search),
 				Prints: () => setup ? printsView(h, model) : h.main.class("page").attr("aria-busy", "true"),
-				Account: () => settingsView(h, model, setup, "Account"),
+				Account: () => hasAccount() ? settingsView(h, model, setup, "Account") : settingsView(h, model, setup, "Devices", AppRoute.Devices.href()),
 				Devices: () => settingsView(h, model, setup, "Devices"),
 				Connect: () => settingsView(h, model, setup, "Devices", AppRoute.Connect.href()),
 				Agents: () => settingsView(h, model, setup, "Agents"),

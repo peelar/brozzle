@@ -2,6 +2,8 @@ import { Effect, Schema } from "effect";
 import { Mount } from "effect/ui";
 
 export const workspace = () => typeof document !== "undefined" && !!document.documentElement.dataset.workspace;
+/** A studio the Mac app made has no passwords, so its person has no account to change. */
+export const hasAccount = () => workspace() && !("passwordless" in document.documentElement.dataset);
 export const sessions = workspace() ? new BroadcastChannel("brozzle-session") : null;
 
 // Both the account form and the event stream can observe the end of one session.

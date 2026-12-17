@@ -117,8 +117,8 @@ async function engine(pathname: string, request: IncomingMessage, response: Serv
 	return pipeline(file, response);
 }
 
-/** The web app and the engines it runs. Every address that isn't a file is a page of the app. */
-export async function serveWeb(pathname: string, request: IncomingMessage, response: ServerResponse, workspace?: string): Promise<void> {
+/** The web app and the engines it runs. Every address that isn't a file is a page of the app. `password` is whether the person signed in to `workspace` has one. */
+export async function serveWeb(pathname: string, request: IncomingMessage, response: ServerResponse, workspace?: string, password = true): Promise<void> {
 	if (pathname.startsWith("/engines/")) {
 		return engine(pathname, request, response).catch((error) => {
 			// The browser went away during a large download.
@@ -129,6 +129,6 @@ export async function serveWeb(pathname: string, request: IncomingMessage, respo
 	const data = await readFile(join(WEB, path)).catch(() => undefined);
 	if (data && path !== "/index.html") return sendFile(response, path, data, path.startsWith("/assets/") ? FOREVER : "no-cache");
 	const html = await readFile(join(WEB, "index.html"), "utf8");
-	const page = workspace ? html.replace("<html ", `<html data-workspace="${workspace}" `) : html;
+	const page = workspace ? html.replace("<html ", `<html data-workspace="${workspace}" ${password ? "" : "data-passwordless "}`) : html;
 	return sendFile(response, "index.html", Buffer.from(page), "no-store");
 }

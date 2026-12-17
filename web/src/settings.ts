@@ -1,5 +1,5 @@
 import { Popover } from "effect/ui/kit";
-import { AccountPanel, workspace } from "./account-panel.ts";
+import { AccountPanel, hasAccount, workspace } from "./account-panel.ts";
 import type { Html } from "effect/ui/html";
 import { agentsView, printerView } from "./connections.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
@@ -18,7 +18,7 @@ const keys = Object.keys(tabs) as Tab[];
 /** Without a workspace there are no accounts, and a browser on its own has no agent. */
 const local: Tab[] = ["Agents", "Printer"];
 export const settingsLink = (h: Html.H<typeof Message.Type>, model: StudioModel) =>
-	IconLink(h, { icon: "settings", label: "Settings", href: workspace() ? AppRoute.Account.href() : document.documentElement.dataset.library ? AppRoute.Printer.href() : AppRoute.Agents.href() })
+	IconLink(h, { icon: "settings", label: "Settings", href: workspace() ? (hasAccount() ? AppRoute.Account : AppRoute.Devices).href() : document.documentElement.dataset.library ? AppRoute.Printer.href() : AppRoute.Agents.href() })
 		.attr("aria-current", Object.hasOwn(tabs, model.route._tag) || model.route._tag === "Connections" || model.route._tag === "Connect" ? "page" : undefined);
 
 const overflow = keys.slice(4);
@@ -53,7 +53,7 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 		h.header.class("bar").children(h.h1.class("tag").children("Settings")),
 		workspace()
 			? h.nav.class("settings-tabs").attr("aria-label", "Settings tabs").children(
-					keys.map(key => tabLink(h, key, tab)),
+					keys.filter(key => key !== "Account" || hasAccount()).map(key => tabLink(h, key, tab)),
 					more(h, model, tab),
 				)
 			: setup?.connected !== false && h.nav.class("settings-tabs").attr("aria-label", "Settings tabs").children(local.map(key => tabLink(h, key, tab))),
