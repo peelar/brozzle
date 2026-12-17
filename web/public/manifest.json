@@ -1,7 +1,9 @@
 {
 	"name": "Brozzle",
 	"short_name": "Brozzle",
+	"id": "/",
 	"start_url": "/",
+	"scope": "/",
 	"display": "standalone",
 	"background_color": "#f4f0e5",
 	"theme_color": "#242421",

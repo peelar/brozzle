@@ -21,7 +21,10 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	const [port] = await once(server, "message");
 	const [key, cert] = ["key.pem", "cert.pem"].map((name) => join(data, name));
 	execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=" + HOST, "-keyout", key, "-out", cert], { stdio: "ignore" });
+	/** Tailscale answers 502 while the studio isn't running. */
+	let stopped = false;
 	const serve = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+		if (stopped) return res.writeHead(502).end();
 		const passed = request({ host: "127.0.0.1", port, path: req.url, method: req.method, headers: req.headers }, (answer) => {
 			res.writeHead(answer.statusCode, answer.headers);
 			answer.pipe(res);
@@ -31,7 +34,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 		req.pipe(passed);
 	}).listen(0, "127.0.0.1");
 	await once(serve, "listening");
-	const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", `--host-resolver-rules=MAP ${HOST}:8443 127.0.0.1:${serve.address().port}`] });
+	const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--ignore-certificate-errors", `--host-resolver-rules=MAP ${HOST}:8443 127.0.0.1:${serve.address().port}`] });
 	t.after(async () => {
 		await browser.close();
 		serve.closeAllConnections();
@@ -78,6 +81,22 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 
 	await phone.goto(new URL("/designs", link).href);
 	await phone.getByRole("heading", { name: "Designs", level: 1 }).waitFor();
+
+	// The computer can't be reached: the page says what to check instead of the browser's error, and the studio opens again after.
+	assert.ok(await phone.evaluate(() => navigator.serviceWorker.ready.then(() => true)));
+	const manifest = await phone.evaluate(async () => (await fetch("/manifest.json", { credentials: "omit" })).json());
+	assert.equal(manifest.display, "standalone");
+	stopped = true;
+	await phone.reload();
+	await phone.getByRole("heading", { name: "Your Mac isn’t reachable" }).waitFor();
+	await shot(phone, "unreachable");
+	stopped = false;
+	await context.setOffline(true);
+	await phone.goto(new URL("/designs", link).href);
+	await phone.getByRole("heading", { name: "Your Mac isn’t reachable" }).waitFor();
+	await context.setOffline(false);
+	await phone.getByRole("link", { name: "Try again" }).click();
+	await phone.locator("#app").waitFor({ state: "attached" });
 	await mac.locator('[data-do="revoke"]').click();
 	await phone.getByRole("heading", { name: "Connect this browser" }).waitFor({ timeout: 20000 });
 	await phone.goto(link);

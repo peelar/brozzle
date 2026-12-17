@@ -48,8 +48,8 @@ export function workspaceFor(owner: string) {
 
 /** Long enough to walk over to the other device. */
 const CODE_VALID_MS = 10 * 60000;
-/** A year, in seconds. A device that came in with a code has no password to come back with, and Settings can sign it out at any time. */
-const STAYS_FOR = 365 * 86400;
+/** How long a device stays signed in without being used, in seconds. Each day it is used starts the time again, as in t3code. */
+const STAYS_FOR = 30 * 86400;
 
 /** A code that signs one browser in to this account, once. */
 export function loginCode(owner: string) {
@@ -81,8 +81,8 @@ const loginCodes = {
 			const { internalAdapter } = ctx.context;
 			const user = await internalAdapter.findUserById(ctx.body.owner);
 			if (!user) throw new Error("Unknown Brozzle account");
-			const session = await internalAdapter.createSession(user.id, false, { expiresAt: new Date(Date.now() + STAYS_FOR * 1000) }, true);
-			await setSessionCookie(ctx, { session, user }, false, { maxAge: STAYS_FOR });
+			const session = await internalAdapter.createSession(user.id, false, undefined, true);
+			await setSessionCookie(ctx, { session, user });
 		}),
 	},
 } satisfies BetterAuthPlugin;
@@ -110,7 +110,7 @@ export async function accounts(origin: string, recovery?: (token: string) => voi
 				else if (user.emailVerified) await sendCode(origin, user.email, "recover", token);
 			},
 		},
-		session: { expiresIn: 30 * 86400, disableSessionRefresh: true },
+		session: { expiresIn: STAYS_FOR, updateAge: 86400 },
 		plugins: [
 			loginCodes,
 			emailOTP({

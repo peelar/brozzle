@@ -55,29 +55,34 @@ export function phoneAddress(folder: string, target: string, changed: (origin: s
 	}
 	const serving = async (): Promise<Serving> => JSON.parse((await tailscale(["serve", "status", "--json"])).trim() || "{}") ?? {};
 	const leadsTo = (now: Serving, host: string, port: number) => now.Web?.[`${host}:${port}`]?.Handlers?.["/"]?.Proxy;
+	/** Whether another app holds the port. Funnel would put the studio on the internet. */
+	const taken = (now: Serving, host: string, port: number) =>
+		[now, ...Object.values(now.Foreground ?? {})].some(({ TCP, AllowFunnel }) => TCP?.[port] || AllowFunnel?.[`${host}:${port}`]);
+	const originOf = (host: string, port: number) => `https://${host}${port === 443 ? "" : `:${port}`}`;
 	async function serve(host: string, port: number) {
 		await tailscale(["serve", "--bg", `--https=${port}`, target], 15000);
 		if (leadsTo(await serving(), host, port) !== target) throw new Error("Tailscale didn't take the address");
-		keep({ port, target, origin: `https://${host}${port === 443 ? "" : `:${port}`}` });
+		keep({ port, target, origin: originOf(host, port) });
 	}
 
-	/** Follows what changed since: the computer's name, or the studio's own port. An entry that isn't ours any more is left alone. */
+	/**
+	 * Follows what changed since: the computer's name, the studio's own port, or Tailscale forgetting the entry, as after a reset or
+	 * signing in again. The address stays the same. Only when another app took the port is it given up, and that app left alone.
+	 */
 	async function refresh(): Promise<Tailscale> {
 		const { state, host } = await look();
 		if (!host || !saved) return state;
-		const proxy = leadsTo(await serving(), host, saved.port);
-		if (proxy !== target && proxy !== saved.target) keep(undefined);
-		else await serve(host, saved.port);
+		const now = await serving();
+		const proxy = leadsTo(now, host, saved.port);
+		if (proxy === undefined ? taken(now, host, saved.port) : proxy !== target && proxy !== saved.target) keep(undefined);
+		else if (proxy !== target || saved.target !== target || saved.origin !== originOf(host, saved.port)) await serve(host, saved.port);
 		return state;
 	}
 	async function turnOn() {
 		const { host } = await look();
 		if (!host) throw new Error("Tailscale isn't ready");
 		const now = await serving();
-		const all = [now, ...Object.values(now.Foreground ?? {})];
-		const port = PORTS.find((port) => leadsTo(now, host, port) === target)
-			// Funnel would put the studio on the internet.
-			?? PORTS.find((port) => !all.some(({ TCP, AllowFunnel }) => TCP?.[port] || AllowFunnel?.[`${host}:${port}`]));
+		const port = PORTS.find((port) => leadsTo(now, host, port) === target) ?? PORTS.find((port) => !taken(now, host, port));
 		if (!port) throw new Refusal("Tailscale’s HTTPS ports are all used by other apps on this computer.");
 		await serve(host, port);
 	}
@@ -95,12 +100,14 @@ export function phoneAddress(folder: string, target: string, changed: (origin: s
 		last = next.catch(() => {});
 		return next;
 	};
-	// Tailscale may start after the studio. It remembers the address itself, so the saved one counts until it can be asked.
-	if (saved) {
-		changed(saved.origin);
-		const check = () => void inTurn(refresh).then((state) => state === "ready", () => false).then((done) => !done && saved && setTimeout(check, 60000).unref());
-		check();
-	}
+	// Tailscale may start after the studio, wake later than it or forget the entry, so it is asked again every so often while the
+	// address is on. It remembers the address itself, so the saved one counts until it can be asked.
+	if (saved) changed(saved.origin);
+	const check = () => {
+		if (saved) void inTurn(refresh).catch(() => {});
+		setTimeout(check, 30000).unref();
+	};
+	check();
 	/** Pages that ask at the same time share one answer, since Tailscale can be slow. */
 	let asked: Promise<Tailscale> | undefined;
 	return { refresh: () => (asked ??= inTurn(refresh).finally(() => (asked = undefined))), turnOn: () => inTurn(turnOn), turnOff: () => inTurn(turnOff) };

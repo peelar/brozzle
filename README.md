@@ -197,9 +197,14 @@ The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. I
 
 1. Install Tailscale on the Mac and on the phone, and sign in to both with the same account. [Turn on HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) once.
 2. In Brozzle, open **Settings → Account → Use from my phone** and choose **Turn on**.
-3. Scan the QR code with the phone’s camera. It signs in one device and works for 10 minutes.
+3. Scan the QR code with the phone’s camera. The code works for 10 minutes and signs in one device.
+4. Add Brozzle to the phone’s home screen from the browser’s Share menu. It then opens like an app, already signed in, and you never type the address.
 
-Keep the Mac awake and Brozzle running. **Turn off** removes the address again. Brozzle leaves the other addresses in Tailscale alone, and takes port 443, 8443 or 10000, whichever is free first.
+The address stays the same: it is the Mac’s name in Tailscale and a port Brozzle keeps. When Brozzle restarts on another port, when Tailscale starts after it, or when Tailscale forgets the entry (after a reset or signing in again), Brozzle points Tailscale back at itself within half a minute. Brozzle takes port 443, 8443 or 10000, whichever is free first, and leaves other apps’ addresses in Tailscale alone. Only if another app takes its port does the address go away, and **Turn on** makes a new one. **Turn off** removes it.
+
+The phone only reaches the studio while the Mac is awake, Brozzle is open and Tailscale is connected on both. Otherwise it shows **Your Mac isn’t reachable** with those three things to check, and opens the studio by itself once it can.
+
+A phone stays signed in while you use it. After 30 days without use it signs out, and you scan a new code. **Settings → Account → Devices** signs out any device at once.
 
 A studio you run from source on `localhost` can do the same. One with an HTTPS `ORIGIN` shows the QR code for that address, without Tailscale.
 

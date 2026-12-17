@@ -82,7 +82,11 @@ test("a phone reaches the studio through Tailscale, beside another app's address
 	await until("Tailscale leads to the new port", async () => JSON.stringify(tailscale.read()).includes(now));
 	assert.equal((await fromPhone(studio.port, "/api/designs", { cookie: phone })).status, 200);
 
+	// Tailscale forgets the entry, as after a reset. Settings puts it back at the same address.
 	const { cookie: again } = await signInOwner(studio.server, now);
+	tailscale.write({ serve: structuredClone(other) });
+	assert.deepEqual(await (await fetch(now + "/phone", { headers: { cookie: again } })).json(), { address, tailscale: "ready" });
+	assert.match(JSON.stringify(tailscale.read().serve.Web?.[HOST + ":8443"]), new RegExp(now));
 	tailscale.write({ status: { BackendState: "Stopped" }, serve: tailscale.read().serve });
 	assert.equal((await access(now, "/access/phone", { on: false }, again)).status, 502);
 	tailscale.write({ serve: tailscale.read().serve });

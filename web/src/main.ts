@@ -11,6 +11,9 @@ BrowserHost.mount(App, Router.props(AppRoute), document.getElementById("app")!).
 	Effect.runFork,
 );
 
+// A phone reaches a studio on the owner's computer at its Tailscale address. When the computer can't be reached, it says what to check.
+if (location.hostname.endsWith(".ts.net")) void navigator.serviceWorker?.register("/sw.js").catch(() => {});
+
 if (sessions) {
 	sessions.onmessage = () => location.reload();
 	window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });

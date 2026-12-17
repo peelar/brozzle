@@ -50,7 +50,8 @@ const activeAgents = new Map<ServerResponse, string>();
 const streams = new Map<ServerResponse, { id: string; headers: Headers; api: Address["api"] }>();
 async function checkStreams() {
 	for (const [res, stream] of streams) {
-		const session = await stream.api.getSession({ headers: stream.headers }).catch(() => null);
+		// Only a request the browser answers can renew its sign-in, since the renewed cookie goes back with it.
+		const session = await stream.api.getSession({ headers: stream.headers, query: { disableRefresh: true } }).catch(() => null);
 		if (session?.session.id !== stream.id) res.end();
 	}
 }
@@ -102,10 +103,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		return res.writeHead(200, { "content-type": "text/css" }).end(await readFile(new URL("portal.css", import.meta.url)));
 	if (!post && path === "/portal.js")
 		return res.writeHead(200, { "content-type": "text/javascript" }).end(await readFile(new URL("portal.js", import.meta.url)));
-	if (!post && (path.startsWith("/assets/") || path.startsWith("/engines/") || path === "/icon.svg")) return serveWeb(path, req, res);
+	// A phone asks for what adds the studio to its home screen, and for the page it shows when the computer can't be reached, without its sign-in.
+	if (!post && (path.startsWith("/assets/") || path.startsWith("/engines/") || ["/icon.svg", "/icon-180.png", "/manifest.json", "/sw.js", "/offline.html"].includes(path)))
+		return serveWeb(path, req, res);
 
 	const headers = new Headers({ cookie: req.headers.cookie ?? "", origin });
-	const session = await api.getSession({ headers });
+	// A sign-in in use is renewed once a day, and the browser keeps it for as long again.
+	const { response: session, headers: renewed } = await api.getSession({ headers, returnHeaders: true });
+	for (const cookie of renewed.getSetCookie()) res.appendHeader("set-cookie", cookie);
 	const user = session?.user;
 	const workspace = user && workspaceFor(user.id);
 	if (!post && path === "/access")

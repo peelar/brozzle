@@ -105,7 +105,7 @@ export async function renderPortal(root, path, changed) {
 		const { link, qr } = await request("/access/new-code", {});
 		const before = new Set((await request("/settings")).sessions.map(({ id }) => id));
 		$("#phone").innerHTML = `<h2>Use from my phone</h2><div class="login-code"><div class="qr" role="img" aria-label="QR code that opens Brozzle on your phone">${qr}</div>
-			<div><p>Scan this with your phone’s camera. It signs in one device and works for 10 minutes.</p>
+			<div><p>Scan this with your phone’s camera. It signs in one device and works for 10 minutes. Then add Brozzle to the phone’s home screen from its Share menu, and it opens like an app.</p>
 			<div class="actions">${action("copy", "Copy link", "login-link")} ${action("account", "Done")}</div></div></div><span id="login-link" hidden>${escape(link)}</span>`;
 		const shown = $("#phone .qr");
 		const until = Date.now() + 10 * 60000;

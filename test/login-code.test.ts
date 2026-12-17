@@ -42,6 +42,15 @@ test("the Mac app's code signs one browser in, once, without a password", { time
 	const db = new DatabaseSync(join(data, "accounts.sqlite"));
 	t.after(() => db.close());
 	assert.equal(db.prepare("SELECT count(*) AS users FROM user").get()!.users, 1);
+
+	// A device stays signed in for 30 days without use. Using it on a later day starts them again, in the cookie too.
+	const left30 = () => (Date.parse(String(db.prepare("SELECT expiresAt FROM session ORDER BY createdAt DESC LIMIT 1").get()!.expiresAt)) - Date.now()) / 86400000;
+	assert.ok(Math.abs(left30() - 30) < 0.01);
+	db.prepare("UPDATE session SET expiresAt = ? WHERE id = (SELECT id FROM session ORDER BY createdAt DESC LIMIT 1)").run(new Date(Date.now() + 10 * 86400000).toISOString());
+	const used = await get("/settings", phone);
+	assert.equal(used.status, 200);
+	assert.ok(Math.abs(left30() - 30) < 0.01);
+	assert.match(used.headers.getSetCookie()[0] ?? "", /Max-Age=2592000/);
 	const late = await ownerCode(server);
 	assert.ok(!JSON.stringify(db.prepare("SELECT * FROM login_codes").all()).includes(late));
 	db.prepare("UPDATE login_codes SET expires = ?").run(Date.now() - 1);
