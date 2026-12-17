@@ -118,7 +118,7 @@ test("repair an upload, move a hole and collect only the saved copy on another c
 	await click("Design actions");
 	await page.getByText("Repair & remix").waitFor();
 	await proof("design-actions");
-	await page.goto(origin + "/connections");
+	await page.goto(origin + "/printer");
 	await page.getByText("Mounting plate · v1").waitFor();
 	if (process.env.PROOF) await page.locator("#connector").screenshot({ path: join(process.env.PROOF, "connector-settings.png") });
 	await click("Disconnect computer");

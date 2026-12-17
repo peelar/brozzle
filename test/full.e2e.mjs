@@ -168,7 +168,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await other.goto(origin + "/account");
 	await other.getByRole("button", { name: "Change password", exact: true }).waitFor();
 	assert.equal(await other.getByRole("button", { name: "Disconnect AI" }).count(), 0);
-	await other.getByRole("link", { name: "Connections", exact: true }).click();
+	await other.getByRole("link", { name: "Agents", exact: true }).click();
 	const disconnect = other.getByRole("button", { name: "Disconnect AI", exact: true });
 	await disconnect.click();
 	await disconnect.waitFor({ state: "detached" });
@@ -180,7 +180,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await until("printer received one start", async () => printer.starts.length === 1, 20);
 	await page.reload();
 	assert.equal(printer.starts.length, 1);
-	await page.goto(origin + "/connections");
+	await page.goto(origin + "/ai");
 	await page.getByRole("heading", { name: "ChatGPT" }).waitFor();
 	assert.equal(await page.getByText("Connect an agent").count(), 0);
 	await page.goto(origin + "/account");
