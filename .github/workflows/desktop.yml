@@ -1,0 +1,95 @@
+name: Mac app
+
+# Publishes a release when main passes CI with a desktop version that has none yet. Installed apps update from it within an hour.
+# Run it by hand to build and check the app without publishing.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+      - name: Decide whether to publish
+        id: plan
+        run: |
+          version=$(node -p 'require("./desktop/package.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            if gh release view "v$version" > /dev/null 2>&1; then
+              echo "v$version is already released."
+            elif [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$SHA" ]; then
+              echo 'A newer commit is on main. Its run releases instead.'
+            elif [ ! -s desktop/release-notes.md ]; then
+              echo "desktop/release-notes.md must describe v$version." >&2
+              exit 1
+            else
+              publish=true
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "build=$([ "$publish" = true ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.plan.outputs.build == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.plan.outputs.build == 'true'
+        with:
+          path: engines/cad
+          key: browser-cad-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/engines.json', 'cad/Cargo.*', 'cad/src/**', 'cad/build.rs', 'scripts/cad.ts', 'scripts/install.ts') }}
+      - if: steps.plan.outputs.build == 'true'
+        run: npm ci && npm ci --prefix web && npm ci --prefix desktop
+      - if: steps.plan.outputs.build == 'true'
+        run: npm run engines && npm run cad
+      - if: steps.plan.outputs.build == 'true'
+        run: npm run release:mac
+        working-directory: desktop
+      - name: Check the app the updater will install
+        if: steps.plan.outputs.build == 'true'
+        working-directory: desktop
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          dir="dist/v$VERSION"
+          (cd "$dir" && shasum -a 256 -c brozzle-macos-arm64.zip.sha256)
+          rm -rf "$RUNNER_TEMP/check" && mkdir "$RUNNER_TEMP/check"
+          ditto -x -k "$dir/brozzle-macos-arm64.zip" "$RUNNER_TEMP/check"
+          codesign --verify --deep --strict "$RUNNER_TEMP/check/Brozzle.app"
+          node --input-type=module -e '
+            import { installedVersion } from "./update.mjs";
+            const found = installedVersion(process.argv[1]);
+            if (found !== process.env.VERSION) throw new Error(`The app says ${found}, not ${process.env.VERSION}`);
+          ' "$RUNNER_TEMP/check/Brozzle.app"
+          test "$(lipo -archs "$RUNNER_TEMP/check/Brozzle.app/Contents/MacOS/Brozzle")" = arm64
+      - name: Publish v${{ steps.plan.outputs.version }}
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          gh release create "v$VERSION" \
+            "desktop/dist/v$VERSION/brozzle-macos-arm64.zip" \
+            "desktop/dist/v$VERSION/brozzle-macos-arm64.zip.sha256" \
+            --target "$SHA" --title "Brozzle Desktop v$VERSION" --notes-file desktop/release-notes.md

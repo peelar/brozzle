@@ -8,6 +8,8 @@ No pull requests. Commit straight to `main` and push it; one commit per logical 
 
 A push that passes CI is published as `ghcr.io/peelar/brozzle:main` and goes live on running installs within minutes. So run the checks below first, and watch CI after the push. If it fails, fix it or revert at once.
 
+The Mac app is released when a push raises the version in `desktop/package.json`. Change `desktop/release-notes.md` in the same commit to describe that version. Installed apps replace themselves within an hour.
+
 ## Checks
 
 | Command | Where | Covers |
