@@ -26,7 +26,7 @@ test("printer setup works without AI, clears rejected codes and allows a second 
 			assert.deepEqual(req.postDataJSON(), { host: "192.168.1.25", code: "abcd1234", name: "Desk" });
 			return route.fulfill({ json: ++attempts === 1 ? { problem: "Check the code." } : { name: "Desk" } });
 		});
-		await page.goto(url + "/connections");
+		await page.goto(url + "/printer");
 		const button = (name: string) => page.getByRole("button", { name, exact: true });
 		await button("Connect printer").click();
 		await page.getByLabel("Printer IP address").fill("192.168.1.25");

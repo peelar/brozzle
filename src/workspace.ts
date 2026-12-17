@@ -84,7 +84,7 @@ function assistantParts(content: Content): AssistantPart[] {
 }
 
 // Compatible providers can include the submitted token in an error response.
-const apiFailure = "The API request failed. Check the token and model in Connections.";
+const apiFailure = "The API request failed. Check the token and model in Settings → Agents.";
 
 /** A transcript entry as the page shows it, or nothing for bookkeeping. Pictures are loaded separately. */
 function chatEntry(entry: EntryRecord): ChatEntry | undefined {

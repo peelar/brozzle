@@ -2960,7 +2960,7 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .model-panel { width: 100%; margin-top: 6px; }
 
 @media (max-width: 560px) {
-	.settings-tabs { gap: 8px; justify-content: space-between; }
+	.settings-tabs:has(.settings-more) { gap: 8px; justify-content: space-between; }
 	.settings-tab { font-size: clamp(14px, 4vw, 16px); }
 	.secondary-tab { display: none; }
 	.settings-more { display: block; }

@@ -110,7 +110,7 @@ function install(root: HTMLElement, design?: string, version?: number) {
 		if (!device) {
 			if (design) {
 				const link = node("a", "Pair a computer", "button pair-computer");
-				link.href = AppRoute.Connections.href() + "#connector";
+				link.href = AppRoute.Printer.href() + "#connector";
 				content.append(link);
 			} else content.append(button("Pair computer", setup), instructions());
 			return;

@@ -49,7 +49,7 @@ export async function manageConnector(req: IncomingMessage, res: ServerResponse,
 		if (db.prepare("INSERT OR IGNORE INTO connectors VALUES (?,?,?,NULL)").run(owner, digest(token), name.trim()).changes)
 			return json(res, { token });
 	}
-	if (!device) return json(res, { error: "Set up a connector in Connections first." }, 409);
+	if (!device) return json(res, { error: "Set up a connector in Settings → Printer first." }, 409);
 	if (target !== digest(String(device.keyHash))) return json(res, { error: "The connector changed. Reload first." }, 409);
 	if (action === "revoke") {
 		db.exec("BEGIN IMMEDIATE");

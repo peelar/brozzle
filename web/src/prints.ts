@@ -78,13 +78,13 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 		),
 		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
 		model.connection && printerStatus(model.connection) === "attention" &&
-			h.a.class("job-link").attr("href", AppRoute.Connections.href()).children(
+			h.a.class("job-link").attr("href", AppRoute.Printer.href()).children(
 				Icon(h, "alert"),
 				h.span.class("job-link-text").children(h.strong("Printer needs attention"), h.span.class("meta").children(model.connection.problem ?? model.connection.printers.find(p => p.problem)?.problem ?? "Check your printer connection.")),
 				Icon(h, "next"),
 			),
 		needsPrinterSetup(model.connection?.step) ? Blank(h, "No printer yet", "You can preview a print and download G-code. Connect a printer to queue it here.", [
-			h.a.class("button primary").attr("href", AppRoute.Connections.href()).children("Connect a printer"),
+			h.a.class("button primary").attr("href", AppRoute.Printer.href()).children("Connect a printer"),
 		]) : AsyncResult.match(h.queries.board, {
 			onInitial: () => h.div.class("board").attrs({ "aria-busy": "true", "aria-label": "Loading prints" }),
 			onFailure: () => Failed(h, "The printer's queue couldn't be loaded.", Message.ClickedReload()),

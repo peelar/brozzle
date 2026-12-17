@@ -73,9 +73,9 @@ Set up a sending domain with [Cloudflare Email Sending](https://developers.cloud
 
 **Upgrade from the single-user server**. Back up the old data first. This release creates fresh workspaces under `DATA_DIR/workspaces`. It leaves old files in place and does not adopt previous credentials, queue entries, chats or designs. Export designs you need before upgrading. Finish pending jobs first, then register, reconnect printers and create new agent keys. Global printer and MCP credentials no longer configure the server.
 
-Sign in with ChatGPT in the first chat or in **Settings → Connections**. When Brozzle runs on another computer than your browser, ChatGPT’s last page can’t load: copy its address and paste it into Brozzle. Only one sign-in at a time can be open on the computer that runs Brozzle, also counting other apps such as Codex. A sign-in from an earlier version keeps working until you replace it.
+Sign in with ChatGPT in the first chat or in **Settings → Agents**. When Brozzle runs on another computer than your browser, ChatGPT’s last page can’t load: copy its address and paste it into Brozzle. Only one sign-in at a time can be open on the computer that runs Brozzle, also counting other apps such as Codex. A sign-in from an earlier version keeps working until you replace it.
 
-With a ChatGPT subscription, choose the models in **Settings → Connections → Models**. **Conversation** applies to existing and new chats in your workspace. The default is GPT-6.2 Sol unless the host sets `AGENT_MODEL`. **Design** is the model that models parts, from the next part the designer starts. The default is GPT-6.3 Astra unless the host sets `DESIGNER_MODEL`. API token settings are independent.
+With a ChatGPT subscription, choose the models in **Settings → Agents → Models**. **Conversation** applies to existing and new chats in your workspace. The default is GPT-6.2 Sol unless the host sets `AGENT_MODEL`. **Design** is the model that models parts, from the next part the designer starts. The default is GPT-6.3 Astra unless the host sets `DESIGNER_MODEL`. API token settings are independent.
 
 ## Describe a part in chat
 
@@ -180,7 +180,7 @@ It downloads the latest release, checks its checksum and signature, puts `Brozzl
 The app is ad-hoc signed, not notarized by Apple. macOS checks only apps downloaded through a browser, so the installer avoids its warning. If you [download the ZIP](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip) instead, macOS says it can't verify Brozzle. Choose **Done**, then **Open Anyway** under **System Settings → Privacy & Security**.
 
 1. Open Brozzle. There is no account to create. Sign in with ChatGPT or use an OpenAI-compatible API token, then set up a printer or skip it. You can also open a design instead.
-2. You can save designs, download an STL for your own slicer or export G-code from **Printing → Add item**. To print directly from Brozzle, add a Bambu printer under **Settings → Connections**. You still approve each print.
+2. You can save designs, download an STL for your own slicer or export G-code from **Printing → Add item**. To print directly from Brozzle, add a Bambu printer in the first run or under **Settings → Printer**. You still approve each print.
 3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. Save to **Studio** to share a version. Chats, saved studio designs, the queue and print history belong to the same server. Unsaved changes, browser-only saves and browser-only print previews stay in that client.
 
 The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac’s loopback interface and remembers its port when available. **Open Page in Browser** signs that browser in with a code that works once. **Settings → Account → Devices** signs it out again. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway. The public web app has its own browser library.
@@ -240,7 +240,7 @@ On a saved studio design, select **Send to printer**. A single available printer
 
 ### Print via a computer
 
-The connector is an outbound client for a full Brozzle studio. It needs Node 24 and just [scripts/connector.ts](scripts/connector.ts). It opens no listening port. In **Connections**, choose **Pair computer** and store the token on the receiving computer as `BROZZLE_CONNECTOR_TOKEN`. Use a private environment file outside the repository.
+The connector is an outbound client for a full Brozzle studio. It needs Node 24 and just [scripts/connector.ts](scripts/connector.ts). It opens no listening port. In **Settings → Printer**, choose **Pair computer** and store the token on the receiving computer as `BROZZLE_CONNECTOR_TOKEN`. Use a private environment file outside the repository.
 
 - Set `BROZZLE_STUDIO` to the studio’s HTTPS origin. Plain HTTP is allowed only on loopback.
 - Set `BROZZLE_INBOX` to a dedicated local folder. Run one connector per inbox and key. Keep it separate from any folder that automatically starts prints.
@@ -255,7 +255,7 @@ Keep the hidden receipt files in the inbox. If an acknowledgement is lost, the c
 
 1. On the printer's screen, in its network settings, turn on LAN Only Mode and then [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode). Without both, the printer takes no prints from brozzle. Bambu's cloud and the Bambu Handy app don't reach the printer any more then.
 2. Put a memory card or USB stick into the printer if it has none. Prints are sent there, and stay there.
-3. Open **Settings → Connections** over HTTPS or on localhost. Sign in to your Brozzle account and choose **Connect printer**. Enter the private IPv4 address and eight-character access code shown on the printer, optionally give it a name, and choose **Check and save**. The server checks its certificate and reads its status before saving. This does not start a print.
+3. Open **Settings → Printer** over HTTPS or on localhost. Sign in to your Brozzle account and choose **Connect printer**. Enter the private IPv4 address and eight-character access code shown on the printer, optionally give it a name, and choose **Check and save**. The server checks its certificate and reads its status before saving. This does not start a print.
 4. Repeat for more printers, or to update a printer’s address or access code. The serial number identifies an existing printer. Give it a fixed address in your router.
 
 For setup on the host use `npm run connect -- ACCOUNT_EMAIL`. Add `list` to see the printers or `remove ID` to forget one. In Docker prefix the command with `docker exec -it brozzle`. Replace ACCOUNT_EMAIL with the owner’s Brozzle email.

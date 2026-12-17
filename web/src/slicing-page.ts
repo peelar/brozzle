@@ -200,7 +200,7 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioMode
 						props: { disabled: model.queueAction !== null || (trays.length > 1 && !tray) },
 						onPress: Message.RequestedQueueAction({ action: { kind: "add", request: newId(), slice: job.id, ...(tray && { tray: tray.id }) } }),
 					}).class("button primary").children(Icon(h, "plus"), adding ? "Adding…" : "Add to queue")
-					: connected && (needsSetup || attention) ? h.a.class("button").attr("href", AppRoute.Connections.href()).children(Icon(h, "prints"), needsSetup ? "Connect a printer" : "Check printer")
+					: connected && (needsSetup || attention) ? h.a.class("button").attr("href", AppRoute.Printer.href()).children(Icon(h, "prints"), needsSetup ? "Connect a printer" : "Check printer")
 					: prepare && targets.length > 0 && h.a.class("button").attr("href", prepare).children(Icon(h, "prints"), "Prepare for printer"),
 			),
 		job.gcode?.startsWith("blob:") &&

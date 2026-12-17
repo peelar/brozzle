@@ -394,7 +394,7 @@ export async function renderPortal(root, path, changed) {
 		}
 	}
 	try {
-		if (path === "/connections") {
+		if (path === "/ai") {
 			const choice = await request("/api/chat-model");
 			view.innerHTML = `<div id="conversation">${conversationModel(choice)}</div>`;
 			return;

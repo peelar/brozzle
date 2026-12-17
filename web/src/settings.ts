@@ -1,22 +1,25 @@
 import { Popover } from "effect/ui/kit";
 import { AccountPanel, workspace } from "./account-panel.ts";
 import type { Html } from "effect/ui/html";
-import { connectionsView } from "./connections.ts";
+import { agentsView, printerView } from "./connections.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { Icon, IconLink } from "./ui.ts";
 
 const tabs = {
 	Account: "Account",
-	Connections: "Connections",
+	Agents: "Agents",
+	Printer: "Printer",
 	Memories: "Memories",
 	Integrations: "Integrations",
 	Sharing: "Sharing",
 };
 type Tab = keyof typeof tabs;
 const keys = Object.keys(tabs) as Tab[];
+/** Without a workspace there are no accounts, and a browser on its own has no agent. */
+const local: Tab[] = ["Agents", "Printer"];
 export const settingsLink = (h: Html.H<typeof Message.Type>, model: StudioModel) =>
-	IconLink(h, { icon: "settings", label: "Settings", href: workspace() ? AppRoute.Account.href() : AppRoute.Connections.href() })
-		.attr("aria-current", Object.hasOwn(tabs, model.route._tag) ? "page" : undefined);
+	IconLink(h, { icon: "settings", label: "Settings", href: workspace() ? AppRoute.Account.href() : document.documentElement.dataset.library ? AppRoute.Printer.href() : AppRoute.Agents.href() })
+		.attr("aria-current", Object.hasOwn(tabs, model.route._tag) || model.route._tag === "Connections" ? "page" : undefined);
 
 const overflow = keys.slice(3);
 const tabLink = (h: Html.H<typeof Message.Type>, key: Tab, selected: Tab, menu = false) =>
@@ -47,12 +50,15 @@ const more = (h: Html.H<typeof Message.Type>, model: StudioModel, tab: Tab) => P
 export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined, tab: Tab) =>
 	h.main.class("page settings").children(
 		h.header.class("bar").children(h.h1.class("tag").children("Settings")),
-		workspace() && h.nav.class("settings-tabs").attr("aria-label", "Settings tabs").children(
-			keys.map(key => tabLink(h, key, tab)),
-			more(h, model, tab),
-		),
+		workspace()
+			? h.nav.class("settings-tabs").attr("aria-label", "Settings tabs").children(
+					keys.map(key => tabLink(h, key, tab)),
+					more(h, model, tab),
+				)
+			: setup?.connected !== false && h.nav.class("settings-tabs").attr("aria-label", "Settings tabs").children(local.map(key => tabLink(h, key, tab))),
 		workspace() && overflow.includes(tab) && h.h2.class("settings-subtitle").children(tabs[tab]),
-		tab === "Connections" || !workspace() ? connectionsView(h, model, setup)
+		tab === "Agents" ? agentsView(h, model)
+			: tab === "Printer" || !workspace() ? printerView(h, model, setup)
 			: h.div.key(tab).class("account-panel").onMount(AccountPanel({ path: AppRoute[tab].href() })),
 	),
 );

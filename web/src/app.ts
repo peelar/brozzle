@@ -415,7 +415,7 @@ const StudioNoDeps = StudioDef.make({
 						case "Adjust": return designView(h, "adjust", route.params.id, route.search.v, setup, false);
 						case "Editor": return designView(h, "editor", route.params.id, route.search.v, setup, false);
 						case "Slicing": return slicingPage(route.search);
-						case "BrowserPrinter": case "Connections": return settingsView(h, model, setup, "Connections");
+						case "BrowserPrinter": case "Printer": case "Connections": return settingsView(h, model, setup, "Printer");
 						case "NotFound": return h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist."));
 						default: return open();
 					}
@@ -437,7 +437,7 @@ const StudioNoDeps = StudioDef.make({
 			AppRoute.match(model.route, {
 				NewChat: () => chatView(h, model),
 				Chats: () => chatView(h, model),
-				BrowserPrinter: () => settingsView(h, model, setup, "Connections"),
+				BrowserPrinter: () => settingsView(h, model, setup, "Printer"),
 				ChatStart: () => chatView(h, model),
 				Chat: () => chatView(h, model),
 				Projects: () => projectsView(h, model),
@@ -453,7 +453,9 @@ const StudioNoDeps = StudioDef.make({
 				Slicing: ({ search }) => slicingPage(search),
 				Prints: () => setup ? printsView(h, model) : h.main.class("page").attr("aria-busy", "true"),
 				Account: () => settingsView(h, model, setup, "Account"),
-				Connections: () => settingsView(h, model, setup, "Connections"),
+				Agents: () => settingsView(h, model, setup, "Agents"),
+				Printer: () => settingsView(h, model, setup, "Printer"),
+				Connections: () => settingsView(h, model, setup, "Printer"),
 				Memories: () => settingsView(h, model, setup, "Memories"),
 				Integrations: () => settingsView(h, model, setup, "Integrations"),
 				Sharing: () => settingsView(h, model, setup, "Sharing"),

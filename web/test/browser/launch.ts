@@ -6,7 +6,7 @@ export const isWebkit = process.env.BROWSER === "webkit";
 export const ELSEWHERE = "studio.test";
 export const launch = (): Promise<Browser> => (isWebkit ? webkit.launch() : chromium.launch({ args: ["--enable-unsafe-swiftshader", `--host-resolver-rules=MAP ${ELSEWHERE} 127.0.0.1`] }));
 
-/** Opens the menu that holds the views, the chats and the connections on a phone, and waits until it stands still. */
+/** Opens the menu that holds the views, the chats and the settings on a phone, and waits until it stands still. */
 export async function openMenu(page: Page): Promise<void> {
 	await page.getByRole("button", { name: "Menu" }).click();
 	await page.waitForFunction(() => document.querySelector(".menu")?.getBoundingClientRect().left === 0);

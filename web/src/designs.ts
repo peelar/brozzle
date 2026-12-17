@@ -193,7 +193,7 @@ const DesignPage = Html.component({
 								.children(Icon(h, "prints"), target.name, Icon(h, "next"))),
 							targets.length > 0
 								? h.p.class("meta").children("Choose print settings next. Printing requires your approval.")
-								: h.a.class("button").attr("href", AppRoute.Connections.href() + "#printer").children(Icon(h, "prints"), printer ? "Check printer" : "Connect a printer"),
+								: h.a.class("button").attr("href", AppRoute.Printer.href()).children(Icon(h, "prints"), printer ? "Check printer" : "Connect a printer"),
 							h.div.key(version.stl).class("connector").onMount(Connector({ design: design.id, version: version.number })),
 							setup?.engines.slicer && h.a.class("preview-only").attr("href", prepare)
 								.on("click", PageMessage.SelectTarget({ printer: 0 })).children("Preview only"),

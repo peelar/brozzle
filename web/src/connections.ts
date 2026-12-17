@@ -142,7 +142,19 @@ function accountHelp(account: Account | null) {
 	return account.usingToken ? "Chat and design use the studio’s API token." : "The agent runs on your ChatGPT plan.";
 }
 
-export const connectionsView = StudioDef.fragment((h, { account, connection, checkingConnection, copied, sliceSettings }: StudioModel, setup: Setup | undefined) =>
+export const agentsView = StudioDef.fragment((h, { account }: StudioModel) =>
+	h.div.class("connections").children(
+		h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
+			h.header(h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
+			!account?.link && h.p(accountHelp(account)),
+			account && signIn(h, account, workspace()),
+			account && workspace() && h.div.key(account.usingToken ? "api" : "chatgpt").class("account-panel", "model-panel")
+				.onMount(AccountPanel({ path: AppRoute.Agents.href() })),
+		),
+	),
+);
+
+export const printerView = StudioDef.fragment((h, { connection, checkingConnection, copied, sliceSettings }: StudioModel, setup: Setup | undefined) =>
 	setup?.connected === false
 		? document.documentElement.dataset.library
 			? BrowserPrinter(h, {
@@ -153,13 +165,6 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 					Blank(h, "Nothing to connect", "This page works by itself. Designs stay in this browser.", [h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Designs")]),
 				)
 		: h.div.class("connections").children(
-				h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
-					h.header(h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
-					!account?.link && h.p(accountHelp(account)),
-					account && signIn(h, account, workspace()),
-					account && workspace() && h.div.key(account.usingToken ? "api" : "chatgpt").class("account-panel", "model-panel")
-						.onMount(AccountPanel({ path: AppRoute.Connections.href() })),
-				),
 				h.section.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" }).children(
 					h.header(
 						h.h2.attr("id", "printer").children("Printer"),
@@ -195,7 +200,7 @@ export const printerStep = (h: H) =>
 		guide(h),
 		h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({})),
 		Button(h, { onPress: Message.ClickedPrinterLater() }).class("text-button").children("Skip for now"),
-		h.p.class("meta").children(h.span.children("Change it later in ", h.a.attr("href", AppRoute.Connections.href()).children("Settings"), ".")),
+		h.p.class("meta").children(h.span.children("Change it later in ", h.a.attr("href", AppRoute.Printer.href()).children("Settings"), ".")),
 	);
 
 /** Connected once, and something is in the way now. */

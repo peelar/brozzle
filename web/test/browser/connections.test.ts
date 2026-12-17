@@ -59,11 +59,14 @@ for (const [label, viewport, mobile] of [
 		};
 		const button = (name: string) => page.getByRole("button", { name, exact: true });
 		const link = (name: string) => page.getByRole("link", { name, exact: true });
-		const openConnections = async () => {
+		const openPrinter = async () => {
 			if (mobile) await openMenu(page);
 			await link("Settings").click();
-			await page.waitForURL("**/connections");
+			await page.waitForURL("**/ai");
 			await page.locator(".menu").waitFor({ state: "detached" });
+			await page.getByRole("heading", { level: 2, name: /ChatGPT|API token/ }).waitFor();
+			await link("Printer").click();
+			await page.waitForURL("**/printer");
 		};
 		const message = () => page.getByLabel("Message", { exact: true });
 		const primaries = () => page.locator(".log .primary:visible").allTextContents();
@@ -100,7 +103,7 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".starters .button").first().click();
 			assert.match(await message().inputValue(), /^Design /);
 
-			await openConnections();
+			await openPrinter();
 			await button("Connect printer").waitFor();
 			await shot("connections-unconfigured");
 			assert.equal(await page.locator("main input, main textarea").count(), 0);
@@ -145,7 +148,7 @@ for (const [label, viewport, mobile] of [
 			});
 			await page.goto(url);
 			await page.getByRole("heading", { name: "Connect a printer?" }).waitFor();
-			assert.equal(await link("Settings").getAttribute("href"), "/connections");
+			assert.equal(await link("Settings").getAttribute("href"), "/printer");
 			await shot("onboarding-printer-guide");
 			await button("Connect printer").click();
 			await page.getByLabel("Printer IP address").fill("192.168.1.25");
@@ -194,7 +197,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("What is the printer doing?").waitFor();
 			assert.equal(await page.locator(".first-step").count(), 0);
 			await shot("first-run-ready");
-			await openConnections();
+			await openPrinter();
 			await page.locator(".printers li", { hasText: "Workshop" }).getByText("Ready").waitFor();
 			await shot("connections-ready");
 			assert.deepEqual(await posts(), []);
@@ -203,7 +206,7 @@ for (const [label, viewport, mobile] of [
 		it("keeps the page of a link while something is missing", async () => {
 			await account({ signedIn: false });
 			await connection({ step: "unconfigured" });
-			for (const [path, name] of [["designs", "Designs"], ["slicing", "Add item"], ["prints", "Printing"], ["connections", "Settings"]] as const) {
+			for (const [path, name] of [["designs", "Designs"], ["slicing", "Add item"], ["prints", "Printing"], ["ai", "Settings"], ["printer", "Settings"], ["connections", "Settings"]] as const) {
 				// Let the initial queries finish before navigating away from each deep link.
 				await page.goto(`${url}/${path}`, { waitUntil: "networkidle" });
 				await page.getByRole("heading", { level: 1, name }).waitFor();
@@ -212,7 +215,7 @@ for (const [label, viewport, mobile] of [
 			}
 			await page.goto(`${url}/prints`);
 			await link("Connect a printer").click();
-			await page.waitForURL("**/connections");
+			await page.waitForURL("**/printer");
 		});
 
 		it("updates the Printing indicator as printer availability changes", async () => {
@@ -269,7 +272,7 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await button("Add to queue").count(), 0);
 			await shot("prepare-no-printer");
 			await link("Connect a printer").click();
-			await page.waitForURL("**/connections");
+			await page.waitForURL("**/printer");
 			assert.deepEqual(await posts(), []);
 		});
 
@@ -335,7 +338,7 @@ for (const [label, viewport, mobile] of [
 
 		it("lists several printers without asking for one", async () => {
 			await connection({ step: "ready", printers: [WORKSHOP, { id: 2, name: "Garage", model: "X1C", state: "busy" }, { id: 3, name: "Attic, with a rather long name", model: "A1 mini", state: "offline" }], slicer: true });
-			await page.goto(`${url}/connections`);
+			await page.goto(`${url}/printer`);
 			await page.locator(".printers li").nth(2).waitFor();
 			assert.equal(await page.locator("main select, main input").count(), 0);
 			await shot("connections-several");
@@ -354,7 +357,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("heading", { level: 1, name: "Open a design" }).waitFor();
 			assert.equal(await page.getByRole("navigation", { name: "Views" }).count(), 0);
 			assert.equal(await page.getByText("Sign in").count(), 0);
-			await page.goto(`${url}/connections`);
+			await page.goto(`${url}/printer`);
 			await page.getByText("Nothing to connect").waitFor();
 			assert.deepEqual(streams, []);
 		});
@@ -415,7 +418,7 @@ for (const [label, viewport, mobile] of [
 			const bar = await page.locator(".chat .bar").evaluate((bar) => bar.scrollWidth - bar.clientWidth);
 			assert.ok(bar <= 0, `the bar is ${bar} px too wide`);
 			await connection({ step: "unconfigured" });
-			await page.goto(`${url}/connections`);
+			await page.goto(`${url}/printer`);
 			await page.getByRole("button", { name: "Connect printer" }).waitFor();
 			await shot("narrow-connections");
 		});

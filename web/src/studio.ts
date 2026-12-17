@@ -41,7 +41,11 @@ export const AppRoute = Route.union({
 	Memories: Route.make("/memories"),
 	Integrations: Route.make("/agents"),
 	Sharing: Route.make("/sharing"),
-	/** ChatGPT and the printer. */
+	/** ChatGPT or an API token, and the model. "/agents" is Integrations. */
+	Agents: Route.make("/ai"),
+	/** The printer and the connector. */
+	Printer: Route.make("/printer"),
+	/** The old address of Agents and Printer, mostly linked for the printer. */
 	Connections: Route.make("/connections"),
 	NotFound: Route.make("/*"),
 });

@@ -85,9 +85,9 @@ const ownPrinterNotes = () => `The user's printers are these, connected to the s
 ${printerLines()}
 A MakerWorld link can't be opened here: ask the user to download the model and attach it. A model is printed as it stands and in one filament. get_printer_status names the preset of each loaded spool when it knows it.`;
 
-const NO_PRINTER = `No printer is connected to this studio, so nothing can be queued or printed here. Designing works. The user can slice a saved version for an estimate on the Slicing tab, and download its STL or G-code. If they ask to print, say that the printer is connected under Connections, the plug above the chat.`;
+const NO_PRINTER = `No printer is connected to this studio, so nothing can be queued or printed here. Designing works. The user can slice a saved version for an estimate on the Slicing tab, and download its STL or G-code. If they ask to print, say that the printer is connected in Settings → Printer.`;
 
-const UNREACHABLE = `The printer is set up but can't be reached right now, so its tools are missing or may fail. Say so when the user asks for something that needs it, and point to Connections, the plug above the chat. Designing works.`;
+const UNREACHABLE = `The printer is set up but can't be reached right now, so its tools are missing or may fail. Say so when the user asks for something that needs it, and point to Settings → Printer. Designing works.`;
 
 const SILENCE_MS = Number(process.env.SILENCE_MS ?? 180_000);
 export const context = BACKGROUND_CONTEXT;
