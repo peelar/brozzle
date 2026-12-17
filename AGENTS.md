@@ -2,6 +2,8 @@
 
 brozzle is a self-hosted agent that designs, slices and queues 3D prints. Read `README.md` for what it does.
 
+For how a studio, its devices and the public site fit together (pairing, remote access, accounts, the desktop app as a host), follow [t3code](https://github.com/pingdotgg/t3code) unless there is a reason not to, and say what the reason is.
+
 ## Source control
 
 No pull requests. Commit straight to `main` and push it; one commit per logical change. Never force-push `main`.
