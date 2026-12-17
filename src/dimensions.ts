@@ -1,5 +1,5 @@
 import { defineSignal, defineTool } from "@earendil-works/pi-durable";
-import { arr, bool, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import type { DimensionRequest } from "./api.ts";
 import { text } from "./mcp.ts";
 
@@ -12,15 +12,14 @@ export const Measurements = defineSignal({
 export const askDimensions = defineTool({
 	name: "ask_dimensions",
 	description:
-		"Pause for one optional form with a live schematic of the part or object being fitted. All measurements in mm. Choose the closest shape. Use meaningful field labels, e.g. Phone thickness. Give plausible positive defaults for the sketch. Use other for measurements without a matching axis.",
+		"Pause for one optional form that asks for sizes of the things a part must fit, such as a drawer, a display or a shelf. Each field names its object. All in mm. Give suggested only for a typical size the user can confirm.",
 	parameters: obj({
-		title: str({ minLength: 1, maxLength: 80, description: "What to measure, e.g. Inside of the drawer" }),
-		shape: oneOf(["box", "tray", "bracket", "cylinder", "tube"] as const),
+		title: str({ minLength: 1, maxLength: 80, description: "What to measure, e.g. Your drawer" }),
 		fields: arr(
 			obj({
-				label: str({ minLength: 1, maxLength: 60 }),
-				axis: oneOf(["width", "depth", "height", "diameter", "bore", "wall", "other"] as const),
-				suggested: num({ minimum: 0.01, maximum: 100000 }),
+				object: str({ minLength: 1, maxLength: 40, description: "The thing measured, e.g. Drawer" }),
+				label: str({ minLength: 1, maxLength: 60, description: "The size, e.g. Inside width" }),
+				suggested: opt(num({ minimum: 0.01, maximum: 100000 })),
 			}),
 			{ minItems: 1, maxItems: 8 },
 		),
@@ -34,7 +33,8 @@ export const askDimensions = defineTool({
 			return { kind: "sleep", signals: [Measurements.key("fit")] };
 		}
 		if (answer.value.skip) return text("The user skipped measurements. Use editable estimates.");
-		const sizes = args.fields.map(({ label }, i) => label + " " + answer.value.values[i] + " mm" + (answer.value.photoEstimates?.[i] ? " (photo estimate)" : ""));
-		return text([args.title, ...sizes].join(" · "));
+		// A form asked before fields named their object has none.
+		const sizes = args.fields.map(({ object, label }, i) => `${object ? `${object} ${label.toLowerCase()}` : label} ${answer.value.values[i]} mm${answer.value.photoEstimates?.[i] ? " (photo estimate)" : ""}`);
+		return text(sizes.join(" · "));
 	},
 });

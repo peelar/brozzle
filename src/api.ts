@@ -72,8 +72,8 @@ export type Chat = {
 export type DimensionRequest = {
 	task: string;
 	title: string;
-	shape: "box" | "tray" | "bracket" | "cylinder" | "tube";
-	fields: { label: string; axis: "width" | "depth" | "height" | "diameter" | "bore" | "wall" | "other"; suggested: number }[];
+	/** Sizes of the things the part must fit, each named after its object. */
+	fields: { object: string; label: string; suggested?: number }[];
 };
 
 export type ChatUpdate = {

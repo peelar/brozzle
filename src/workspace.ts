@@ -130,11 +130,6 @@ async function answerDimensions({ chat, task, values, skip, photoEstimates }: { 
 		throw new BadRequest("Enter a size from 0.01 to 100000 mm for each measurement.");
 	if (photoEstimates !== undefined && (!Array.isArray(photoEstimates) || photoEstimates.length !== values.length || photoEstimates.some(v => typeof v !== "boolean")))
 		throw new BadRequest("Invalid photo measurements.");
-	const size = (axis: string) => values[pending.fields.findIndex(field => field.axis === axis)];
-	const bore = size("bore");
-	const diameter = size("diameter");
-	if (bore !== undefined && diameter !== undefined && bore >= diameter)
-		throw new BadRequest("The bore must be smaller than the outside diameter.");
 	const result = await harness.signal(task as never, Measurements, "fit", { skip, values, ...(photoEstimates && { photoEstimates }) }, context);
 	if (result !== "delivered") throw new BadRequest("This form has already been answered.");
 }

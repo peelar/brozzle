@@ -7,10 +7,9 @@ import type { DimensionRequest } from "../../../src/api.ts";
 const dimensions: DimensionRequest = {
 	task: "measure-board",
 	title: "Display board",
-	shape: "box",
 	fields: [
-		{ axis: "width", label: "Board width", suggested: 60 },
-		{ axis: "depth", label: "Board depth", suggested: 40 },
+		{ object: "Board", label: "Width", suggested: 60 },
+		{ object: "Board", label: "Depth", suggested: 40 },
 	],
 };
 
@@ -105,7 +104,7 @@ test("a local photo estimate fills one editable dimension and is never attached"
 		const submitted = Number(await depth.inputValue());
 		assert.deepEqual(uploads, []);
 		await page.route("**/api/dimensions", (route) => route.fulfill({ json: {} }));
-		const [request] = await Promise.all([page.waitForRequest(url + "/api/dimensions"), page.getByRole("button", { name: "Use dimensions" }).click()]);
+		const [request] = await Promise.all([page.waitForRequest(url + "/api/dimensions"), page.getByRole("button", { name: "Use measurements" }).click()]);
 		assert.deepEqual(request.postDataJSON(), { chat: "5", task: "measure-board", values: [60, submitted], photoEstimates: [false, !mobile], skip: false });
 		await page.close();
 	}

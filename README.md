@@ -91,13 +91,15 @@ The Linux x86-64 Docker image runs Cohere on CPU. On startup it checks `DATA_DIR
 
 
 
-If measurements are missing, Brozzle can pause and show a small sketch with editable dimensions in millimetres. Suggested sizes are estimates. Check the fit and choose **Use dimensions**, or **Skip** to leave the choices to the designer. The sketch illustrates proportions. Inspect the finished CAD before printing.
+Brozzle designs a first version right away, with sizes it chose where you gave none, and names those assumptions. Correct any of them on the model: open the version, choose **Adjust**, change the dimensions and save a new version. Sizes of other things the part fits, such as the display a case holds or the shelf it stands on, are dimensions too, so correcting a measurement corrects the part.
+
+Only when a part must fit one particular thing whose size can't be guessed, such as the inside of your drawer, Brozzle asks first. The form asks for that thing's sizes in millimetres. Choose **Use measurements**, or **Skip** to start from typical sizes.
 
 While a part is designed, the chat shows the model and adds each step as it is built. Select it to turn the model around. With reduced motion set on your device, each change appears at once.
 
 ### Measure from a photo
 
-In the dimensions form, choose **Measure from photo**. Place a white paper square of known size beside the object on a darker surface. Keep the square and the edge you want to measure in the same plane. Enter the square’s side in millimetres. Check the four highlighted corners or mark them in order, then mark the two ends of the edge. Drag to refine. **Use estimate** fills one field. You can still edit it.
+In the measurement form, choose **Measure from photo**. Place a white paper square of known size beside the object on a darker surface. Keep the square and the edge you want to measure in the same plane. Enter the square’s side in millimetres. Check the four highlighted corners or mark them in order, then mark the two ends of the edge. Drag to refine. **Use estimate** fills one field. You can still edit it.
 
 The measurement photo stays on this device. The agent receives the submitted sizes and which ones are estimates. Check critical dimensions by hand.
 

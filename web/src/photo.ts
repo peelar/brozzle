@@ -15,7 +15,7 @@ export const photoMeasure = (h: Html.H<typeof Message.Type>, part: DimensionRequ
 		h.p.class("photo-intro").children("Place a white paper square of known size on a darker surface beside the object. Keep both surfaces level and photograph them from above."),
 		h.div.class("photo-row").children(
 			h.label.children("Square side (mm)", h.input.attrs({ type: "number", form: "", step: "any", inputmode: "decimal", placeholder: "e.g. 50" })),
-			h.label.children("Dimension", h.select.children(part.fields.map(({ label }, i) => h.option.key(String(i)).children(label)))),
+			h.label.children("Dimension", h.select.children(part.fields.map(({ object, label }, i) => h.option.key(String(i)).children(`${object} · ${label}`)))),
 		),
 		h.div.class("photo-work").attr("hidden", "").children(
 			h.div.class("photo-row").children(

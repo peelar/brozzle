@@ -2962,21 +2962,18 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 	gap: 12px;
 	overflow-wrap: anywhere;
 }
-.measurements canvas {
-	display: block;
-	width: 100%;
-	max-width: 340px;
-	height: auto;
-	margin: auto;
-	background: radial-gradient(#29272224 1px, transparent 1px) 0 0 / 14px 14px #f7f3e8;
-	border-radius: 6px;
-}
-.measurements .sizes {
+.measurements .sizes { display: grid; gap: 12px; }
+.measurements fieldset {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
 	align-items: end;
 	gap: 12px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
 }
+.measurements legend { padding: 0; margin-bottom: 6px; font-weight: 700; }
 .sizes label { display: grid; gap: 5px; font-size: 14px; font-weight: 600; min-width: 0; }
 .sizes input { font: inherit; font-size: 16px; width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1.5px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 6px; }
 .measurements .note-error:empty { display: none; }

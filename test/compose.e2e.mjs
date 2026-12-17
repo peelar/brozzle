@@ -25,13 +25,11 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	else execFileSync("espeak-ng", ["-s", "145", "-w", speech, phrase]);
 	const clips = [];
 	const dimensions = {
-		title: "Drawer insert",
-		shape: "tray",
+		title: "Your drawer",
 		fields: [
-			{ label: "Inside width", axis: "width", suggested: 80 },
-			{ label: "Inside depth", axis: "depth", suggested: 54 },
-			{ label: "Height", axis: "height", suggested: 22 },
-			{ label: "Wall thickness", axis: "wall", suggested: 3 },
+			{ object: "Drawer", label: "Inside width" },
+			{ object: "Drawer", label: "Inside depth" },
+			{ object: "Drawer", label: "Inside height", suggested: 60 },
 		],
 	};
 	const api = createServer(async (req, res) => {
@@ -217,30 +215,25 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	assert.equal((await once(server, "message"))[0], port);
 	await page.goto(current);
 	await form.waitFor();
-	const preview = () => form.getByRole("img", { name: "Approximate tray shape" }).evaluate((canvas) => canvas.toDataURL());
-	const before = await preview();
-	await form.getByRole("spinbutton", { name: "Inside width" }).fill("112.5");
-	assert.notEqual(before, await preview());
+	// Nothing is drawn: the form asks about the drawer, not the part.
+	assert.equal(await form.getByRole("img").count(), 0);
+	await form.getByRole("spinbutton", { name: "Drawer inside width" }).fill("412.5");
+	await form.getByRole("spinbutton", { name: "Drawer inside depth" }).fill("470");
 	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-	const [submission] = await Promise.all([page.waitForRequest(origin + "/api/dimensions"), button("Use dimensions").click()]);
+	const [submission] = await Promise.all([page.waitForRequest(origin + "/api/dimensions"), button("Use measurements").click()]);
 	await page.getByText("Measurements received 2").waitFor();
-	assert.match(JSON.stringify(calls[1].messages.at(-1)), /112.5/);
+	assert.match(JSON.stringify(calls[1].messages.at(-1)), /Drawer inside width 412.5 mm · Drawer inside depth 470 mm · Drawer inside height 60 mm/);
 	assert.equal((await access(origin, "/api/dimensions", submission.postDataJSON(), cookie)).status, 400);
-	await page.getByText(/Inside width 112[.]5 mm/).waitFor();
-	dimensions.title = "Pipe sleeve";
-	dimensions.shape = "tube";
+	await page.getByText(/Drawer inside width 412[.]5 mm/).waitFor();
+	dimensions.title = "Your display and shelf";
 	dimensions.fields = [
-		{ label: "Outside diameter", axis: "diameter", suggested: 30 },
-		{ label: "Bore", axis: "bore", suggested: 24 },
-		{ label: "Height", axis: "height", suggested: 50 },
+		{ object: "Display", label: "Width", suggested: 170 },
+		{ object: "Shelf", label: "Depth" },
 	];
-	await message.fill("Make a pipe sleeve");
+	await message.fill("Make a case for my display");
 	await button("Send").click();
 	await form.waitFor();
-	await form.getByRole("spinbutton", { name: "Bore" }).fill("32");
-	await button("Use dimensions").click();
-	await form.getByText("The bore must be smaller than the outside diameter.").waitFor();
-	await form.getByRole("spinbutton", { name: "Height" }).fill("");
+	assert.deepEqual(await form.locator("legend").allTextContents(), ["Display", "Shelf"]);
 	await button("Skip").click();
 	await page.getByText("Measurements received 4").waitFor();
 	await page.getByText("Measurements skipped").waitFor();
