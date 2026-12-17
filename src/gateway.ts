@@ -29,6 +29,7 @@ export function worker(id: string, origin: string): Promise<string> {
 		"OPENAI_MODEL",
 		"AGENT_MODEL",
 		"DESIGNER_MODEL",
+		"LAN_PRINTERS",
 		"POLL_MS",
 		"CONFIRM_MS",
 		"APPROVAL_VALID_MS",

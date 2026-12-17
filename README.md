@@ -291,6 +291,7 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 | `ORIGIN` | `http://localhost:8080` | The address you open it at |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | |
 | `DATA_DIR` | `./data` | Chats, designs, the library and print queue, AI credentials, the printers with their access codes, and the saved Bambuddy keys |
+| `LAN_PRINTERS` | `1` | Set to `0` on a server outside your users' network, such as a hosted one. It then connects to no printer and refuses the printer form |
 | `ENGINES_DIR` | `./engines` | The slicer, and the engines for the browser |
 | `COHERE_HELPER` | `/opt/speech/cohere` in Docker, unset from source | Path to the native dictation helper. Empty disables server transcription |
 | `SOLIDCRAFT` | `solidcraft-cli` | Path to the CAD program |

@@ -9,6 +9,8 @@ import { DATA_DIR } from "./auth.ts";
 import { type Address, type Answer, type Command, PrinterLink, readSerial, type StartCommand, type Status, type Trouble } from "./lan.ts";
 
 const FILE = join(DATA_DIR, "printers.json");
+/** Off for a studio that doesn't run on its users' network, such as a hosted one: it then never dials a printer. */
+const onLan = process.env.LAN_PRINTERS !== "0";
 
 /** By the start of the serial number, as in Bambu Studio. Printers with two nozzles aren't here: their files differ. */
 const MODELS: Record<string, { model: string; short: string; hasPhotos?: true }> = {
@@ -59,7 +61,7 @@ const tell = () => {
 /** Reads the saved printers again, and connects to those that are new or changed. */
 export function usePrinters(): void {
 	const next = new Map<number, Open>();
-	for (const saved of load().printers) {
+	for (const saved of onLan ? load().printers : []) {
 		const known = open.get(saved.id);
 		const isSame = known && JSON.stringify(known.saved) === JSON.stringify(saved);
 		next.set(saved.id, isSame ? known : { saved, link: new PrinterLink(saved, tell) });
@@ -169,6 +171,7 @@ export const openProblems = ({ isOpen, hasCard }: Status) => [...(isOpen === fal
 /** Accept only LAN addresses. The browser cannot choose ports, a trust root, serial number or printer id. */
 export async function connectFromBrowser(input: unknown, address: (host: string) => Pick<Address, "host" | "ports" | "ca"> = host => ({ host })) {
 	const { host, code, name } = input as Record<string, unknown> ?? {};
+	if (!onLan) return { problem: "This studio doesn't run on your network, so it can't reach a printer there." };
 	if (typeof host !== "string" || !isIPv4(host) || !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host))
 		return { problem: "Enter the private IPv4 address shown on the printer." };
 	if (typeof code !== "string" || !/^[a-zA-Z0-9]{8}$/.test(code))

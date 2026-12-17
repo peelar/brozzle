@@ -28,9 +28,9 @@ after(async () => {
 });
 afterEach(() => studio?.kill("SIGKILL"));
 
-async function start() {
+async function start(more: Record<string, string> = {}) {
 	output = "";
-	studio = spawn(process.execPath, ["test/workspace-server.ts"], { env: { ...env, PORT: String(PORT), ORIGIN: STUDIO }, stdio: ["ignore", "pipe", "pipe"] });
+	studio = spawn(process.execPath, ["test/workspace-server.ts"], { env: { ...env, PORT: String(PORT), ORIGIN: STUDIO, ...more }, stdio: ["ignore", "pipe", "pipe"] });
 	await new Promise<void>((resolve, reject) => {
 		studio!.stdout!.on("data", (text) => (output += text).includes("Listening") && resolve());
 		studio!.stderr!.on("data", (text) => (output += text));
@@ -145,6 +145,20 @@ describe("the studio's own printers", () => {
 		assert.equal((await fetch(`${STUDIO}/api/messages`, { method: "POST", headers: { origin: STUDIO }, body: form })).status, 200);
 		assert.equal(listFiles()[0]!.name, "bracket.step");
 		assert.deepEqual(printer.starts, []);
+	});
+
+	it("reaches no printer on the network when it doesn't run there", async () => {
+		await start({ LAN_PRINTERS: "0" });
+		const connection = await until(({ step }) => step !== "checking");
+		assert.deepEqual([connection.through, connection.printers], [undefined, []]);
+		const { address } = printer;
+		const setup = await fetch(`${STUDIO}/api/printer-setup/connect`, {
+			method: "POST",
+			headers: { origin: STUDIO, "Content-Type": "application/json", "x-brozzle-session": "browser" },
+			body: JSON.stringify({ host: "192.168.1.20", code: "abcdefgh", name: "" }),
+		});
+		assert.match((await setup.json()).problem, /doesn't run on your network/);
+		assert.equal(savedPrinters().length, 1, `${address.serial} stays saved for a studio that does`);
 	});
 
 	it("lists and removes printers where the studio runs, and never shows an access code", () => {
