@@ -129,9 +129,7 @@ export async function renderPortal(root, path, changed) {
 		${form("verify", codeField("Verification code"), "Verify email")}
 		<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
 		<section id="phone"><h2>Use from my phone</h2><p class="meta" role="status">Checking…</p></section>
-		<section><h2>Workspace</h2>
-		<p class="meta">Workspace ID · ${escape(me.workspace)}</p>${me.app ? "" : action("logout", "Sign out")}</section>
-		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span><strong>${escape(device(s.userAgent))}</strong>${s.current ? " · This device" : ""}<br><small>${date(s.createdAt)}</small></span>${s.current ? "" : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
+		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span><strong>${escape(device(s.userAgent))}</strong>${s.current ? " · This device" : ""}<br><small>${date(s.createdAt)}</small></span>${s.current ? (me.app ? "" : action("logout", "Sign out")) : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
 		${me.password ? `<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>` : ""}`;
 		// Tailscale can be slow to answer, and the rest of the page doesn't need it.
 		const section = $("#phone");
