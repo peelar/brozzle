@@ -177,19 +177,17 @@ for (const [label, viewport, mobile] of [
 			assert.ok((await gap()) < 4);
 		});
 
-		it("doesn't scroll when a tool call is opened", async () => {
-			await start("/", "reset?empty=1");
-			await box.fill("hi");
-			await send.click();
-			await page.getByText("Working…").waitFor();
-			await page.getByText("Working…").waitFor({ state: "detached", timeout: 9000 });
+		it("doesn't scroll when the details of a stopped design open", async () => {
+			await start("/chats/5");
+			await fake("design?chat=5");
+			await fake("design?chat=5&aborted");
 			await page.waitForTimeout(300);
-			const call = page.locator(".call-trigger").last();
-			const { y } = (await call.boundingBox())!;
-			await call.click();
+			const details = page.getByRole("button", { name: "Details" });
+			const { y } = (await details.boundingBox())!;
+			await details.click();
 			await page.waitForTimeout(300);
-			assert.equal((await call.boundingBox())!.y, y);
-			await call.click();
+			assert.equal((await details.boundingBox())!.y, y);
+			await details.click();
 			await page.waitForTimeout(300);
 			assert.ok((await gap()) < 4);
 		});
@@ -270,22 +268,38 @@ for (const [label, viewport, mobile] of [
 			assert.ok(!(await log()).includes("GET /api/board"));
 		});
 
-		it("shows how far a design is", async () => {
+		it("shows a design by what it makes, not by its tool calls", async () => {
 			await start("/chats/5");
 			await fake("design?chat=5");
-			const call = page.locator(".call").last();
-			await call.getByText("Thinking").waitFor();
-			await fake("design?chat=5&step=batch");
-			await call.getByText("Shaping").waitFor();
+			await page.getByText("Designing…").waitFor();
 			await fake("design?chat=5&step=measure&picture=a");
-			await call.getByText("Measuring").waitFor();
-			assert.equal(await page.locator(".entries .picture, .entries .pictures img").count(), 1);
+			await page.locator(".entries .pictures img").waitFor();
+			assert.equal(await page.locator(".entries .pictures img").count(), 1);
 			await page.waitForTimeout(300);
 			await shot("designing");
 			await fake("design?chat=5&done");
-			await call.getByText("prints on its side").waitFor();
-			assert.ok((await page.locator(".pictures img").getAttribute("src"))!.endsWith("/b"));
-			await page.getByText("Working…").waitFor({ state: "detached" });
+			await page.getByText("Designing…").waitFor({ state: "detached" });
+			await page.locator(".job-link").filter({ hasText: "Saved v3" }).waitFor();
+			assert.ok((await page.locator(".pictures img").last().getAttribute("src"))!.endsWith("/b"));
+			assert.equal(await page.getByText("Created and saved").count(), 0);
+			await page.waitForTimeout(300);
+			await shot("designed");
+		});
+
+		it("says in plain words that a design stopped, with the details one tap away", async () => {
+			await start("/chats/5");
+			await fake("design?chat=5");
+			await fake("design?chat=5&aborted");
+			const stopped = page.getByRole("alert").filter({ hasText: "The design stopped before it finished." });
+			await stopped.waitFor();
+			assert.equal(await page.getByText("was aborted", { exact: false }).count(), 0);
+			await page.waitForTimeout(300);
+			await shot("design-stopped");
+			await stopped.getByRole("button", { name: "Details" }).click();
+			await stopped.getByText("Tool design was aborted", { exact: false }).waitFor();
+			await shot("design-stopped-details");
+			// The way on is the message box, as after any answer.
+			assert.ok(await box.isEditable());
 		});
 
 		it("queues, stops and shows a failure", async () => {

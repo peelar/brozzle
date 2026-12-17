@@ -116,64 +116,70 @@ const pretty = (text: string) => {
 	}
 };
 
-/** What a design goes through, by the tool in use. */
-const STEPS: Record<string, string> = {
-	skill_reference: "Reading up",
-	find_commands: "Reading up",
-	list_designs: "Looking at your designs",
-	show_checks: "Reading design checks",
-	propose_fit_test: "Building a fit strip",
-	design_bodies: "Looking at the parts",
-	make_instructions: "Putting the parts together",
-	new_design: "Starting the model",
-	open_design: "Opening the model",
-	call_command: "Shaping",
-	batch: "Shaping",
-	inspect_design: "Checking the model",
-	measure: "Measuring",
-	body_topology: "Measuring",
-	screenshot: "Taking a look",
-	save_version: "Saving a version",
+/** What the person sees of a tool: what it does while it runs, and what to say when it stops early. Other tools show only what they made. */
+const TOOLS: Record<string, { doing: string; stopped: string }> = {
+	design: { doing: "Designing", stopped: "The design stopped before it finished." },
+	slice_model: { doing: "Slicing", stopped: "The slicing stopped before it finished." },
+	request_print: { doing: "Asking to print", stopped: "The print request stopped before it reached you." },
+	add_to_queue: { doing: "Queueing", stopped: "Queueing stopped before it finished." },
+	camera_snapshot: { doing: "Looking through the camera", stopped: "The camera picture didn’t come through." },
+	get_printer_status: { doing: "Checking the printer", stopped: "Checking the printer stopped before it finished." },
+	make_instructions: { doing: "Making instructions", stopped: "The instructions stopped before they were finished." },
+	check_assembly: { doing: "Checking the fit", stopped: "The fit check stopped before it finished." },
+	inspect_mesh: { doing: "Inspecting the model", stopped: "Inspecting the model stopped before it finished." },
+	preview_remix: { doing: "Changing the model", stopped: "Changing the model stopped before it finished." },
+	save_remix: { doing: "Saving the model", stopped: "Saving the model stopped before it finished." },
 };
 
-const ToolCallMessage = UiSchema.TaggedEnum({ Toggled: { open: Schema.Boolean } });
+/** The harness answers a call it cut short with this, instead of the tool's own words. */
+const isCutShort = (text: string) => /^<harness>[\s\S]*was aborted/.test(text);
 
-const ToolCall = Html.component({
-	name: "ToolCall",
-	props: Schema.Struct({ call: wire<Call>(), result: Schema.optional(wire<Result>()), step: Schema.optional(Schema.String) }),
+/** The words to show for a call that failed, or nothing when the agent's answer covers it. A design that fails always ended early. */
+const failure = ({ name }: Call, { isError, text }: Result) => {
+	const tool = TOOLS[name];
+	return isError && tool && (name === "design" || isCutShort(text)) ? tool.stopped : undefined;
+};
+
+const CallFailedMessage = UiSchema.TaggedEnum({ Toggled: { open: Schema.Boolean } });
+
+/** A call that stopped early, in plain words. What went to the tool and came back is one tap away. */
+const CallFailed = Html.component({
+	name: "CallFailed",
+	props: Schema.Struct({ call: wire<Call>(), result: wire<Result>(), text: Schema.String }),
 	model: Schema.Struct({ open: Schema.Boolean }),
-	message: ToolCallMessage,
+	message: CallFailedMessage,
 	restore: false,
 }).make({
 	init: () => ({ open: false }),
 	update: { Toggled: (_, { open }) => ({ open }) },
 	view: (h, { open }) => {
-		const { call, result, step } = h.props;
-		const state = !result ? "running" : result.isError ? "failed" : "done";
+		const { call, result, text } = h.props;
 		return Collapsible(h, {
 			props: { open },
-			onEmit: { Toggled: ({ open }) => ToolCallMessage.Toggled({ open }), Settled: () => undefined },
+			onEmit: { Toggled: ({ open }) => CallFailedMessage.Toggled({ open }), Settled: () => undefined },
 			view: (collapsible) =>
-				collapsible.root(h.div.class("call").attr("data-state", state)).children(
-					collapsible.trigger(h.button.class("call-trigger")).children(
-						h.span.class("call-state").children(
-							state === "running" ? h.span.class("spinner") : Icon(h, state === "failed" ? "alert" : "check"),
-							h.span.class("hidden").children({ running: "Running", failed: "Failed", done: "Done" }[state]),
-						),
-						h.span.class("call-name").children(call.name.replaceAll("_", " ")),
-						h.span.class("call-summary").children(result?.text.slice(0, 160) ?? step ?? ""),
-						Icon(h, "next"),
+				collapsible.root(h.div.class("call-failed").attr("role", "alert")).children(
+					h.div.class("call-failed-line").children(
+						Icon(h, "alert"),
+						h.p(text),
+						collapsible.trigger(h.button.class("call-details")).children("Details", Icon(h, "next")),
 					),
 					collapsible.panel(h.div.class("call-panel"))?.children(
-						h.h4("Sent"),
+						h.h4(call.name),
 						h.pre.attr("tabindex", "0").children(JSON.stringify(call.args, null, 2)),
-						result && h.h4(result.isError ? "Failed with" : "Got back"),
-						result && h.pre.attr("tabindex", "0").children(pretty(result.text)),
+						h.h4("Failed with"),
+						h.pre.attr("tabindex", "0").children(pretty(result.text)),
 					),
 				),
 		});
 	},
 });
+
+/** The plain line under an answer while the agent works, saying what it does. */
+const doing = (parts: readonly AssistantPart[], results: StudioModel["results"]) => {
+	const running = parts.findLast((part): part is Call => part.type === "call" && !results[part.id]);
+	return `${(running && TOOLS[running.name]?.doing) ?? "Working"}…`;
+};
 
 /** Leads from the conversation to the same thing on its own tab. */
 const jobLink = (h: H, { icon, title, meta, href, progress }: { icon: IconName; title: string; meta: string; href: string; progress?: number | null }) =>
@@ -274,10 +280,13 @@ const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioMo
 			return h.p.key(part.id).class("meta").children(result.text.startsWith("The user skipped measurements.") ? "Measurements skipped" : result.text);
 		}
 		const now = !result && progress?.callId === part.id ? progress : undefined;
-		return h.div.key(part.id).children(
-			ToolCall(h, { key: part.id, props: { call: part, ...(result && { result }), ...(now && { step: STEPS[now.step ?? ""] ?? "Thinking" }) } }),
-			outcome(h, part, result),
-			result ? pictures(h, result.pictures) : now?.picture && pictures(h, [now.picture]),
+		const stopped = result && failure(part, result);
+		const made = outcome(h, part, result);
+		const shown = result ? pictures(h, result.pictures) : now?.picture && pictures(h, [now.picture]);
+		return (stopped || made || shown) && h.div.key(part.id).class("call").children(
+			stopped && CallFailed(h, { key: part.id, props: { call: part, result, text: stopped } }),
+			made,
+			shown,
 		);
 	});
 
@@ -446,6 +455,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	const entries = model.entries ?? [];
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 	const lastAnswer = entries.findLastIndex(({ type }) => type === "assistant");
+	const answer = entries[lastAnswer];
 	const cards = openPrints(model);
 	const isSignedOut = model.account?.signedIn === false;
 	const isBlank = model.account !== null && model.entries?.length === 0 && !busy && cards.length === 0 && queued.length === 0;
@@ -466,7 +476,10 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 				busy && !model.live.dimensions &&
 					h.div.class("entry assistant").attr("aria-live", "off").children(
 						assistantParts(h, draft, model.results, designs),
-						h.p.class("working").children(h.span.class("rattle").attr("aria-hidden", "true"), "Working…"),
+						h.p.class("working").children(
+							h.span.class("rattle").attr("aria-hidden", "true"),
+							doing([...(answer?.type === "assistant" ? answer.parts : []), ...draft], model.results),
+						),
 					),
 				working(h, model),
 				queued.map((message, index) =>

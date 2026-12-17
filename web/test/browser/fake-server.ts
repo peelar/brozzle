@@ -560,7 +560,7 @@ const server = createServer(async (request, response) => {
 			chat!.queued = [{ text: "And use the textured plate, please", files: [] }];
 			all();
 			return json(200, {});
-		/** `/fake/design?step=x&picture=a` shows a design at work, and `?done` ends it. */
+		/** `/fake/design?step=x&picture=a` shows a design at work, `?done` ends it, and `?aborted` stops it. */
 		case "/fake/design": {
 			if (!chat!.progress) {
 				chat!.busy = true;
@@ -576,7 +576,15 @@ const server = createServer(async (request, response) => {
 			if (searchParams.has("done")) {
 				chat!.progress = undefined;
 				chat!.busy = false;
-				chat!.entries.push({ id: id(), type: "result", callId: "d1", text: "The hook is 62 x 40 x 48 mm and prints on its side.", isError: false, pictures: [B] });
+				chat!.entries.push({
+					id: id(), type: "result", callId: "d1", text: "Created and saved **Headphone hook – Version 3**, 62 × 40 × 48 mm. It prints on its side.", isError: false, pictures: [B],
+					saved: { design: "headphone-hook", version: 3, size: [62, 40, 48] },
+				});
+			}
+			if (searchParams.has("aborted")) {
+				chat!.progress = undefined;
+				chat!.busy = false;
+				chat!.entries.push({ id: id(), type: "result", callId: "d1", text: "<harness>\n[error] Tool design was aborted\n</harness>", isError: true, pictures: [] });
 			}
 			all();
 			return json(200, {});

@@ -796,7 +796,8 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 .entry {
 	min-width: 0;
 }
-.entry[hidden] {
+.entry[hidden],
+.entry.assistant:empty {
 	display: none;
 }
 .entry.assistant {
@@ -975,69 +976,50 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 }
 
 .call {
-	border-left: 3px solid var(--line);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+}
+.call-failed {
+	border-left: 3px solid var(--red);
 	border-radius: 0 6px 6px 0;
 	background: var(--slab);
 }
-.call[data-state="failed"] {
-	border-color: var(--red);
-}
-.call[data-state="running"] {
-	border-color: var(--accent);
-}
-.call-trigger {
+.call-failed-line {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	width: 100%;
 	min-height: 44px;
-	padding: 0 8px 0 10px;
-	text-align: left;
-	font-size: 14px;
-	color: var(--dust);
-	transition: background-color 140ms ease;
+	padding-left: 10px;
+	font-size: 15px;
 }
-.call-trigger:hover {
-	background: rgb(255 255 255 / 0.04);
-}
-.call-trigger > .icon {
-	width: 18px;
-	margin-left: auto;
-	transition: rotate 150ms ease;
-}
-.call-trigger[data-panel-open] > .icon {
-	rotate: 90deg;
-}
-.call-state {
+.call-failed-line > .icon {
 	flex: none;
-	display: grid;
-	place-items: center;
-	width: 20px;
-}
-.call-state .icon {
 	width: 18px;
-	color: var(--green);
-}
-[data-state="failed"] .call-state .icon {
 	color: var(--red);
 }
-.call-state .spinner {
-	width: 14px;
-	height: 14px;
-	color: var(--accent);
-}
-.call-name {
-	flex: none;
-	color: var(--chalk);
-	font-weight: 600;
-}
-.call-summary {
+.call-failed-line > p {
+	flex: 1;
 	min-width: 0;
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-	font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-	font-size: 12.5px;
+}
+.call-details {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	align-self: stretch;
+	padding: 0 8px 0 12px;
+	color: var(--dust);
+	font-size: 14px;
+}
+.call-details:hover {
+	color: var(--chalk);
+}
+.call-details > .icon {
+	width: 18px;
+	transition: rotate 150ms ease;
+}
+.call-details[data-panel-open] > .icon {
+	rotate: 90deg;
 }
 .call-panel {
 	display: grid;
@@ -1974,11 +1956,9 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .prompt, .prompt .icon-button, .button, .approval, .picture, .column-picker {
 	border-radius: var(--radius);
 }
-.column-picker, .call, .column-blank, .item + .item, .column h2 {
+.column-picker, .column-blank, .item + .item, .column h2 {
 	border-color: var(--line);
 }
-.call[data-state="failed"] { border-color: var(--red); }
-.call[data-state="running"] { border-color: var(--accent); }
 .prompt {
 	padding: 6px;
 	background: var(--slab);
@@ -2454,9 +2434,6 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 }
 .page > .job-link {
 	margin-bottom: 20px;
-}
-.call + .job-link {
-	margin-top: 8px;
 }
 
 /* Choices and forms */
