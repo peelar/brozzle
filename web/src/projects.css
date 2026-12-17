@@ -1,6 +1,5 @@
 .projects, .project-editor { overflow-wrap: anywhere; }
 .projects .bar { gap: 4px; }
-.projects .bar .primary { flex-shrink: 0; padding-inline: 10px; }
 .project-index { list-style: none; padding: 0; }
 .project-index a, .project-row, .project-heading, .project-design, .project-editor footer {
 	display: flex; align-items: center; gap: 12px;

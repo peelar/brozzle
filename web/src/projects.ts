@@ -34,7 +34,13 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: stri
 	const main = page.onMount(ProjectEditor({ context: { project, projects, designs, chats } }));
 	const status = h.p.class("project-status").attr("role", "status");
 	if (!id) return main.children(header, status, !projects.length ?
-		Blank(h, "Your first project", "Keep designs, parts and conversations together. Start with New project.") :
+		Blank(h, "No projects yet", "A project gathers what one build needs: the design versions to print, the parts to buy and the chats about it.", [
+			h.div.class("sketch").attr("aria-hidden", "true").children(h.div.class("sketch-project").children(
+				h.span.class("sketch-card").children(Icon(h, "designs"), h.span.class("stencil").children("v3")),
+				h.span.class("sketch-card").children(Icon(h, "plug"), h.span.class("stencil").children("2 ×")),
+				h.span.class("sketch-card").children(Icon(h, "chat")),
+			)),
+		]) :
 		h.ul.class("project-index").children(projects.map(p => {
 			const first = p.designs[0];
 			const picture = designs.find(d => d.id === first?.design)?.versions.find(v => v.number === first?.version)?.pictures[0];

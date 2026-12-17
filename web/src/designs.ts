@@ -16,7 +16,7 @@ import { Editor } from "./editor.ts";
 import { ShareDialog } from "./save.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, hasPairedComputer, Message, Navigation, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, size } from "./ui.ts";
+import { Blank, date, Failed, Icon, IconLink, Picture, size } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", product: "Product" } as const;
 
@@ -272,13 +272,21 @@ const openCard = (h: Html.H<typeof Message.Type>, { chat, openDesign: design, li
 		Icon(h, "next"),
 	);
 
+const DESIGN = "A design is one thing you print, with every version you save of it.";
+/** One design: the versions saved of it, the newest in front. */
+const designSketch = (h: Html.H<typeof Message.Type>) =>
+	h.div.class("sketch").attr("aria-hidden", "true").children(
+		h.div.class("sketch-versions").children(["v1", "v2", "v3"].map((v, i) =>
+			h.span.key(v).class("sketch-card").children(i === 2 && Icon(h, "designs"), h.span.class("stencil").children(v)))),
+	);
+
 export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined) =>
 	h.main.class("page").children(
 		h.header.class("bar").children(
 			h.h1.class("tag").children("Designs"),
 			h.span.class("gap"),
 			setup && cadFor(setup) && IconLink(h, { icon: "open", label: "Open a file", href: AppRoute.Open.href() }),
-			setup?.connected !== false && IconButton(h, { icon: "plus", label: "New design", onPress: Message.ClickedNewDesign() }),
+			setup?.connected !== false && Button(h, { onPress: Message.ClickedNewDesign() }).class("button primary").children(Icon(h, "plus"), "New design"),
 		),
 		openCard(h, model),
 		AsyncResult.match(h.queries.designs, {
@@ -287,8 +295,8 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 			onSuccess: ({ value }) =>
 				value.length === 0
 					? setup?.connected === false
-						? Blank(h, "No designs yet", cadFor(setup) ? "Open a file or a shared link. Designs stay in this browser." : "This page has no CAD engine, so it can't open designs.", [cadFor(setup) && h.a.class("button primary").attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a file")])
-						: Blank(h, "No designs yet", "Describe a part in the chat to start your collection.")
+						? Blank(h, "No designs yet", cadFor(setup) ? `${DESIGN} Open a file or a shared link; designs stay in this browser.` : "This page has no CAD engine, so it can't open designs.", [cadFor(setup) && designSketch(h), cadFor(setup) && h.a.class("button primary").attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a file")])
+						: Blank(h, "No designs yet", `${DESIGN} Describe one in the chat to make the first.`, [designSketch(h)])
 					: h.ul.class("gallery").children(
 							value.map((design) =>
 								h.li.key(design.id).children(

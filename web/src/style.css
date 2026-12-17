@@ -358,6 +358,56 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 	font-size: clamp(32px, 7vw, 64px);
 	overflow-wrap: anywhere;
 }
+/* A faded drawing above the title of what an empty list would hold. */
+.blank .sketch {
+	order: -1;
+	opacity: 0.4;
+	color: var(--dust);
+}
+.sketch-card {
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	gap: 3px;
+	width: 64px;
+	height: 54px;
+	border: 2px solid;
+	border-radius: 6px;
+	background: var(--wall);
+}
+.sketch-card .icon {
+	width: 24px;
+	height: 24px;
+}
+.sketch-card .stencil {
+	font-size: 13px;
+}
+/* The versions of one design, stacked with the newest in front. */
+.sketch-versions {
+	display: grid;
+	padding: 0 44px 12px 0;
+}
+.sketch-versions .sketch-card {
+	grid-area: 1 / 1;
+}
+.sketch-versions .sketch-card:not(:last-child) {
+	place-content: start;
+	padding: 4px 6px;
+}
+.sketch-versions .sketch-card:nth-child(2) {
+	translate: 22px 6px;
+}
+.sketch-versions .sketch-card:nth-child(3) {
+	translate: 44px 12px;
+}
+/* A project: a folder of design versions, parts to buy and chats. */
+.sketch-project {
+	display: flex;
+	gap: 8px;
+	padding: 10px;
+	border: 2px dashed;
+	border-radius: 6px;
+}
 .picture {
 	width: 100%;
 	aspect-ratio: 4 / 3;
@@ -681,6 +731,11 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 	z-index: 1;
 	min-height: 57px;
 	padding: 6px 8px 6px var(--gutter);
+}
+/* A page's main action has a word; any others before it are icon buttons. */
+.bar .button {
+	flex: none;
+	padding-inline: 12px;
 }
 .bar h1 {
 	min-width: 0;
@@ -2538,7 +2593,6 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 	color: var(--ink);
 	font: 900 13px/1 Archivo, sans-serif;
 }
-.bar .add-item { padding-inline: 12px; }
 .previews { max-width: 640px; }
 .previews h2 { font-size: 17px; margin-bottom: 10px; }
 .page.wide .previews { margin-top: 24px; }
