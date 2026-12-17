@@ -42,7 +42,7 @@ export async function renderPortal(root, path, changed) {
 		if (mode === "login" && !me.passwords) {
 			view.innerHTML = `<section><h1>Connect this browser</h1><p>In Brozzle on your Mac, ${["127.0.0.1", "localhost"].includes(location.hostname)
 				? "choose <strong>Studio → Open Page in Browser</strong>"
-				: "open <strong>Settings → Account</strong> and scan the code under <strong>Use from my phone</strong>"}.</p></section>`;
+				: "choose <strong>Connect a device</strong>. Scan the code with a phone, or copy the link for another computer"}.</p></section>`;
 		} else if (mode === "forgot") {
 			const previous = $('[name="email"]')?.value;
 			show("Forgot password?", "Enter your studio email to request a recovery code.", email, "Send recovery code", action("reset", "I have a code") + " " + back);
@@ -85,29 +85,37 @@ export async function renderPortal(root, path, changed) {
 
 	const outside = (href, label) => `<a class="button primary" href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
 	const blocked = {
-		missing: ["Install Tailscale on this computer and on your phone. Sign in to both with the same account.", outside("https://tailscale.com/download", "Get Tailscale")],
+		missing: ["Install Tailscale on this computer and on the other device. Sign in to both with the same account.", outside("https://tailscale.com/download", "Get Tailscale")],
 		"signed-out": ["Tailscale isn’t connected on this computer. Open it and sign in.", ""],
 		"no-https": ["Turn on HTTPS certificates in Tailscale’s DNS settings.", outside("https://login.tailscale.com/admin/dns", "Open DNS settings")],
 	};
-	function phone({ address, tailscale }) {
+	/** How other devices reach this studio, as it last said. */
+	let reach = {};
+	/** Connect a device shows the code at once. The account page waits for the button. */
+	let wanted = path === "/connect";
+	const heading = "<h2>Connect a device</h2>";
+	function connect({ address, tailscale }) {
 		const problem = blocked[tailscale];
-		if (!address && !tailscale) return "";
+		if (!address && !tailscale)
+			return wanted ? `<section id="connect">${heading}<p>This studio has no address for other devices yet.</p><div class="actions">${action("account", "Check again")}</div></section>` : "";
 		const body = problem
 			? `<p>${problem[0]}</p><div class="actions">${problem[1]} ${action("account", "Check again")}</div>`
 			: address
-				? `<p>${tailscale ? "Your phone needs Tailscale too. Keep this computer awake and Brozzle running." : "Scan a code to sign in without a password."}</p>
+				? `<p>${tailscale ? "The other device needs Tailscale too. Keep this computer awake and Brozzle running." : "Sign in a phone or another computer with a code, without a password."}</p>
 				<div class="actions">${submit("Show QR code").replace("<button", '<button type="button" data-do="new-code"')} ${tailscale ? action("phone-off", "Turn off") : ""}</div>`
-				: `<p>Open this studio on your phone, at home or away. Only devices in your Tailscale network can reach it.</p>
+				: `<p>Open this studio on your phone or another computer, at home or away. Only devices in your Tailscale network can reach it.</p>
 				<div class="actions">${submit("Turn on").replace("<button", '<button type="button" data-do="phone-on"')}</div>`;
-		return `<section id="phone"><h2>Use from my phone</h2>${body}</section>`;
+		return `<section id="connect">${heading}${body}</section>`;
 	}
 	async function showCode() {
+		wanted = false;
 		const { link, qr } = await request("/access/new-code", {});
 		const before = new Set((await request("/settings")).sessions.map(({ id }) => id));
-		$("#phone").innerHTML = `<h2>Use from my phone</h2><div class="login-code"><div class="qr" role="img" aria-label="QR code that opens Brozzle on your phone">${qr}</div>
-			<div><p>Scan this with your phone’s camera. It signs in one device and works for 10 minutes. Then add Brozzle to the phone’s home screen from its Share menu, and it opens like an app.</p>
+		$("#connect").innerHTML = `${heading}<div class="login-code"><div class="qr" role="img" aria-label="QR code that opens Brozzle on another device">${qr}</div>
+			<div><p>Scan this with a phone’s camera, or copy the link and open it in a browser on another computer. It signs in one device and works for 10 minutes.</p>
+			<p>${reach.tailscale ? "The other device needs Tailscale too, signed in to the same account. " : ""}On a phone, add Brozzle to the home screen from the Share menu afterwards, and it opens like an app.</p>
 			<div class="actions">${action("copy", "Copy link", "login-link")} ${action("account", "Done")}</div></div></div><span id="login-link" hidden>${escape(link)}</span>`;
-		const shown = $("#phone .qr");
+		const shown = $("#connect .qr");
 		const until = Date.now() + 10 * 60000;
 		const watch = async () => {
 			if (!shown.isConnected) return;
@@ -128,12 +136,19 @@ export async function renderPortal(root, path, changed) {
 		<p>Verify your address to recover your password by email.</p>
 		${form("verify", codeField("Verification code"), "Verify email")}
 		<div class="actions">${action("send-verification", "Send verification code")}<span role="status" class="meta"></span></div></section>` : ""}
-		<section id="phone"><h2>Use from my phone</h2><p class="meta" role="status">Checking…</p></section>
+		<section id="connect">${heading}<p class="meta" role="status">Checking…</p></section>
 		<section><h2>Devices</h2>${sessions.map((s) => `<div class="row"><span><strong>${escape(device(s.userAgent))}</strong>${s.current ? " · This device" : ""}<br><small>${date(s.createdAt)}</small></span>${s.current ? (me.app ? "" : action("logout", "Sign out")) : action("revoke", "Sign out", s.id)}</div>`).join("")}</section>
 		${me.password ? `<section><h2>Change password</h2>${form("password", field("current", "Current password", "password") + password, "Change password")}</section>` : ""}`;
 		// Tailscale can be slow to answer, and the rest of the page doesn't need it.
-		const section = $("#phone");
-		request("/phone").catch(() => ({})).then((reach) => section.isConnected && (section.outerHTML = phone(reach)));
+		const section = $("#connect");
+		request("/phone").catch(() => ({})).then((found) => {
+			if (!section.isConnected) return;
+			reach = found;
+			section.outerHTML = connect(found);
+			// Whoever chose Connect a device wants the code, so nothing is left to press. What Tailscale lacks is said instead.
+			const first = wanted && !blocked[found.tailscale] && (found.address ? "new-code" : found.tailscale && "phone-on");
+			if (first) void perform(first, {});
+		});
 	}
 	const memoryIcons = {
 		add: "M5 12h14M12 5v14",

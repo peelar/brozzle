@@ -93,7 +93,7 @@ const Start = Html.component({
 					.on("input", ({ value }) => Change.Typed({ text: value })),
 			),
 			h.p.class(isWrong ? "note-error" : "meta").attrs({ role: isWrong ? "alert" : undefined, id: "studio-address-help" })
-				.children(isWrong ? "Enter an address such as https://studio.example.com." : "Or paste the link from Use from my phone, in the studio’s settings."),
+				.children(isWrong ? "Enter an address such as https://studio.example.com." : "Or paste the link from Connect a device, in the studio."),
 		];
 		const open = h.button.class("button primary").attr("type", "submit").children("Open studio");
 		const form = () => h.form.class("fields").attrs({ novalidate: "" }).on("submit", () => Change.Submitted());
@@ -107,9 +107,7 @@ const Start = Html.component({
 					h.span.class("only-wide").children(" Then open it here from any browser."),
 				),
 				// A phone can't install it, only open the studio on a Mac, and the Mac shows a code that does that.
-				h.div.class("phone-steps only-narrow").children(
-					h.p.children("Installed Brozzle on your Mac? There, open ", h.strong("Settings → Account → Use from my phone"), " and scan the code with this phone."),
-				),
+				h.p.class("from-phone only-narrow").children("Installed Brozzle on your Mac? There, choose ", h.strong("Connect a device"), " in the sidebar and scan the code with this phone."),
 				command
 					? h.div.class("install only-wide").children(
 							h.p.class("meta").children("To install it, paste this into Terminal on your Mac:"),

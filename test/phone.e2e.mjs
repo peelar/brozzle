@@ -104,4 +104,21 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await mac.getByRole("button", { name: "Turn off" }).click();
 	await mac.getByRole("button", { name: "Turn on" }).waitFor();
 	assert.deepEqual(tailscale.read().serve.Web, {});
+
+	// Connect a device is one click: it turns the address on and shows the code, which signs in a computer as well.
+	await mac.getByRole("link", { name: "Connect a device" }).click();
+	await mac.waitForURL(/\/connect$/);
+	await mac.getByRole("img", { name: /QR code/ }).waitFor();
+	await shot(mac, "connect");
+	assert.equal(Object.keys(tailscale.read().serve.Web).length, 1);
+	const laptop = await (await browser.newContext({ viewport: { width: 1280, height: 850 }, ignoreHTTPSErrors: true })).newPage();
+	laptop.setDefaultTimeout(8000);
+	await laptop.goto(await mac.locator("#login-link").textContent());
+	await laptop.getByText("Step 1 of 2").waitFor();
+	await mac.getByText("Connected · Chrome · Linux").waitFor();
+	// It says what Tailscale lacks and shows no code for an address that wouldn't answer.
+	tailscale.write({ status: { BackendState: "Running", CertDomains: [] }, serve: tailscale.read().serve });
+	await mac.reload();
+	await mac.getByText("Turn on HTTPS certificates").waitFor();
+	assert.equal(await mac.getByRole("img", { name: /QR code/ }).count(), 0);
 });

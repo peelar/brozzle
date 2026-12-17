@@ -18,7 +18,7 @@ const keys = Object.keys(tabs) as Tab[];
 const local: Tab[] = ["Agents", "Printer"];
 export const settingsLink = (h: Html.H<typeof Message.Type>, model: StudioModel) =>
 	IconLink(h, { icon: "settings", label: "Settings", href: workspace() ? AppRoute.Account.href() : document.documentElement.dataset.library ? AppRoute.Printer.href() : AppRoute.Agents.href() })
-		.attr("aria-current", Object.hasOwn(tabs, model.route._tag) || model.route._tag === "Connections" ? "page" : undefined);
+		.attr("aria-current", Object.hasOwn(tabs, model.route._tag) || model.route._tag === "Connections" || model.route._tag === "Connect" ? "page" : undefined);
 
 const overflow = keys.slice(3);
 const tabLink = (h: Html.H<typeof Message.Type>, key: Tab, selected: Tab, menu = false) =>
@@ -46,7 +46,8 @@ const more = (h: Html.H<typeof Message.Type>, model: StudioModel, tab: Tab) => P
 	),
 });
 
-export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined, tab: Tab) =>
+/** `path` is the address the account's panel is shown for, when it isn't the tab's own. */
+export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined, tab: Tab, path: string = AppRoute[tab].href()) =>
 	h.main.class("page settings").children(
 		h.header.class("bar").children(h.h1.class("tag").children("Settings")),
 		workspace()
@@ -58,6 +59,6 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 		workspace() && overflow.includes(tab) && h.h2.class("settings-subtitle").children(tabs[tab]),
 		tab === "Agents" ? agentsView(h, model)
 			: tab === "Printer" || !workspace() ? printerView(h, model, setup)
-			: h.div.key(tab).class("account-panel").onMount(AccountPanel({ path: AppRoute[tab].href() })),
+			: h.div.key(path).class("account-panel").onMount(AccountPanel({ path })),
 	),
 );

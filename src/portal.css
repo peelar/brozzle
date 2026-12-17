@@ -246,7 +246,7 @@ button.labeled { display: inline-flex; align-items: center; gap: 8px; padding-in
 #chat-model h2 { font-size: clamp(17px, 5vw, 21px); }
 .login-code { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
 .login-code > div:last-child { flex: 1; min-width: 220px; }
-#phone { min-height: 190px; }
+#connect { min-height: 190px; }
 .qr { width: 220px; flex: none; }
 .qr svg { display: block; width: 100%; height: auto; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

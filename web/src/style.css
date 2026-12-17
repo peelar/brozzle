@@ -2953,6 +2953,8 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .rail > .desktop-restart { margin-top: auto; flex: none; }
 .rail:has(.desktop-restart, footer) .side-chats { margin-bottom: 0; }
 .rail footer { display: flex; align-items: center; margin-top: auto; border-top: 1px solid rgb(241 238 228 / 0.16); padding-top: 10px; }
+.rail .connect-device { flex: none; margin-top: auto; min-height: 44px; font-size: 14px; }
+.rail .connect-device + footer { margin-top: 6px; }
 .rail footer .icon-button { margin-left: auto; display: grid; padding: 0; min-height: 44px; }
 .rail footer [aria-current] { background: var(--accent); color: var(--ink); }
 .rail .mac-download {
@@ -3061,7 +3063,7 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .viewer-bar [aria-current] { color: var(--accent); }
 .viewer > .page { grid-column: auto; grid-row: auto; }
 .studio-choice .install { display: grid; gap: 10px; }
-.studio-choice .phone-steps { display: grid; gap: 12px; }
+.studio-choice section > .from-phone { color: inherit; }
 .studio-choice .install .copy-row pre { flex: 1; font-size: 13px; }
 /* No menu button lies over the bar. */
 .viewer .bar { padding-left: var(--gutter); }

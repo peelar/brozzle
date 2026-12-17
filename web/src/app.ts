@@ -9,6 +9,7 @@ import { accountLink, chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
+import { workspace } from "./account-panel.ts";
 import { needsPrinterSetup, printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
@@ -159,6 +160,8 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 		accountLink(h, cloudLibrary()),
 		(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
+		// Its code signs in a phone or another computer, so it is one click away and not under the settings.
+		place === "rail" && workspace() && h.a.key("connect").class("connect-device").attr("href", AppRoute.Connect.href()).children(Icon(h, "devices"), "Connect a device"),
 		place === "rail" && h.footer.children(
 			download && h.a.class("mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
 			buildVersion(h),
@@ -473,6 +476,7 @@ const StudioNoDeps = StudioDef.make({
 				Slicing: ({ search }) => slicingPage(search),
 				Prints: () => setup ? printsView(h, model) : h.main.class("page").attr("aria-busy", "true"),
 				Account: () => settingsView(h, model, setup, "Account"),
+				Connect: () => settingsView(h, model, setup, "Account", AppRoute.Connect.href()),
 				Agents: () => settingsView(h, model, setup, "Agents"),
 				Printer: () => settingsView(h, model, setup, "Printer"),
 				Connections: () => settingsView(h, model, setup, "Printer"),

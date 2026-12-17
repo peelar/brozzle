@@ -220,6 +220,8 @@ function openStudio(studio, checked = false, embedded = false) {
 						if (onStudio(url)) clipboard.writeText(url);
 					},
 				},
+				// The page with the code that signs in a phone or another computer.
+				{ label: "Connect a Device", click: () => void show("/connect") },
 				{
 					label: "Open Page in Browser",
 					click: () => {
