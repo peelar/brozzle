@@ -43,7 +43,7 @@ export const AppRoute = Route.union({
 	Integrations: Route.make("/mcp"),
 	/** ChatGPT or an API token, and the model. */
 	Agents: Route.make("/agents"),
-	/** The printer and the connector. */
+	/** The printer. */
 	Printer: Route.make("/printer"),
 	/** The old address of Agents and Printer, mostly linked for the printer. */
 	Connections: Route.make("/connections"),
@@ -348,7 +348,6 @@ export class Designs extends Query.Service<Designs>()("Designs", {
 	);
 }
 
-export const hasPairedComputer = () => load<{ device: unknown }>("connector").pipe(Effect.map(({ device }) => device !== null));
 export const availablePrinters = () => load<readonly DirectPrinter[]>("queue/printers");
 
 export class QueuePrinters extends Query.Service<QueuePrinters>()("QueuePrinters", {

@@ -5,7 +5,6 @@ import { mailEnabled, sendCode } from "./mail.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { PAGE, serveWeb } from "./web.ts";
 import { dictate, prepareSpeech, speechAvailable } from "./speech.ts";
-import { collect, manageConnector } from "./connector.ts";
 import { shares } from "./shares.ts";
 import { phoneAddress, Refusal } from "./tailscale.ts";
 import { renderSVG } from "uqr";
@@ -80,7 +79,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	const post = req.method === "POST";
 	if (url.origin !== origin || path.startsWith("//")) return error(res, 403, "Unexpected studio host");
 	if (!post && req.method !== "GET") return error(res, 405, "Use GET or POST");
-	if (path.startsWith("/connector/")) return collect(req, res, path, json);
 	if (post && req.headers.origin !== origin && (path !== "/mcp" || req.headers.origin !== undefined)) return error(res, 403, "Unexpected origin");
 	// A browser opens the MCP settings page at /mcp. A client's stream request still learns that only POST works.
 	if (path === "/mcp" && (post || req.headers.authorization || req.headers.accept?.includes("text/event-stream"))) {
@@ -263,7 +261,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		if (post || path.startsWith("/api/") || path === "/settings") return error(res, 401, "Sign in first.");
 		return res.writeHead(302, { location: "/login?next=" + encodeURIComponent(path + url.search) }).end();
 	}
-	if (path === "/api/connector") return manageConnector(req, res, workspace, json);
 	if (post && path === "/api/dictation") return dictate(req, res);
 	if (!post && path === "/settings") {
 		const keys = await api.listApiKeys({ headers, query: { limit: 100 } });

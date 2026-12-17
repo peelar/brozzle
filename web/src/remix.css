@@ -13,21 +13,11 @@
 	.remix-work { grid-template-columns: minmax(0,1.35fr) minmax(320px,1fr); gap: 28px; }
 	.remix-root .model-view { height: clamp(300px, 42dvh, 520px); }
 }
-.connector { width: 100%; min-width: 0; overflow-wrap: anywhere; }
-.connector .step { gap: 10px; }
-.connector pre { max-width: 100%; white-space: pre-wrap; font-size: 14px; padding-block: 10px; }
-.connector details, .connector form { min-width: 0; max-width: 100%; }
-.connector input { min-width: 0; max-width: 100%; }
-.connector-jobs { list-style: none; width: 100%; }
-.connector-jobs li { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--wall-dark); gap: 8px; }
-.connector-jobs a { display: inline-flex; min-height: 44px; align-items: center; }
-.popup.connector-popup h2 { padding-right: 32px; font-size: 22px; margin: 0; }
+.popup.send-popup h2 { padding-right: 32px; font-size: 22px; margin: 0; }
 .next-steps .button.send-print { flex: 1.75; white-space: nowrap; }
 @media (max-width: 360px) {
 	.next-steps .send-print .icon { display: none; }
 }
-.connector-popup .printer-target { justify-content: space-between; overflow-wrap: anywhere; }
-.connector-popup:has(.printer-target) .connector:has(.pair-computer) { display: none; }
-.connector-popup .connector .step:has(strong) { border-top: 1px solid var(--line); padding-top: 14px; }
-.connector-popup .connector .button { width: 100%; }
-.connector-popup .preview-only { display: grid; place-items: center; min-height: 44px; font-weight: 600; }
+.send-popup .printer-target { justify-content: space-between; overflow-wrap: anywhere; }
+.send-popup .preview-only { display: grid; justify-items: center; text-align: center; }
+.send-popup .preview-only a { display: grid; place-items: center; min-height: 44px; font-weight: 600; }

@@ -1,5 +1,4 @@
 import { BrowserPrinter } from "./browser-printer.ts";
-import { Connector } from "./connector.ts";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { Account, Connection } from "../../src/api.ts";
@@ -181,11 +180,6 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 							? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
 							: h.p(outside(h, BAMBUDDY, "Print through Bambuddy")),
 					),
-				),
-				workspace() && h.section.attrs({ id: "connector", "aria-labelledby": "connector-label" }).children(
-					h.h2.attr("id", "connector-label").children("Print via a computer"),
-					h.p("Send selected STLs to your computer for PrusaSlicer. Your print settings stay there. Nothing starts automatically."),
-					h.div.class("connector").onMount(Connector({})),
 				),
 			),
 );

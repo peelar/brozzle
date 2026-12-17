@@ -70,28 +70,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await page.waitForURL(/design=mounting-plate.*v=1/);
 	assert.equal(await target.inputValue(), "1");
 	await shot("single");
-	// A paired computer adds a choice. Preview only must not stick on the next send.
-	const pair = await access(origin, "/api/connector", { action: "pair", name: "Workbench" }, cookie);
-	assert.ok(pair.ok);
-	await page.goBack();
-	await button("Send to printer").click();
-	const destination = page.getByRole("link", { name: "Workshop", exact: true });
-	await destination.waitFor();
-	await button("Send STL").waitFor();
-	await shot("send");
-	const preview = page.getByRole("link", { name: "Preview only" });
-	if (await preview.isVisible()) {
-		await preview.click();
-		await page.waitForURL(/design=mounting-plate.*v=1/);
-		assert.equal(await target.inputValue(), "0");
-		await page.goBack();
-	} else await button("Close").click();
-	const { device } = await (await page.request.get(origin + "/api/connector")).json();
-	assert.ok((await access(origin, "/api/connector", { action: "revoke", target: device.id }, cookie)).ok);
-	await button("Send to printer").click();
-	await page.waitForURL(/design=mounting-plate.*v=1/);
 	assert.equal(printer.starts.length, 0);
-	assert.equal(await target.inputValue(), "1");
 	await button("Prototype").click();
 	await button("PETG").click();
 	await shot("prepare");
@@ -142,10 +121,16 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await until("both simulators are available", async () => (await (await page.request.get(origin + "/api/queue/printers")).json()).length === 2);
 	await page.goto(origin + "/designs/mounting-plate?v=1");
 	await button("Send to printer").click();
-	await destination.waitFor();
 	const garage = page.getByRole("link", { name: "Garage", exact: true });
+	await page.getByRole("link", { name: "Workshop", exact: true }).waitFor();
 	await garage.waitFor();
 	await shot("multiple");
+	// Preview only must not stick on the next send.
+	await page.getByRole("link", { name: "Preview only" }).click();
+	await page.waitForURL(/design=mounting-plate.*v=1/);
+	assert.equal(await target.inputValue(), "0");
+	await page.goBack();
+	await button("Send to printer").click();
 	await garage.click();
 	await page.waitForURL(/design=mounting-plate.*v=1/);
 	assert.equal(await target.inputValue(), "2");

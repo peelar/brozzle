@@ -1,4 +1,3 @@
-import { Connector } from "./connector.ts";
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Router, UiSchema } from "effect/ui";
@@ -16,7 +15,7 @@ import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
 import { ShareDialog } from "./save.ts";
 import { isLocal } from "./store.ts";
-import { AppRoute, availablePrinters, hasPairedComputer, Message, Navigation, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { AppRoute, availablePrinters, Message, Navigation, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, date, Failed, Icon, IconLink, Picture, size } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", product: "Product" } as const;
@@ -31,7 +30,7 @@ const PageMessage = UiSchema.TaggedEnum({
 	RequestedShare: { share: Schema.NullOr(Sharing) },
 	SelectTarget: { printer: Schema.Number },
 	Send: { version: Schema.Number },
-	Destinations: { version: Schema.Number, targets: destinations, paired: Schema.Boolean },
+	Destinations: { version: Schema.Number, targets: destinations },
 	RequestedSend: { open: Schema.Boolean },
 	RequestedZoom: { open: Schema.Boolean },
 	Asked: { text: Schema.String },
@@ -40,12 +39,9 @@ const PageMessage = UiSchema.TaggedEnum({
 });
 const PageEvents = UiSchema.TaggedEnum({ Target: { printer: Schema.Number }, Discussed: { text: Schema.String }, Deleted: {} });
 
-// Only skip the chooser when both destination lists are known and the printer is the only option.
+// Only skip the chooser when the printer is the only option.
 const FindDestinations = Command.make("FindDestinations", { args: { version: Schema.Number } }, ({ version }) =>
-	Effect.all({
-		targets: availablePrinters().pipe(Effect.orElseSucceed(() => [])),
-		paired: hasPairedComputer().pipe(Effect.orElseSucceed(() => true)),
-	}, { concurrency: "unbounded" }).pipe(Effect.map(result => PageMessage.Destinations({ version, ...result }))),
+	availablePrinters().pipe(Effect.orElseSucceed(() => []), Effect.map(targets => PageMessage.Destinations({ version, targets }))),
 );
 
 const DesignPage = Html.component({
@@ -66,11 +62,11 @@ const DesignPage = Html.component({
 		// The dialogs stand outside the menu, so the menu can close behind them.
 		RequestedShare: ($, { share }) => $.evolve({ sharing: share, menu: null }),
 		Send: ($, { version }) => $.evolve({ finding: true }).run(FindDestinations.make({ version })),
-		Destinations: ($, { version, targets, paired }) => {
+		Destinations: ($, { version, targets }) => {
 			const next = $.evolve({ finding: false, targets });
 			const { design, version: selected } = $.props;
 			if ((selected ?? design.versions[0]!.number) !== version) return next;
-			if (paired || targets.length !== 1) return next.evolve({ sending: true });
+			if (targets.length !== 1) return next.evolve({ sending: true });
 			return next.run(Navigation.Slicing.push({ search: { design: design.id, v: version } }).pipe(Command.asNoop))
 				.emit(PageEvents.Target({ printer: targets[0]!.id }));
 		},
@@ -195,7 +191,7 @@ const DesignPage = Html.component({
 				view: dialog => dialog.portal(h.div)?.children(
 					dialog.backdrop(h.div.class("backdrop")),
 					dialog.viewport(h.div.class("viewport")).children(
-						dialog.popup(h.div.class("popup", "connector-popup")).children(
+						dialog.popup(h.div.class("popup", "send-popup")).children(
 							dialog.title(h.h2.class("tag")).children("Send to printer"),
 							dialog.description(h.p.class("meta")).children(design.name, " · v" + version.number),
 							targets.map(target => h.a.key(String(target.id)).class("button", "printer-target", targets.length === 1 && "primary").attr("href", prepare)
@@ -204,9 +200,10 @@ const DesignPage = Html.component({
 							targets.length > 0
 								? h.p.class("meta").children("Choose print settings next. Printing requires your approval.")
 								: h.a.class("button").attr("href", AppRoute.Printer.href()).children(Icon(h, "prints"), printer ? "Check printer" : "Connect a printer"),
-							h.div.key(version.stl).class("connector").onMount(Connector({ design: design.id, version: version.number })),
-							setup?.engines.slicer && h.a.class("preview-only").attr("href", prepare)
-								.on("click", PageMessage.SelectTarget({ printer: 0 })).children("Preview only"),
+							setup?.engines.slicer && h.div.class("preview-only").children(
+								h.a.attr("href", prepare).on("click", PageMessage.SelectTarget({ printer: 0 })).children("Preview only"),
+								h.p.class("meta").children("Slice it here, then download the file and print it yourself."),
+							),
 							dialog.close(h.button.class("icon-button popup-close").attr("aria-label", "Close")).children(Icon(h, "close")),
 						),
 					),
