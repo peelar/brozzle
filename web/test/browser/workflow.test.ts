@@ -374,7 +374,8 @@ for (const [label, viewport, mobile] of [
 			await start("/", "alone");
 			await heading("Open a design");
 			await shot("alone");
-			assert.deepEqual(await tabs(), []);
+			// Without a studio there is no menu or sidebar to go anywhere else.
+			assert.equal(await page.locator(".menu-button, nav[aria-label=Views]").count(), 0);
 			for (const format of ["plate.json", "block.sc", "block.step", "block.stl", "block.3mf"]) {
 				const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose a file" }).click()]);
 				await chooser.setFiles(join(FIXTURES, format));
