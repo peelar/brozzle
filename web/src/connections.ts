@@ -168,7 +168,6 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 				h.section.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" }).children(
 					h.header(
 						h.h2.attr("id", "printer").children("Printer"),
-						connection?.step === "ready" && h.span.class("sticker").attr("data-state", "ready").children("Connected"),
 						h.span.class("gap"),
 						checkingConnection
 							? h.span.class("icon-button").attrs({ role: "status", "aria-label": "Checking" }).children(h.span.class("spinner"))
