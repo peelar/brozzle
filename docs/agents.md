@@ -1,6 +1,6 @@
 # Design and queue a part from an MCP client
 
-Use the Streamable HTTP URL and key from **Settings → Integrations**. The client runs the model. Brozzle stores the editable document and performs CAD, slicing and printer operations. No model connection on the server is required for this workflow.
+Use the Streamable HTTP URL and key from **Settings → MCP**. The client runs the model. Brozzle stores the editable document and performs CAD, slicing and printer operations. No model connection on the server is required for this workflow.
 
 Give each client a separate key. A design key can read and change the workspace library and slice models. Enabling printer access adds printer status, held jobs and print requests. The separate workspace permission adds projects, checks, fit proposals and saved mesh edits. No key can manage accounts, pair a computer, send it a file, create sharing links or approve a job. Download and review URLs require the owner's browser session.
 

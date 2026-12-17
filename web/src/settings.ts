@@ -10,7 +10,7 @@ const tabs = {
 	Agents: "Agents",
 	Printer: "Printer",
 	Memories: "Memories",
-	Integrations: "Integrations",
+	Integrations: "MCP",
 	Sharing: "Sharing",
 };
 type Tab = keyof typeof tabs;

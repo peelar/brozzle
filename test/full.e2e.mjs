@@ -79,7 +79,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.getByText("Step 1 of 2").waitFor();
 	await page.getByRole("link", { name: "Settings" }).click();
 	await page.getByRole("button", { name: "More settings" }).click();
-	await page.getByRole("link", { name: "Integrations", exact: true }).click();
+	await page.getByRole("link", { name: "MCP", exact: true }).click();
 	await page.getByLabel("Agent name").fill("Test agent");
 	const workspace = page.getByLabel("Allow projects, assembly checks, fit tests and remixes");
 	assert.equal(await workspace.isChecked(), false);
@@ -185,7 +185,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	assert.equal(await page.getByText("Connect an agent").count(), 0);
 	await page.goto(origin + "/account");
 	await page.getByRole("button", { name: "More settings" }).click();
-	await page.getByRole("link", { name: "Integrations", exact: true }).click();
+	await page.getByRole("link", { name: "MCP", exact: true }).click();
 	await page.getByRole("button", { name: "Revoke" }).click();
 	await page.getByText("No agents connected yet.", { exact: false }).waitFor();
 	await page.getByRole("link", { name: "Account", exact: true }).click();

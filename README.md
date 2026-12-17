@@ -59,7 +59,7 @@ Open `http://localhost:8080`, choose **Create account** and enter the invitation
 Brozzle uses Better Auth with email and a password of at least 12 characters. Each user gets one workspace. Chats, printer setup, AI credentials, agent keys, drafts, saved designs and queues belong to that workspace. An AI subscription is optional. Only invite people you trust with access to the studio host’s network and compute resources. Email delivery is optional. Without it, email is a login name and the host provides recovery codes.
 
 - Run `npm run access -- invite` for each additional account. Leave open registration off on shared networks.
-- On phones, **…** in Settings opens Integrations and Sharing. **Settings → Account** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
+- On phones, **…** in Settings opens MCP and Sharing. **Settings → Account** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
 - To recover access, verify the person’s identity, run `npm run access -- recover ACCOUNT_EMAIL` on the host and give them the single-use code privately. Choose **Forgot password?** on the login screen.
 - Stop the studio before backing up all of `DATA_DIR`. Keep the account database, session secret and workspace folders together and private. Use `npm run access -- workspace ACCOUNT_EMAIL` to find the folder ID.
 
@@ -147,13 +147,13 @@ Memory is on by default. The chat and design agents include saved preferences in
 
 ## Use your own AI client over MCP
 
-Sign in to Brozzle, open **Settings → Integrations**, name the client and choose an expiry. Leave both permissions off for design and slicing alone. Enable **Allow projects, assembly checks, fit tests and remixes** to work on projects and saved meshes. **Allow printer status and held jobs** separately enables status and requests for human review. Existing keys retain their permissions. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
+Sign in to Brozzle, open **Settings → MCP**, name the client and choose an expiry. Leave both permissions off for design and slicing alone. Enable **Allow projects, assembly checks, fit tests and remixes** to work on projects and saved meshes. **Allow printer status and held jobs** separately enables status and requests for human review. Existing keys retain their permissions. Copy the key once into your client’s secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
 
 ```sh
 codex mcp add brozzle --url http://localhost:8080/mcp --bearer-token-env-var BROZZLE_MCP_TOKEN
 ```
 
-The client supplies the AI model and subscription. No ChatGPT or API connection in Brozzle is required. Other clients use Streamable HTTP at `/mcp` with `Authorization: Bearer <key>`. The Integrations page has setup snippets, live draft previews, last-use times and revocation. A key works only on MCP. Keep keys out of prompts and source control.
+The client supplies the AI model and subscription. No ChatGPT or API connection in Brozzle is required. Other clients use Streamable HTTP at `/mcp` with `Authorization: Bearer <key>`. The MCP page has setup snippets, live draft previews, last-use times and revocation. A key works only on MCP. Keep keys out of prompts and source control.
 
 Ask the client to search the API, model and measure a part, then save a version. Review prints in a signed-in browser, even after the client disconnects. See [the agent guide](docs/agents.md) for executable examples, limits, retries and the benchmark.
 
