@@ -88,16 +88,17 @@ const DEVELOPER_MODE = "https://wiki.bambulab.com/en/knowledge-sharing/enable-de
 /** Bambuddy credentials alone do not mean a printer has been set up. */
 export const needsPrinterSetup = (step: Connection["step"] | undefined) => step === "unconfigured" || step === "no-printer";
 
+const guide = (h: H) =>
+	h.ol.class("guide").children(
+		h.li("In the printer’s network settings, turn on LAN Only Mode, then ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". This disconnects the printer from Bambu Cloud and the Handy app."),
+		h.li("Find the IP address and access code on the printer."),
+	);
+
 const help = (h: H, { step, through }: Connection, copied: string | null) => {
 	switch (step) {
 		case "unconfigured":
 		case "no-printer":
-			return [
-				h.ol.class("guide").children(
-					h.li("In the printer’s network settings, turn on LAN Only Mode, then ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". This disconnects the printer from Bambu Cloud and the Handy app."),
-					h.li("Find the IP address and access code on the printer."),
-				),
-			];
+			return guide(h);
 		case "unreachable":
 			if (through === "lan") return h.p("Connect again to enter a new address or access code.");
 			return [h.p("Check that Bambuddy is running."), enter(h, copied, THROUGH_BAMBUDDY, "you can also enter another address")];
@@ -185,17 +186,16 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 			),
 );
 
+/** Connecting closes the step: the server checks the printer again and the studio opens. */
 export const printerStep = (h: H) =>
-	h.div.class("step first-step").children(
+	h.div.class("step first-step printer-step").children(
 		h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
 		h.h3("Connect a printer?"),
-		h.p("Check printer status, queue jobs and approve prints from Brozzle."),
-		h.p("Without one, you can still design, save, slice and download STL or G-code."),
-		h.div.class("actions").children(
-			h.a.class("button").attr("href", AppRoute.Connections.href()).children("Set up printer"),
-			Button(h, { onPress: Message.ClickedPrinterLater() }).class("button primary").children("Skip for now"),
-		),
-		h.p.class("meta").children("Add a Bambu printer anytime in Connections."),
+		h.p("Check printer status, queue jobs and approve prints from Brozzle. Without one, you can still design, save, slice and download STL or G-code."),
+		guide(h),
+		h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({})),
+		Button(h, { onPress: Message.ClickedPrinterLater() }).class("text-button").children("Skip for now"),
+		h.p.class("meta").children(h.span.children("Change it later in ", h.a.attr("href", AppRoute.Connections.href()).children("Settings"), ".")),
 	);
 
 /** Connected once, and something is in the way now. */

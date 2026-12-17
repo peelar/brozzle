@@ -134,6 +134,28 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Right. The hook").waitFor();
 		});
 
+		it("connects a printer inside onboarding and opens the studio", async () => {
+			await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: navigator.userAgent + " Electron/1" }));
+			await account({ signedIn: true });
+			await connection({ step: "unconfigured" });
+			// The server checks the printer again after saving it.
+			await page.route("**/api/printer-setup/connect", async route => {
+				await connection({ step: "ready", printers: [{ ...WORKSHOP, name: "Desk" }], slicer: true });
+				await route.fulfill({ json: { name: "Desk" } });
+			});
+			await page.goto(url);
+			await page.getByRole("heading", { name: "Connect a printer?" }).waitFor();
+			assert.equal(await link("Settings").getAttribute("href"), "/connections");
+			await shot("onboarding-printer-guide");
+			await button("Connect printer").click();
+			await page.getByLabel("Printer IP address").fill("192.168.1.25");
+			await page.getByLabel("Access code", { exact: true }).fill("abcd1234");
+			await shot("onboarding-printer-form");
+			await button("Check and save").click();
+			await page.getByText("What is the printer doing?").waitFor();
+			assert.equal(await page.locator(".onboarding").count(), 0);
+		});
+
 		it("finishes the sign-in from another computer with the address of the last page", { skip: isWebkit && "Playwright can't map the name there" }, async () => {
 			await account({ signedIn: false, link: "https://example.com/authorize" });
 			await page.goto(url.replace("127.0.0.1", ELSEWHERE));
@@ -279,7 +301,7 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: true });
 			await connection({ step: "no-printer", slicer: false });
 			await page.goto(url);
-			await link("Set up printer").click();
+			await page.locator(".first-step").getByRole("link", { name: "Settings" }).click();
 			await page.getByText("Connect your printer directly").waitFor();
 			await button("Connect printer").waitFor();
 			assert.doesNotMatch(await page.locator("main").innerText(), /Bambuddy/);
