@@ -17,7 +17,7 @@ export async function shares(
 	if (url.pathname === "/links") {
 		if (!owner) return json(res, { error: "Sign in first." }, 401);
 		if (req.method === "GET")
-			return json(res, db.prepare("SELECT id, title, version, expires FROM shares WHERE workspace=? ORDER BY created DESC").all(owner));
+			return json(res, db.prepare("SELECT id, design, title, version, expires FROM shares WHERE workspace=? ORDER BY created DESC").all(owner));
 		if (Number(req.headers["content-length"] ?? Infinity) > 2048) return json(res, {}, 413);
 		let raw = "";
 		for await (const part of req) raw += part;

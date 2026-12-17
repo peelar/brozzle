@@ -253,20 +253,6 @@ export async function renderPortal(root, path, changed) {
 			.join("")}
 		<p class="actions">${action("agents", "Done")}</p></section>`;
 	}
-	async function sharing() {
-		const [links, designs] = await Promise.all([request("/links"), request("/api/designs")]);
-		const options = designs
-			.flatMap((d) =>
-				d.versions.map(
-					(v) =>
-						`<option value="${escape(d.id)}:${v.number}" ${query.get("design") === d.id && +query.get("v") === v.number ? "selected" : ""}>${escape(d.name)} · v${v.number}</option>`,
-				),
-			)
-			.join("");
-		view.innerHTML = `<section><h2>Share a version</h2><p>Anyone with the link can preview and download an editable copy. Later changes stay private. Revoking a link won’t recall downloaded copies.</p>
-		${options ? form("share", `<label>Version<select name="model">${options}</select></label>` + period, "Create link") : "Save a version to your studio first."}</section>
-		<section><h2>Links</h2>${links.map((l) => `<div class="row"><span><a href="/s/${l.id}">${escape(l.title)} · v${l.version}</a><br><small>${l.expires ? "Expires " + date(l.expires) : "No expiry"}</small></span>${action("copy-link", "Copy link", l.id)} ${action("unshare", "Revoke", l.id)}</div>`).join("") || "No links yet."}</section>`;
-	}
 	async function shared() {
 		const url = "/shared/" + path.split("/")[2];
 		const item = await request(url);
@@ -323,15 +309,6 @@ export async function renderPortal(root, path, changed) {
 			return;
 		}
 		if (id === "verify" || id === "reset") data.code = data.code.trim();
-		if (id === "share") {
-			const [design, version] = data.model.split(":");
-			await request("/links", { design, version: +version, days: +data.days });
-			return sharing();
-		}
-		if (id === "unshare") {
-			await request("/links", { revoke: value });
-			return sharing();
-		}
 		if (id === "import") {
 			const share = await request(value + "/source.json");
 			const result = await request("/api/designs", {
@@ -350,8 +327,8 @@ export async function renderPortal(root, path, changed) {
 			view.textContent = "Decision received.";
 			return setTimeout(() => location.reload(), 800);
 		}
-		if (id === "copy" || id === "copy-link") {
-			await navigator.clipboard.writeText(id === "copy" ? root.getElementById(value).textContent : location.origin + "/s/" + value);
+		if (id === "copy") {
+			await navigator.clipboard.writeText(root.getElementById(value).textContent);
 			return notice("Copied");
 		}
 		if (id === "test") {
@@ -425,7 +402,6 @@ export async function renderPortal(root, path, changed) {
 		} else if (path === "/agents") {
 			await agents();
 		} else if (path === "/memories") memories(await request("/api/memories"));
-		else if (path === "/sharing") await sharing();
 		else if (path.startsWith("/s/")) await shared();
 		else if (path.startsWith("/prints/")) await print();
 		else await account();

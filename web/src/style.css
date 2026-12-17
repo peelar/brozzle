@@ -2517,6 +2517,24 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 	top: 10px;
 	right: 10px;
 }
+.share-links ul {
+	display: grid;
+	margin: 8px 0 0;
+	padding: 0;
+	list-style: none;
+}
+.share-links li {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 0;
+	border-top: 1px solid rgb(241 238 228 / 0.14);
+}
+.share-links li > span {
+	display: grid;
+	flex: 1;
+	font-weight: 650;
+}
 .popup .link {
 	width: 100%;
 	padding: 8px;

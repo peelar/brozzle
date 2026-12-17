@@ -458,7 +458,6 @@ const StudioNoDeps = StudioDef.make({
 				Connections: () => settingsView(h, model, setup, "Printer"),
 				Memories: () => settingsView(h, model, setup, "Memories"),
 				Integrations: () => settingsView(h, model, setup, "Integrations"),
-				Sharing: () => settingsView(h, model, setup, "Sharing"),
 				NotFound: () => h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist.")),
 			}),
 		);

@@ -11,7 +11,6 @@ const tabs = {
 	Printer: "Printer",
 	Memories: "Memories",
 	Integrations: "MCP",
-	Sharing: "Sharing",
 };
 type Tab = keyof typeof tabs;
 const keys = Object.keys(tabs) as Tab[];

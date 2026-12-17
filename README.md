@@ -59,7 +59,7 @@ Open `http://localhost:8080`, choose **Create account** and enter the invitation
 Brozzle uses Better Auth with email and a password of at least 12 characters. Each user gets one workspace. Chats, printer setup, AI credentials, agent keys, drafts, saved designs and queues belong to that workspace. An AI subscription is optional. Only invite people you trust with access to the studio host’s network and compute resources. Email delivery is optional. Without it, email is a login name and the host provides recovery codes.
 
 - Run `npm run access -- invite` for each additional account. Leave open registration off on shared networks.
-- On phones, **…** in Settings opens MCP and Sharing. **Settings → Account** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
+- On phones, **…** in Settings opens Memories and MCP. **Settings → Account** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
 - To recover access, verify the person’s identity, run `npm run access -- recover ACCOUNT_EMAIL` on the host and give them the single-use code privately. Choose **Forgot password?** on the login screen.
 - Stop the studio before backing up all of `DATA_DIR`. Keep the account database, session secret and workspace folders together and private. Use `npm run access -- workspace ACCOUNT_EMAIL` to find the folder ID.
 
@@ -159,7 +159,7 @@ Ask the client to search the API, model and measure a part, then save a version.
 
 ## Share a design
 
-Choose **Share link** on a saved version or **Settings → Sharing**. Anyone with the link can see that version, download its STL and editable model, or sign in to save an independent copy. The link excludes chats, version notes, credentials and later edits. Check model and parameter names before sharing. Expiry or revocation blocks future downloads. Copies already saved stay with their recipients. Portable files and self-contained links made in the editor cannot be revoked.
+On a saved version, choose **… → Share link**. Pick when the link expires and create it. The same dialog lists that design's links, to copy or revoke. Anyone with the link can see that version, download its STL and editable model, or sign in to save an independent copy. The link excludes chats, version notes, credentials and later edits. Check model and parameter names before sharing. Expiry or revocation blocks future downloads. Copies already saved stay with their recipients. Portable files and self-contained links made in the editor cannot be revoked.
 
 ## API tokens
 

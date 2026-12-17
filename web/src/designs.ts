@@ -13,6 +13,7 @@ import { Fit, NewFit } from "./fit.ts";
 import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
+import { LinksDialog } from "./links.ts";
 import { ShareDialog } from "./save.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, hasPairedComputer, Message, Navigation, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -94,7 +95,7 @@ const DesignPage = Html.component({
 			!isOwn && Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
 				.class("design-action").children(Icon(h, "chat"), "Discuss in chat"),
 			!isOwn && document.documentElement.dataset.workspace &&
-				h.a.class("design-action").attrs({ rel: "external", href: `/sharing?design=${design.id}&v=${version.number}` }).children(Icon(h, "share"), "Share link"),
+				LinksDialog(h, { key: `links-${version.number}`, props: { design: design.id, name: design.name, version: version.number } }),
 			ShareDialog(h, {
 				key: `${version.number}`,
 				props: {

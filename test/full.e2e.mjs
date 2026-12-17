@@ -125,9 +125,9 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	assert.equal(await page.getByRole("button", { name: /Design version/ }).count(), 0);
 	await page.getByRole("button", { name: "Design actions" }).click();
 	await page.getByText("Share link", { exact: true }).click();
-	await page.waitForURL(/sharing/);
-	await page.getByText("Create link").click();
-	const url = await page.getByText("Workbench clamp – adjustable mounting plate · v1", { exact: true }).and(page.locator("a")).getAttribute("href");
+	const sharing = page.getByRole("dialog", { name: "Share link" });
+	await sharing.getByRole("button", { name: "Create link to v1" }).click();
+	const url = await sharing.getByRole("link", { name: "v1", exact: true }).getAttribute("href");
 	await other.goto(origin + url);
 	await other.getByText("Sign in to save a copy").waitFor();
 	await signup(other);
@@ -143,8 +143,8 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await other.goto(origin + url);
 	await other.getByText("Save a copy").click();
 	await other.waitForURL(origin + "/designs/workbench-clamp-adjustable-mounting-plate");
-	await page.getByText("Revoke").click();
-	await page.getByText("No links yet.", { exact: false }).waitFor();
+	await sharing.getByRole("button", { name: "Revoke" }).click();
+	await sharing.getByText("No links yet.").waitFor();
 	assert.equal((await other.request.get(origin + url.replace("/s/", "/shared/"))).status(), 404);
 	await other.reload();
 	await other.getByRole("heading", { name: "Workbench clamp – adjustable mounting plate", exact: true }).waitFor();
