@@ -18,7 +18,7 @@ import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { picture } from "./bambuddy.ts";
 import { board } from "./board.ts";
 import { ChatsDoc, listChats, titleOf } from "./chats.ts";
-import { design, type DesignDetails } from "./designer.ts";
+import { defaultDesignerModel, design, type DesignDetails } from "./designer.ts";
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
@@ -41,12 +41,13 @@ const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
 const setupPrinter = printerSetup(refreshPrinters);
-const { harness, chats, models, chatModels, chatModel, defaultModel } = await openStudio();
+const { harness, chats, models, chatModels, chatModel, defaultModel, designerModel } = await openStudio();
 
 async function chatSettings() {
 	const usingToken = !!savedToken();
 	return {
 		model: await chatModel(), defaultModel, usingToken,
+		designerModel: await designerModel(), defaultDesignerModel,
 		models: chatModels(),
 		...(usingToken ? { apiModel: apiSettings.modelId } : {}),
 	};
@@ -529,9 +530,10 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return account.finish(browserId(request), (await body.json().catch(() => null))?.address);
 		case "/api/chat-model": {
 			const input = await body.json().catch(() => null);
-			if (typeof input?.model !== "string" || (input.model && !chatModels().some(({ id }) => id === input.model)))
+			const offered = (id: unknown) => typeof id === "string" && (!id || chatModels().some((model) => model.id === id));
+			if (!offered(input?.model) || (input.designerModel !== undefined && !offered(input.designerModel)))
 				throw new BadRequest("Choose a ChatGPT model from the list.");
-			await chats.configure(input.model);
+			await chats.configure({ chatModel: input.model, designerModel: input.designerModel });
 			return chatSettings();
 		}
 		case "/api/disconnect": {

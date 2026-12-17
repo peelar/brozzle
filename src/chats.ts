@@ -9,7 +9,7 @@ type Stored = Pick<Chat, "title" | "at"> & {
 };
 
 /** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
-export const ChatsDoc = defineDoc<{ chats: Record<string, Stored>; chatModel?: string }>({
+export const ChatsDoc = defineDoc<{ chats: Record<string, Stored>; chatModel?: string; designerModel?: string }>({
 	kind: "studio.chats",
 	version: 1,
 	scope: "session",
@@ -61,12 +61,14 @@ export function createChats(harness: Harness, agent: (chatModel?: string) => Age
 			}, context);
 		},
 
-		/** Brings every chat to the current settings, such as another model. */
-		async configure(chatModel?: string): Promise<void> {
+		/** Brings every chat to the current settings, such as another model. "" goes back to the default. The designer reads its model when it starts. */
+		async configure(choice: { chatModel?: string; designerModel?: string } = {}): Promise<void> {
 			await harness.commit(async (tx) => {
 				const stored = await tx.doc(ChatsDoc);
-				if (chatModel === "") delete stored.chatModel;
-				else if (chatModel !== undefined) stored.chatModel = chatModel;
+				for (const key of ["chatModel", "designerModel"] as const) {
+					if (choice[key] === "") delete stored[key];
+					else if (choice[key] !== undefined) stored[key] = choice[key];
+				}
 				const settings = agent(stored.chatModel);
 				for (const id of Object.keys(stored.chats)) await configure(tx, conversationOf(id), settings);
 			}, context);

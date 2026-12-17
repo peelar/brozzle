@@ -60,15 +60,19 @@ export async function renderPortal(root, path, changed) {
 				email + field("password", "Password", "password", 'autocomplete="current-password"'), "Sign in", action("signup", "Create account") + " " + recovery);
 		}
 	}
-	function conversationModel({ models, defaultModel, model, usingToken, apiModel }, saved = false) {
-		const label = models.find(m => m.id === defaultModel)?.name ?? defaultModel;
-		const options = models.filter(m => m.id !== defaultModel).map(m =>
-			`<option value="${escape(m.id)}" ${model === m.id ? "selected" : ""}>${escape(m.name)}</option>`
-		).join("");
+	function conversationModel({ models, defaultModel, model, designerModel, defaultDesignerModel, usingToken, apiModel }, saved = false) {
+		const choose = (name, chosen, fallback) => {
+			const label = models.find(m => m.id === fallback)?.name ?? fallback;
+			const options = models.filter(m => m.id !== fallback).map(m =>
+				`<option value="${escape(m.id)}" ${chosen === m.id ? "selected" : ""}>${escape(m.name)}</option>`
+			).join("");
+			return `<select name="${name}"><option value="">${escape(label)} (default)</option>${options}</select>`;
+		};
 		return `<form id="chat-model">
-			<div class="row"><h2>Conversation model</h2>${submit("Save")}</div>
-			<label>ChatGPT subscription<select name="model"><option value="">${escape(label)} (default)</option>${options}</select></label>
-			<p class="meta" role="status">${saved ? "Saved. " : ""}${usingToken ? `Your API token uses ${escape(apiModel)}. This choice applies when you connect ChatGPT.` : "Applies to new and existing chats. The designer keeps its own model."}</p>
+			<div class="row"><h2>Models</h2>${submit("Save")}</div>
+			<label>Conversation${choose("model", model, defaultModel)}</label>
+			<label>Design${choose("designerModel", designerModel, defaultDesignerModel)}</label>
+			<p class="meta" role="status">${saved ? "Saved. " : ""}${usingToken ? `Your API token uses ${escape(apiModel)} for both. These choices apply when you connect ChatGPT.` : "With your ChatGPT subscription. The conversation model applies to new and existing chats, the design model to the next part the designer starts."}</p>
 		</form>`;
 	}
 
@@ -301,7 +305,7 @@ export async function renderPortal(root, path, changed) {
 			return id === "phone-on" ? showCode() : account();
 		}
 		if (id === "chat-model") {
-			$("#conversation").innerHTML = conversationModel(await request("/api/chat-model", { model: data.model }), true);
+			$("#conversation").innerHTML = conversationModel(await request("/api/chat-model", { model: data.model, designerModel: data.designerModel }), true);
 			return;
 		}
 		if (id.startsWith("memory-")) return changeMemory(id.slice(7), data);

@@ -11,7 +11,7 @@ const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version
 test("two private studios, revocable keys, sessions and shared copies", { timeout: 60000, skip: !hasCad }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "accounts-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, AGENT_MODEL: "", OPEN_REGISTRATION: "1" },
+		env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, AGENT_MODEL: "", DESIGNER_MODEL: "", OPEN_REGISTRATION: "1" },
 	});
 	t.after(async () => {
 		const exit = once(server, "exit");
@@ -44,6 +44,8 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	const chatSettings = async (cookie: string) => (await get("/api/chat-model", cookie)).json();
 	const defaults = await chatSettings(a.cookie);
 	assert.equal(defaults.model, "gpt-6.2-sol");
+	assert.equal(defaults.designerModel, "gpt-6.3-astra");
+	assert.equal(defaults.defaultDesignerModel, defaults.designerModel);
 	assert.equal(defaults.defaultModel, defaults.model);
 	assert.equal(defaults.usingToken, false);
 	assert.ok(defaults.models.some(({ id }: { id: string }) => id === defaults.model));
@@ -52,6 +54,14 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.equal((await select("unknown")).status, 400);
 	assert.equal((await select(null)).status, 400);
 	assert.equal((await chatSettings(a.cookie)).model, "gpt-6.1-terra");
+	const both = await (await post("/api/chat-model", { model: "gpt-6.1-terra", designerModel: "gpt-6.2-sol" }, a.cookie)).json();
+	assert.deepEqual([both.model, both.designerModel], ["gpt-6.1-terra", "gpt-6.2-sol"]);
+	assert.equal((await post("/api/chat-model", { model: "", designerModel: "unknown" }, a.cookie)).status, 400);
+	assert.equal((await chatSettings(a.cookie)).designerModel, "gpt-6.2-sol");
+	assert.equal((await chatSettings(b.cookie)).designerModel, defaults.designerModel);
+	assert.equal((await select("gpt-6.1-terra")).ok, true);
+	assert.equal((await chatSettings(a.cookie)).designerModel, "gpt-6.2-sol");
+	assert.deepEqual(await (await post("/api/chat-model", { model: "gpt-6.1-terra", designerModel: "" }, a.cookie)).json(), { ...defaults, model: "gpt-6.1-terra" });
 	assert.deepEqual(await chatSettings(b.cookie), defaults);
 	assert.deepEqual(await (await select("")).json(), defaults);
 	const source = JSON.parse(readFileSync(new URL("../web/verify/fixtures/plate.json", import.meta.url), "utf8"));

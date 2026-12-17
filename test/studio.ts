@@ -64,11 +64,16 @@ async function designer(messages: Messages) {
 }
 
 const prompts: Record<string, string> = {};
+/** The model of each turn of the designer, oldest first. */
+const designedWith: string[] = [];
 const faux = fauxProvider({ provider: "openai", models: [{ id: AGENT }, { id: DESIGNER }] });
 faux.setResponses(
 	Array.from({ length: 200 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, model: { id: string }) => {
-		prompts[model.id === DESIGNER ? "designer" : "agent"] = getCurrentSystemPrompt(messages);
-		return model.id === DESIGNER ? designer(messages) : agent(messages);
+		const prompt = getCurrentSystemPrompt(messages);
+		const designing = prompt.includes("You design parts");
+		prompts[designing ? "designer" : "agent"] = prompt;
+		if (designing) designedWith.push(model.id);
+		return designing ? designer(messages) : agent(messages);
 	}) as never,
 );
 const models = createModels();
@@ -95,6 +100,9 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		chat: async () => String(chat.id),
 		chats: async () => listChats((await harness.snapshot(ChatsDoc, context))!.chats, (await harness.watchTaskGraph(context)).value),
 		prompts: async () => prompts,
+		designedWith: async () => designedWith,
+		/** Saves models as Settings does. */
+		choose: () => chats.configure(args),
 		memories: async () => {
 			if (args.action) await harness.commit(async tx => changeMemories(await tx.doc(MemoriesDoc), args), context);
 			return harness.snapshot(MemoriesDoc, context);

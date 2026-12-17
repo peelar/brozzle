@@ -75,7 +75,7 @@ Set up a sending domain with [Cloudflare Email Sending](https://developers.cloud
 
 Sign in with ChatGPT in the first chat or in **Settings → Connections**. When Brozzle runs on another computer than your browser, ChatGPT’s last page can’t load: copy its address and paste it into Brozzle. Only one sign-in at a time can be open on the computer that runs Brozzle, also counting other apps such as Codex. A sign-in from an earlier version keeps working until you replace it.
 
-With a ChatGPT subscription, choose the conversation model in **Settings → Connections → Conversation model**. This applies to existing and new chats in your workspace. The default is GPT-6.2 Sol unless the host sets `AGENT_MODEL`. The designer and API token settings are independent.
+With a ChatGPT subscription, choose the models in **Settings → Connections → Models**. **Conversation** applies to existing and new chats in your workspace. The default is GPT-6.2 Sol unless the host sets `AGENT_MODEL`. **Design** is the model that models parts, from the next part the designer starts. The default is GPT-6.3 Astra unless the host sets `DESIGNER_MODEL`. API token settings are independent.
 
 ## Describe a part in chat
 
@@ -299,7 +299,7 @@ A user also needs `api_keys:create` while making the key. Take it away afterward
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | API base URL for token access. Use HTTPS or loopback HTTP |
 | `OPENAI_MODEL` | `gpt-4.1` | Chat and design with a token |
 | `AGENT_MODEL` | `gpt-6.2-sol` | Default ChatGPT conversation model |
-| `DESIGNER_MODEL` | `gpt-6.3-astra` | Models the part |
+| `DESIGNER_MODEL` | `gpt-6.3-astra` | Default ChatGPT design model |
 
 ## Without a server
 

@@ -16,7 +16,7 @@ import { inspectConnection } from "./connection.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
 import { proposeFit, showChecks } from "./visuals.ts";
 import { askDimensions } from "./dimensions.ts";
-import { design, designer } from "./designer.ts";
+import { defaultDesignerModel, design, designer, designerModel } from "./designer.ts";
 import { ChatsDoc, createChats } from "./chats.ts";
 import { listDesignsTool } from "./designs.ts";
 import { loadDrafts } from "./draft.ts";
@@ -213,15 +213,17 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 	await upgrade(harness);
 	const defaultModel = process.env.AGENT_MODEL || "gpt-6.2-sol";
 	// A saved preference may disappear from the provider's catalog after an upgrade.
-	const resolve = (id?: string) => (id && chatModels().some((model) => model.id === id) ? id : defaultModel);
+	const resolve = (id?: string, fallback = defaultModel) => (id && chatModels().some((model) => model.id === id) ? id : fallback);
+	designerModel.resolve = (id) => resolve(id, defaultDesignerModel);
 	const chats = createChats(harness, (id) => ({ ...AGENT, model: studioModel(resolve(id)) }));
 	const chatModel = async () => resolve((await harness.snapshot(ChatsDoc, context))?.chatModel);
+	const chosenDesignerModel = async () => designerModel.resolve((await harness.snapshot(ChatsDoc, context))?.designerModel);
 	await chats.configure();
 	await loadDrafts();
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	harness.resume();
-	return { harness, chats, models, chatModels, chatModel, defaultModel };
+	return { harness, chats, models, chatModels, chatModel, defaultModel, designerModel: chosenDesignerModel };
 }
 
 /** A check already in progress may have read the old printer list. */

@@ -37,6 +37,13 @@ for (const [where, env, skip] of [
 		assert.equal(result!.isError, false);
 	});
 
+	it("designs with the model chosen in Settings from the next design on", async () => {
+		await studio.ask("say", { text: "design a hook" });
+		await studio.ask("choose", { designerModel: "gpt-6.2-sol" });
+		await studio.ask("say", { text: "design a shelf" });
+		assert.deepEqual([...new Set(await studio.ask<string[]>("designedWith"))], ["gpt-6.3-astra", "gpt-6.2-sol"]);
+	});
+
 	it("shows a design that came in one go as it was built", async () => {
 		await studio.ask("say", { text: "design tower" });
 		const told = await until("the page heard of every change", async () => {
