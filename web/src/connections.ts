@@ -8,7 +8,7 @@ import { AccountPanel, workspace } from "./account-panel.ts";
 import { ApiToken } from "./api-token.ts";
 import { FinishSignIn } from "./finish-sign-in.ts";
 import { PrinterSetup } from "./printer-setup.ts";
-import { Blank, IconButton } from "./ui.ts";
+import { Blank, Icon, IconButton } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -49,7 +49,7 @@ export const signIn = (h: H, { link, error, signedIn, api, usingToken }: Account
 					Button(h, { onPress: Message.ClickedSignIn() })
 						.class("button", !signedIn && "primary")
 						.children(usingToken ? "Sign in with ChatGPT" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
-					settings && signedIn && Button(h, { onPress: Message.ClickedDisconnect() }).class("button").children("Disconnect AI"),
+					settings && signedIn && Button(h, { onPress: Message.ClickedDisconnect() }).class("text-button").children(Icon(h, "unplug"), "Disconnect AI"),
 				),
 				api && h.details.class("api-token").children(
 					h.summary.class("text-button").children(usingToken ? "Update API token" : "Use an API token"),
