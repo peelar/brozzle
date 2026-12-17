@@ -31,7 +31,7 @@ npm test
 
 Run `npm run dev` to start the Alchemy stack locally without a Cloudflare login.
 
-The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. It checks the downloadable cup mesh, registration, login, session revocation, guest access, API isolation, all three WASM binaries, caching, the Mac download link and a Chromium edit, save, reload and slice. The manual Browser engines workflow runs this check without deploying.
+The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. It checks the downloadable cup mesh, registration, login, session revocation, guest access, API isolation, all three WASM binaries, caching, the Mac install command, the browser printer settings and a Chromium edit, save, reload and slice. The manual Browser engines workflow runs this check without deploying.
 
 Cloudflare [limits individual assets to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). The packer splits compressed files into content-addressed 20 MiB pieces. The Worker streams each piece in order with the original MIME type and content security policy. The client can revalidate unchanged files by ETag. Every request runs the Worker, so account request limits apply.
 
