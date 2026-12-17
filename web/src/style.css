@@ -500,9 +500,6 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 	width: .46em;
 	height: .85em;
 	vertical-align: -.05em;
-	overflow: hidden;
-	text-indent: -2em;
-	background: url("/wordmark-l.svg") center / contain no-repeat;
 }
 .wordmark {
 	display: inline-block;

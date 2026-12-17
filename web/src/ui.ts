@@ -3,7 +3,16 @@ import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 
 export const Wordmark = <M>(h: Html.H<M>) =>
-	h.span.class("wordmark").children(h.span.children("Brozz", h.span.class("wordmark-l").children("l"), "e"));
+	h.span.class("wordmark").attrs({ role: "img", "aria-label": "Brozzle" }).children(
+		h.span.attr("aria-hidden", "true").children(
+			"Brozz",
+			// Drawn in the page, so the logo never waits on another request.
+			h.svg.class("wordmark-l").attrs({ viewBox: "0 0 30 55" }).children(
+				h.path.attrs({ fill: "currentColor", d: "M7 3Q10 -1 15 1Q17 2 16 8L10 43L25 40Q30 39 29 44Q29 47 25 48L6 54Q0 55 1 48L6 9Z" }),
+			),
+			"e",
+		),
+	);
 
 type Glyph = { readonly stroke: string; readonly tint?: string; readonly fill?: string };
 
