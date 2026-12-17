@@ -90,8 +90,8 @@ export const needsPrinterSetup = (step: Connection["step"] | undefined) => step 
 
 const guide = (h: H) =>
 	h.ol.class("guide").children(
-		h.li("In the printer’s network settings, turn on LAN Only Mode, then ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". This disconnects the printer from Bambu Cloud and the Handy app."),
-		h.li("Find the IP address and access code on the printer."),
+		h.li("On the printer, turn on LAN Only Mode and ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". Bambu Cloud and the Handy app lose it."),
+		h.li("Note its IP address and access code."),
 	);
 
 const help = (h: H, { step, through }: Connection, copied: string | null) => {
@@ -196,11 +196,10 @@ export const printerStep = (h: H) =>
 	h.div.class("step first-step printer-step").children(
 		h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
 		h.h3("Connect a printer?"),
-		h.p("Check printer status, queue jobs and approve prints from Brozzle. Without one, you can still design, save, slice and download STL or G-code."),
+		h.p("Queue and approve prints from Brozzle. Without one, you can still design and download files."),
 		guide(h),
 		h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({})),
 		Button(h, { onPress: Message.ClickedPrinterLater() }).class("text-button").children("Skip for now"),
-		h.p.class("meta").children(h.span.children("Change it later in ", h.a.attr("href", AppRoute.Printer.href()).children("Settings"), ".")),
 	);
 
 /** Connected once, and something is in the way now. */

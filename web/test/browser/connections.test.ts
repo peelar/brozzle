@@ -148,7 +148,6 @@ for (const [label, viewport, mobile] of [
 			});
 			await page.goto(url);
 			await page.getByRole("heading", { name: "Connect a printer?" }).waitFor();
-			assert.equal(await link("Settings").getAttribute("href"), "/printer");
 			await shot("onboarding-printer-guide");
 			await button("Connect printer").click();
 			await page.getByLabel("Printer IP address").fill("192.168.1.25");
@@ -303,8 +302,7 @@ for (const [label, viewport, mobile] of [
 		it("offers direct setup when Bambuddy has no active printers", async () => {
 			await account({ signedIn: true });
 			await connection({ step: "no-printer", slicer: false });
-			await page.goto(url);
-			await page.locator(".first-step").getByRole("link", { name: "Settings" }).click();
+			await page.goto(`${url}/printer`);
 			await page.getByText("Connect your printer directly").waitFor();
 			await button("Connect printer").waitFor();
 			assert.doesNotMatch(await page.locator("main").innerText(), /Bambuddy/);
