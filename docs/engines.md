@@ -25,3 +25,14 @@ The engine isn't in the Docker image, because its first build takes about 15 min
 The slicer is the single-threaded build of Bambu Studio's engine from gantry3d. The threaded one needs `SharedArrayBuffer`, and so HTTPS and headers that a static host may not send. A small part takes 0.1 to 0.3 s in Node.
 
 What the browser slices is an estimate with layers and G-code to download. What gets printed is sliced on the server, with the same engine in a process of its own, or by Bambuddy when the studio prints through it. A print starts only from the card in the chat.
+
+## Third-party engines and licenses
+
+`npm run engines` downloads the engines and checks each file against [`src/engines.json`](../src/engines.json). They aren't part of this repository.
+
+- [Cohere Transcribe 2](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), Q8_0, Apache-2.0, with [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp/tree/v0.6.0), MIT. The studio server and Mac app download this model separately.
+- [Whisper Base](https://github.com/openai/whisper), multilingual Q5_1 from [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp), with [whisper.node](https://github.com/mybigday/whisper.node) in a browser worker, MIT
+- [SolidCraft](https://github.com/tangency-labs/solidcraft) 0.63.0, MIT or Apache-2.0
+- [gantry3d/slicer-engine-wasm](https://github.com/gantry3d/slicer-engine-wasm) 0.2.0, the Bambu Studio slicing engine, AGPL-3.0. It runs unmodified, in its own worker in the browser and its own process on the server, and each local print preview links to its source.
+
+brozzle itself is under the [MIT license](../LICENSE).

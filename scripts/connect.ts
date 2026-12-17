@@ -76,7 +76,7 @@ async function connectBambuddy() {
   4. Make two users who are not admins, and an API key while signed in as each.
        agent      queues prints. Without queue:start_unreviewed and queue:update_all.
        approver   starts the ones you approve. With queue:update_all and printers:clear_plate.
-     README.md lists every permission.
+     docs/printers.md lists every permission.
 `);
 	const { url } = getAccess();
 	const next = {

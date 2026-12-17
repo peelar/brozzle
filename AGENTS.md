@@ -1,6 +1,6 @@
 # Agent instructions
 
-brozzle is a self-hosted agent that designs, slices and queues 3D prints. Read `README.md` for what it does.
+brozzle is a self-hosted agent that designs, slices and queues 3D prints. Read `README.md` for what it does, and `docs/` for how to set it up and develop it.
 
 For how a studio, its devices and the public site fit together (pairing, remote access, accounts, the desktop app as a host), follow [t3code](https://github.com/pingdotgg/t3code) unless there is a reason not to, and say what the reason is.
 
@@ -28,4 +28,4 @@ The Mac app releases itself: when CI passes and the app changed since the last r
 - A printer prints what it is sent, twice if it is sent twice. So a job is claimed on the disk before the command is sent, and never sent again. Run the print tests after any change to these files.
 - Never start a print on a real printer from a test.
 - This repository is public. No private addresses, host names, emails, keys or chat logs, in code, fixtures, screenshots or commit messages.
-- Nothing may assume one particular home setup. What differs between installs is a setting with a default, listed in `README.md`.
+- Nothing may assume one particular home setup. What differs between installs is a setting with a default, listed in `docs/settings.md`.

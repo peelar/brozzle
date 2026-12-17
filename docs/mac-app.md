@@ -1,0 +1,39 @@
+# The Mac app
+
+## Install
+
+On an Apple silicon Mac, run this in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/desktop/install.sh | sh
+```
+
+It downloads the latest release, checks its checksum and signature, puts `Brozzle.app` in Applications and opens it. Run it again to reinstall. The app includes Node, SolidCraft, the slicer and a local Brozzle server.
+
+The app is ad-hoc signed, not notarized by Apple. macOS checks only apps downloaded through a browser, so the installer avoids its warning. If you [download the ZIP](https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip) instead, macOS says it can't verify Brozzle. Choose **Done**, then **Open Anyway** under **System Settings → Privacy & Security**.
+
+## First steps
+
+1. Open Brozzle. There is no account to create. Sign in with ChatGPT or use an [OpenAI-compatible API token](server.md#connect-an-ai), then set up a printer or skip it. You can also open a design instead.
+2. You can save designs, download an STL for your own slicer or export G-code from **Printing → Add item**. To print directly from Brozzle, [add a Bambu printer](printers.md#connect-a-printer) in the first run or under **Settings → Printer**. You still approve each print.
+3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. To use a phone or another computer, see [Use it from another device](devices.md).
+
+## Where it keeps things
+
+The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac's loopback interface and remembers its port when available. **Open Page in Browser** signs that browser in with a code that works once. **Settings → Account → Devices** signs it out again. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway.
+
+**Studio → Change Studio…** switches between **Use this Mac** and an existing [server](server.md). Switching keeps each studio's data separate. Remote servers need HTTPS, with HTTP also allowed on loopback. Keep them on a trusted network.
+
+## Dictation
+
+Brozzle Desktop keeps audio on the Mac and defaults to **Cohere Transcribe 2**. The first dictation offers a 2.35 GB download from Hugging Face. The app verifies the model before use and caches it in `~/Library/Caches/Brozzle`. Choose **Studio → Cohere Transcribe 2…** to switch models or retry a download. The app uses Whisper during the download and if native transcription fails.
+
+## Updates
+
+Put `Brozzle.app` in `/Applications` or `~/Applications`, a folder where your user can replace the app. A copy running from Downloads or a development checkout leaves background updates off. If you use v0.2.0 or earlier, download a newer build once.
+
+Brozzle installs a per-user launchd agent at `~/Library/LaunchAgents/io.github.peelar.brozzle.updater.plist`. It checks GitHub for a newer stable release at login and hourly. While Brozzle runs, it stages the download under `~/Library/Application Support/Brozzle/updates`. Save your changes and choose **Restart for v…** when ready. If Brozzle is closed at the next check, the agent replaces it without opening it. The studio data directory stays in place.
+
+Use **Brozzle → Check for Updates…** to check immediately. Turn off **Brozzle → Automatically Check for Updates** to remove the background agent, including before uninstalling. With automatic checks off, the manual command opens the GitHub release page.
+
+The updater checks the ZIP size and SHA-256 digest published by GitHub, validates the bundle ID, version, architecture and macOS code signature, and swaps the bundles atomically. Distribution trusts the GitHub repository and release metadata. The ad-hoc signature checks integrity and does not establish an Apple-verified publisher identity.

@@ -156,7 +156,7 @@ export const chatEntry = StudioDef.fragment((h, library: string | undefined, dow
 			h.footer.children(
 				// It has no chat and no printer: it opens, adjusts and slices a file.
 				h.a.attr("href", start).children("Open a design file"),
-				h.a.attr("href", "https://github.com/peelar/brozzle#run-it-from-source").children("Run it on a server"),
+				h.a.attr("href", "https://github.com/peelar/brozzle/blob/main/docs/server.md").children("Run it on a server"),
 			),
 		),
 	),

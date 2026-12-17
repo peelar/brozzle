@@ -81,7 +81,7 @@ const enter = (h: H, copied: string | null, { npm, docker }: typeof DIRECT, what
 	);
 
 const WIKI = "https://wiki.bambuddy.cool";
-const BAMBUDDY = "https://github.com/peelar/brozzle#print-through-bambuddy";
+const BAMBUDDY = "https://github.com/peelar/brozzle/blob/main/docs/printers.md#print-through-bambuddy";
 const DEVELOPER_MODE = "https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode";
 
 /** Bambuddy credentials alone do not mean a printer has been set up. */
