@@ -31,6 +31,9 @@ db.exec(`
 	CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, design TEXT NOT NULL,
 		version INTEGER NOT NULL, title TEXT NOT NULL, expires INTEGER, created INTEGER NOT NULL);
 `);
+// A link shows one version, a whole design or a project. Links from before kinds were all of one version.
+if (!db.prepare("SELECT 1 FROM pragma_table_info('shares') WHERE name='kind'").get())
+	db.exec("ALTER TABLE shares ADD COLUMN kind TEXT NOT NULL DEFAULT 'version'");
 
 export function invite() {
 	const code = randomBytes(24).toString("base64url");

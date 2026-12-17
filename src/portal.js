@@ -254,14 +254,26 @@ export async function renderPortal(root, path, changed) {
 	async function shared() {
 		const url = "/shared/" + path.split("/")[2];
 		const item = await request(url);
-		view.innerHTML = `<section><small>SHARED DESIGN · V${item.version}</small><h1>${escape(item.name)}</h1><img class="preview" alt="Model preview" src="${url}/iso.png">
-		<p>${escape(item.size.join(" × "))} mm</p>
-		${item.parameters
-			.filter((p) => !p.model)
-			.map((p) => `<div class="row"><span>${escape(p.name)}</span>${escape(p.expression ?? p.value)}</div>`)
-			.join("")}
-		<p class="actions"><a class="button" href="${url}/model.stl" download>STL</a> <a class="button" href="${url}/source.json" download="design.brozzle.json">Editable file</a></p>
-		${me.workspace ? action("import", "Save a copy", url) : link("/login?next=" + path, "Sign in to save a copy")}</section>`;
+		const save = (base) => (me.workspace ? action("import", "Save a copy", base) : link("/login?next=" + path, "Sign in to save a copy"));
+		const files = (base) => `<p class="actions"><a class="button" href="${base}/model.stl" download>STL</a> <a class="button" href="${base}/source.json" download="design.brozzle.json">Editable file</a></p>${save(base)}`;
+		const size = (mm) => escape(mm.join(" × ")) + " mm";
+		const card = (base, title, mm) => `<section><h2>${escape(title)}</h2><img class="preview" alt="Model preview" loading="lazy" src="${base}/iso.png"><p>${size(mm)}</p>${files(base)}</section>`;
+		if (item.kind === "design") {
+			view.innerHTML = `<section><small>SHARED DESIGN · ${item.versions.length} ${item.versions.length === 1 ? "VERSION" : "VERSIONS"}</small><h1>${escape(item.name)}</h1></section>
+			${item.versions.map((v) => card(`${url}/${item.design}/${v.number}`, "v" + v.number, v.size)).join("")}`;
+		} else if (item.kind === "project") {
+			view.innerHTML = `<section><small>SHARED PROJECT</small><h1>${escape(item.name)}</h1></section>
+			${item.designs.map((d) => card(`${url}/${d.design}/${d.version}`, `${d.name} · v${d.version}`, d.size)).join("")}
+			<section><h2>Parts</h2>${item.parts.map((p) => `<div class="row"><span><strong>${escape(p.name)}</strong>${p.variant ? "<br>" + escape(p.variant) : ""}</span>${p.url ? `<a href="${escape(p.url)}" target="_blank" rel="noopener noreferrer nofollow">×${p.quantity}</a>` : "×" + p.quantity}</div>`).join("") || "No parts."}</section>`;
+		} else {
+			view.innerHTML = `<section><small>SHARED DESIGN · V${item.version}</small><h1>${escape(item.name)}</h1><img class="preview" alt="Model preview" src="${url}/iso.png">
+			<p>${size(item.size)}</p>
+			${item.parameters
+				.filter((p) => !p.model)
+				.map((p) => `<div class="row"><span>${escape(p.name)}</span>${escape(p.expression ?? p.value)}</div>`)
+				.join("")}
+			${files(url)}</section>`;
+		}
 	}
 	async function print() {
 		const job = path.split("/")[2];

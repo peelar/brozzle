@@ -75,6 +75,25 @@ export async function shutdown() {
 	rmSync(sockets, { recursive: true, force: true });
 }
 
+/** Asks a workspace for JSON as the studio itself, such as its projects for a shared project page. */
+export async function ask<T>(id: string, origin: string, path: string): Promise<T> {
+	const socketPath = await worker(id, origin);
+	return new Promise<T>((resolve, reject) => {
+		const call = request({ socketPath, path, headers: { host: new URL(origin).host, "x-brozzle-origin": origin }, agent: false }, (answer) => {
+			let body = "";
+			answer.setEncoding("utf8").on("data", (part) => (body += part)).on("error", reject).on("end", () => {
+				if (answer.statusCode !== 200) return reject(new Error(`Workspace answered ${answer.statusCode}`));
+				try {
+					resolve(JSON.parse(body));
+				} catch (error) {
+					reject(error);
+				}
+			});
+		});
+		call.on("error", reject).end();
+	});
+}
+
 export type AgentAccess = { id: string; name: string; print: boolean; workspace: boolean };
 
 export async function forward(

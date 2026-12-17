@@ -1,6 +1,8 @@
 import { AsyncResult } from "effect/reactivity";
 import type { Project } from "../../src/api.ts";
+import { workspace } from "./account-panel.ts";
 import { Assembly } from "./assembly-view.ts";
+import { LinksDialog } from "./links.ts";
 import { fitLabel, ProjectEditor, projectLink } from "./project-editor.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, StudioDef, type StudioModel } from "./studio.ts";
@@ -22,6 +24,7 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: stri
 		id && IconLink(h, { icon: "back", label: "All projects", href: AppRoute.Projects.href() }),
 		h.h1.class("tag").children(project.name || "Projects"), h.span.class("gap"),
 		!id ? action("name", "New project", "plus", -1, true) : project.id && [
+			workspace() && LinksDialog(h, { key: `links-${project.id}`, props: { kind: "project", id: project.id, name: project.name } }),
 			action("name", "Edit project", "compose"), action("delete", "Delete project", "trash"),
 		],
 	);

@@ -126,8 +126,8 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.getByRole("button", { name: "Design actions" }).click();
 	await page.getByText("Share link", { exact: true }).click();
 	const sharing = page.getByRole("dialog", { name: "Share link" });
-	await sharing.getByRole("button", { name: "Create link to v1" }).click();
-	const url = await sharing.getByRole("link", { name: "v1", exact: true }).getAttribute("href");
+	await sharing.getByRole("button", { name: "Create link" }).click();
+	const url = await sharing.getByRole("link", { name: "All versions", exact: true }).getAttribute("href");
 	await other.goto(origin + url);
 	await other.getByText("Sign in to save a copy").waitFor();
 	await signup(other);

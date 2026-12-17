@@ -257,7 +257,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		await checkStreams();
 		return json(res, {});
 	}
-	if (path.startsWith("/shared/") || path === "/links") return shares(req, res, url, workspace, json);
+	if (path.startsWith("/shared/") || path === "/links") return shares(req, res, url, workspace, json, origin);
 	if (!post && (path === "/login" || /^\/s\/[\w-]+$/.test(path))) return page(res);
 	if (!session || !workspace) {
 		if (post || path.startsWith("/api/") || path === "/settings") return error(res, 401, "Sign in first.");

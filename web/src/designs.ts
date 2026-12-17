@@ -173,7 +173,7 @@ const DesignPage = Html.component({
 				menu("actions"),
 			),
 			model.sharing === "link" &&
-				LinksDialog(h, { key: `links-${version.number}`, props: { design: design.id, name: design.name, version: version.number }, onEmit: { Closed: () => PageMessage.RequestedShare({ share: null }) } }),
+				LinksDialog(h, { key: "links", props: { kind: "design", id: design.id, name: design.name, opened: true }, onEmit: { Closed: () => PageMessage.RequestedShare({ share: null }) } }),
 			model.sharing === "copy" &&
 				ShareDialog(h, {
 					key: `copy-${version.number}`,

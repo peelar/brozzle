@@ -87,6 +87,36 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.ok((await get("/shared/" + id)).ok);
 	await post("/links", { revoke: id }, a.cookie);
 	assert.equal((await get("/shared/" + id)).status, 404);
+	// A design link follows the design: versions saved later show too, and nothing of other designs.
+	const whole = (await (await post("/links", { design: version.design, days: 0 }, a.cookie)).json()).id;
+	const second = await (await post("/api/designs", { ...save, design: version.design, base: version.version, request: crypto.randomUUID() }, a.cookie)).json();
+	const page = await (await get("/shared/" + whole)).json();
+	assert.deepEqual([page.kind, page.name, page.versions.map((v: { number: number }) => v.number)], ["design", save.name, [second.version, 1]]);
+	assert.ok(!JSON.stringify(page).includes("private note"));
+	assert.ok((await get(`/shared/${whole}/${version.design}/1/source.json`)).ok);
+	assert.ok((await get(`/shared/${whole}/${version.design}/${second.version}/model.stl`)).ok);
+	assert.equal((await get(`/shared/${whole}/other/1/source.json`)).status, 404);
+	assert.equal((await get(`/shared/${whole}/source.json`)).status, 404);
+	// A project link shows its pinned versions and parts, and no chats, requirements or costs.
+	const part = { id: "screws", name: "M3 screws", variant: "8 mm", quantity: 4, owned: true, source: "", url: "https://example.com/screws", cost: "3 EUR" };
+	const pinned = { id: "", revision: 0, name: "Desk set", chats: [], designs: [{ design: version.design, version: 1, requirement: "secret requirement" }], parts: [part] };
+	const project = await (await post("/api/projects", pinned, a.cookie)).json();
+	assert.equal((await post("/links", { project: project.id }, b.cookie)).status, 404);
+	const shown = (await (await post("/links", { project: project.id }, a.cookie)).json()).id;
+	const view = await (await get("/shared/" + shown)).json();
+	assert.deepEqual(view, {
+		kind: "project", name: "Desk set",
+		designs: [{ design: version.design, version: 1, name: save.name, size: page.versions[1].size }],
+		parts: [{ name: "M3 screws", variant: "8 mm", quantity: 4, url: "https://example.com/screws" }],
+	});
+	assert.ok((await get(`/shared/${shown}/${version.design}/1/iso.png`)).ok);
+	assert.equal((await get(`/shared/${shown}/${version.design}/${second.version}/iso.png`)).status, 404);
+	const links = await (await get("/links", a.cookie)).json();
+	assert.deepEqual(links.map((l: { kind: string }) => l.kind), ["project", "design"]);
+	await post("/links", { revoke: whole }, a.cookie);
+	await post("/links", { revoke: shown }, a.cookie);
+	assert.equal((await get("/shared/" + whole)).status, 404);
+	assert.equal((await get("/shared/" + shown)).status, 404);
 	const key = await (await post("/access/key", { name: "Test" }, a.cookie)).json();
 	assert.ok(key.key);
 	const list = execFileSync(process.execPath, ["scripts/workspace-connect.ts", a.credentials.email, "list"], {

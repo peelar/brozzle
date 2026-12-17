@@ -159,9 +159,11 @@ The client supplies the AI model and subscription. No ChatGPT or API connection 
 
 Ask the client to search the API, model and measure a part, then save a version. Review prints in a signed-in browser, even after the client disconnects. See [the agent guide](docs/agents.md) for executable examples, limits, retries and the benchmark.
 
-## Share a design
+## Share a design or project
 
-On a saved version, choose **… → Share link**. Pick when the link expires and create it. The same dialog lists that design's links, to copy or revoke. Anyone with the link can see that version, download its STL and editable model, or sign in to save an independent copy. The link excludes chats, version notes, credentials and later edits. Check model and parameter names before sharing. Expiry or revocation blocks future downloads. Copies already saved stay with their recipients. Portable files and self-contained links made in the editor cannot be revoked.
+On a design, choose **… → Share link**. On a project, choose the share button next to its name. Pick when the link expires and create it. The same dialog lists that design's or project's links, to copy or revoke.
+
+A design link shows every version of the design, including versions saved later. Anyone with it can preview each version, download its STL and editable model, or sign in to save an independent copy. A project link shows the project as it changes: its name, its pinned design versions with the same downloads, and its parts with name, variant, quantity and supplier link. Links exclude chats, version notes, project requirements, part costs and whether parts are owned, and credentials. Check model, part and parameter names before sharing. Links made before whole designs could be shared still show their one version. Expiry or revocation blocks future downloads. Copies already saved stay with their recipients. Portable files and self-contained links made in the editor cannot be revoked.
 
 ## API tokens
 
