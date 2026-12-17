@@ -11,7 +11,7 @@ import { invitation, register } from "./access.ts";
 test("choose a ChatGPT model and manage memories across visits from workspace settings", { timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "brozzle-settings-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { ...process.env, DATA_DIR: data, AGENT_MODEL: "", PORT: "0", BROZZLE_DESKTOP: "1", COHERE_HELPER: "" },
+		env: { ...process.env, DATA_DIR: data, AGENT_MODEL: "", DESIGNER_MODEL: "", PORT: "0", BROZZLE_DESKTOP: "1", COHERE_HELPER: "" },
 	});
 	t.after(async () => {
 		const exit = once(server, "exit");
@@ -39,7 +39,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	const menu = page.getByRole("dialog", { name: "Menu" });
 	const settings = menu.getByRole("link", { name: "Settings", exact: true });
 	await settings.waitFor();
-	assert.equal(await menu.getByRole("link", { name: "Connections" }).count(), 0);
+	assert.equal(await menu.getByRole("link", { name: "Agents" }).count(), 0);
 	assert.equal(await settings.evaluate((link) => !!link.closest("footer") && !!link.querySelector("svg") && !link.innerText.trim()), true);
 	await shot("menu");
 	await settings.click();
@@ -50,36 +50,41 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	const tab = (name) => tabs.getByRole("link", { name, exact: true });
 	const more = button("More settings");
 	const extra = (name) => page.getByRole("link", { name, exact: true });
-	const primary = ["Account", "Connections", "Memories"];
+	const primary = ["Account", "Agents", "Printer"];
 	await more.waitFor();
 	assert.deepEqual(await tabs.getByRole("link").allTextContents(), primary);
-	const model = page.getByLabel("ChatGPT subscription");
+	const model = page.getByRole("combobox", { name: "Conversation", exact: true });
 	await button("Change password").waitFor();
 	assert.equal(await model.count(), 0);
 	assert.equal(await button("Disconnect AI").count(), 0);
 	await shot("account");
-	await tab("Connections").click();
-	await page.waitForURL(origin + "/connections");
-	await page.getByRole("heading", { name: "Printer", exact: true }).waitFor();
+	await tab("Agents").click();
+	await page.waitForURL(origin + "/ai");
 	await model.waitFor();
 	assert.equal(await button("Disconnect AI").count(), 0);
-	await shot("connections");
+	await shot("agents");
 	await more.click();
+	await extra("Memories").waitFor();
 	await extra("Integrations").waitFor();
 	await extra("Sharing").waitFor();
 	await shot("more");
 	await page.keyboard.press("Escape");
 	await extra("Sharing").waitFor({ state: "hidden" });
-	assert.equal(new URL(page.url()).pathname, "/connections");
+	assert.equal(new URL(page.url()).pathname, "/ai");
 	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.2 Sol (default)");
-	for (const id of ["gpt-6.1-terra", ""]) {
+	const designer = page.getByRole("combobox", { name: "Design", exact: true });
+	assert.equal(await designer.locator("option:checked").innerText(), "GPT-6.3 Astra (default)");
+	for (const [id, design] of [["gpt-6.1-terra", "gpt-6.2-astra"], ["", ""]]) {
 		await model.selectOption(id);
+		await designer.selectOption(design);
 		await button("Save").click();
 		await page.getByText(/^Saved\./).waitFor();
 		await page.reload();
 		assert.equal(await model.inputValue(), id);
+		assert.equal(await designer.inputValue(), design);
 	}
-	await tab("Memories").click();
+	await more.click();
+	await extra("Memories").click();
 	const enabled = page.getByRole("switch", { name: "Use memories" });
 	await enabled.waitFor();
 	assert.equal(await enabled.getAttribute("aria-checked"), "true");
@@ -134,9 +139,9 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await tab("Integrations").waitFor();
 	assert.equal(await more.count(), 0);
-	assert.deepEqual(await tabs.getByRole("link").allTextContents(), [...primary, "Integrations", "Sharing"]);
+	assert.deepEqual(await tabs.getByRole("link").allTextContents(), [...primary, "Memories", "Integrations", "Sharing"]);
 	assert.equal(await tab("Integrations").getAttribute("aria-current"), "page");
-	await tab("Connections").click();
+	await tab("Agents").click();
 	await model.waitFor();
 	await shot("desktop");
 });
