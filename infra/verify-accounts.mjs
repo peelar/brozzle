@@ -44,7 +44,8 @@ export async function verifyAccounts(browser, origin) {
 	const chooseServer = async () => {
 		assert.equal(await phone.locator(".shell").count(), 0);
 		assert.equal(await phone.getByLabel("Studio address").isVisible(), false);
-		await phone.getByText("Connect to your studio").click();
+		await phone.getByText("Scan the code with your phone’s camera.").waitFor();
+		await phone.getByText("Or type the studio’s address").click();
 		assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	};
 	const scope = () => phone.locator("html").getAttribute("data-library");

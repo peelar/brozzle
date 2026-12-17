@@ -102,7 +102,20 @@ const Start = Html.component({
 		if (!studios.length) {
 			return h.section.key("none").children(
 				h.h1("Get started"),
-				h.p("Brozzle runs on your Mac. It designs parts with AI, slices them and sends them to your printer. Then open it here from any browser."),
+				h.p.children(
+					"Brozzle runs on your Mac. It designs parts with AI, slices them and sends them to your printer.",
+					h.span.class("only-wide").children(" Then open it here from any browser."),
+				),
+				// A phone can't install it, only open the studio on a Mac, and the Mac shows a code that does that.
+				h.div.class("phone-steps only-narrow").children(
+					h.p("Your phone connects to Brozzle on your Mac. To open it here:"),
+					h.ol.children(
+						h.li.children("On your Mac, open Brozzle and go to ", h.strong("Settings → Account"), "."),
+						h.li.children("Under ", h.strong("Use from my phone"), ", show the QR code. The first time, the Mac walks you through it."),
+						h.li("Scan the code with your phone’s camera."),
+					),
+					h.p.children("No Mac? ", h.a.attr("href", h.props.href).children("Try it in this browser"), " instead."),
+				),
 				command
 					? h.div.class("install only-wide").children(
 							h.p.class("meta").children("To install it, paste this into Terminal on your Mac:"),
@@ -112,7 +125,10 @@ const Start = Html.component({
 							),
 						)
 					: app && app.class("button primary only-wide").children(Icon(h, "download"), "Download for Mac", Icon(h, "next")),
-				h.details.children(h.summary.class("button").children(Icon(h, "plug"), "Connect to your studio", Icon(h, "next")), form().children(address, open)),
+				h.details.children(
+					h.summary.class("text-button").children(h.span.class("only-wide").children("Connect to your studio"), h.span.class("only-narrow").children("Or type the studio’s address")),
+					form().children(address, open),
+				),
 			);
 		}
 		return h.section.key("some").children(

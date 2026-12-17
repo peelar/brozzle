@@ -347,6 +347,10 @@ for (const [label, viewport, mobile] of [
 			await page.goto(url + "/chat");
 			await page.getByRole("heading", { name: "Get started" }).waitFor();
 			assert.equal(await button("Copy the install command").isVisible(), !mobile);
+			// A phone can't install it: it scans the code the Mac shows.
+			assert.equal(await page.getByText("Scan the code with your phone’s camera.").isVisible(), mobile);
+			assert.equal(await page.getByLabel("Studio address").isVisible(), false);
+			await shot("get-started");
 			const streams: string[] = [];
 			page.on("request", (request) => {
 				if (new URL(request.url()).pathname === "/api/events") streams.push(request.url());
@@ -370,7 +374,7 @@ for (const [label, viewport, mobile] of [
 			};
 			await start();
 			await shot("studios-none");
-			await page.getByText("Connect to your studio").click();
+			await page.getByText(mobile ? "Or type the studio’s address" : "Connect to your studio").click();
 			await page.getByLabel("Studio address").fill("javascript:alert(1)");
 			await button("Open studio").click();
 			await page.getByRole("alert").getByText("Enter an address").waitFor();
