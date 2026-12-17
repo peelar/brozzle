@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { Account, Board, Chat, ChatEntry, ChatUpdate, Connection, Design, DesignVersion, Draft, Events, Parameter, Print, Progress, RebuildRequest, SaveRequest, Slice } from "../../../src/api.ts";
 import { serveWeb } from "../../../src/web.ts";
+import { analyse } from "../../../src/remix-geometry.ts";
 
 type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 	id: string;
@@ -662,6 +663,17 @@ const server = createServer(async (request, response) => {
 			if (/^Design .* and print it/.test(text)) job(chat);
 			else answer(chat, text);
 			return json(200, { chat: chat.id });
+		}
+		// The real mesh check, and a repair that saves a new design.
+		// A saved version's STL is the same box as its download.
+		const mesh = () => (data.stl ? Buffer.from(data.stl, "base64") : box([30, 20, 4]));
+		if (name === "remix/inspect") return json(200, analyse(mesh()).report);
+		if (name === "remix/preview") return later(120, () => json(200, { stl: mesh().toString("base64"), hash: "a".repeat(64), report: analyse(mesh()).report, note: "Repaired mesh from imported STL." }));
+		if (name === "remix/save") {
+			const slug = data.name.toLowerCase().replaceAll(" ", "-");
+			s.designs = [{ id: slug, name: data.name, kind: "one-off", versions: [version(1, "Repaired mesh from imported STL.", 0, [30, 20, 10], [A], slug)] }, ...s.designs];
+			clients.forEach((client) => emit(client, "designs", null));
+			return json(200, { design: slug, version: 1 });
 		}
 		if (name === "cad") {
 			const { source, parameters, file } = data as RebuildRequest;

@@ -1,5 +1,5 @@
 .remix-root, .remix-visual, .remix-controls, .remix-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-.remix-root :is(.step, .meta, .fields, .note-error, .remix-work, .remix-diagram):empty { display: none; }
+.remix-root :is(.meta, .fields, .note-error, .remix-work, .remix-diagram):empty { display: none; }
 .remix-root input, .remix-root select, .remix-root label, .remix-root form { min-width: 0; width: 100%; }
 .remix-root .model-view { height: clamp(228px, 34dvh, 430px); min-height: 0; }
 .remix-root .tag { overflow-wrap: anywhere; font-size: 19px; }
@@ -21,3 +21,5 @@
 .send-popup .printer-target { justify-content: space-between; overflow-wrap: anywhere; }
 .send-popup .preview-only { display: grid; justify-items: center; text-align: center; }
 .send-popup .preview-only a { display: grid; place-items: center; min-height: 44px; font-weight: 600; }
+.mesh-faults { justify-content: flex-start; }
+.mesh-faults p { flex: 1; margin: 0; }

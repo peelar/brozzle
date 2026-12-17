@@ -2,14 +2,16 @@
 import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Design, Parameter } from "../../src/api.ts";
-import { cadFor, type Model, type ModelFile, MODEL_FILES, readSource, versionFile } from "./cad.ts";
+import type { Design, Parameter, SavedVersion } from "../../src/api.ts";
+import type { MeshReport, RemixPreview } from "../../src/remix-types.ts";
+import { base64, cadFor, type Model, type ModelFile, MODEL_FILES, readSource, versionFile } from "./cad.ts";
+import { newId } from "./insecure.ts";
 import { ModelView, Parameters, Problems } from "./model-view.ts";
 import { type Origin, SaveDialog, ShareDialog } from "./save.ts";
 import { readLink } from "./share.ts";
 import { readShare } from "../../src/portable.ts";
 import { isLocal } from "./store.ts";
-import { AppRoute, type Setup, wire } from "./studio.ts";
+import { AppRoute, post, type Setup, wire } from "./studio.ts";
 import { Blank, Icon, IconButton, IconLink } from "./ui.ts";
 
 const NO_CAD = "This page has no CAD engine, so it can't change or save designs.";
@@ -20,21 +22,33 @@ type Expressions = Record<string, string>;
 /** The versions of the dimensions made here, and which of them is shown. */
 type Steps = { list: Expressions[]; at: number };
 type Shown = Model & { url: string };
+/** An opened STL file and what is wrong with it. */
+type Mesh = { stl: string; report: MeshReport };
 
 const BenchMessage = UiSchema.TaggedEnum({
-	Opened: { shown: wire<Shown>(), origin: wire<Origin>(), steps: Schema.NullOr(wire<Steps>()) },
+	Opened: { shown: wire<Shown>(), origin: wire<Origin>(), steps: Schema.NullOr(wire<Steps>()), mesh: Schema.NullOr(wire<Mesh>()) },
 	FailedOpen: { reason: Schema.String },
 	Changed: { change: wire<Expressions>() },
 	Moved: { by: Schema.Number },
 	Rebuilt: { shown: wire<Shown>() },
 	FailedRebuild: { reason: Schema.String },
 	Saved: { design: Schema.String, version: Schema.Number },
+	Repair: {},
+	FailedRepair: { reason: Schema.String },
 });
 
 const expressions = (parameters: readonly Parameter[]): Expressions => Object.fromEntries(parameters.map(({ name, expression }) => [name, expression]));
 const difference = (from: Expressions, to: Expressions) => Object.fromEntries(Object.entries(to).filter(([name, value]) => from[name] !== value));
 const show = (model: Model): Shown => ({ ...model, url: URL.createObjectURL(new Blob([model.stl])) });
 const keyOf = (from: From) => (typeof from === "object" && "design" in from ? `bench/${from.design.id}/${from.version}` : undefined);
+
+/** A broken STL opens, but it can't be saved as a solid. Only the studio counts its faults. */
+async function inspect(from: From, setup: Setup): Promise<Mesh | null> {
+	if (!setup.connected || typeof from !== "object" || !("file" in from) || !/\.stl$/i.test(from.file.name) || from.file.size > 8 * 1024 * 1024) return null;
+	const stl = await base64(new Uint8Array(await from.file.arrayBuffer()));
+	const report = await post<MeshReport>("remix/inspect", { stl }).catch(() => null);
+	return report && (report.canRepair || !report.closed) ? { stl, report } : null;
+}
 
 async function open(from: From, setup: Setup): Promise<{ model: Model; origin: Origin }> {
 	const cad = cadFor(setup);
@@ -62,10 +76,10 @@ async function open(from: From, setup: Setup): Promise<{ model: Model; origin: O
 const Open = Command.make("Open", { args: { from: wire<From>(), setup: wire<Setup>() } }, ({ from, setup }) =>
 	Effect.tryPromise({
 		try: async () => {
-			const { model, origin } = await open(from, setup);
+			const [{ model, origin }, mesh] = await Promise.all([open(from, setup), inspect(from, setup)]);
 			const key = keyOf(from);
 			const kept = key ? (JSON.parse(sessionStorage.getItem(key) ?? "null") as Steps | null) : null;
-			return { shown: show(model), origin, steps: kept };
+			return { shown: show(model), origin, steps: kept, mesh };
 		},
 		catch: (error) => (error as Error).message,
 	}).pipe(Effect.match({ onSuccess: (opened) => BenchMessage.Opened(opened), onFailure: (reason) => BenchMessage.FailedOpen({ reason }) })),
@@ -91,6 +105,28 @@ const Keep = Command.make("Keep", { args: { key: Schema.UndefinedOr(Schema.Strin
 	}),
 );
 
+/** The repair saves a new design, as a repair of a saved one does. */
+const Repair = Command.make("Repair", { args: { stl: Schema.String, name: Schema.String } }, ({ stl, name }) =>
+	Effect.tryPromise({
+		try: async () => {
+			const { hash } = await post<RemixPreview>("remix/preview", { stl, operation: "repair" });
+			return post<SavedVersion>("remix/save", { stl, operation: "repair", hash, name: name.slice(0, 71) + " repaired", request: newId() });
+		},
+		catch: (error) => (error as Error).message,
+	}).pipe(Effect.match({ onSuccess: (saved) => BenchMessage.Saved(saved), onFailure: (reason) => BenchMessage.FailedRepair({ reason }) })),
+);
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const listed = (parts: (string | false)[]) => parts.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
+
+/** What is wrong with the mesh, in words. A repair can mend faces, but not fill a gap. */
+const faults = ({ closed, duplicates, degenerate, flipped, openEdges, nonManifold }: MeshReport) =>
+	closed
+		? `This mesh has ${listed([duplicates > 0 && `${duplicates} duplicate`, degenerate > 0 && `${degenerate} zero-area`, flipped > 0 && `${flipped} inside-out`])} ${duplicates + degenerate + flipped === 1 ? "face" : "faces"}, so it may not save as a solid.`
+		: openEdges || nonManifold
+			? `This mesh isn't watertight: it has ${listed([openEdges > 0 && `gaps along ${count(openEdges, "edge")}`, nonManifold > 0 && `${count(nonManifold, "edge")} shared by more than two faces`])}. Close them in a mesh editor, then open it again.`
+			: "This mesh has more than one shell, so it can't be repaired here.";
+
 const BenchEvents = UiSchema.TaggedEnum({ Saved: { design: Schema.String, version: Schema.Number } });
 
 export const Bench = Html.component({
@@ -102,18 +138,20 @@ export const Bench = Html.component({
 		steps: wire<Steps>(),
 		busy: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
+		mesh: Schema.NullOr(wire<Mesh>()),
+		repairing: Schema.Boolean,
 	}),
 	message: BenchMessage,
 	events: BenchEvents,
 	restore: false,
 }).make({
-	init: ($) => $.set({ shown: null, origin: null, steps: { list: [{}], at: 0 }, busy: true, error: null }).run(Open.make({ from: $.props.from, setup: $.props.setup })),
+	init: ($) => $.set({ shown: null, origin: null, steps: { list: [{}], at: 0 }, busy: true, error: null, mesh: null, repairing: false }).run(Open.make({ from: $.props.from, setup: $.props.setup })),
 	update: {
-		Opened: ($, { shown, origin, steps: kept }) => {
+		Opened: ($, { shown, origin, steps: kept, mesh }) => {
 			const steps = kept ?? { list: [expressions(shown.parameters)], at: 0 };
 			const target = steps.list[steps.at]!;
 			const isSame = Object.keys(difference(expressions(shown.parameters), target)).length === 0;
-			const next = $.evolve({ shown, origin, steps, busy: !isSame });
+			const next = $.evolve({ shown, origin, steps, busy: !isSame, mesh });
 			return isSame ? next : next.run(Rebuild.make({ shown, target, setup: $.props.setup }));
 		},
 		FailedOpen: ($, { reason }) => $.evolve({ busy: false, error: reason }),
@@ -147,9 +185,15 @@ export const Bench = Html.component({
 			const at = steps.list.findLastIndex((step, index) => index <= steps.at && Object.keys(difference(now, step)).length === 0);
 			return $.evolve({ busy: false, error: reason, steps: { list: steps.list.slice(0, Math.max(at, 0) + 1), at: Math.max(at, 0) } });
 		},
+		Repair: ($) => {
+			const { mesh, origin, repairing } = $.model;
+			if (!mesh || !origin || repairing) return $.model;
+			return $.evolve({ repairing: true, error: null }).run(Repair.make({ stl: mesh.stl, name: origin.name }));
+		},
+		FailedRepair: ($, { reason }) => $.evolve({ repairing: false, error: reason }),
 		Saved: ($, saved) => $.run(Keep.make({ key: keyOf($.props.from), steps: null }).pipe(Command.asNoop)).emit(BenchEvents.Saved(saved)),
 	},
-	view: (h, { shown, origin, steps, busy, error }) => {
+	view: (h, { shown, origin, steps, busy, error, mesh, repairing }) => {
 		const { from, setup } = h.props;
 		const design = typeof from === "object" && "design" in from ? from : undefined;
 		const back = design ? AppRoute.Design.href({ params: { id: design.design.id }, search: { v: design.version } }) : AppRoute.Designs.href();
@@ -179,6 +223,12 @@ export const Bench = Html.component({
 							IconButton(h, { icon: "redo", label: "Redo", disabled: steps.at === steps.list.length - 1, onPress: BenchMessage.Moved({ by: 1 }) }),
 						]),
 						h.div.class("bench-side").children(
+							mesh && h.div.class("problem", "mesh-faults").children(
+								Icon(h, "alert"),
+								h.p(faults(mesh.report)),
+								mesh.report.canRepair && h.button.class("text-button").attrs({ type: "button", disabled: repairing ? "" : undefined }).on("click", BenchMessage.Repair())
+									.children(repairing ? h.span.class("spinner") : Icon(h, "tool"), "Repair"),
+							),
 							error && h.p.class("problem").attr("role", "alert").children(error),
 							shown && Problems(h, shown.problems),
 							// The dimensions asked for, not the ones last built, so that quick taps add up.

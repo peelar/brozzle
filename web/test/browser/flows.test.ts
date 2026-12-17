@@ -1,6 +1,6 @@
 // Drives the built app in a real browser, on a phone and on a desktop. Screenshots go to web/screenshots.
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Locator, type Page } from "playwright";
@@ -496,6 +496,38 @@ for (const [label, viewport, mobile] of [
 			await start("/designs/headphone-hook/adjust");
 			await page.getByRole("button", { name: "More span" }).waitFor();
 			assert.equal(await page.getByRole("link", { name: "Scale or move a hole" }).count(), 0);
+		});
+
+		it("offers to repair an opened STL only when its mesh is broken", async () => {
+			const block = readFileSync(join(import.meta.dirname, "../../verify/fixtures/block.stl"));
+			const count = (stl: Buffer, n: number) => (stl.writeUInt32LE(n, 80), stl);
+			const triangles = block.readUInt32LE(80);
+			const files = {
+				clean: block,
+				duplicate: count(Buffer.concat([block, block.subarray(84, 134)]), triangles + 1),
+				open: count(Buffer.from(block.subarray(0, -50)), triangles - 1),
+			};
+			const openFile = async (name: keyof typeof files) => {
+				await start("/open");
+				assert.equal(await page.getByRole("link", { name: /repair/i }).count(), 0);
+				const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose a file" }).click()]);
+				await chooser.setFiles({ name: `${name}.stl`, mimeType: "model/stl", buffer: files[name] });
+				await page.getByText("This design has no named dimensions.").or(page.getByText("Span")).first().waitFor();
+				await page.waitForTimeout(300);
+			};
+			await openFile("clean");
+			assert.equal(await page.locator(".mesh-faults").count(), 0);
+			await shot("open-stl-clean");
+			await openFile("open");
+			await page.getByText("This mesh isn't watertight: it has gaps along 3 edges. Close them in a mesh editor, then open it again.").waitFor();
+			assert.equal(await page.getByRole("button", { name: "Repair" }).count(), 0);
+			await shot("open-stl-gaps");
+			await openFile("duplicate");
+			await page.getByText("This mesh has 1 duplicate face, so it may not save as a solid.").waitFor();
+			await shot("open-stl-broken");
+			await page.getByRole("button", { name: "Repair" }).click();
+			await page.waitForURL("**/designs/duplicate-repaired?v=1");
+			await page.getByRole("heading", { name: "duplicate repaired" }).waitFor();
 		});
 
 		it("shows a design's views and versions, downloads it and takes it to the chat", async () => {

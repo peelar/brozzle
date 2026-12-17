@@ -30,7 +30,7 @@ async function ask(request: RebuildRequest): Promise<Model> {
 	return { ...answer, source: portable(answer.source), stl: Uint8Array.from(atob(answer.stl), (letter) => letter.charCodeAt(0)) };
 }
 
-const base64 = (data: Uint8Array<ArrayBuffer>) =>
+export const base64 = (data: Uint8Array<ArrayBuffer>) =>
 	new Promise<string>((resolve, reject) => {
 		const reader = new FileReader();
 		reader.onload = () => resolve((reader.result as string).split(",")[1] ?? "");

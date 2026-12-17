@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Mount } from "effect/ui";
 import type { SavedVersion } from "../../src/api.ts";
-import type { MeshReport, RemixPreview, RemixRequest, RemixTarget } from "../../src/remix-types.ts";
+import type { MeshReport, RemixPreview, RemixRequest } from "../../src/remix-types.ts";
 import { newId } from "./insecure.ts";
 import { AppRoute, post, StudioDef } from "./studio.ts";
 import { Blank, IconLink, size } from "./ui.ts";
@@ -60,20 +60,18 @@ function drawing(report: MeshReport, selected: number, x: number, y: number, dia
 	return canvas;
 }
 
-function editor(root: HTMLElement, design?: string, version?: number) {
+function editor(root: HTMLElement, design: string, version: number) {
 	const controller = new AbortController();
 	const { signal } = controller;
 	let viewer: Viewer | undefined;
 	const dispose = () => { controller.abort(); viewer?.close(); };
-	const pick = button("Choose STL", "button primary");
-	const upload = node("div", "", "step");
 	const work = node("div", "", "remix-work");
 	const status = node("p", "", "meta");
 	status.setAttribute("role", "status");
 	const error = node("p", "", "note-error");
 	error.setAttribute("role", "alert");
-	root.append(upload, status, work, error);
-	async function inspect(target: RemixTarget, title: string) {
+	root.append(status, work, error);
+	async function inspect(target: { design: string; version: number }, title: string) {
 		work.replaceChildren();
 		error.textContent = "";
 		status.textContent = "Inspecting mesh…";
@@ -96,7 +94,7 @@ function editor(root: HTMLElement, design?: string, version?: number) {
 				report.flipped && report.flipped + " reversed"].filter(Boolean);
 			controls.append(node("h2", title, "tag"), node("p", report.triangles.toLocaleString() + " triangles · " +
 				(report.closed ? "One closed shell" : report.openEdges + " open edges · " + report.nonManifold + " non-manifold edges"), "meta"));
-			const original = "stl" in target ? fromBase64(target.stl) : await fetch("/api/designs/" + target.design + "/v" + target.version + "/model.stl", { signal })
+			const original = await fetch("/api/designs/" + target.design + "/v" + target.version + "/model.stl", { signal })
 				.then(async response => {
 					if (!response.ok) throw new Error("Couldn’t open this version.");
 					return new Uint8Array(await response.arrayBuffer());
@@ -168,7 +166,7 @@ function editor(root: HTMLElement, design?: string, version?: number) {
 				const body: RemixRequest = operation.value === "hole" ? { ...target, operation: "hole", hole: hole.selectedIndex,
 					x: x.valueAsNumber, y: y.valueAsNumber, diameter: diameter.valueAsNumber } :
 					operation.value === "repair" ? { ...target, operation: "repair" } : { ...target, operation: "scale", percent: percent.valueAsNumber };
-				const lock = (busy: boolean) => { for (const control of [pick, operation, hole, x, y, diameter, percent, preview]) control.disabled = busy; };
+				const lock = (busy: boolean) => { for (const control of [operation, hole, x, y, diameter, percent, preview]) control.disabled = busy; };
 				lock(true);
 				preview.textContent = "Building…";
 				try {
@@ -212,34 +210,11 @@ function editor(root: HTMLElement, design?: string, version?: number) {
 			error.textContent = (reason as Error).message;
 		}
 	}
-	if (design && version) void inspect({ design, version }, design.replaceAll("-", " ") + " v" + version);
-	else {
-		const file = Object.assign(node("input"), { type: "file", accept: ".stl", hidden: true });
-		file.setAttribute("aria-label", "Binary STL");
-		pick.onclick = () => file.click();
-		upload.append(node("p", "Inspect a binary STL up to 8 MB in this studio. Save changes as a new design."), file, pick);
-		file.onchange = async () => {
-			const chosen = file.files?.[0];
-			if (!chosen || pick.disabled) return;
-			file.value = "";
-			viewer?.close();
-			viewer = undefined;
-			work.replaceChildren();
-			if (!/\.stl$/i.test(chosen.name) || chosen.size > 8388608) { error.textContent = "Choose a binary STL up to 8 MB."; return; }
-			pick.disabled = true;
-			try {
-				const data = new Uint8Array(await chosen.arrayBuffer());
-				let raw = "";
-				for (let i = 0; i < data.length; i += 32768) raw += String.fromCharCode(...data.subarray(i, i + 32768));
-				if (!signal.aborted) await inspect({ stl: btoa(raw) }, chosen.name.slice(0, -4));
-			} catch { error.textContent = "Couldn’t read this file. Choose an STL again."; }
-			finally { pick.disabled = false; }
-		};
-	}
+	void inspect({ design, version }, design.replaceAll("-", " ") + " v" + version);
 	return dispose;
 }
 
-const Edit = Mount.make("Remix", { args: { design: Schema.optional(Schema.String), version: Schema.optional(Schema.Number) } },
+const Edit = Mount.make("Remix", { args: { design: Schema.String, version: Schema.Number } },
 	(root: HTMLElement, { design, version }) => Effect.gen(function* () {
 		const dispose = editor(root, design, version);
 		yield* Effect.addFinalizer(() => Effect.sync(dispose));
@@ -249,10 +224,11 @@ const Edit = Mount.make("Remix", { args: { design: Schema.optional(Schema.String
 export const remixPage = StudioDef.fragment((h, connected: boolean | undefined, design?: string, version?: number) =>
 	h.main.class("page remix").children(
 		h.header.class("bar").children(
-			IconLink(h, { icon: "back", label: "Back", href: design && version ? address(design, version) : AppRoute.Open.href() }),
-			h.h1.class("tag").children(design && version ? "Scale or move a hole" : "Repair an STL"),
+			IconLink(h, { icon: "back", label: "Back", href: design && version ? address(design, version) : AppRoute.Designs.href() }),
+			h.h1.class("tag").children("Scale or move a hole"),
 		),
-		connected === undefined ? false : !connected ? Blank(h, "Studio required", "Connect to a studio to repair or change a mesh.") :
-			h.div.key(design + "/" + version).class("remix-root").onMount(Edit({ ...(design && { design }), ...(version && { version }) })),
+		connected === undefined ? false : !connected ? Blank(h, "Studio required", "Connect to a studio to change a mesh.") :
+			!design || !version ? Blank(h, "No design chosen", "Open a design, then choose Adjust.") :
+			h.div.key(design + "/" + version).class("remix-root").onMount(Edit({ design, version })),
 	),
 );
