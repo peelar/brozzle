@@ -106,8 +106,9 @@ export const IconButton = <M>(
 export const IconLink = <M>(h: Html.H<M>, { icon, label, href }: { icon: IconName; label: string; href: string }) =>
 	h.a.class("icon-button", icon === "back" && "back").attrs({ href, "aria-label": label, title: label }).children(Icon(h, icon));
 
+/** A quiet, centered note where a page has nothing to show. */
 export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, title: string, text: string, children?: C) =>
-	h.div.class("blank").children(h.p.class("tag").children(title), h.p(text), children);
+	h.figure.class("empty-library").children(h.figcaption.children(h.strong(title), h.p(text), children));
 
 export const Failed = <M>(h: Html.H<M>, text: string, onRetry: M) =>
 	h.div.class("problem").attr("role", "alert").children(text, IconButton(h, { icon: "reload", label: "Try again", onPress: onRetry }));

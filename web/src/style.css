@@ -341,22 +341,11 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 	color: var(--red);
 	font-size: 15px;
 }
-.blank {
-	display: grid;
-	justify-items: start;
-	gap: 14px;
-	padding: clamp(28px, 8vh, 80px) 0 28px;
-}
 /* One tap selects the whole code. */
 .code {
 	font-size: 48px;
 	user-select: all;
 	-webkit-user-select: all;
-}
-.blank .tag {
-	color: var(--accent);
-	font-size: clamp(32px, 7vw, 64px);
-	overflow-wrap: anywhere;
 }
 .page:has(> .empty-library) {
 	display: flex;
@@ -380,7 +369,11 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 	line-height: 1.5;
 	color: color-mix(in srgb, var(--dust) 85%, var(--wall));
 }
-.sketch-versions, .sketch-project {
+.empty-library strong {
+	color: var(--ink);
+	font-size: 17px;
+}
+.sketch-versions, .sketch-fan {
 	color: var(--dust);
 	opacity: 0.45;
 }
@@ -420,23 +413,23 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 .sketch-versions .sketch-card:nth-child(3) {
 	translate: 44px 12px;
 }
-/* A project: design, part and chat cards fanned out together. */
-.sketch-project {
+/* Cards fanned out together: a project's design, part and chat, or a printer's queue. */
+.sketch-fan {
 	display: flex;
 	padding-block: 6px;
 }
-.sketch-project .sketch-card {
+.sketch-fan .sketch-card {
 	width: 48px;
 }
-.sketch-project .sketch-card:first-child {
+.sketch-fan .sketch-card:first-child {
 	rotate: -12deg;
 }
-.sketch-project .sketch-card:nth-child(2) {
+.sketch-fan .sketch-card:nth-child(2) {
 	translate: 0 -6px;
 	z-index: 1;
 	margin-inline: -4px;
 }
-.sketch-project .sketch-card:last-child {
+.sketch-fan .sketch-card:last-child {
 	rotate: 12deg;
 }
 .picture {
@@ -1960,7 +1953,7 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 	}
 }
 
-:root :is(.blank .tag, .prose a, .gallery .stencil, .column h2 span, .column-picker [data-pressed] .stencil) {
+:root :is(.prose a, .gallery .stencil, .column h2 span, .column-picker [data-pressed] .stencil) {
 	color: var(--chalk);
 }
 :root :is(.prompt, .starters .button, .bubble, .approval, .picture, .button.primary, .column-picker, .popup) {
@@ -3006,7 +2999,9 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .sizes input { font: inherit; font-size: 16px; width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1.5px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 6px; }
 .measurements .note-error:empty { display: none; }
 
-.settings { max-width: 800px; min-width: 0; }
+.settings { min-width: 0; }
+/* The bar and tabs span the page like the other pages; the panels below keep a readable width. */
+.settings > :not(.bar, .settings-tabs) { max-width: 800px; }
 .settings-tabs {
 	display: flex;
 	align-items: center;

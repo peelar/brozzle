@@ -38,7 +38,7 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: stri
 	const status = h.p.class("project-status").attr("role", "status");
 	if (!id) return main.children(header, status, !projects.length ?
 		h.figure.class("empty-library").children(
-			h.div.class("sketch-project").attr("aria-hidden", "true").children(
+			h.div.class("sketch-fan").attr("aria-hidden", "true").children(
 				h.span.class("sketch-card").children(Icon(h, "designs")),
 				h.span.class("sketch-card").children(Icon(h, "plug")),
 				h.span.class("sketch-card").children(Icon(h, "chat")),

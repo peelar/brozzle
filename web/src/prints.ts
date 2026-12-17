@@ -6,7 +6,7 @@ import { needsPrinterSetup } from "./connections.ts";
 import { previews } from "./slicing-page.ts";
 import { printerStatus } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { Blank, date, duration, Failed, Icon, IconButton, Picture, weight } from "./ui.ts";
+import { date, duration, Failed, Icon, IconButton, Picture, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -83,9 +83,17 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 				h.span.class("job-link-text").children(h.strong("Printer needs attention"), h.span.class("meta").children(model.connection.problem ?? model.connection.printers.find(p => p.problem)?.problem ?? "Check your printer connection.")),
 				Icon(h, "next"),
 			),
-		needsPrinterSetup(model.connection?.step) ? Blank(h, "No printer yet", "You can preview a print and download G-code. Connect a printer to queue it here.", [
-			h.a.class("button primary").attr("href", AppRoute.Printer.href()).children("Connect a printer"),
-		]) : AsyncResult.match(h.queries.board, {
+		needsPrinterSetup(model.connection?.step) ? h.figure.class("empty-library").children(
+			h.div.class("sketch-fan").attr("aria-hidden", "true").children(
+				h.span.class("sketch-card").children(Icon(h, "designs")),
+				h.span.class("sketch-card").children(Icon(h, "prints")),
+				h.span.class("sketch-card").children(Icon(h, "check")),
+			),
+			h.figcaption.children(
+				h.p("Connect a printer to queue prints here. Until then you can preview a print and download its G-code."),
+				h.a.class("button primary").attr("href", AppRoute.Printer.href()).children(Icon(h, "plug"), "Connect a printer"),
+			),
+		) : AsyncResult.match(h.queries.board, {
 			onInitial: () => h.div.class("board").attrs({ "aria-busy": "true", "aria-label": "Loading prints" }),
 			onFailure: () => Failed(h, "The printer's queue couldn't be loaded.", Message.ClickedReload()),
 			onSuccess: ({ value: board }) => {
