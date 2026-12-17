@@ -48,10 +48,12 @@ const ShowStep = Mount.make("ShowStep", { args: { guide: wire<Instructions>(), .
 );
 
 // A swipe on the caption strip chooses the step it stops on. Ignore intermediate rows when scrolling to a chosen step.
-const FollowStep = Mount.makeStream("FollowStep", { args: Position }, (list: HTMLOListElement, _, changes) =>
+const FollowStep = Mount.makeStream("FollowStep", { args: Position }, (list: HTMLOListElement, initial, changes) =>
 	Stream.callback<number>(queue => Effect.gen(function* () {
 		const wide = matchMedia("(min-width: 900px)");
 		const rows = Array.from(list.children);
+		// Open a linked step before observing swipes. A swipe can interrupt an animated initial scroll.
+		if (!wide.matches) list.scrollLeft = (rows[initial.at] as HTMLElement).offsetLeft;
 		let scrolling: Element | undefined;
 		const observer = new IntersectionObserver(entries => {
 			if (wide.matches) return;
