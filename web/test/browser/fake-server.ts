@@ -198,6 +198,8 @@ const designs = (): Design[] => [
 			],
 		}],
 	},
+	// Opened from an STL file, so a plain shape without dimensions.
+	{ id: "drill-guide", name: "Drill guide", kind: "one-off", versions: [version(1, "From drill-guide.stl.", 11, [30, 20, 4], [A], "dg")] },
 	{
 		id: "shelf-bracket",
 		name: "Shelf bracket",
@@ -630,7 +632,7 @@ const server = createServer(async (request, response) => {
 	if (part) return binary("part.stl", [box([60, 40, 20]), box([60, 40, 3], [0, 0, 20]), box([10, 10, 6], [25, 15, 23])][Number(part)]!);
 	if (pathname.startsWith("/api/gcode/")) return binary("headphone-hook_v3.gcode", layers());
 	if (/^\/api\/designs\/.*\.stl$/.test(pathname)) return binary("model.stl", box([30, 20, 4]));
-	if (/^\/api\/designs\/.*\.json$/.test(pathname)) return binary("model.json", JSON.stringify(saved.get(pathname) ?? (await plate())));
+	if (/^\/api\/designs\/.*\.json$/.test(pathname)) return binary("model.json", JSON.stringify(saved.get(pathname) ?? { ...(await plate()), ...(pathname.startsWith("/api/designs/dg/") && { params: [] }) }));
 	if (pathname.startsWith("/api/designs/") && request.method === "GET")
 		return void response
 			.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${pathname.split("/").pop()}"` })
@@ -662,8 +664,10 @@ const server = createServer(async (request, response) => {
 			return json(200, { chat: chat.id });
 		}
 		if (name === "cad") {
-			const { source, parameters } = data as RebuildRequest;
-			const design = (source ?? (await plate())) as Awaited<ReturnType<typeof plate>>;
+			const { source, parameters, file } = data as RebuildRequest;
+			// A version's own source, so that a plain shape opens without dimensions.
+			const opened = file?.name.endsWith(".json") ? JSON.parse(Buffer.from(file.base64, "base64").toString()) : undefined;
+			const design = (source ?? opened ?? (await plate())) as Awaited<ReturnType<typeof plate>>;
 			const params = design.params.map((param) => ({ ...param, expr: parameters[param.name] ?? param.expr }));
 			if (params.some(({ expr }) => Number.isNaN(parseFloat(expr)))) return json(400, { error: "That isn't a number or an expression." });
 			const rows = params.map(({ name, expr }) => parameter(name, expr));

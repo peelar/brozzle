@@ -480,6 +480,24 @@ for (const [label, viewport, mobile] of [
 			await shot("menu-safe-areas");
 		});
 
+		it("scales a plain shape from Adjust, and leaves designs with dimensions to them", async () => {
+			await start("/designs/drill-guide");
+			await page.getByRole("button", { name: "Design actions" }).click();
+			await page.getByRole("button", { name: "Share", exact: true }).waitFor();
+			assert.equal(await page.locator(".design-actions").getByText(/repair|remix/i).count(), 0);
+			await shot("design-actions");
+			await page.keyboard.press("Escape");
+			await page.getByRole("link", { name: "Adjust" }).click();
+			await page.getByText("This design has no named dimensions.").waitFor();
+			await shot("plain-shape-adjust");
+			await page.getByRole("link", { name: "Scale or move a hole" }).click();
+			await page.getByRole("heading", { name: "Scale or move a hole" }).waitFor();
+			assert.match(page.url(), /\/remix\?design=drill-guide&v=1$/);
+			await start("/designs/headphone-hook/adjust");
+			await page.getByRole("button", { name: "More span" }).waitFor();
+			assert.equal(await page.getByRole("link", { name: "Scale or move a hole" }).count(), 0);
+		});
+
 		it("shows a design's views and versions, downloads it and takes it to the chat", async () => {
 			await start("/designs");
 			await shot("designs");

@@ -103,7 +103,6 @@ const DesignPage = Html.component({
 			? { design: design.id, version, tests: design.fits ?? [] } : undefined;
 		const canLink = !isOwn && !!document.documentElement.dataset.workspace;
 		const actions = () => [
-			!isOwn && setup?.connected && h.a.class("design-action").attr("href", AppRoute.Remix.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "tool"), "Repair & remix"),
 			!isOwn && Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
 				.class("design-action").children(Icon(h, "chat"), "Discuss in chat"),
 			Button(h, { onPress: PageMessage.RequestedShare({ open: true }) }).class("design-action").children(Icon(h, "share"), "Share"),

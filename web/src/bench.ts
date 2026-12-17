@@ -189,6 +189,9 @@ export const Bench = Html.component({
 									{ disabled: false, onChange: (change) => BenchMessage.Changed({ change }) },
 								),
 							shown && shown.parameters.length === 0 && h.p("This design has no named dimensions."),
+							// A plain shape has no dimensions to change, but still scales as a whole, and a plate's holes still move.
+							design && shown?.parameters.length === 0 && setup.connected &&
+								h.a.class("text-button").attr("href", AppRoute.Remix.href({ search: { design: design.design.id, v: design.version } })).children(Icon(h, "adjust"), "Scale or move a hole"),
 							design &&
 								setup.engines.solidcraft &&
 								h.a

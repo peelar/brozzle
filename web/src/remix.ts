@@ -185,7 +185,7 @@ function editor(root: HTMLElement, design?: string, version?: number) {
 					shown = true;
 					show();
 					compare.onclick = () => { after = !after; show(); };
-					const name = Object.assign(node("input"), { value: title.slice(0, 72) + " remix", maxLength: 80, required: true });
+					const name = Object.assign(node("input"), { value: title.slice(0, 68) + ({ repair: " repaired", scale: " scaled", hole: " new hole" } as const)[body.operation], maxLength: 80, required: true });
 					const save = button("Save a copy", "button primary");
 					let request = newId();
 					name.oninput = () => { request = newId(); };
@@ -250,9 +250,9 @@ export const remixPage = StudioDef.fragment((h, connected: boolean | undefined, 
 	h.main.class("page remix").children(
 		h.header.class("bar").children(
 			IconLink(h, { icon: "back", label: "Back", href: design && version ? address(design, version) : AppRoute.Open.href() }),
-			h.h1.class("tag").children("Repair & remix"),
+			h.h1.class("tag").children(design && version ? "Scale or move a hole" : "Repair an STL"),
 		),
-		connected === undefined ? false : !connected ? Blank(h, "Studio required", "Connect to a studio to inspect and remix a mesh.") :
+		connected === undefined ? false : !connected ? Blank(h, "Studio required", "Connect to a studio to repair or change a mesh.") :
 			h.div.key(design + "/" + version).class("remix-root").onMount(Edit({ ...(design && { design }), ...(version && { version }) })),
 	),
 );
