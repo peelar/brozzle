@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="brozzle logo: a printer nozzle drawing the letter B">
+  <!-- web/public/icon.svg on the macOS app icon grid: an 824 px rounded square in a 1024 px canvas -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#2a2b29"/>
+  <g transform="translate(100 100) scale(3.21875) translate(128 128) scale(0.9) translate(-124 -116)">
+    <!-- a B laid down as one line of filament, with drips -->
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M92 180 V214 M126 180 V203" stroke="#ff6fa8" stroke-width="12"/>
+      <path d="M92 88 V180 H136 Q172 180 172 153 Q172 128 136 128 H92 M136 128 Q164 128 164 107 Q164 84 134 84 H92" stroke="#ff6fa8" stroke-width="32"/>
+      <path d="M92 88 V180 H136 Q172 180 172 153 Q172 128 136 128 H92 M136 128 Q164 128 164 107 Q164 84 134 84 H92" stroke="#ffa6c9" stroke-width="7"/>
+    </g>
+    <!-- nozzle -->
+    <g stroke="#1d1e1c" stroke-width="6" stroke-linejoin="round">
+      <path d="M74 48 H110 L99 76 H85 Z" fill="#d99a00"/>
+      <path d="M64 14 H120 V50 H64 Z" fill="#ffd21f"/>
+    </g>
+    <path d="M102 17 H117 V47 H102 Z" fill="#d99a00"/>
+  </g>
+</svg>
