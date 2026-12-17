@@ -224,7 +224,19 @@ button.danger {
 .memory-button:not(.primary) { border-color: transparent; background: transparent; }
 .memory-button:not(.primary):hover { background: #f4f0e5; box-shadow: none; }
 .memory-button[data-do="memory-delete"]:hover { color: #982416; }
-.memory-item, #memory-save, .empty-memory { padding: 12px 0; border-top: 1px solid #ccc9be; }
+.memory-item, #memory-save { padding: 12px 0; border-top: 1px solid #ccc9be; }
+/* Dashed and centered, so nothing in it reads as a saved memory. */
+.empty-memory {
+	display: grid;
+	justify-items: center;
+	gap: 6px;
+	padding: 22px 16px;
+	border: 1.5px dashed #a8a49a;
+	border-radius: 7px;
+	text-align: center;
+}
+.empty-memory p { margin: 0 0 8px; max-width: 34ch; }
+button.labeled { display: inline-flex; align-items: center; gap: 8px; padding-inline: 14px 16px; }
 .memory-item { gap: 0; }
 .memory-item span { flex: 1; padding-right: 8px; }
 .memory-item:last-child { padding-bottom: 0; }

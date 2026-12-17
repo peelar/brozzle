@@ -142,10 +142,11 @@ export async function renderPortal(root, path, changed) {
 		edit: "M4 20l5-1L20 8l-4-4L5 15zM13 7l4 4",
 		delete: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5",
 	};
-	function memoryButton(name, label, id = "") {
-		return `<button type="button" class="memory-button ${name === "add" ? "primary" : ""}" data-do="memory-${name}" data-id="${escape(id)}"
-			aria-label="${label}" title="${label}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-			stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${memoryIcons[name]}"/></svg></button>`;
+	// An icon alone, or with its label when the button stands on its own.
+	function memoryButton(name, label, id = "", labeled = false) {
+		return `<button type="button" class="${labeled ? "labeled" : "memory-button"} ${name === "add" ? "primary" : ""}" data-do="memory-${name}" data-id="${escape(id)}"
+			${labeled ? "" : `aria-label="${label}" title="${label}"`}><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+			stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${memoryIcons[name]}"/></svg>${labeled ? label : ""}</button>`;
 	}
 
 	let memoryState;
@@ -163,12 +164,14 @@ export async function renderPortal(root, path, changed) {
 			<button class="switch" type="button" role="switch" aria-label="Use memories" aria-checked="${enabled}" data-do="memory-toggle"></button>
 		</div>
 		<section class="memories"><div class="memory-heading"><h2>Saved memories <small>${items.length} / 24</small></h2>
-		${editing === undefined && items.length < 24 ? memoryButton("add", "Add memory") : ""}</div>
+		${editing === undefined && items.length && items.length < 24 ? memoryButton("add", "Add memory") : ""}</div>
 		${editing === "" ? editor() : ""}
 		${items.map(item => editing === item.id ? editor(item) :
 			`<div class="memory-item"><span>${escape(item.text)}</span>${editing === undefined ? memoryButton("edit", "Edit memory", item.id) + memoryButton("delete", "Delete memory", item.id) : ""}</div>`
 		).join("")}
-		${!items.length && editing === undefined ? '<p class="empty-memory">Add a preference here or say “Remember that I prefer rounded corners” in chat.</p>' : ""}
+		${!items.length && editing === undefined ? `<div class="empty-memory"><strong>No memories yet</strong>
+			<p class="meta">Add a preference for Brozzle to keep in mind, or ask it to remember one in chat.</p>
+			${memoryButton("add", "Add memory", "", true)}</div>` : ""}
 		</section>`;
 		if (editing !== undefined) $("#memory-save textarea").focus();
 	}
