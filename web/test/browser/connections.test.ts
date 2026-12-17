@@ -348,7 +348,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("heading", { name: "Get started" }).waitFor();
 			assert.equal(await button("Copy the install command").isVisible(), !mobile);
 			// A phone can't install it: it scans the code the Mac shows.
-			assert.equal(await page.getByText("Scan the code with your phone’s camera.").isVisible(), mobile);
+			assert.equal(await page.getByText("scan the code with this phone").isVisible(), mobile);
 			assert.equal(await page.getByLabel("Studio address").isVisible(), false);
 			await shot("get-started");
 			const streams: string[] = [];
@@ -364,7 +364,7 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(streams, []);
 		});
 
-		it("remembers the studios opened from the public site", async () => {
+		it("remembers the studios opened from the public site", { skip: mobile }, async () => {
 			await fake("alone");
 			const [home, work] = ["https://home.example.com:8443", "https://work.example.com"];
 			for (const origin of [home, work]) await page.route(origin + "/**", (route) => route.fulfill({ contentType: "text/html", body: `<h1>${origin}</h1>` }));
@@ -374,7 +374,7 @@ for (const [label, viewport, mobile] of [
 			};
 			await start();
 			await shot("studios-none");
-			await page.getByText(mobile ? "Or type the studio’s address" : "Connect to your studio").click();
+			await page.getByText("Connect to your studio").click();
 			await page.getByLabel("Studio address").fill("javascript:alert(1)");
 			await button("Open studio").click();
 			await page.getByRole("alert").getByText("Enter an address").waitFor();

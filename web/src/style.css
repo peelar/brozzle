@@ -3062,8 +3062,6 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .viewer > .page { grid-column: auto; grid-row: auto; }
 .studio-choice .install { display: grid; gap: 10px; }
 .studio-choice .phone-steps { display: grid; gap: 12px; }
-.studio-choice .phone-steps ol { display: grid; gap: 8px; padding-left: 24px; list-style: decimal; }
-.studio-choice .phone-steps li::marker { font-weight: 700; }
 .studio-choice .phone-steps a { font-weight: 650; text-underline-offset: 3px; }
 .studio-choice .install .copy-row pre { flex: 1; font-size: 13px; }
 /* No menu button lies over the bar. */

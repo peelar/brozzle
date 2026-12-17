@@ -108,12 +108,7 @@ const Start = Html.component({
 				),
 				// A phone can't install it, only open the studio on a Mac, and the Mac shows a code that does that.
 				h.div.class("phone-steps only-narrow").children(
-					h.p("Your phone connects to Brozzle on your Mac. To open it here:"),
-					h.ol.children(
-						h.li.children("On your Mac, open Brozzle and go to ", h.strong("Settings → Account"), "."),
-						h.li.children("Under ", h.strong("Use from my phone"), ", show the QR code. The first time, the Mac walks you through it."),
-						h.li("Scan the code with your phone’s camera."),
-					),
+					h.p.children("Installed Brozzle on your Mac? There, open ", h.strong("Settings → Account → Use from my phone"), " and scan the code with this phone."),
 					h.p.children("No Mac? ", h.a.attr("href", h.props.href).children("Try it in this browser"), " instead."),
 				),
 				command
@@ -125,8 +120,9 @@ const Start = Html.component({
 							),
 						)
 					: app && app.class("button primary only-wide").children(Icon(h, "download"), "Download for Mac", Icon(h, "next")),
-				h.details.children(
-					h.summary.class("text-button").children(h.span.class("only-wide").children("Connect to your studio"), h.span.class("only-narrow").children("Or type the studio’s address")),
+				// A phone opens a studio from the Mac's code, never by its address.
+				h.details.class("only-wide").children(
+					h.summary.class("text-button").children("Connect to your studio"),
 					form().children(address, open),
 				),
 			);
