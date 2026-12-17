@@ -400,7 +400,7 @@ export const events = (chat: string | null) => Subscription.make("events", chat,
 						send(Message.LostEvents());
 						if (document.documentElement.dataset.workspace) void fetch("/access").then(r => r.json()).then(access => {
 							// Signing out closes the event stream before the account form gets its response.
-							if (!access.workspace && location.pathname === AppRoute.Account.href()) endSession();
+							if (!access.workspace && [AppRoute.Account, AppRoute.Devices, AppRoute.Connect].some(route => location.pathname === route.href())) endSession();
 							else if (access.workspace !== document.documentElement.dataset.workspace) location.reload();
 						}).catch(() => {});
 						// After an error response, such as a 502 during a deploy, the browser doesn't try again.
