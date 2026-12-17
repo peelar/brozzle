@@ -1,16 +1,14 @@
 // One job followed across the tabs, and designs changed, sliced and shared in the browser. Screenshots go to web/screenshots.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Page } from "playwright";
 import { close, open } from "./fake-server.ts";
-import { launch, openMenu, reportPicker } from "./launch.ts";
+import { launch, openMenu, reportPicker, without } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 const FIXTURES = join(import.meta.dirname, "../../verify/fixtures");
-/** The engines are installed with `npm run engines` and `npm run cad`. Without one its tests are skipped. */
-const without = (engine: string) => !existsSync(join(import.meta.dirname, "../../../engines", engine, "pin.json")) && `${engine} isn't installed`;
 let browser: Browser;
 let url: string;
 

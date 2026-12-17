@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Page } from "playwright";
 import { close, open } from "./fake-server.ts";
-import { ELSEWHERE, isWebkit, launch, openMenu, reportPicker } from "./launch.ts";
+import { ELSEWHERE, isWebkit, launch, openMenu, reportPicker, without } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 let browser: Browser;
@@ -246,7 +246,8 @@ for (const [label, viewport, mobile] of [
 			}
 		});
 
-		it("keeps preparation available without a printer and offers setup from both printing views", async () => {
+		// Without a printer, only the slicer in the page prepares a print.
+		it("keeps preparation available without a printer and offers setup from both printing views", { skip: without("slicer") }, async () => {
 			await fake("reset");
 			await connection({ step: "unconfigured" });
 			await page.goto(`${url}/designs`);
