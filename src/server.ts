@@ -82,7 +82,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	if (!post && req.method !== "GET") return error(res, 405, "Use GET or POST");
 	if (path.startsWith("/connector/")) return collect(req, res, path, json);
 	if (post && req.headers.origin !== origin && (path !== "/mcp" || req.headers.origin !== undefined)) return error(res, 403, "Unexpected origin");
-	if (path === "/mcp") {
+	// A browser opens the MCP settings page at /mcp. A client's stream request still learns that only POST works.
+	if (path === "/mcp" && (post || req.headers.authorization || req.headers.accept?.includes("text/event-stream"))) {
 		if (!post) return error(res, 405, "Use POST");
 		if (Number(req.headers["content-length"]) > 1024 * 1024) return error(res, 413, "Request too large");
 		const key = /^Bearer ([\w-]{16,256})$/.exec(req.headers.authorization ?? "")?.[1];

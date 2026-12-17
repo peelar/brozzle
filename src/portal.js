@@ -374,7 +374,7 @@ export async function renderPortal(root, path, changed) {
 		}
 	}
 	try {
-		if (path === "/ai") {
+		if (path === "/agents") {
 			const choice = await request("/api/chat-model");
 			view.innerHTML = `<div id="conversation">${conversationModel(choice)}</div>`;
 			return;
@@ -399,7 +399,7 @@ export async function renderPortal(root, path, changed) {
 				login(invitation ? "signup" : "login");
 				if (invitation && $('[name="code"]')) $('[name="code"]').value = invitation;
 			}
-		} else if (path === "/agents") {
+		} else if (path === "/mcp") {
 			await agents();
 		} else if (path === "/memories") memories(await request("/api/memories"));
 		else if (path.startsWith("/s/")) await shared();

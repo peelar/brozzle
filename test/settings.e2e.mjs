@@ -59,7 +59,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	assert.equal(await button("Disconnect AI").count(), 0);
 	await shot("account");
 	await tab("Agents").click();
-	await page.waitForURL(origin + "/ai");
+	await page.waitForURL(origin + "/agents");
 	await model.waitFor();
 	assert.equal(await button("Disconnect AI").count(), 0);
 	await shot("agents");
@@ -69,7 +69,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await shot("more");
 	await page.keyboard.press("Escape");
 	await extra("MCP").waitFor({ state: "hidden" });
-	assert.equal(new URL(page.url()).pathname, "/ai");
+	assert.equal(new URL(page.url()).pathname, "/agents");
 	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.2 Sol (default)");
 	const designer = page.getByRole("combobox", { name: "Design", exact: true });
 	assert.equal(await designer.locator("option:checked").innerText(), "GPT-6.3 Astra (default)");
@@ -117,7 +117,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 
 	await more.click();
 	await extra("MCP").click();
-	await page.waitForURL(origin + "/agents");
+	await page.waitForURL(origin + "/mcp");
 	await extra("MCP").waitFor({ state: "hidden" });
 	await page.reload();
 	await page.getByLabel("Agent name").waitFor();

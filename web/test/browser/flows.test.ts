@@ -418,7 +418,7 @@ for (const [label, viewport, mobile] of [
 			await menu.waitFor({ state: "detached" });
 			assert.equal(new URL(page.url()).pathname, "/chats/5");
 
-			for (const [name, path] of [["Designs", "/designs"], ["Printing", "/prints"], ["Settings", "/ai"]] as const) {
+			for (const [name, path] of [["Designs", "/designs"], ["Printing", "/prints"], ["Settings", "/agents"]] as const) {
 				await openMenu(page);
 				await menu.getByRole("link", { name }).click();
 				await page.waitForURL(url + path);
@@ -544,7 +544,7 @@ for (const [label, viewport, mobile] of [
 
 		it("has touch targets of at least 44 px", async () => {
 			const small: string[] = [];
-			for (const path of ["/", "/chats", "/chats/7", "/designs", "/designs/headphone-hook", "/slicing", "/prints", "/ai", "/printer"]) {
+			for (const path of ["/", "/chats", "/chats/7", "/designs", "/designs/headphone-hook", "/slicing", "/prints", "/agents", "/printer"]) {
 				await start(path);
 				if (mobile && path === "/prints") await openMenu(page);
 				small.push(

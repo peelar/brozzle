@@ -114,7 +114,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	assert.equal(parts[1].type, "image");
 	const { volume, saved } = JSON.parse(parts[0].text);
 	assert.equal(volume, 2000);
-	await page.goto(origin + "/agents");
+	await page.goto(origin + "/mcp");
 	await page.locator('img[alt="Current model"]').waitFor();
 	await page.locator("img.preview").first().evaluate(img => img.decode());
 	await page.getByText("See saved version").click();
@@ -180,7 +180,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await until("printer received one start", async () => printer.starts.length === 1, 20);
 	await page.reload();
 	assert.equal(printer.starts.length, 1);
-	await page.goto(origin + "/ai");
+	await page.goto(origin + "/agents");
 	await page.getByRole("heading", { name: "ChatGPT" }).waitFor();
 	assert.equal(await page.getByText("Connect an agent").count(), 0);
 	await page.goto(origin + "/account");

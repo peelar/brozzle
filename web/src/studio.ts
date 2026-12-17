@@ -39,9 +39,10 @@ export const AppRoute = Route.union({
 	Prints: Route.make("/prints"),
 	Account: Route.make("/account"),
 	Memories: Route.make("/memories"),
-	Integrations: Route.make("/agents"),
-	/** ChatGPT or an API token, and the model. "/agents" is the MCP tab. */
-	Agents: Route.make("/ai"),
+	/** Agent keys for MCP clients. A client's own requests to /mcp go to the server. */
+	Integrations: Route.make("/mcp"),
+	/** ChatGPT or an API token, and the model. */
+	Agents: Route.make("/agents"),
 	/** The printer and the connector. */
 	Printer: Route.make("/printer"),
 	/** The old address of Agents and Printer, mostly linked for the printer. */

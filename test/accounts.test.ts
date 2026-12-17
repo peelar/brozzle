@@ -97,6 +97,10 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	const headers = { authorization: "Bearer " + key.key, origin, accept: "application/json, text/event-stream", "content-type": "application/json" };
 	const tools = () => fetch(origin + "/mcp", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: 1 }) });
 	assert.equal((await tools()).status, 200);
+	// The settings page shares /mcp with the endpoint: a client's stream request is refused, a browser gets the page.
+	assert.equal((await fetch(origin + "/mcp", { headers: { authorization: headers.authorization, accept: "text/event-stream" } })).status, 405);
+	assert.equal((await fetch(origin + "/mcp", { headers: { accept: "text/event-stream" } })).status, 405);
+	assert.match((await get("/mcp", a.cookie)).headers.get("content-type") ?? "", /text\/html/);
 	for (const [name, args] of [
 		["request_print", { queue_item_id: 1 }],
 		["execute", { request_id: crypto.randomUUID(), code: "return await queue.status()" }],

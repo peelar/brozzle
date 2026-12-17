@@ -62,7 +62,7 @@ for (const [label, viewport, mobile] of [
 		const openPrinter = async () => {
 			if (mobile) await openMenu(page);
 			await link("Settings").click();
-			await page.waitForURL("**/ai");
+			await page.waitForURL("**/agents");
 			await page.locator(".menu").waitFor({ state: "detached" });
 			await page.getByRole("heading", { level: 2, name: /ChatGPT|API token/ }).waitFor();
 			await link("Printer").click();
