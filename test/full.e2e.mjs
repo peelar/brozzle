@@ -124,8 +124,8 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	assert.equal(await page.locator(".next-steps").evaluate(row => new Set([...row.children].map(child => child.offsetTop)).size), 1);
 	assert.equal(await page.getByRole("button", { name: /Design version/ }).count(), 0);
 	await page.getByRole("button", { name: "Design actions" }).click();
-	await page.getByText("Share link", { exact: true }).click();
-	const sharing = page.getByRole("dialog", { name: "Share link" });
+	await page.getByText("Share", { exact: true }).click();
+	const sharing = page.getByRole("dialog", { name: "Share" });
 	await sharing.getByRole("button", { name: "Create link" }).click();
 	const url = await sharing.getByRole("link", { name: "All versions", exact: true }).getAttribute("href");
 	await other.goto(origin + url);

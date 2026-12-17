@@ -20,7 +20,7 @@ import { board } from "./board.ts";
 import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { defaultDesignerModel, design, type DesignDetails } from "./designer.ts";
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
-import { DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
+import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
@@ -513,6 +513,12 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return changeOpenDesign((await body.json()) as DraftRequest);
 		case "/api/designs":
 			return saveFromBrowser((await body.json()) as SaveRequest);
+		case "/api/designs/delete": {
+			const { design } = (await body.json().catch(() => null)) ?? {};
+			const pinned = (await harness.snapshot(ProjectsDoc, context))!.projects.filter(project => project.designs.some(pin => pin.design === design));
+			if (pinned.length) throw new Refused(`Take it out of ${pinned.map(({ name }) => name).join(", ")} first.`);
+			return deleteDesign(design);
+		}
 		case "/api/cad":
 			return rebuild((await body.json()) as RebuildRequest);
 		case "/api/stop":

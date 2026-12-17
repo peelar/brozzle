@@ -307,7 +307,7 @@ for (const [label, viewport, mobile] of [
 			await start("/designs/headphone-hook");
 			await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void ((window as any).copied = text) } }));
 			await page.getByRole("button", { name: "Design actions" }).click();
-			await page.getByRole("button", { name: "Share a copy" }).click();
+			await page.getByRole("button", { name: "Share", exact: true }).click();
 			await page.getByRole("button", { name: "Copy link" }).click();
 			await page.getByText("Copied").waitFor();
 			await shot("share");

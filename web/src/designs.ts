@@ -14,20 +14,19 @@ import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
 import { ShareDialog } from "./save.ts";
-import { isLocal } from "./store.ts";
-import { AppRoute, availablePrinters, Message, Navigation, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { deleteLocal, isLocal } from "./store.ts";
+import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, date, Failed, Icon, IconLink, Picture, size } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", product: "Product" } as const;
 
 const Menu = Schema.Literals(["versions", "actions"]);
-const Sharing = Schema.Literals(["link", "copy"]);
 const destinations = wire<readonly DirectPrinter[]>();
 const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
 	SelectedPicture: { index: Schema.Number },
 	RequestedMenu: { menu: Schema.NullOr(Menu) },
-	RequestedShare: { share: Schema.NullOr(Sharing) },
+	RequestedShare: { open: Schema.Boolean },
 	SelectTarget: { printer: Schema.Number },
 	Send: { version: Schema.Number },
 	Destinations: { version: Schema.Number, targets: destinations },
@@ -36,8 +35,17 @@ const PageMessage = UiSchema.TaggedEnum({
 	Asked: { text: Schema.String },
 	RequestedDelete: { open: Schema.Boolean },
 	ConfirmedDelete: {},
+	DeleteFailed: { reason: Schema.String },
+	Removed: {},
 });
 const PageEvents = UiSchema.TaggedEnum({ Target: { printer: Schema.Number }, Discussed: { text: Schema.String }, Deleted: {} });
+
+/** A design in this browser goes from here, one in the studio from the studio. */
+const Remove = Command.make("RemoveDesign", { args: { design: Schema.String } }, ({ design }) =>
+	Effect.tryPromise({ try: () => (isLocal(design) ? deleteLocal(design) : post("designs/delete", { design })), catch: (error) => (error as Error).message }).pipe(
+		Effect.match({ onSuccess: () => PageMessage.Removed(), onFailure: (reason) => PageMessage.DeleteFailed({ reason }) }),
+	),
+);
 
 // Only skip the chooser when the printer is the only option.
 const FindDestinations = Command.make("FindDestinations", { args: { version: Schema.Number } }, ({ version }) =>
@@ -48,19 +56,19 @@ const DesignPage = Html.component({
 	name: "DesignPage",
 	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
-	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, sending: Schema.Boolean, finding: Schema.Boolean, targets: destinations, deleting: Schema.Boolean, sharing: Schema.NullOr(Sharing) }),
+	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, sending: Schema.Boolean, finding: Schema.Boolean, targets: destinations, deleting: Schema.Boolean, removing: Schema.Boolean, deleteError: Schema.NullOr(Schema.String), sharing: Schema.Boolean }),
 	message: PageMessage,
 	events: PageEvents,
 	restore: false,
 }).make({
-	init: () => ({ picture: 0, menu: null, zoomed: false, sending: false, finding: false, targets: [], deleting: false, sharing: null }),
+	init: () => ({ picture: 0, menu: null, zoomed: false, sending: false, finding: false, targets: [], deleting: false, removing: false, deleteError: null, sharing: false }),
 	update: {
 		SelectedVersion: ($, { number }) =>
 			$.evolve({ menu: null }).run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop)),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
 		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
 		// The dialogs stand outside the menu, so the menu can close behind them.
-		RequestedShare: ($, { share }) => $.evolve({ sharing: share, menu: null }),
+		RequestedShare: ($, { open }) => $.evolve({ sharing: open, menu: null }),
 		Send: ($, { version }) => $.evolve({ finding: true }).run(FindDestinations.make({ version })),
 		Destinations: ($, { version, targets }) => {
 			const next = $.evolve({ finding: false, targets });
@@ -74,8 +82,10 @@ const DesignPage = Html.component({
 		RequestedSend: ($, { open }) => $.evolve({ sending: open, menu: null }),
 		RequestedZoom: ($, { open }) => $.evolve({ zoomed: open }),
 		Asked: ($, { text }) => $.emit(PageEvents.Discussed({ text })),
-		RequestedDelete: ($, { open }) => $.evolve({ deleting: open }),
-		ConfirmedDelete: ($) => $.evolve({ deleting: false }).emit(PageEvents.Deleted()),
+		RequestedDelete: ($, { open }) => ($.model.removing ? $.model : $.evolve({ deleting: open, deleteError: null, menu: null })),
+		ConfirmedDelete: ($) => ($.model.removing ? $.model : $.evolve({ removing: true, deleteError: null }).run(Remove.make({ design: $.props.design.id }))),
+		DeleteFailed: ($, { reason }) => $.evolve({ removing: false, deleteError: reason }),
+		Removed: ($) => $.evolve({ removing: false, deleting: false }).emit(PageEvents.Deleted()),
 	},
 	view: (h, model) => {
 		const { design, setup, printer } = h.props;
@@ -88,42 +98,16 @@ const DesignPage = Html.component({
 		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number } });
 		const index = Math.min(model.picture, version.pictures.length - 1);
 		const picture = version.pictures[index];
+		const share = { version: version.number, origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note }, source: async () => portable(await readVersion(design, version.number)) };
 		const fit = !isOwn && at === 0 && (version.parameters === undefined || version.parameters.some(p => p.value >= 2 && p.value <= 60))
 			? { design: design.id, version, tests: design.fits ?? [] } : undefined;
+		const canLink = !isOwn && !!document.documentElement.dataset.workspace;
 		const actions = () => [
 			!isOwn && setup?.connected && h.a.class("design-action").attr("href", AppRoute.Remix.href({ search: { design: design.id, v: version.number } })).children(Icon(h, "tool"), "Repair & remix"),
 			!isOwn && Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
 				.class("design-action").children(Icon(h, "chat"), "Discuss in chat"),
-			!isOwn && document.documentElement.dataset.workspace &&
-				Button(h, { onPress: PageMessage.RequestedShare({ share: "link" }) }).class("design-action").children(Icon(h, "share"), "Share link"),
-			Button(h, { onPress: PageMessage.RequestedShare({ share: "copy" }) }).class("design-action").children(Icon(h, "copy"), "Share a copy"),
-			h.a.class("design-action").attrs({ href: version.source, download: "" }).on("click", PageMessage.RequestedMenu({ menu: null })).children(Icon(h, "code"), "Download source"),
-			isOwn &&
-				AlertDialog(h, {
-					props: { open: model.deleting },
-					onEmit: {
-						RequestedOpen: () => PageMessage.RequestedDelete({ open: true }),
-						RequestedClose: () => PageMessage.RequestedDelete({ open: false }),
-						Settled: () => undefined,
-					},
-					view: (dialog) =>
-						h.div.children(
-							dialog.trigger(h.button.class("design-action danger")).children(Icon(h, "trash"), "Delete"),
-							dialog.portal(h.div)?.children(
-								dialog.backdrop(h.div.class("backdrop")),
-								dialog.viewport(h.div.class("viewport")).children(
-									dialog.popup(h.div.class("popup")).children(
-										dialog.title(h.h2.class("tag")).children("Delete it?"),
-										dialog.description(h.p).children("This browser has the only copy."),
-										h.div.class("actions").children(
-											dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep it"),
-											Button(h, { onPress: PageMessage.ConfirmedDelete() }).class("button primary").children("Delete"),
-										),
-									),
-								),
-							),
-						),
-				}),
+			Button(h, { onPress: PageMessage.RequestedShare({ open: true }) }).class("design-action").children(Icon(h, "share"), "Share"),
+			Button(h, { onPress: PageMessage.RequestedDelete({ open: true }) }).class("design-action danger").children(Icon(h, "trash"), "Delete"),
 		];
 		const versions = () =>
 			h.ol.class("versions").attrs({ "aria-label": "Versions", reversed: "" }).children(
@@ -168,18 +152,34 @@ const DesignPage = Html.component({
 				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
 				menu("actions"),
 			),
-			model.sharing === "link" &&
-				LinksDialog(h, { key: "links", props: { kind: "design", id: design.id, name: design.name, opened: true }, onEmit: { Closed: () => PageMessage.RequestedShare({ share: null }) } }),
-			model.sharing === "copy" &&
-				ShareDialog(h, {
-					key: `copy-${version.number}`,
-					props: {
-						opened: true,
-						origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
-						source: async () => portable(await readVersion(design, version.number)),
-					},
-					onEmit: { Closed: () => PageMessage.RequestedShare({ share: null }) },
-				}),
+			model.sharing && (canLink
+				? LinksDialog(h, { key: "links", props: { kind: "design", id: design.id, name: design.name, opened: true, copy: share }, onEmit: { Closed: () => PageMessage.RequestedShare({ open: false }) } })
+				: ShareDialog(h, { key: `copy-${version.number}`, props: { opened: true, origin: share.origin, source: share.source }, onEmit: { Closed: () => PageMessage.RequestedShare({ open: false }) } })),
+			AlertDialog(h, {
+				key: "delete",
+				props: { open: model.deleting },
+				onEmit: {
+					RequestedOpen: () => PageMessage.RequestedDelete({ open: true }),
+					RequestedClose: () => PageMessage.RequestedDelete({ open: false }),
+					Settled: () => undefined,
+				},
+				view: (dialog) => dialog.portal(h.div)?.children(
+					dialog.backdrop(h.div.class("backdrop")),
+					dialog.viewport(h.div.class("viewport")).children(
+						dialog.popup(h.div.class("popup")).children(
+							dialog.title(h.h2.class("tag")).children(`Delete ${design.name}?`),
+							dialog.description(h.p).children(isOwn
+								? "This browser has the only copy."
+								: `${design.versions.length === 1 ? "Its one version goes" : `All ${design.versions.length} versions go`}, and links to it stop working. Prints already queued keep their own file.`),
+							model.deleteError && h.p.class("note-error").attr("role", "alert").children(model.deleteError),
+							h.div.class("actions").children(
+								dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep it"),
+								Button(h, { onPress: PageMessage.ConfirmedDelete(), props: { disabled: model.removing } }).class("button primary").children(model.removing && h.span.class("spinner"), "Delete"),
+							),
+						),
+					),
+				) ?? h.div.class("hidden"),
+			}),
 			Dialog(h, {
 				key: "send",
 				props: { open: model.sending },
@@ -251,7 +251,10 @@ const DesignPage = Html.component({
 					canSend && Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } }).class("button primary send-print").children(Icon(h, "prints"), "Send to printer"),
 				),
 				h.p.class("version-note").children(version.note),
-				h.p.class("meta").children(h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind])),
+				h.p.class("meta").children(
+					h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind]),
+					h.a.class("text-button source-download").attrs({ href: version.source, download: "", "aria-label": "Download source" }).children(Icon(h, "code"), "Source"),
+				),
 				design.instructions?.filter(guide => guide.version === version.number).map(guide =>
 					h.a.key(guide.id).class("job-link").attr("href", instructionsLink(design.id, guide.id)).children(
 						Icon(h, "designs"),
@@ -339,7 +342,7 @@ export const designView = StudioDef.fragment((h, view: "show" | "adjust" | "edit
 				? DesignPage(h, {
 						key: id,
 						props: { design, setup, printer, ...(version !== undefined && { version }) },
-						onEmit: { Target: ({ printer }) => Message.SelectedTarget({ printer }), Discussed: ({ text }) => Message.ClickedDiscuss({ text }), Deleted: () => Message.ClickedDelete({ design: id }) },
+						onEmit: { Target: ({ printer }) => Message.SelectedTarget({ printer }), Discussed: ({ text }) => Message.ClickedDiscuss({ text }), Deleted: () => Message.DeletedDesign() },
 					})
 				: h.main.class("page").children(
 						Blank(h, "Design missing", "This design is gone.", [h.a.class("button").attr("href", AppRoute.Designs.href()).children("All designs")]),

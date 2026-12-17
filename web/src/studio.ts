@@ -7,7 +7,7 @@ import type { Project, Account, Board, Chat, ChatEntry, ChatUpdate, Connection, 
 import { copy } from "./insecure.ts";
 import type { SliceSettings } from "../../src/project.ts";
 import { slice } from "./slicing/slicer.ts";
-import { deleteLocal, localDesigns } from "./store.ts";
+import { localDesigns } from "./store.ts";
 
 /** The server is ours, so its JSON is typed by the contract and not checked again. */
 export const wire = <T>(): Schema.Codec<T> => Schema.Any;
@@ -198,7 +198,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedNewDesign: {},
 	ClickedReload: {},
 	ToggledColumn: { column: wire<Column>() },
-	ClickedDelete: { design: Schema.String },
+	DeletedDesign: {},
 });
 
 const EMPTY: Draft = { text: "", files: [], messageId: null, sending: false, error: null };
@@ -454,12 +454,6 @@ export const slicing = ({ id, stl, settings }: OwnSlice) =>
 			}).pipe(Effect.catch((error) => Effect.sync(() => void Queue.offerUnsafe(queue, Message.ProgressedSlice({ id, change: { status: "failed", error } }))))),
 		),
 	);
-
-export const DeleteDesign = Command.make("DeleteDesign", { args: { design: Schema.String } }, ({ design }) =>
-	Effect.tryPromise({ try: () => deleteLocal(design), catch: (error) => (error as Error).message }).pipe(
-		Effect.match({ onSuccess: () => Message.ReceivedDesigns(), onFailure: (reason) => Message.FailedPost({ reason }) }),
-	),
-);
 
 export const isRunning = (prints: StudioModel["prints"]) =>
 	Object.values(prints).some(({ status }) => status === "starting" || status === "waiting" || status === "printing");

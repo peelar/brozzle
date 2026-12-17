@@ -27,7 +27,6 @@ import {
 	Check,
 	Copy,
 	Decide,
-	DeleteDesign,
 	Designs,
 	draftOf,
 	events,
@@ -278,7 +277,7 @@ const StudioNoDeps = StudioDef.make({
 		},
 		SavedDesign: ($, { design, version }) =>
 			$.run(ReloadDesigns.make(), Navigation.Design.replace({ params: { id: design }, search: { v: version } }).pipe(Command.asNoop)),
-		ClickedDelete: ($, { design }) => $.run(DeleteDesign.make({ design }), Navigation.Designs.replace().pipe(Command.asNoop)),
+		DeletedDesign: ($) => $.run(ReloadDesigns.make(), Navigation.Designs.replace().pipe(Command.asNoop)),
 
 		SelectedPrinter: ($, { defaults }) =>
 			$.evolve({ sliceSettings: (now) => ({ ...now, ...defaults }) }).run(RememberPrinter.make({ defaults }).pipe(Command.asNoop)),

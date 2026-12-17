@@ -1882,7 +1882,9 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 		grid-row: 2;
 		margin-right: 0;
 	}
+	/* Placed, so that the open dialogs' empty holders don't push it down. */
 	.page.design .version {
+		grid-row: 2;
 		grid-column: 2;
 		margin-left: 0;
 	}

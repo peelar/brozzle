@@ -2,7 +2,9 @@
 import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Button, Dialog } from "effect/ui/kit";
+import { Button, Dialog, ToggleGroup } from "effect/ui/kit";
+import type { DesignSource } from "../../src/portable.ts";
+import { type Origin, ShareCopy } from "./save.ts";
 import { copy } from "./insecure.ts";
 import { wire } from "./studio.ts";
 import { date, Icon, IconButton } from "./ui.ts";
@@ -11,6 +13,9 @@ type Kind = "design" | "project";
 /** Links of the kind "version" were made before whole designs could be shared, and show one version. */
 type Link = { id: string; kind: Kind | "version"; design: string; version: number; expires: number | null };
 type Change = { design: string; days: number } | { project: string; days: number } | { revoke: string };
+/** One version to send as an editable copy, the other way to share a design. */
+type Copy = { version: number; origin: Origin; source: () => Promise<DesignSource> };
+type Tab = "link" | "copy";
 
 async function links<T>(change?: Change): Promise<T> {
 	const response = await fetch("/links", change ? { method: "POST", body: JSON.stringify(change), headers: { "content-type": "application/json" } } : {})
@@ -27,6 +32,7 @@ const LinksMessage = UiSchema.TaggedEnum({
 	Loaded: { links: wire<readonly Link[]>() },
 	Failed: { reason: Schema.String },
 	ChoseDays: { days: Schema.Number },
+	ChoseTab: { tab: wire<Tab>() },
 	ClickedCreate: {},
 	ClickedRevoke: { id: Schema.String },
 	ClickedCopy: { id: Schema.String },
@@ -57,9 +63,10 @@ const ABOUT = {
 /** Opened by its owner, it starts open, has no button of its own and says when it closes. */
 export const LinksDialog = Html.component({
 	name: "LinksDialog",
-	props: Schema.Struct({ kind: wire<Kind>(), id: Schema.String, name: Schema.String, opened: Schema.optional(Schema.Boolean) }),
+	props: Schema.Struct({ kind: wire<Kind>(), id: Schema.String, name: Schema.String, opened: Schema.optional(Schema.Boolean), copy: Schema.optional(wire<Copy>()) }),
 	model: Schema.Struct({
 		open: Schema.Boolean,
+		tab: wire<Tab>(),
 		links: Schema.NullOr(wire<readonly Link[]>()),
 		days: Schema.Number,
 		busy: Schema.Boolean,
@@ -72,7 +79,7 @@ export const LinksDialog = Html.component({
 }).make({
 	init: ($) => {
 		const { kind, id, opened } = $.props;
-		const next = $.set({ open: !!opened, links: null, days: 30, busy: !!opened, error: null, copied: null });
+		const next = $.set({ open: !!opened, tab: "link" as const, links: null, days: 30, busy: !!opened, error: null, copied: null });
 		return opened ? next.run(Update.make({ kind, id, change: null })) : next;
 	},
 	update: {
@@ -85,6 +92,7 @@ export const LinksDialog = Html.component({
 		Loaded: ($, { links: found }) => $.evolve({ links: found, busy: false }),
 		Failed: ($, { reason }) => $.evolve({ error: reason, busy: false }),
 		ChoseDays: ($, { days }) => $.evolve({ days }),
+		ChoseTab: ($, { tab }) => $.evolve({ tab }),
 		ClickedCreate: ($) => {
 			const { kind, id } = $.props;
 			const change = kind === "project" ? { project: id, days: $.model.days } : { design: id, days: $.model.days };
@@ -95,9 +103,10 @@ export const LinksDialog = Html.component({
 		ClickedCopy: ($, { id }) => $.run(Copy.make({ id })),
 		Copied: ($, { id, ok }) => $.evolve({ copied: ok ? id : null, error: ok ? null : "Copying didn’t work here. Open the link and copy its address." }),
 	},
-	view: (h, { open, links: found, days, busy, error, copied }) => {
-		const { kind, name, opened } = h.props;
-		const title = kind === "project" ? "Share project" : "Share link";
+	view: (h, { open, tab, links: found, days, busy, error, copied }) => {
+		const { kind, name, opened, copy } = h.props;
+		const title = kind === "project" ? "Share project" : copy ? "Share" : "Share link";
+		const shown = copy ? tab : "link";
 		return Dialog(h, {
 			props: { open },
 			onEmit: {
@@ -114,8 +123,18 @@ export const LinksDialog = Html.component({
 							dialog.popup(h.div.class("popup", "share-links")).children(
 								dialog.title(h.h2.class("tag")).children(title),
 								h.p.class("meta").children(name),
-								dialog.description(h.p).children(ABOUT[kind]),
-								h.form.class("fields").on("submit", () => LinksMessage.ClickedCreate()).children(
+								copy && ToggleGroup(h, {
+									props: { value: [tab], items: [{ value: "link" }, { value: "copy" }] },
+									onEmit: ({ value: [value] }) => (value === "link" || value === "copy" ? LinksMessage.ChoseTab({ tab: value }) : undefined),
+									view: (group) =>
+										group.root(h.div.class("choice").attr("aria-label", "What to share")).children(
+											group.item({ element: h.button.key("link"), value: "link" }).children("Whole design"),
+											group.item({ element: h.button.key("copy"), value: "copy" }).children(`Copy of v${copy.version}`),
+										),
+								}),
+								shown === "copy" && copy && ShareCopy(h, { key: `copy-${copy.version}`, props: { origin: copy.origin, source: copy.source } }),
+								shown === "link" && dialog.description(h.p).children(ABOUT[kind]),
+								shown === "link" && h.form.class("fields").on("submit", () => LinksMessage.ClickedCreate()).children(
 									h.label.class("field").children("Expires",
 										h.select.value(String(days)).on("change", ({ value }) => LinksMessage.ChoseDays({ days: Number(value) })).children(
 											EXPIRY.map(([value, label]) => h.option.key(String(value)).attr("value", String(value)).children(label)),
@@ -124,8 +143,8 @@ export const LinksDialog = Html.component({
 										Button(h, { props: { type: "submit", disabled: busy } }).class("button primary").children("Create link"),
 									),
 								),
-								error && h.p.class("note-error").attr("role", "alert").children(error),
-								h.section.attr("aria-label", "Links").children(
+								shown === "link" && error && h.p.class("note-error").attr("role", "alert").children(error),
+								shown === "link" && h.section.attr("aria-label", "Links").children(
 									h.h3.class("tag").children("Links"),
 									found === null
 										? h.span.class("spinner").attrs({ role: "status", "aria-label": "Loading links" })

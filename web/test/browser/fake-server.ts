@@ -631,7 +631,7 @@ const server = createServer(async (request, response) => {
 	if (pathname.startsWith("/api/gcode/")) return binary("headphone-hook_v3.gcode", layers());
 	if (/^\/api\/designs\/.*\.stl$/.test(pathname)) return binary("model.stl", box([30, 20, 4]));
 	if (/^\/api\/designs\/.*\.json$/.test(pathname)) return binary("model.json", JSON.stringify(saved.get(pathname) ?? (await plate())));
-	if (pathname.startsWith("/api/designs/"))
+	if (pathname.startsWith("/api/designs/") && request.method === "GET")
 		return void response
 			.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${pathname.split("/").pop()}"` })
 			.end("solid x\nendsolid x");
@@ -668,6 +668,10 @@ const server = createServer(async (request, response) => {
 			if (params.some(({ expr }) => Number.isNaN(parseFloat(expr)))) return json(400, { error: "That isn't a number or an expression." });
 			const rows = params.map(({ name, expr }) => parameter(name, expr));
 			return later(120, () => json(200, { source: { ...design, params }, stl: box([width(rows), 20, 4]).toString("base64"), parameters: rows, problems: [] }));
+		}
+		if (name === "designs/delete") {
+			s.designs = s.designs.filter(({ id }) => id !== data.design);
+			clients.forEach((client) => emit(client, "designs", null));
 		}
 		if (name === "designs") {
 			const { design, name: title, kind, note, source, base, anyway } = data as SaveRequest;

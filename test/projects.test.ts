@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -152,4 +152,44 @@ test("pins the original and tested revisions and rejects mismatched tests", { sk
 	assert.deepEqual(await validateProject(assembled), assembled);
 	await assert.rejects(validateProject({ ...project, designs: [{ ...revised, fit: pending.id }] }), /fit test for this version/);
 	await assert.rejects(validateProject({ ...project, designs: [revised, revised] }), /already/);
+});
+
+test("deleting a design ends its links, waits for projects to let go of it, and never hands its id to a new design", { timeout: 60000, skip: !hasCad }, async t => {
+	const data = await mkdtemp(join(tmpdir(), "brozzle-delete-"));
+	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
+		env: { PATH: process.env.PATH, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, OPEN_REGISTRATION: "1" },
+	});
+	t.after(async () => {
+		const exit = once(server, "exit");
+		server.kill();
+		await exit;
+		await rm(data, { recursive: true, force: true });
+	});
+	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
+	const { cookie, workspace } = await signInOwner(server, origin);
+	const designs = join(data, "workspaces", workspace, "designs");
+	for (const number of [1, 2]) {
+		await mkdir(join(designs, "hook", "v" + number), { recursive: true });
+		await writeFile(join(designs, "hook", "v" + number, "version.json"), JSON.stringify({ number, note: "", createdAt: new Date().toISOString(), size: [1, 2, 3], libraryFileId: null }));
+	}
+	await writeFile(join(designs, "hook", "design.json"), JSON.stringify({ name: "Hook", kind: "one-off" }));
+	const listed = async () => (await (await fetch(origin + "/api/designs", { headers: { cookie } })).json()).map(({ id }: { id: string }) => id);
+	const remove = () => access(origin, "/api/designs/delete", { design: "hook" }, cookie);
+	assert.deepEqual(await listed(), ["hook"]);
+	const { id: link } = await (await access(origin, "/links", { design: "hook", days: 0 }, cookie)).json();
+	assert.equal((await fetch(origin + "/shared/" + link)).status, 200);
+	const pinned: Project = await (await access(origin, "/api/projects", { ...project, parts: [], designs: [{ design: "hook", version: 2, requirement: "" }] }, cookie)).json();
+
+	const refused = await remove();
+	assert.equal(refused.status, 400);
+	assert.match((await refused.json()).error, /Display/);
+	assert.deepEqual(await listed(), ["hook"]);
+	assert.ok((await access(origin, "/api/projects/delete", { id: pinned.id, revision: pinned.revision }, cookie)).ok);
+	assert.ok((await remove()).ok);
+	assert.deepEqual(await listed(), []);
+	assert.equal((await fetch(origin + "/shared/" + link)).status, 404);
+	assert.equal((await access(origin, "/api/projects", { ...project, parts: [], designs: [{ design: "hook", version: 1, requirement: "" }] }, cookie)).status, 400);
+	// A new design named Hook gets another id, so the old link can't show it.
+	assert.deepEqual(await readdir(join(designs, "hook")), []);
+	assert.ok((await remove()).ok);
 });

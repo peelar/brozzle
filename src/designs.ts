@@ -148,6 +148,22 @@ export async function writeVersion(client: Client, { design, name, kind, note, r
 	return { design: id, version: number, size, libraryFileId, verification };
 }
 
+/**
+ * Removes every version of a design. Its empty folder stays, so a new design never takes the id
+ * that old share links, fit tests and print cards name. Prints keep their own sliced files.
+ */
+export function deleteDesign(id: unknown): Promise<void> {
+	if (typeof id !== "string" || !isId(id)) throw new Refused("Choose a design to delete.");
+	return oneAtATime(async () => {
+		if (!(await versionNumbers(id)).length) return;
+		const trash = join(DESIGNS, `.${randomUUID()}`);
+		await rename(join(DESIGNS, id), trash);
+		await mkdir(join(DESIGNS, id));
+		await rm(trash, { recursive: true, force: true });
+		for (const listener of changed) listener();
+	});
+}
+
 /** Puts a version's STL into the library if it isn't there yet. */
 export async function libraryFile(id: string, number: number): Promise<number | null> {
 	const stl = () => readFile(join(folderOf(id, number), "model.stl"));

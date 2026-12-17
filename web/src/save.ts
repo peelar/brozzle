@@ -154,7 +154,6 @@ export const SaveDialog = Html.component({
 type Source = () => Promise<DesignSource>;
 
 const ShareMessage = UiSchema.TaggedEnum({
-	Requested: { open: Schema.Boolean },
 	Ready: { link: Schema.NullOr(Schema.String), file: Schema.instanceOf(File), url: Schema.String },
 	Failed: { reason: Schema.String },
 	ClickedCopy: {},
@@ -175,43 +174,66 @@ const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ text }) 
 	Effect.promise(async () => ShareMessage.Copied({ ok: await copy(text) })),
 );
 
-export const ShareEvents = UiSchema.TaggedEnum({ Closed: {} });
-
-/** The design itself goes into the link or file, so nobody needs this studio to open it. Opened by its owner, it starts open, has no button of its own and says when it closes. */
-export const ShareDialog = Html.component({
-	name: "ShareDialog",
-	props: Schema.Struct({ origin: wire<Origin>(), source: wire<Source>(), opened: Schema.optional(Schema.Boolean) }),
+/** The design itself goes into the link or file, so nobody needs this studio to open it. It is packed when it shows. */
+export const ShareCopy = Html.component({
+	name: "ShareCopy",
+	props: Schema.Struct({ origin: wire<Origin>(), source: wire<Source>() }),
 	model: Schema.Struct({
-		open: Schema.Boolean,
 		ready: Schema.NullOr(Schema.Struct({ link: Schema.NullOr(Schema.String), name: Schema.String, url: Schema.String })),
 		error: Schema.NullOr(Schema.String),
 		copied: Schema.NullOr(Schema.Boolean),
 	}),
 	message: ShareMessage,
-	events: ShareEvents,
 	restore: false,
 }).make({
-	init: ($) => {
-		const next = $.set({ open: !!$.props.opened, ready: null, error: null, copied: null });
-		return $.props.opened ? next.run(MakeShare.make({ origin: $.props.origin, source: $.props.source })) : next;
-	},
+	init: ($) => $.set({ ready: null, error: null, copied: null }).run(MakeShare.make({ origin: $.props.origin, source: $.props.source })),
 	update: {
-		Requested: ($, { open }) => {
-			const next = $.evolve({ open, ready: null, error: null, copied: null });
-			if (!open) return $.props.opened ? next.emit(ShareEvents.Closed()) : next;
-			return next.run(MakeShare.make({ origin: $.props.origin, source: $.props.source }));
-		},
 		Ready: ($, { link, file, url }) => $.evolve({ ready: { link, name: file.name, url } }),
 		Failed: ($, { reason }) => $.evolve({ error: reason }),
 		ClickedCopy: ($) => ($.model.ready?.link ? $.run(Copy.make({ text: $.model.ready.link })) : $.model),
 		Copied: ($, { ok }) => $.evolve({ copied: ok }),
 	},
-	view: (h, { open, ready, error, copied }) =>
+	view: (h, { ready, error, copied }) =>
+		h.div.class("share-copy").children(
+			h.p("Whoever gets it can change the design. It holds the shape, its name and note, and nothing about you or the studio."),
+			error && h.p.class("note-error").attr("role", "alert").children(error),
+			ready && ready.link === null && h.p("This design is too large for a link. Send the file."),
+			// Where copying fails, the link can be selected here.
+			ready?.link && copied === false && h.textarea.class("link").attrs({ readonly: "", rows: "4", "aria-label": "Link" }).value(ready.link),
+			h.div.class("actions").children(
+				ready && h.a.class("button").attrs({ href: ready.url, download: ready.name }).children(Icon(h, "download"), "File"),
+				ready?.link &&
+					Button(h, { onPress: ShareMessage.ClickedCopy() }).class("button primary").children(Icon(h, copied ? "check" : "share"), copied ? "Copied" : "Copy link"),
+				!ready && !error && h.span.class("spinner").attrs({ role: "status", "aria-label": "Packing the design" }),
+			),
+		),
+});
+
+export const ShareEvents = UiSchema.TaggedEnum({ Closed: {} });
+const ShareDialogMessage = UiSchema.TaggedEnum({ Requested: { open: Schema.Boolean } });
+
+/** A copy of the design to send. Opened by its owner, it starts open, has no button of its own and says when it closes. */
+export const ShareDialog = Html.component({
+	name: "ShareDialog",
+	props: Schema.Struct({ origin: wire<Origin>(), source: wire<Source>(), opened: Schema.optional(Schema.Boolean) }),
+	model: Schema.Struct({ open: Schema.Boolean }),
+	message: ShareDialogMessage,
+	events: ShareEvents,
+	restore: false,
+}).make({
+	init: ($) => ({ open: !!$.props.opened }),
+	update: {
+		Requested: ($, { open }) => {
+			const next = $.evolve({ open });
+			return !open && $.props.opened ? next.emit(ShareEvents.Closed()) : next;
+		},
+	},
+	view: (h, { open }) =>
 		Dialog(h, {
 			props: { open },
 			onEmit: {
-				RequestedOpen: () => ShareMessage.Requested({ open: true }),
-				RequestedClose: () => ShareMessage.Requested({ open: false }),
+				RequestedOpen: () => ShareDialogMessage.Requested({ open: true }),
+				RequestedClose: () => ShareDialogMessage.Requested({ open: false }),
 				Settled: () => undefined,
 			},
 			view: (dialog) =>
@@ -222,17 +244,7 @@ export const ShareDialog = Html.component({
 						dialog.viewport(h.div.class("viewport")).children(
 							dialog.popup(h.div.class("popup")).children(
 								dialog.title(h.h2.class("tag")).children("Share"),
-								dialog.description(h.p).children("Whoever gets it can change the design. It holds the shape, its name and note, and nothing about you or the studio."),
-								error && h.p.class("note-error").attr("role", "alert").children(error),
-								ready && ready.link === null && h.p("This design is too large for a link. Send the file."),
-								// Where copying fails, the link can be selected here.
-								ready?.link && copied === false && h.textarea.class("link").attrs({ readonly: "", rows: "4", "aria-label": "Link" }).value(ready.link),
-								h.div.class("actions").children(
-									ready && h.a.class("button").attrs({ href: ready.url, download: ready.name }).children(Icon(h, "download"), "File"),
-									ready?.link &&
-										Button(h, { onPress: ShareMessage.ClickedCopy() }).class("button primary").children(Icon(h, copied ? "check" : "share"), copied ? "Copied" : "Copy link"),
-									!ready && !error && h.span.class("spinner").attrs({ role: "status", "aria-label": "Packing the design" }),
-								),
+								ShareCopy(h, { props: { origin: h.props.origin, source: h.props.source } }),
 								dialog.close(h.button.class("icon-button popup-close").attr("aria-label", "Close")).children(Icon(h, "close")),
 							),
 						),
