@@ -30,6 +30,8 @@ const LinksMessage = UiSchema.TaggedEnum({
 	Copied: { id: Schema.String, ok: Schema.Boolean },
 });
 
+export const LinksEvents = UiSchema.TaggedEnum({ Closed: {} });
+
 /** Makes the change, if any, then lists this design's links. */
 const Update = Command.make("UpdateLinks", { args: { design: Schema.String, change: wire<Change | null>() } }, ({ design, change }) =>
 	Effect.tryPromise({
@@ -58,14 +60,12 @@ export const LinksDialog = Html.component({
 		copied: Schema.NullOr(Schema.String),
 	}),
 	message: LinksMessage,
+	events: LinksEvents,
 	restore: false,
 }).make({
-	init: () => ({ open: false, links: null, days: 30, busy: false, error: null, copied: null }),
+	init: ($) => $.set({ open: true, links: null, days: 30, busy: true, error: null, copied: null }).run(Update.make({ design: $.props.design, change: null })),
 	update: {
-		Requested: ($, { open }) => {
-			const next = $.evolve({ open, error: null, copied: null });
-			return open ? next.evolve({ busy: true }).run(Update.make({ design: $.props.design, change: null })) : next;
-		},
+		Requested: ($, { open }) => (open ? $.model : $.evolve({ open }).emit(LinksEvents.Closed())),
 		Loaded: ($, { links: found }) => $.evolve({ links: found, busy: false }),
 		Failed: ($, { reason }) => $.evolve({ error: reason, busy: false }),
 		ChoseDays: ($, { days }) => $.evolve({ days }),
@@ -87,7 +87,6 @@ export const LinksDialog = Html.component({
 			},
 			view: (dialog) =>
 				h.div.children(
-					dialog.trigger(h.button.class("design-action")).children(Icon(h, "share"), "Share link"),
 					dialog.portal(h.div)?.children(
 						dialog.backdrop(h.div.class("backdrop")),
 						dialog.viewport(h.div.class("viewport")).children(

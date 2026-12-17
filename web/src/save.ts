@@ -175,10 +175,12 @@ const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ text }) 
 	Effect.promise(async () => ShareMessage.Copied({ ok: await copy(text) })),
 );
 
-/** The design itself goes into the link or file, so nobody needs this studio to open it. */
+export const ShareEvents = UiSchema.TaggedEnum({ Closed: {} });
+
+/** The design itself goes into the link or file, so nobody needs this studio to open it. Opened by its owner, it starts open, has no button of its own and says when it closes. */
 export const ShareDialog = Html.component({
 	name: "ShareDialog",
-	props: Schema.Struct({ origin: wire<Origin>(), source: wire<Source>(), label: Schema.optional(Schema.String) }),
+	props: Schema.Struct({ origin: wire<Origin>(), source: wire<Source>(), opened: Schema.optional(Schema.Boolean) }),
 	model: Schema.Struct({
 		open: Schema.Boolean,
 		ready: Schema.NullOr(Schema.Struct({ link: Schema.NullOr(Schema.String), name: Schema.String, url: Schema.String })),
@@ -186,13 +188,18 @@ export const ShareDialog = Html.component({
 		copied: Schema.NullOr(Schema.Boolean),
 	}),
 	message: ShareMessage,
+	events: ShareEvents,
 	restore: false,
 }).make({
-	init: () => ({ open: false, ready: null, error: null, copied: null }),
+	init: ($) => {
+		const next = $.set({ open: !!$.props.opened, ready: null, error: null, copied: null });
+		return $.props.opened ? next.run(MakeShare.make({ origin: $.props.origin, source: $.props.source })) : next;
+	},
 	update: {
 		Requested: ($, { open }) => {
 			const next = $.evolve({ open, ready: null, error: null, copied: null });
-			return open ? next.run(MakeShare.make({ origin: $.props.origin, source: $.props.source })) : next;
+			if (!open) return $.props.opened ? next.emit(ShareEvents.Closed()) : next;
+			return next.run(MakeShare.make({ origin: $.props.origin, source: $.props.source }));
 		},
 		Ready: ($, { link, file, url }) => $.evolve({ ready: { link, name: file.name, url } }),
 		Failed: ($, { reason }) => $.evolve({ error: reason }),
@@ -209,9 +216,7 @@ export const ShareDialog = Html.component({
 			},
 			view: (dialog) =>
 				h.div.children(
-					h.props.label
-						? dialog.trigger(h.button.class("design-action")).children(Icon(h, "copy"), h.props.label)
-						: dialog.trigger(h.button.class("icon-button").attrs({ "aria-label": "Share", title: "Share" })).children(Icon(h, "share")),
+					!h.props.opened && dialog.trigger(h.button.class("icon-button").attrs({ "aria-label": "Share", title: "Share" })).children(Icon(h, "share")),
 					dialog.portal(h.div)?.children(
 						dialog.backdrop(h.div.class("backdrop")),
 						dialog.viewport(h.div.class("viewport")).children(

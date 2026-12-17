@@ -22,11 +22,13 @@ import { Blank, date, Failed, Icon, IconLink, Picture, size } from "./ui.ts";
 const KIND = { "one-off": "One-off", product: "Product" } as const;
 
 const Menu = Schema.Literals(["versions", "actions"]);
+const Sharing = Schema.Literals(["link", "copy"]);
 const destinations = wire<readonly DirectPrinter[]>();
 const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
 	SelectedPicture: { index: Schema.Number },
 	RequestedMenu: { menu: Schema.NullOr(Menu) },
+	RequestedShare: { share: Schema.NullOr(Sharing) },
 	SelectTarget: { printer: Schema.Number },
 	Send: { version: Schema.Number },
 	Destinations: { version: Schema.Number, targets: destinations, paired: Schema.Boolean },
@@ -50,17 +52,19 @@ const DesignPage = Html.component({
 	name: "DesignPage",
 	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
-	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, sending: Schema.Boolean, finding: Schema.Boolean, targets: destinations, deleting: Schema.Boolean }),
+	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, sending: Schema.Boolean, finding: Schema.Boolean, targets: destinations, deleting: Schema.Boolean, sharing: Schema.NullOr(Sharing) }),
 	message: PageMessage,
 	events: PageEvents,
 	restore: false,
 }).make({
-	init: () => ({ picture: 0, menu: null, zoomed: false, sending: false, finding: false, targets: [], deleting: false }),
+	init: () => ({ picture: 0, menu: null, zoomed: false, sending: false, finding: false, targets: [], deleting: false, sharing: null }),
 	update: {
 		SelectedVersion: ($, { number }) =>
 			$.evolve({ menu: null }).run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop)),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
 		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
+		// The dialogs stand outside the menu, so the menu can close behind them.
+		RequestedShare: ($, { share }) => $.evolve({ sharing: share, menu: null }),
 		Send: ($, { version }) => $.evolve({ finding: true }).run(FindDestinations.make({ version })),
 		Destinations: ($, { version, targets, paired }) => {
 			const next = $.evolve({ finding: false, targets });
@@ -95,15 +99,8 @@ const DesignPage = Html.component({
 			!isOwn && Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
 				.class("design-action").children(Icon(h, "chat"), "Discuss in chat"),
 			!isOwn && document.documentElement.dataset.workspace &&
-				LinksDialog(h, { key: `links-${version.number}`, props: { design: design.id, name: design.name, version: version.number } }),
-			ShareDialog(h, {
-				key: `${version.number}`,
-				props: {
-					label: "Share a copy",
-					origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
-					source: async () => portable(await readVersion(design, version.number)),
-				},
-			}),
+				Button(h, { onPress: PageMessage.RequestedShare({ share: "link" }) }).class("design-action").children(Icon(h, "share"), "Share link"),
+			Button(h, { onPress: PageMessage.RequestedShare({ share: "copy" }) }).class("design-action").children(Icon(h, "copy"), "Share a copy"),
 			h.a.class("design-action").attrs({ href: version.source, download: "" }).on("click", PageMessage.RequestedMenu({ menu: null })).children(Icon(h, "code"), "Download source"),
 			isOwn &&
 				AlertDialog(h, {
@@ -175,6 +172,18 @@ const DesignPage = Html.component({
 				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
 				menu("actions"),
 			),
+			model.sharing === "link" &&
+				LinksDialog(h, { key: `links-${version.number}`, props: { design: design.id, name: design.name, version: version.number }, onEmit: { Closed: () => PageMessage.RequestedShare({ share: null }) } }),
+			model.sharing === "copy" &&
+				ShareDialog(h, {
+					key: `copy-${version.number}`,
+					props: {
+						opened: true,
+						origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
+						source: async () => portable(await readVersion(design, version.number)),
+					},
+					onEmit: { Closed: () => PageMessage.RequestedShare({ share: null }) },
+				}),
 			Dialog(h, {
 				key: "send",
 				props: { open: model.sending },
