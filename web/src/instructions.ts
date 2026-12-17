@@ -211,6 +211,14 @@ const Player = Mount.make("Instructions", { args: { guide: wire<Instructions>(),
 			}
 		}, { root: list, threshold: 0.6 });
 		for (const { item } of rows) observer.observe(item);
+		// A person who grabs the strip while it slides takes over, and where any scroll ends is the step, even one the slide skipped.
+		for (const type of ["pointerdown", "touchstart", "wheel"]) list.addEventListener(type, () => (scrolling = undefined), { passive: true, signal });
+		list.addEventListener("scrollend", () => {
+			scrolling = undefined;
+			if (wide.matches) return;
+			const nearest = rows.reduce((best, { item }, i) => Math.abs(item.offsetLeft - list.scrollLeft) < Math.abs(rows[best]!.item.offsetLeft - list.scrollLeft) ? i : best, 0);
+			go(nearest);
+		}, { signal });
 		yield* Effect.addFinalizer(() => Effect.sync(() => {
 			controller.abort();
 			observer.disconnect();
