@@ -109,7 +109,6 @@ const Start = Html.component({
 				// A phone can't install it, only open the studio on a Mac, and the Mac shows a code that does that.
 				h.div.class("phone-steps only-narrow").children(
 					h.p.children("Installed Brozzle on your Mac? There, open ", h.strong("Settings → Account → Use from my phone"), " and scan the code with this phone."),
-					h.p.children("No Mac? ", h.a.attr("href", h.props.href).children("Try it in this browser"), " instead."),
 				),
 				command
 					? h.div.class("install only-wide").children(
@@ -157,7 +156,8 @@ export const chatEntry = StudioDef.fragment((h, library: string | undefined, dow
 			h.header.children(Wordmark(h), accountLink(h, library)),
 			Start(h, { props: { href: start, download: download ?? null, command: command ?? null } }),
 			h.footer.children(
-				h.a.attr("href", start).children("Try it in the browser"),
+				// It has no chat and no printer: it opens, adjusts and slices a file.
+				h.a.attr("href", start).children("Open a design file"),
 				h.a.attr("href", "https://github.com/peelar/brozzle#run-it-from-source").children("Run it on a server"),
 			),
 		),

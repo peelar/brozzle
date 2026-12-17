@@ -51,7 +51,7 @@ try {
 		const content = await page.locator(".onboarding section").boundingBox();
 		assert.ok(content.y >= header.y + header.height - 1);
 		await page.getByText("curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/desktop/install.sh | sh", { exact: true }).waitFor();
-		await page.getByRole("link", { name: "Try it in the browser" }).click();
+		await page.getByRole("link", { name: "Open a design file" }).click();
 		await page.waitForURL(origin + "/open");
 		await page.getByRole("link", { name: "Settings" }).click();
 		await page.getByLabel("Printer model").selectOption({ label: "Bambu Lab A1 mini" });

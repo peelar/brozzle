@@ -69,7 +69,7 @@ export async function verifyAccounts(browser, origin) {
 	assert.equal(await scope(),"guest");
 	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
 	await chooseServer();
-	await phone.getByRole("link", { name: "Try it in the browser" }).click();
+	await phone.getByRole("link", { name: "Open a design file" }).click();
 	await phone.getByRole("button", { name: "Try an editable key tag" }).waitFor();
 	await phone.goto(origin + "/chat");
 	await phone.locator(".onboarding").waitFor();
