@@ -112,7 +112,7 @@ const Start = Html.component({
 							),
 						)
 					: app && app.class("button primary only-wide").children(Icon(h, "download"), "Download for Mac", Icon(h, "next")),
-				h.details.children(h.summary.children(Icon(h, "plug"), "Connect to your studio", Icon(h, "next")), form().children(address, open)),
+				h.details.children(h.summary.class("button").children(Icon(h, "plug"), "Connect to your studio", Icon(h, "next")), form().children(address, open)),
 			);
 		}
 		return h.section.key("some").children(

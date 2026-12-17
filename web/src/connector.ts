@@ -78,7 +78,9 @@ function install(root: HTMLElement, design?: string, version?: number) {
 		link.href = "https://github.com/peelar/brozzle#print-via-a-computer";
 		link.target = "_blank";
 		link.rel = "noopener noreferrer";
-		details.append(node("summary", "Run on your computer"), node("p", "Save these settings in a private connector.env file. From a Brozzle checkout with Node 24, run the command below."),
+		const summary = node("summary", "Run on your computer");
+		summary.className = "text-button";
+		details.append(summary, node("p", "Save these settings in a private connector.env file. From a Brozzle checkout with Node 24, run the command below."),
 			node("pre", "BROZZLE_STUDIO=" + location.origin + "\nBROZZLE_CONNECTOR_TOKEN=<token>\nBROZZLE_INBOX=<local folder>\n\nnode --env-file=/path/to/connector.env scripts/connector.ts"), link);
 		return details;
 	}

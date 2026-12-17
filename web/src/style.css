@@ -258,6 +258,31 @@ code {
 .button:disabled {
 	opacity: 0.45;
 }
+/* A lesser choice next to a button: its words alone. As a summary, a chevron shows it opens. */
+.text-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	width: fit-content;
+	min-height: 44px;
+	font-weight: 650;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+summary.text-button { list-style: none; }
+summary.text-button::-webkit-details-marker { display: none; }
+summary.text-button::after {
+	content: "";
+	width: 7px;
+	height: 7px;
+	margin-left: 2px;
+	border: solid currentColor;
+	border-width: 0 2px 2px 0;
+	rotate: -45deg;
+	transition: rotate 140ms ease;
+}
+details[open] > summary.text-button::after { rotate: 45deg; }
 .spinner {
 	display: block;
 	width: 18px;
@@ -2743,7 +2768,6 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 	width: 100%;
 	min-height: 44px;
 }
-.connections summary { cursor: pointer; padding-block: 12px; font-weight: 650; }
 .connections .problem { width: 100%; }
 .guide {
 	display: grid;
@@ -2828,23 +2852,18 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 	color: var(--dust);
 	margin-bottom: 6px;
 }
-.studio-choice section > .button, .studio-choice summary {
+.studio-choice :is(section > .button, summary.button) {
 	display: flex;
-	align-items: center;
+	justify-content: flex-start;
 	gap: 10px;
 	min-height: 52px;
 	padding: 10px 14px;
 	font-weight: 700;
 	line-height: 1.25;
 }
-.studio-choice summary {
-	cursor: pointer;
-	list-style: none;
-	border: 2px solid;
-	border-radius: 6px;
-}
-.studio-choice summary::-webkit-details-marker { display: none; }
-.studio-choice :is(summary, .button) > :last-child { margin-left: auto; }
+.studio-choice summary.button { cursor: pointer; list-style: none; }
+.studio-choice summary.button::-webkit-details-marker { display: none; }
+.studio-choice .button > :last-child { margin-left: auto; }
 .studio-choice details[open] summary > :last-child { transform: rotate(90deg); }
 .studio-choice details > p { margin-block: 16px; }
 .studio-choice .fields input { width: 100%; min-width: 0; }
@@ -2878,7 +2897,6 @@ button.design-version:hover, button.design-version[aria-expanded="true"] { backg
 .finish-sign-in .note-error:empty { display: none; }
 .finish-sign-in input { width: 100%; min-width: 0; }
 .api-token { width: 100%; max-width: 460px; overflow-wrap: anywhere; }
-.api-token summary { cursor: pointer; font-weight: 650; padding-block: 10px; }
 .api-token > p { margin-block: 12px; }
 .api-token .fields { text-align: left; }
 .api-token .note-error:empty { display: none; }

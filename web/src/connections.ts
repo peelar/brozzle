@@ -40,7 +40,7 @@ export const signIn = (h: H, { link, error, signedIn, api, usingToken }: Account
 					isHere() && h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), "Waiting for ChatGPT"),
 				),
 				isHere()
-					? h.details.children(h.summary("The last page didn’t load?"), h.p("Copy its address from the browser and paste it here."), finish())
+					? h.details.children(h.summary.class("text-button").children("Stuck after allowing it?"), h.p("If ChatGPT’s last page didn’t load, copy its address from the browser and paste it here."), finish())
 					: h.div.children(h.p("ChatGPT then sends you to a page that can’t load, because Brozzle runs on another computer. Copy that page’s address and paste it here."), finish()),
 			)
 		: h.div.key("start").class("step").children(
@@ -52,7 +52,7 @@ export const signIn = (h: H, { link, error, signedIn, api, usingToken }: Account
 					settings && signedIn && Button(h, { onPress: Message.ClickedDisconnect() }).class("button").children("Disconnect AI"),
 				),
 				api && h.details.class("api-token").children(
-					h.summary(usingToken ? "Update API token" : "Use an API token"),
+					h.summary.class("text-button").children(usingToken ? "Update API token" : "Use an API token"),
 					h.p("The studio saves your token on the server. A short test request may incur a charge."),
 					h.p.class("meta").children(api.modelId, " · ", api.baseUrl),
 					h.form.class("fields").attrs({ autocomplete: "off" }).onMount(ApiToken({})).children(
@@ -171,7 +171,7 @@ export const connectionsView = StudioDef.fragment((h, { account, connection, che
 					connection && printer(h, connection, copied),
 					connection && h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({})),
 					connection && needsPrinterSetup(connection.step) && h.details.children(
-						h.summary("Advanced settings"),
+						h.summary.class("text-button").children("Advanced settings"),
 						connection.step === "no-printer"
 							? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
 							: h.p(outside(h, BAMBUDDY, "Print through Bambuddy")),

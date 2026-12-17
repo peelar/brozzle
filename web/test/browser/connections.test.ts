@@ -388,7 +388,7 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: false, link: "https://example.com/authorize" });
 			await page.goto(url);
 			await link("Open ChatGPT").waitFor();
-			await page.getByText("The last page didn’t load?").click();
+			await page.getByText("Stuck after allowing it?").click();
 			await shot("narrow-sign-in");
 			const bar = await page.locator(".chat .bar").evaluate((bar) => bar.scrollWidth - bar.clientWidth);
 			assert.ok(bar <= 0, `the bar is ${bar} px too wide`);
