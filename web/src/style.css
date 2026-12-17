@@ -358,11 +358,31 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 	font-size: clamp(32px, 7vw, 64px);
 	overflow-wrap: anywhere;
 }
-/* A faded drawing above the title of what an empty list would hold. */
-.blank .sketch {
-	order: -1;
-	opacity: 0.4;
+.page:has(> .empty-library) {
+	display: flex;
+	flex-direction: column;
+}
+.empty-library {
+	margin-block: auto;
+	padding-block: 32px;
+	display: grid;
+	justify-items: center;
+	gap: 20px;
+	text-align: center;
+}
+.empty-library figcaption {
+	display: grid;
+	justify-items: center;
+	gap: 12px;
+	max-width: 42ch;
+	text-wrap: balance;
+	font-size: 16px;
+	line-height: 1.5;
+	color: color-mix(in srgb, var(--dust) 85%, var(--wall));
+}
+.sketch-versions, .sketch-project {
 	color: var(--dust);
+	opacity: 0.45;
 }
 .sketch-card {
 	display: grid;
@@ -400,13 +420,24 @@ details[open] > summary.text-button::after { rotate: 45deg; }
 .sketch-versions .sketch-card:nth-child(3) {
 	translate: 44px 12px;
 }
-/* A project: a folder of design versions, parts to buy and chats. */
+/* A project: design, part and chat cards fanned out together. */
 .sketch-project {
 	display: flex;
-	gap: 8px;
-	padding: 10px;
-	border: 2px dashed;
-	border-radius: 6px;
+	padding-block: 6px;
+}
+.sketch-project .sketch-card {
+	width: 48px;
+}
+.sketch-project .sketch-card:first-child {
+	rotate: -12deg;
+}
+.sketch-project .sketch-card:nth-child(2) {
+	translate: 0 -6px;
+	z-index: 1;
+	margin-inline: -4px;
+}
+.sketch-project .sketch-card:last-child {
+	rotate: 12deg;
 }
 .picture {
 	width: 100%;
