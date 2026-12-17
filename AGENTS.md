@@ -23,6 +23,8 @@ CI only checks types, runs the web unit tests and `test/boundaries.test.ts`. Run
 | `npm run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `npm run engines` or `npm run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
 | `node --env-file=.env.test --test test/*.test.ts` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`) and through Bambuddy. `test/bambuddy.ts` says how to make `.env.test`. Without it (`npm test`), the Bambuddy tests are skipped. Needs `solidcraft-cli`, `openssl` and `npm run engines -- slicer` |
 
+Passing tests are not enough. Deliver irrefutable proof that what you built works: use it the way a person would, in a browser on a phone and a desktop width, and show screenshots of every state you changed and a video of every interaction. In an orb, `amp orb services ensure` serves the web app with a made-up studio (`simulator`) and a real one (`studio`).
+
 ## Rules
 
 - Only a person starts a print. The approval key (`BAMBUDDY_APPROVER_KEY`, or what `scripts/connect.ts` saved) is read and used in `src/print-job.ts` and nowhere else, and no tool may reach it or its file.

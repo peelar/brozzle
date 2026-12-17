@@ -52,11 +52,15 @@ apt_packages() {
 	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends espeak-ng
 }
 
-# Playwright's headless Chromium for `npm run test:browser`; it skips browsers it already has.
+# Playwright's headless Chromium and WebKit for `npm run test:browser` and for trying changes on a
+# phone's engine, as AGENTS.md asks. Playwright skips browsers it already has.
 browsers() {
-	(cd web && npx playwright install --only-shell chromium)
-	if ldd ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-*/chrome-headless-shell 2>/dev/null | grep -q 'not found'; then
-		(cd web && sudo -E npx playwright install-deps chromium)
+	(cd web && npx playwright install --only-shell chromium webkit)
+	local version stamp=~/.cache/ms-playwright/.amp-deps
+	version=$(node -p 'require("./web/node_modules/playwright/package.json").version')
+	if [[ "$(cat "$stamp" 2>/dev/null)" != "$version" ]]; then
+		(cd web && sudo -E npx playwright install-deps chromium webkit)
+		echo "$version" >"$stamp"
 	fi
 }
 
@@ -64,6 +68,6 @@ step "system packages" apt_packages
 step "solidcraft-cli" solidcraft
 step "root dependencies" deps .
 step "web dependencies" deps web
-step "playwright chromium" browsers
+step "playwright browsers" browsers
 # Every published engine, so browser tests that need one aren't skipped. Already installed ones are kept.
 step "engines" npm run engines --silent
