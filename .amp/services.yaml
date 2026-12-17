@@ -1,0 +1,9 @@
+services:
+  studio:
+    # Builds the web app the server serves, then serves it at the portal's address.
+    # The server takes an exact origin, without PUBLIC_URL's trailing slash. The supervisor expands % itself, so no ${var%/}.
+    command: npm run build --prefix web && ORIGIN="$(node -p 'new URL(process.env.PUBLIC_URL).origin')" npm start
+    health: /api/health
+    portal:
+      title: Studio
+      description: Sign in with an invitation from `npm run access -- invite`.

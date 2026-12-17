@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb to run every check in AGENTS.md. Runs once per fresh orb and again on a
+# stale snapshot, so each step skips work that is already done.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() {
+	local name=$1 start=$SECONDS
+	shift
+	echo "==> $name"
+	"$@"
+	echo "    $name took $((SECONDS - start))s"
+}
+
+# npm ci wipes node_modules, so run it only when the lockfile changed since the last install.
+deps() {
+	local dir=$1 stamp="$1/node_modules/.amp-lock-sha" sha
+	sha=$(sha256sum "$dir/package-lock.json" | cut -d' ' -f1)
+	if [[ "$(cat "$stamp" 2>/dev/null)" == "$sha" ]]; then
+		echo "    $dir: up to date"
+		return
+	fi
+	npm ci --prefix "$dir" --no-audit --no-fund
+	echo "$sha" >"$stamp"
+}
+
+# The print tests need solidcraft-cli at the version the Dockerfile pins, and espeak-ng.
+solidcraft() {
+	local version sha
+	version=$(sed -n 's/^ARG SOLIDCRAFT=//p' Dockerfile)
+	sha=$(sed -n 's/^ARG SHA256=//p' Dockerfile)
+	if [[ "$(cat /usr/local/share/solidcraft-cli.version 2>/dev/null)" == "$version" ]]; then
+		echo "    solidcraft-cli $version: installed"
+		return
+	fi
+	local tmp
+	tmp=$(mktemp -d)
+	curl -fsSL --compressed -o "$tmp/solidcraft.tar.gz" \
+		"https://github.com/tangency-labs/solidcraft/releases/download/v$version/solidcraft-cli-$version-linux-x86_64.tar.gz"
+	echo "$sha  $tmp/solidcraft.tar.gz" | sha256sum --check --quiet
+	sudo tar -xzf "$tmp/solidcraft.tar.gz" --strip-components=1 -C /usr/local/bin --wildcards '*/solidcraft-cli'
+	echo "$version" | sudo tee /usr/local/share/solidcraft-cli.version >/dev/null
+	rm -rf "$tmp"
+}
+
+apt_packages() {
+	if dpkg -s espeak-ng >/dev/null 2>&1; then
+		echo "    espeak-ng: installed"
+		return
+	fi
+	sudo apt-get update -qq
+	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends espeak-ng
+}
+
+# Playwright's headless Chromium for `npm run test:browser`; it skips browsers it already has.
+browsers() {
+	(cd web && npx playwright install --only-shell chromium)
+	if ldd ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-*/chrome-headless-shell 2>/dev/null | grep -q 'not found'; then
+		(cd web && sudo -E npx playwright install-deps chromium)
+	fi
+}
+
+step "system packages" apt_packages
+step "solidcraft-cli" solidcraft
+step "root dependencies" deps .
+step "web dependencies" deps web
+step "playwright chromium" browsers
+# Every published engine, so browser tests that need one aren't skipped. Already installed ones are kept.
+step "engines" npm run engines --silent

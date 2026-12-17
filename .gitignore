@@ -8,3 +8,4 @@ cad/.solidcraft
 cad/target
 /standalone
 /desktop/dist
+.amp/portals/
