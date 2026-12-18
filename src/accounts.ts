@@ -81,6 +81,11 @@ const loginCodes = {
  * first one, whoever set the studio up, so their workspace and signed-in devices carry on.
  */
 export const firstUser = () => db.prepare("SELECT id FROM user ORDER BY createdAt LIMIT 1").get()?.id as string | undefined;
+/** The owner's workspace, or none before the first pairing. Other accounts' workspaces are left as they were. */
+export const ownerWorkspace = () => {
+	const id = firstUser();
+	return id === undefined ? undefined : workspaceFor(id);
+};
 /** The owner, made on the first pairing when there is none. */
 let adding: Promise<string> | undefined;
 export const owner = async (api: Awaited<ReturnType<typeof accounts>>) => firstUser() ?? (adding ??= api.addOwner().finally(() => (adding = undefined)));

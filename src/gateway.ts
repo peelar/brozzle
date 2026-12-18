@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { db, root } from "./accounts.ts";
+import { ownerWorkspace, root } from "./accounts.ts";
 
 export const directory = (id: string) => join(root, "workspaces", id);
 
@@ -57,10 +57,8 @@ export function worker(id: string, origin: string): Promise<string> {
 }
 
 export function resume(origin: string) {
-	for (const row of db.prepare("SELECT id FROM workspaces").all()) {
-		const id = String(row.id);
-		if (existsSync(join(directory(id), "studio.sqlite"))) void worker(id, origin).catch(() => {});
-	}
+	const id = ownerWorkspace();
+	if (id && existsSync(join(directory(id), "studio.sqlite"))) void worker(id, origin).catch(() => {});
 }
 
 export async function shutdown() {

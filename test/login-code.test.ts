@@ -94,13 +94,15 @@ test("a studio that had email accounts pairs its devices into the first account'
 		"INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('a', 'host', 'credential', 'host', 'hash', ?, ?)",
 	).run("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
 	db.prepare("INSERT INTO workspaces VALUES ('kept', 'host'), ('other', 'guest')").run();
-	const design = join(data, "workspaces", "kept", "designs", "hook");
-	mkdirSync(join(design, "v1"), { recursive: true });
-	writeFileSync(
-		join(design, "v1", "version.json"),
-		JSON.stringify({ number: 1, note: "", createdAt: "2026-01-02T00:00:00.000Z", size: [1, 2, 3], libraryFileId: null }),
-	);
-	writeFileSync(join(design, "design.json"), JSON.stringify({ name: "Hook", kind: "one-off" }));
+	for (const folder of ["kept", "other"]) {
+		const design = join(data, "workspaces", folder, "designs", "hook");
+		mkdirSync(join(design, "v1"), { recursive: true });
+		writeFileSync(
+			join(design, "v1", "version.json"),
+			JSON.stringify({ number: 1, note: "", createdAt: "2026-01-02T00:00:00.000Z", size: [1, 2, 3], libraryFileId: null }),
+		);
+		writeFileSync(join(design, "design.json"), JSON.stringify({ name: "Hook", kind: "one-off" }));
+	}
 
 	const phone = await signInOwner(paired(data), origin);
 	assert.equal(phone.workspace, "kept");
@@ -117,4 +119,10 @@ test("a studio that had email accounts pairs its devices into the first account'
 	assert.equal((await fetch(origin + "/api/designs", { headers: { cookie: guest } })).status, 401);
 	assert.equal((await (await fetch(origin + "/access", { headers: { cookie: guest } })).json()).workspace, undefined);
 	assert.equal(db.prepare("SELECT count(*) AS users FROM user").get()!.users, 2);
+	// Only the owner's share links open.
+	const share = db.prepare("INSERT INTO shares (id, workspace, design, version, title, created, kind) VALUES (?, ?, 'hook', 0, 'Hook', 0, 'design')");
+	share.run("owners-link", "kept");
+	share.run("guests-link", "other");
+	assert.equal((await fetch(origin + "/shared/owners-link")).status, 200);
+	assert.equal((await fetch(origin + "/shared/guests-link")).status, 404);
 });

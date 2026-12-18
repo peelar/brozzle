@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { db } from "./accounts.ts";
+import { db, ownerWorkspace } from "./accounts.ts";
 import type { Project } from "./api.ts";
 import { ask, directory } from "./gateway.ts";
 import { makeShare, MAX_SOURCE } from "./portable.ts";
@@ -70,7 +70,11 @@ export async function shares(
 		return json(res, { id });
 	}
 	const [, id, chosen, number, file] = /^\/shared\/([\w-]+)(?:\/([a-z0-9-]+)\/(\d+))?(?:\/(iso\.png|model\.stl|source\.json))?$/.exec(url.pathname) ?? [];
-	const row = id && (db.prepare("SELECT * FROM shares WHERE id=? AND (expires IS NULL OR expires>?)").get(id, Date.now()) as Row | undefined);
+	const row =
+		id &&
+		(db.prepare("SELECT * FROM shares WHERE id=? AND workspace=? AND (expires IS NULL OR expires>?)").get(id, ownerWorkspace() ?? "", Date.now()) as
+			| Row
+			| undefined);
 	const missing = () => json(res, { error: "This link is unavailable." }, 404);
 	if (!row || req.method !== "GET") return missing();
 	try {

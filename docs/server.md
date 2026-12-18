@@ -101,7 +101,7 @@ Open the link from `npm run brozzle -- pair` ([Sign in](#sign-in)). On a compute
 
 A studio has one owner, and every device signs in as them. **Settings → Devices** lists the signed-in devices and signs any of them out at once. A device unused for 30 days signs out by itself. Agent keys are separate: revoke them under **Settings → MCP**.
 
-A studio that had email and password accounts keeps the first one, whoever set the studio up, with its designs, chats, printers, memories and AI sign-in. Its signed-in devices stay signed in. Other accounts no longer sign in, and their folders under `DATA_DIR/workspaces` stay as they were.
+A studio that had email and password accounts keeps the first one, whoever set the studio up, with its designs, chats, printers, memories and AI sign-in. Its signed-in devices stay signed in. Other accounts no longer sign in, their share links stop working, and their folders under `DATA_DIR/workspaces` stay as they were.
 
 Stop the studio before backing up all of `DATA_DIR`. Keep the account database, session secret and workspace folders together and private.
 
