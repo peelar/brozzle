@@ -1,0 +1,25 @@
+{
+	"$schema": "https://unpkg.com/knip@6/schema.json",
+	"ignoreExportsUsedInFile": true,
+	"ignoreBinaries": ["openssl", "say", "espeak-ng"],
+	"workspaces": {
+		".": {
+			"project": ["src/**", "test/**", "scripts/**"]
+		},
+		"web": {
+			"entry": ["src/main.ts", "public/sw.js", "verify/*.mjs"],
+			"ignoreDependencies": ["@fontsource-variable/archivo", "@fontsource/bungee", "@fontsource/sedgwick-ave-display", "@fontsource/space-mono"],
+			"ignoreUnresolved": ["/engines/cad/brozzle_cad.js"]
+		},
+		"desktop": {
+			"entry": ["*.cjs", "setup.js"],
+			"ignoreDependencies": ["@electron/packager"],
+			"ignoreBinaries": ["electron", "electron-packager"]
+		},
+		"infra": {
+			"entry": ["*.{ts,mjs}", "landing/*.js"],
+			"ignoreDependencies": ["@cloudflare/workers-types", "@effect/platform-node", "cf"],
+			"ignoreBinaries": ["alchemy", "cf"]
+		}
+	}
+}

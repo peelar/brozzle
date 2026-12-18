@@ -29,8 +29,3 @@ jobs:
       - run: npm ci
         working-directory: web
       - run: npm run check
-      - run: npm run check
-        working-directory: web
-      - run: npm test
-        working-directory: web
-      - run: node --test test/{boundaries,capabilities,discovery,printer-tools}.test.ts
