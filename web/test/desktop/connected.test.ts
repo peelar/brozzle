@@ -259,6 +259,12 @@ it("keeps the renderer sandboxed and opens the studio file picker from the deskt
 	await app.waitForURL(`${url}/`);
 	assert.deepEqual(await app.evaluate(() => [typeof window.require, typeof window.process]), ["undefined", "undefined"]);
 	assert.equal(await app.evaluate(() => window.open("data:text/html,another-window") === null), true);
+	// A page of the studio the app uses opens in the app, with no offer of the browser.
+	const opened = desktopApp.waitForEvent("window");
+	await app.evaluate((address) => void window.open(address, "_blank", "noopener"), `${url}${design}`);
+	const child = await opened;
+	await child.waitForURL(`${url}${design}`);
+	await child.close();
 	await desktopApp.evaluate(({ Menu, BrowserWindow }) => {
 		const menu = Menu.getApplicationMenu()?.items.find(({ label }: { label: string }) => label === "Studio")?.submenu;
 		const item = menu?.items.find(({ label }: { label: string }) => label === "Open a Design…");
