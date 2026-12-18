@@ -121,7 +121,7 @@ const Dimensions = Html.component({
 				h.div.class("actions").children(
 					h.button.class("button primary").attr("type", "submit").disabled(pending).children("Use measurements"),
 					h.button
-						.class("button skip")
+						.class("text-button")
 						.attr("type", "button")
 						.disabled(pending)
 						.on("click", Change.Submit({ values: [], skip: true }))

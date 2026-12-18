@@ -244,7 +244,7 @@ const Player = Html.component({
 							.class("button")
 							.on("click", go(at - 1))
 							.children("Back"),
-					end && h.button.class("button").on("click", go(0)).children("Start over"),
+					end && h.button.class("text-button").on("click", go(0)).children("Start over"),
 					end
 						? h.a.class("button primary").attr("href", back).children("Back to the design")
 						: h.button

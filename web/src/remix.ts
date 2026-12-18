@@ -304,7 +304,7 @@ const Editor = Html.component({
 												.children(
 													h.strong(preview.note),
 													h.button
-														.class("pin-toggle")
+														.class("text-button")
 														.attr("type", "button")
 														.on("click", Action.Compare())
 														.children(before ? "Show preview" : "Show original"),

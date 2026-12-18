@@ -62,7 +62,7 @@ export const Compare = Html.component({
 						]
 					: busy
 						? h.p.attr("role", "status").children("Slicing both models…")
-						: h.button.class("pin-toggle").on("click", Actions.Compare()).children("Compare time and filament"),
+						: h.button.class("text-button").on("click", Actions.Compare()).children("Compare time and filament"),
 				error && h.p.class("note-error").attr("role", "alert").children(error),
 			),
 });

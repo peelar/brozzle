@@ -266,26 +266,30 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioMode
 				),
 			job.gcode && direct && !queued && printer && h.p.class("meta").children("The job stays on hold until you approve it."),
 			job.gcode &&
+				// The queue comes first when the job can go there or has. Otherwise the file is the result.
 				h.div.class("actions").children(
-					h.a
-						.class("button")
-						.attrs({ href: job.gcode, download: `${job.file}.gcode` })
-						.children(Icon(h, "download"), "G-code"),
 					queued
-						? h.a.class("button").attr("href", AppRoute.Prints.href()).children(Icon(h, "prints"), "View queue")
-						: direct && printer
-							? Button(h, {
+						? h.a.class("button primary").attr("href", AppRoute.Prints.href()).children(Icon(h, "prints"), "View queue")
+						: direct &&
+								printer &&
+								Button(h, {
 									props: { disabled: model.queueAction !== null || (trays.length > 1 && !tray) },
 									onPress: Message.RequestedQueueAction({ action: { kind: "add", request: newId(), slice: job.id, ...(tray && { tray: tray.id }) } }),
 								})
 									.class("button primary")
-									.children(Icon(h, "plus"), adding ? "Adding…" : "Add to queue")
-							: connected && (needsSetup || attention)
-								? h.a
-										.class("button")
-										.attr("href", AppRoute.Printer.href())
-										.children(Icon(h, "prints"), needsSetup ? "Connect a printer" : "Check printer")
-								: prepare && targets.length > 0 && h.a.class("button").attr("href", prepare).children(Icon(h, "prints"), "Prepare for printer"),
+									.children(Icon(h, "plus"), adding ? "Adding…" : "Add to queue"),
+					h.a
+						.class("button", !queued && !(direct && printer) && "primary")
+						.attrs({ href: job.gcode, download: `${job.file}.gcode` })
+						.children(Icon(h, "download"), "G-code"),
+					!queued &&
+						!(direct && printer) &&
+						(connected && (needsSetup || attention)
+							? h.a
+									.class("button")
+									.attr("href", AppRoute.Printer.href())
+									.children(Icon(h, "prints"), needsSetup ? "Connect a printer" : "Check printer")
+							: prepare && targets.length > 0 && h.a.class("button").attr("href", prepare).children(Icon(h, "prints"), "Prepare for printer")),
 				),
 			job.gcode?.startsWith("blob:") &&
 				engines.slicer &&

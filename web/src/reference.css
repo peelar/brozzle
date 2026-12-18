@@ -79,7 +79,7 @@
 .reference-view .model-view {
 	height: clamp(250px, 42dvh, 470px);
 }
-.reference-view .pin-toggle {
+.reference-view .text-button {
 	position: absolute;
 	bottom: 0;
 	right: 0;

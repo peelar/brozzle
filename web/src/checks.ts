@@ -45,7 +45,7 @@ export const Checks = Html.component({
 							point &&
 								status !== "pass" &&
 								h.button
-									.class("pin-toggle")
+									.class("text-button")
 									.attrs({ type: "button", "aria-expanded": selected === index ? "true" : "false" })
 									.on("click", Actions.Locate({ index }))
 									.children(selected === index ? "Hide location" : "Locate on model"),

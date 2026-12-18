@@ -252,7 +252,7 @@ export const ProjectEditor = Html.component({
 				}),
 				links < 5 &&
 					h.button
-						.class("pin-toggle")
+						.class("text-button")
 						.attr("type", "button")
 						.on("click", () => Message.AddLink())
 						.children("Add supplier link"),
@@ -276,27 +276,27 @@ export const ProjectEditor = Html.component({
 							.children(fields()),
 						h.p.ref(Problem).class("note-error").attr("role", "alert").children(error),
 						h.footer.children(
-							!removing &&
-								editing &&
-								(action === "design" || action === "part") &&
+							!empty &&
 								h.button
-									.class("project-remove")
-									.attr("type", "button")
-									.disabled(saving)
-									.on("click", () => Message.Remove())
-									.children("Remove"),
+									.class("button", removing || action === "delete" ? "danger" : "primary")
+									.attr("type", "submit")
+									.disabled(saving || uploading)
+									.children(submit),
 							h.button
 								.class("button")
 								.attr("type", "button")
 								.disabled(saving)
 								.on("click", () => Message.Cancel())
 								.children("Cancel"),
-							!empty &&
+							!removing &&
+								editing &&
+								(action === "design" || action === "part") &&
 								h.button
-									.class("button primary")
-									.attr("type", "submit")
-									.disabled(saving || uploading)
-									.children(submit),
+									.class("text-button danger", "project-remove")
+									.attr("type", "button")
+									.disabled(saving)
+									.on("click", () => Message.Remove())
+									.children("Remove"),
 						),
 					),
 			);

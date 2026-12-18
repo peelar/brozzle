@@ -142,7 +142,7 @@ export const Assembly = Html.component({
 								h.p.class("model-view-failed").children("This browser can’t show 3D."),
 								preview !== false &&
 									h.button
-										.class("pin-toggle")
+										.class("text-button")
 										.attr("type", "button")
 										.on("click", () => Message.Reset())
 										.children("Reset view"),

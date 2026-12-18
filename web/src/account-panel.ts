@@ -18,7 +18,7 @@ export function endSession() {
 export const AccountPanel = Mount.make("AccountPanel", { args: { path: Schema.String } }, (host: HTMLDivElement, { path }) =>
 	Effect.gen(function* () {
 		const [{ Devices }, { Models, Memories }, { Agents }, { default: css }] = yield* Effect.promise(() =>
-			Promise.all([import("./portal-account.ts"), import("./portal-preferences.ts"), import("./portal-agents.ts"), import("../../src/portal.css?inline")]),
+			Promise.all([import("./portal-account.ts"), import("./portal-preferences.ts"), import("./portal-agents.ts"), import("./portal.css?inline")]),
 		);
 		const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
 		const sheet = new CSSStyleSheet();

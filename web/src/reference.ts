@@ -152,14 +152,14 @@ export const ReferenceEditor = Html.component({
 							.value("")
 							.on("change", ({ files: [file] }) => (file ? Message.Picked({ file }) : undefined)),
 						h.button
-							.class("pin-toggle")
+							.class("text-button")
 							.attr("type", "button")
 							.disabled(busy)
 							.on("click", () => Message.Choose())
 							.children(busy ? "Reading STEP…" : mesh ? "Replace STEP" : "Import STEP"),
 						mesh &&
 							h.button
-								.class("pin-toggle")
+								.class("text-button")
 								.attr("type", "button")
 								.disabled(busy)
 								.on("click", () => Message.Detach())
@@ -186,7 +186,7 @@ export const ReferenceEditor = Html.component({
 						"Mounting holes",
 						h.button
 							.ref(Add)
-							.class("pin-toggle")
+							.class("text-button")
 							.attr("type", "button")
 							.disabled(holes.length >= 64)
 							.on("click", () => Message.AddHole())

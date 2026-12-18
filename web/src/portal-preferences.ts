@@ -59,7 +59,7 @@ export const Models = Html.component({
 					.attr("id", "chat-model")
 					.on("submit", ({ fields }) => ModelMessage.Save({ selection: { model: fields.model, designerModel: fields.designerModel } }))
 					.children(
-						h.div.class("row").children(h.h2("Models"), submit(h, "Save", busy)),
+						h.div.class("row").children(h.h2("Models"), submit(h, "Save", busy, false)),
 						h.label.children("Conversation", choose("model", model, defaultModel)),
 						h.label.children("Design", choose("designerModel", designerModel, defaultDesignerModel)),
 						h.p
@@ -133,7 +133,7 @@ export const Memories = Html.component({
 		const button = (name: keyof typeof icons, label: string, id = "", labeled = false) =>
 			h.button
 				.disabled(busy)
-				.class(labeled ? "labeled" : "memory-button", name === "add" && "primary")
+				.class(labeled ? "button primary" : "icon-button")
 				.attrs({ type: "button", "data-do": "memory-" + name, "aria-label": labeled ? undefined : label, title: labeled ? undefined : label })
 				.on("click", name === "delete" ? MemoryMessage.Change({ change: { action: "delete", id } }) : MemoryMessage.Edit({ id }))
 				.children(
@@ -166,12 +166,13 @@ export const Memories = Html.component({
 							.value(draft)
 							.on("input", ({ value }) => MemoryMessage.Typed({ draft: value })),
 					),
-					h.div.class("memory-actions").children(
+					h.div.class("actions", "memory-actions").children(
+						submit(h, "Save memory", busy),
 						h.button
+							.class("button")
 							.attr("type", "button")
 							.on("click", MemoryMessage.Edit({ id: null }))
 							.children("Cancel"),
-						submit(h, "Save memory", busy),
 					),
 				);
 		return h.div.children(

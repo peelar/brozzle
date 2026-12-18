@@ -3,6 +3,12 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import type { Print } from "../../src/api.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
+import css from "./portal.css?inline";
+
+// Built with the app's, so that both share buttons.css.
+const sheet = new CSSStyleSheet();
+sheet.replaceSync(css);
+document.adoptedStyleSheets = [sheet];
 
 const channel = new BroadcastChannel("brozzle-session");
 channel.onmessage = () => location.reload();
@@ -137,24 +143,24 @@ function login(h: H, me: Access) {
 }
 
 function shared(h: H, item: Shared, signedIn: boolean, busy: boolean) {
-	const files = (url: string) => [
-		h.p.class("actions").children(
+	// Signed in, the copy is what matters. Anyone else came for the file.
+	const files = (url: string) =>
+		h.div.class("actions").children(
+			signedIn && h.button.class("button primary").disabled(busy).on("click", Message.Save({ url })).children("Save a copy"),
 			h.a
-				.class("button")
+				.class("button", !signedIn && "primary")
 				.attrs({ href: url + "/model.stl", download: "" })
 				.children("STL"),
 			h.a
 				.class("button")
 				.attrs({ href: url + "/source.json", download: "design.brozzle.json" })
 				.children("Editable file"),
-		),
-		signedIn
-			? h.button.disabled(busy).on("click", Message.Save({ url })).children("Save a copy")
-			: h.a
-					.class("button")
+			!signedIn &&
+				h.a
+					.class("text-button")
 					.attr("href", "/login?next=" + path)
 					.children("Sign in to save a copy"),
-	];
+		);
 	const preview = (url: string, size: number[]) => [
 		h.img.class("preview").attrs({ alt: "Model preview", loading: url === base ? undefined : "lazy", src: url + "/iso.png" }),
 		h.p(size.join(" × ") + " mm"),
@@ -211,16 +217,18 @@ function review(h: H, card: Review, busy: boolean) {
 		card.status === "awaiting_approval"
 			? [
 					h.p.children("Check that the plate is clear. ", f.ignoresFilamentCheck && "Warning! The filament check is disabled."),
-					h.button
-						.disabled(busy)
-						.on("click", Message.Decide({ allow: false }))
-						.children("Decline"),
-					" ",
-					h.button
-						.class("primary")
-						.disabled(busy)
-						.on("click", Message.Decide({ allow: true }))
-						.children("Approve print"),
+					h.div.class("actions").children(
+						h.button
+							.class("button primary")
+							.disabled(busy)
+							.on("click", Message.Decide({ allow: true }))
+							.children("Approve print"),
+						h.button
+							.class("button")
+							.disabled(busy)
+							.on("click", Message.Decide({ allow: false }))
+							.children("Decline"),
+					),
 				]
 			: h.a.class("button").attr("href", "/prints").children("Print history"),
 	);

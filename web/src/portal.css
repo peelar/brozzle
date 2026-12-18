@@ -1,3 +1,14 @@
+@import "./buttons.css";
+
+/* The app's tokens, for these pages when they stand alone. In the app's settings they come from its page. */
+:root {
+	--ink: #242421;
+	--chalk: #242421;
+	--accent: #ffd21f;
+	--red: #982416;
+	--slab: #fffdf6;
+	--radius: 7px;
+}
 * {
 	box-sizing: border-box;
 }
@@ -89,8 +100,6 @@ summary {
 }
 input,
 select,
-button,
-.button,
 pre {
 	font: inherit;
 	border: 1.5px solid #242421;
@@ -116,29 +125,8 @@ select {
 	background-size: 6px 6px;
 	background-repeat: no-repeat;
 }
-button,
-.button,
 summary {
 	cursor: pointer;
-}
-button,
-.button {
-	display: inline-block;
-	font-weight: 700;
-	text-decoration: none;
-	min-height: 44px;
-	background: #fffdf6;
-}
-.primary {
-	background: #ffd21f;
-}
-button:hover,
-.button:hover {
-	box-shadow: 2px 2px #242421;
-	transform: translateY(-1px);
-}
-button:disabled {
-	opacity: 0.55;
 }
 pre {
 	white-space: pre-wrap;
@@ -188,9 +176,6 @@ details,
 summary {
 	display: list-item;
 }
-button.danger {
-	color: #982416;
-}
 .memory-mode,
 .memory-heading,
 .memory-item,
@@ -210,9 +195,7 @@ button.danger {
 .switch {
 	flex: none;
 	width: 54px;
-	padding: 0;
-	background: transparent;
-	border: 0;
+	height: 44px;
 	position: relative;
 }
 .switch::before,
@@ -240,10 +223,6 @@ button.danger {
 	left: 29px;
 	background: #242421;
 }
-.switch:hover {
-	box-shadow: none;
-	transform: none;
-}
 .memories {
 	padding-block: 14px;
 }
@@ -260,34 +239,13 @@ button.danger {
 	white-space: nowrap;
 	margin-left: 4px;
 }
-.memory-button {
-	display: grid;
-	place-items: center;
-	padding: 0;
-	width: 44px;
-	flex: none;
-}
-.memory-button:not(.primary) {
-	border-color: transparent;
-	background: transparent;
-}
-.memory-button:not(.primary):hover {
-	background: #f4f0e5;
-	box-shadow: none;
-}
-.memory-button[data-do="memory-delete"]:hover {
-	color: #982416;
+.icon-button[data-do="memory-delete"]:hover {
+	color: var(--red);
 }
 .memory-item,
 #memory-save {
 	padding: 12px 0;
 	border-top: 1px solid #ccc9be;
-}
-button.labeled {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	padding-inline: 14px 16px;
 }
 .memory-item {
 	gap: 0;
@@ -300,8 +258,9 @@ button.labeled {
 	padding-bottom: 0;
 }
 .memory-actions {
-	justify-content: flex-end;
+	justify-content: flex-start;
 	gap: 8px;
+	margin-top: 4px;
 }
 #memory-save textarea {
 	display: block;
@@ -352,25 +311,6 @@ button.labeled {
 	display: block;
 	width: 100%;
 	height: auto;
-}
-.actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 10px;
-}
-/* A lesser choice: its words alone, no border. */
-button.text-button {
-	border: 0;
-	background: none;
-	padding: 10px 0;
-	font-weight: 650;
-	text-decoration: underline;
-	text-underline-offset: 3px;
-}
-button.text-button:hover {
-	box-shadow: none;
-	transform: none;
 }
 section > .text-button {
 	margin-top: 10px;

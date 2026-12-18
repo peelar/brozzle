@@ -150,10 +150,10 @@ export const SaveDialog = Html.component({
 											}),
 										error && h.p.class("note-error").attr("role", "alert").children(error.reason),
 										h.div.class("actions").children(
-											dialog.close(h.button.class("button")).children("Cancel"),
 											Button(h, { props: { type: "submit", disabled: saving || !name.trim() } })
 												.class("button primary")
 												.children(saving && h.span.class("spinner"), error?.stale ? "Save mine on top" : "Save"),
+											dialog.close(h.button.class("button")).children("Cancel"),
 										),
 									),
 							),
@@ -212,11 +212,15 @@ export const ShareCopy = Html.component({
 			// Where copying fails, the link can be selected here.
 			ready?.link && copied === false && h.textarea.class("link").attrs({ readonly: "", rows: "4", "aria-label": "Link" }).value(ready.link),
 			h.div.class("actions").children(
-				ready && h.a.class("button").attrs({ href: ready.url, download: ready.name }).children(Icon(h, "download"), "File"),
 				ready?.link &&
 					Button(h, { onPress: ShareMessage.ClickedCopy() })
 						.class("button primary")
 						.children(Icon(h, copied ? "check" : "share"), copied ? "Copied" : "Copy link"),
+				ready &&
+					h.a
+						.class("button", !ready.link && "primary")
+						.attrs({ href: ready.url, download: ready.name })
+						.children(Icon(h, "download"), "File"),
 				!ready && !error && h.span.class("spinner").attrs({ role: "status", "aria-label": "Packing the design" }),
 			),
 		),

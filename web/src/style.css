@@ -1,3 +1,4 @@
+@import "./buttons.css";
 @import "./remix.css";
 @import "./projects.css";
 @import "./photo.css";
@@ -83,7 +84,6 @@ html {
 body {
 	min-width: 320px;
 }
-button,
 textarea {
 	font: inherit;
 	color: inherit;
@@ -92,15 +92,6 @@ button,
 a {
 	touch-action: manipulation;
 	-webkit-tap-highlight-color: transparent;
-}
-button {
-	background: none;
-	border: 0;
-	padding: 0;
-	cursor: pointer;
-}
-button:disabled {
-	cursor: default;
 }
 a {
 	color: inherit;
@@ -208,92 +199,7 @@ code {
 	rotate: 1deg;
 }
 
-/* Controls */
-.icon-button {
-	flex: none;
-	display: inline-grid;
-	place-items: center;
-	width: 44px;
-	height: 44px;
-	border-radius: 6px;
-	color: var(--chalk);
-	text-decoration: none;
-	transition:
-		transform 90ms ease-out,
-		background-color 140ms ease,
-		color 140ms ease,
-		opacity 140ms ease;
-}
-.icon-button:hover:not(:disabled) {
-	background: var(--slab);
-}
-.icon-button:active:not(:disabled) {
-	transform: scale(0.93);
-}
-.icon-button:disabled {
-	opacity: 0.35;
-}
-.button {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 8px;
-	min-height: 44px;
-	padding: 8px 16px;
-	border: 2px solid currentColor;
-	border-radius: 6px;
-	font-weight: 650;
-	line-height: 1.2;
-	text-decoration: none;
-	transition:
-		transform 90ms ease-out,
-		background-color 140ms ease,
-		border-color 140ms ease,
-		color 140ms ease,
-		opacity 140ms ease;
-}
-.button:active:not(:disabled) {
-	transform: translateY(1px) scale(0.985);
-}
-.button.primary {
-	border-color: var(--accent);
-	background: var(--accent);
-	color: var(--ink);
-}
-.button:disabled {
-	opacity: 0.45;
-}
-/* A lesser choice next to a button: its words alone. As a summary, a chevron shows it opens. */
-.text-button {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	width: fit-content;
-	min-height: 44px;
-	font-weight: 650;
-	text-decoration: underline;
-	text-underline-offset: 3px;
-	cursor: pointer;
-}
-summary.text-button {
-	list-style: none;
-}
-summary.text-button::-webkit-details-marker {
-	display: none;
-}
-summary.text-button::after {
-	content: "";
-	width: 7px;
-	height: 7px;
-	margin-left: 2px;
-	border: solid currentColor;
-	border-width: 0 2px 2px 0;
-	rotate: -45deg;
-	transition: rotate 140ms ease;
-}
-details[open] > summary.text-button::after {
-	rotate: 45deg;
-}
+/* Controls: the buttons are in buttons.css. */
 .spinner {
 	display: block;
 	width: 18px;
@@ -1588,9 +1494,6 @@ button.design-version[aria-expanded="true"] {
 .design-action:focus-visible {
 	background: var(--wall-dark);
 }
-.design-action.danger {
-	color: var(--red);
-}
 .version-note {
 	margin: 20px 0 6px;
 }
@@ -1776,10 +1679,7 @@ button.design-version[aria-expanded="true"] {
 	font-size: 26px;
 }
 .actions {
-	display: flex;
-	flex-wrap: wrap;
 	justify-content: flex-end;
-	gap: 10px;
 	margin-top: 8px;
 }
 .zoom {
@@ -2084,7 +1984,7 @@ button.design-version[aria-expanded="true"] {
 :root :is(.prose a, .gallery .stencil, .column h2 span, .column-picker [data-pressed] .stencil) {
 	color: var(--chalk);
 }
-:root :is(.prompt, .starters .button, .bubble, .approval, .picture, .button.primary, .column-picker, .popup) {
+:root :is(.prompt, .starters .button, .bubble, .approval, .picture, .column-picker, .popup) {
 	border: 2px solid var(--ink);
 	box-shadow: 3px 4px var(--ink);
 }
@@ -2104,7 +2004,6 @@ button.design-version[aria-expanded="true"] {
 }
 .prompt,
 .prompt .icon-button,
-.button,
 .approval,
 .picture,
 .column-picker {

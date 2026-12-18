@@ -1,0 +1,131 @@
+/*
+ * Buttons, for the app (style.css) and the settings and sign-in pages (portal.css) alike.
+ *
+ * Each group of actions has a hierarchy, highest first:
+ *   .button.primary  The one main action of a view or group: yellow. At most one per group.
+ *   .button          Secondary: bordered, the alternative to the primary.
+ *   .text-button     Tertiary: words only, for lesser choices such as Skip, Sign out, Revoke or Use an API token.
+ *   .button.danger   Destructive: red, for the action a confirmation asks about. In a row or a menu,
+ *                    `.text-button.danger` and `.design-action.danger` only colour the words.
+ *   .icon-button     An icon alone, 44 × 44. It needs a label: IconButton and IconLink in ui.ts add aria-label and title.
+ *
+ * One size: every button is at least 44 px tall, and as wide, so that a finger hits it.
+ * A group (.actions) puts the primary first, then the secondaries, then text buttons.
+ * Two equal bordered buttons side by side are a smell: decide which one matters and demote the other.
+ * The browser tests check that no group has two primaries or a primary after another button.
+ */
+button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+}
+button:disabled {
+	cursor: default;
+}
+.button,
+.text-button,
+.icon-button {
+	text-decoration: none;
+	transition:
+		transform 90ms ease-out,
+		background-color 140ms ease,
+		border-color 140ms ease,
+		color 140ms ease,
+		opacity 140ms ease;
+}
+.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 44px;
+	min-width: 44px;
+	padding: 8px 16px;
+	border: 2px solid currentColor;
+	border-radius: var(--radius);
+	font-weight: 650;
+	line-height: 1.2;
+}
+.button:active:not(:disabled) {
+	transform: translateY(1px) scale(0.985);
+}
+.button.primary {
+	border-color: var(--ink);
+	background: var(--accent);
+	color: var(--ink);
+	box-shadow: 3px 4px var(--ink);
+}
+.button.danger {
+	border-color: var(--ink);
+	background: var(--red);
+	color: white;
+	box-shadow: 3px 4px var(--ink);
+}
+.button:disabled {
+	opacity: 0.45;
+}
+.text-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	width: fit-content;
+	min-height: 44px;
+	min-width: 44px;
+	font-weight: 650;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+.text-button:disabled {
+	opacity: 0.45;
+}
+.danger:is(.text-button, .design-action) {
+	color: var(--red);
+}
+/* As a summary, a chevron shows it opens. */
+summary.text-button {
+	list-style: none;
+}
+summary.text-button::-webkit-details-marker {
+	display: none;
+}
+summary.text-button::after {
+	content: "";
+	width: 7px;
+	height: 7px;
+	margin-left: 2px;
+	border: solid currentColor;
+	border-width: 0 2px 2px 0;
+	rotate: -45deg;
+	transition: rotate 140ms ease;
+}
+details[open] > summary.text-button::after {
+	rotate: 45deg;
+}
+.icon-button {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 6px;
+	color: var(--chalk);
+}
+.icon-button:hover:not(:disabled) {
+	background: var(--slab);
+}
+.icon-button:active:not(:disabled) {
+	transform: scale(0.93);
+}
+.icon-button:disabled {
+	opacity: 0.35;
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}

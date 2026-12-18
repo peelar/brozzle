@@ -109,7 +109,8 @@ export function Agents() {
 			Failed: ($, { reason }) => $.evolve({ busy: false, status: reason }),
 		},
 		view: (h, { setup, keys, drafts, busy, status }) => {
-			const button = (label: string, message: typeof Message.Type) => h.button.disabled(busy).on("click", message).children(label);
+			const button = (label: string, message: typeof Message.Type, level = "button") =>
+				h.button.class(level).disabled(busy).on("click", message).children(label);
 			if (setup)
 				return h.div.key("setup").children(
 					notice(h, status),
@@ -118,9 +119,7 @@ export function Agents() {
 						h.h2("Save this key now"),
 						h.p("You’ll only see it once. Set BROZZLE_MCP_TOKEN in your client environment. Keep it out of chat and source control."),
 						h.pre.attr("id", "secret").onMount(Show()),
-						button("Copy key", Message.Copy({ client: null })),
-						" ",
-						button("Test connection", Message.Test()),
+						h.div.class("actions").children(button("Copy key", Message.Copy({ client: null }), "button primary"), button("Test connection", Message.Test())),
 					),
 					h.section.children(
 						h.h2("Client setup"),
@@ -130,7 +129,7 @@ export function Agents() {
 								.attr("open", i ? undefined : "")
 								.children(h.summary(client), h.pre(text), button("Copy instructions", Message.Copy({ client }))),
 						),
-						h.p.class("actions").children(button("Done", Message.Done())),
+						h.div.class("actions").children(button("Done", Message.Done())),
 					),
 				);
 			if (!keys) return notice(h, status);
@@ -203,7 +202,7 @@ export function Agents() {
 												k.expiresAt ? "Expires " + date(k.expiresAt) : "No expiry",
 											),
 										),
-										button("Revoke", Message.Revoke({ id: k.id })),
+										button("Revoke", Message.Revoke({ id: k.id }), "text-button danger"),
 									),
 							)
 						: "No agents connected yet.",

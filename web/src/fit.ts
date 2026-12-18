@@ -150,15 +150,15 @@ export const Fit = Html.component({
 								? [
 										h.div.class("actions").children(
 											h.a
-												.class("button")
-												.attrs({ href: stripUrl(id), download: `fit-${parameter}.stl` })
-												.children(Icon(h, "download"), "STL"),
-											h.a
 												.class("button primary")
 												.attr("href", AppRoute.Slicing.href({ search: { design, v: version, fit: id } }))
 												.children(Icon(h, "slicing"), "Prepare strip"),
+											h.a
+												.class("button")
+												.attrs({ href: stripUrl(id), download: `fit-${parameter}.stl` })
+												.children(Icon(h, "download"), "STL"),
 										),
-										h.button.class("pin-toggle").on("click", pick("choose")).children("I have the strip"),
+										h.button.class("text-button").on("click", pick("choose")).children("I have the strip"),
 									]
 								: h.div.class("fit-response").children(
 										model.step === "choose"
@@ -167,7 +167,7 @@ export const Fit = Html.component({
 													h.div
 														.class("fit-choices")
 														.children(letters.map((letter) => h.button.key(letter).class("button").on("click", pick(letter)).children(letter))),
-													h.button.class("pin-toggle").on("click", pick("miss")).children("None worked"),
+													h.button.class("text-button").on("click", pick("miss")).children("None worked"),
 												]
 											: model.step === "miss"
 												? [
@@ -194,7 +194,7 @@ export const Fit = Html.component({
 															[],
 														),
 														h.button
-															.class("pin-toggle")
+															.class("text-button")
 															.on("click", Action.Toggle())
 															.children(model.before ? "Show proposed width" : "Show original width"),
 														h.p(`Change ${parameter} in a new version. Anything linked to it will update too.`),
@@ -219,7 +219,7 @@ export const Fit = Html.component({
 											),
 										),
 										h.button
-											.class("pin-toggle")
+											.class("text-button")
 											.on("click", pick(model.step === "choose" ? "strip" : "choose"))
 											.children("Back"),
 									),
@@ -359,8 +359,8 @@ export const NewFit = Html.component({
 								: h.div
 										.class("actions")
 										.children(
-											h.button.class("button").attr("type", "button").on("click", Create.Close()).children("Cancel"),
 											name && h.button.class("button primary").attr("type", "submit").children("Make strip"),
+											h.button.class("button").attr("type", "button").on("click", Create.Close()).children("Cancel"),
 										),
 						),
 		);

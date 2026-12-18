@@ -40,5 +40,11 @@ export async function request<T>(signal: AbortSignal, url: string, data?: unknow
 export const attempt = <A, E>(run: (signal: AbortSignal) => Promise<A>, failed: (error: { reason: string }) => E) =>
 	Effect.tryPromise({ try: run, catch: (error) => (error as Error).message }).pipe(Effect.catch((reason) => Effect.succeed(failed({ reason }))));
 
-export const submit = <M>(h: Html.H<M>, label: string, busy: boolean) => h.button.class("primary").attr("type", "submit").disabled(busy).children(label);
+/** A form's submit button. Primary unless the view's main action lies elsewhere. */
+export const submit = <M>(h: Html.H<M>, label: string, busy: boolean, primary = true) =>
+	h.button
+		.class("button", primary && "primary")
+		.attr("type", "submit")
+		.disabled(busy)
+		.children(label);
 export const notice = <M>(h: Html.H<M>, text: string) => h.div.attrs({ role: "status", id: "notice" }).children(text);

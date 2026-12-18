@@ -240,10 +240,7 @@
 	margin-top: 12px;
 }
 .project-remove {
-	color: var(--red);
-	margin-right: auto;
-	font-weight: 650;
-	min-height: 44px;
+	margin-left: auto;
 }
 @media (min-width: 970px) {
 	.project-grid {
@@ -290,6 +287,6 @@
 	min-width: 0;
 	max-width: 100%;
 }
-.project-fields > .pin-toggle {
+.project-fields > .text-button {
 	justify-self: start;
 }

@@ -136,6 +136,10 @@ const DesignPage = Html.component({
 				? { design: design.id, version, tests: design.fits ?? [] }
 				: undefined;
 		const canLink = !isOwn && !!document.documentElement.dataset.workspace;
+		const stl = h.a
+			.class("button", !canSend && "primary")
+			.attrs({ href: version.stl, download: "", "aria-label": "Download STL" })
+			.children(Icon(h, "download"), "STL");
 		const actions = () => [
 			!isOwn &&
 				Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
@@ -240,10 +244,10 @@ const DesignPage = Html.component({
 									),
 								model.deleteError && h.p.class("note-error").attr("role", "alert").children(model.deleteError),
 								h.div.class("actions").children(
-									dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep it"),
 									Button(h, { onPress: PageMessage.ConfirmedDelete(), props: { disabled: model.removing } })
-										.class("button primary")
+										.class("button danger")
 										.children(model.removing && h.span.class("spinner"), "Delete"),
+									dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep it"),
 								),
 							),
 						),
@@ -335,7 +339,13 @@ const DesignPage = Html.component({
 				.class("version")
 				.attr("aria-label", "Selected version")
 				.children(
+					// The primary first: sending when a printer takes it, else the file.
 					h.div.class("next-steps").children(
+						canSend &&
+							Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } })
+								.class("button primary send-print")
+								.children(Icon(h, "prints"), "Send to printer"),
+						!canSend && stl,
 						setup &&
 							cadFor(setup) &&
 							h.a
@@ -343,14 +353,7 @@ const DesignPage = Html.component({
 								.attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } }))
 								.children(Icon(h, "adjust"), "Adjust"),
 						!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Prepare"),
-						h.a
-							.class("button", !canSend && "primary")
-							.attrs({ href: version.stl, download: "", "aria-label": "Download STL" })
-							.children(Icon(h, "download"), "STL"),
-						canSend &&
-							Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } })
-								.class("button primary send-print")
-								.children(Icon(h, "prints"), "Send to printer"),
+						canSend && stl,
 					),
 					h.p.class("version-note").children(version.note),
 					h.p

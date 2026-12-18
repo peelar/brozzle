@@ -41,12 +41,6 @@
 .check-label.check-warning {
 	color: var(--red);
 }
-.pin-toggle {
-	min-height: 44px;
-	text-decoration: underline;
-	text-underline-offset: 3px;
-	font-weight: 650;
-}
 .fit-test,
 .fit-form {
 	display: grid;
@@ -71,7 +65,7 @@
 .fit-test .button {
 	padding-inline: 10px;
 }
-.fit-test .pin-toggle {
+.fit-test .text-button {
 	justify-self: start;
 }
 .fit-choices,

@@ -651,5 +651,30 @@ for (const [label, viewport, mobile] of [
 			}
 			assert.deepEqual(small, []);
 		});
+
+		// buttons.css: a group has at most one primary action, and it comes first.
+		it("leads each group of buttons with its one primary action", async () => {
+			const wrong: string[] = [];
+			for (const path of ["/", "/chats/7", "/designs", "/designs/headphone-hook", "/slicing", "/slicing?job=c3", "/prints", "/agents", "/printer", "/open"]) {
+				await start(path);
+				wrong.push(
+					...(await page.evaluate(() =>
+						[
+							...new Set(
+								[...document.querySelectorAll(".button:is(.primary, .danger)")]
+									.filter((element) => element.checkVisibility())
+									.map((element) => element.parentElement!),
+							),
+						].flatMap((group) => {
+							const buttons = [...group.children].filter((element) => element.matches(".button, .text-button") && element.checkVisibility());
+							const primaries = buttons.filter((element) => element.matches(".button:is(.primary, .danger)"));
+							const texts = buttons.map((element) => element.textContent!.trim()).join(" | ");
+							return primaries.length > 1 || (primaries.length && buttons[0] !== primaries[0]) ? [`${location.pathname} ${texts}`] : [];
+						}),
+					)),
+				);
+			}
+			assert.deepEqual(wrong, []);
+		});
 	});
 }

@@ -113,13 +113,8 @@ export function Devices(connect: boolean, endSession: () => void) {
 		},
 		view: (h, { app, reach, wanted, sessions, busy, showing, status }) => {
 			if (!sessions) return notice(h, status);
-			const button = (action: typeof Action.Type, label: string, primary = false, id?: string) =>
-				h.button
-					.class(primary && "primary")
-					.disabled(busy)
-					.attrs({ type: "button", "data-do": action })
-					.on("click", Message.Run({ action, id }))
-					.children(label);
+			const button = (action: typeof Action.Type, label: string, level = "button", id?: string) =>
+				h.button.class(level).disabled(busy).attrs({ type: "button", "data-do": action }).on("click", Message.Run({ action, id })).children(label);
 			const connection = () => {
 				if (!reach) return h.p.class("meta").attr("role", "status").children("Checking…");
 				const { address, tailscale } = reach;
@@ -138,7 +133,7 @@ export function Devices(connect: boolean, endSession: () => void) {
 									tailscale && "The other device needs Tailscale too, signed in to the same account. ",
 									"On a phone, add Brozzle to the home screen from the Share menu afterwards, and it opens like an app.",
 								),
-								h.div.class("actions").children(button("copy", "Copy link"), button("refresh", "Done")),
+								h.div.class("actions").children(button("copy", "Copy link"), button("refresh", "Done", "text-button")),
 							),
 						),
 						h.span.attrs({ id: "login-link", hidden: "" }).onMount(Link()),
@@ -162,11 +157,13 @@ export function Devices(connect: boolean, endSession: () => void) {
 									? "The other device needs Tailscale too. Keep this computer awake and Brozzle running."
 									: "Sign in a phone or another computer with a code, without a password.",
 							),
-							h.div.class("actions").children(button("new-code", "Show QR code", true), tailscale && button("phone-off", "Turn off")),
+							h.div
+								.class("actions")
+								.children(button("new-code", "Show QR code", "button primary"), tailscale && button("phone-off", "Turn off", "text-button")),
 						]
 					: [
 							h.p("Open this studio on your phone or another computer, at home or away. Only devices in your Tailscale network can reach it."),
-							h.div.class("actions").children(button("phone-on", "Turn on", true)),
+							h.div.class("actions").children(button("phone-on", "Turn on", "button primary")),
 						];
 			};
 			return h.div.children(
@@ -182,7 +179,7 @@ export function Devices(connect: boolean, endSession: () => void) {
 								.class("row")
 								.children(
 									h.span.children(h.strong(device(s.userAgent)), s.current && " · This device", h.br, h.small(date(s.createdAt))),
-									s.current ? !app && button("logout", "Sign out") : button("revoke", "Sign out", false, s.id),
+									s.current ? !app && button("logout", "Sign out", "text-button") : button("revoke", "Sign out", "text-button", s.id),
 								),
 						),
 					),

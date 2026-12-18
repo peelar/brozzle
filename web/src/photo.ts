@@ -36,7 +36,7 @@ export const photoMeasure = <M>(h: Html.H<M>, part: DimensionRequest, pending: b
 					h.div.class("photo-row").children(
 						h.p.class("photo-step").attr("role", "status").children(step),
 						h.button
-							.class("pin-toggle photo-reset")
+							.class("text-button photo-reset")
 							.attrs({ type: "button", hidden: points ? undefined : "" })
 							.children("Reset"),
 					),
