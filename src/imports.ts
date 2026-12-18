@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { finished, pipeline } from "node:stream/promises";
 import { DATA_DIR } from "./auth.ts";
 import { run } from "./cad.ts";
+import type { Credit, Design } from "./api.ts";
 import { listDesigns, oneAtATime, openSource, readJson, versionFile, withCad, writeVersion } from "./designs.ts";
 import { callMcp } from "./mcp.ts";
 import { cleanText, designKind, type DesignKind, MAX_SOURCE, MAX_UPLOAD, portable, readShare, Refused } from "./portable.ts";
@@ -130,19 +131,24 @@ export type ImportInput = {
 	kind?: string;
 };
 
+type Imported = { design_id: string; version: number; name: string; size_mm?: number[] };
+
+/** The version an earlier import with this request saved, so that a retry answers it instead of saving the file again. */
+async function earlier(designs: Design[], request: string): Promise<Imported | undefined> {
+	for (const { id, name, versions } of designs) {
+		for (const { number } of versions) if ((await versionFile(id, number)).request === request) return { design_id: id, version: number, name };
+	}
+}
+
 /** Saves the file as a new design, or as the next version of `design`. A retry with the same request id answers the first import. */
-export function importDesign(
-	agent: { id: string; name: string },
-	input: ImportInput,
-): Promise<{ design_id: string; version: number; name: string; size_mm?: number[] }> {
+export function importDesign(agent: { id: string; name: string }, input: ImportInput): Promise<Imported> {
 	const fileName = cleanText(input.file_name.split(/[\\/]/).at(-1), 200);
 	if ("upload_id" in input === "content_base64" in input) throw new Refused("Pass either upload_id or content_base64.");
 	const request = "import:" + input.request_id;
 	return oneAtATime(async () => {
 		const designs = await listDesigns();
-		for (const { id, name, versions } of designs) {
-			for (const { number } of versions) if ((await versionFile(id, number)).request === request) return { design_id: id, version: number, name };
-		}
+		const known = await earlier(designs, request);
+		if (known) return known;
 		let bytes: Buffer;
 		if (input.upload_id !== undefined) {
 			const slot = slots.get(input.upload_id);
@@ -155,54 +161,70 @@ export function importDesign(
 			if (bytes.toString("base64") !== input.content_base64) throw new Refused("content_base64 isn't standard base64 with padding.");
 			if (bytes.length > MAX_INLINE) throw new Refused("Files over 512 KB go through upload_url.");
 		}
-		const format = formatOf(fileName, bytes);
-		const target = input.design === undefined ? undefined : designs.find((design) => design.id === input.design);
-		if (input.design !== undefined && !target) throw new Refused(`There is no design ${input.design}. designs.list() names them.`);
-
-		let source: object | undefined;
-		let share: { name: string; kind: DesignKind; note: string } | undefined;
-		if (format === "json" || format === "sc") {
-			if (bytes.length > MAX_SOURCE) throw new Refused("A design file can be up to 16 MB.");
-			let text = bytes.toString("utf8");
-			if (format === "sc") {
-				try {
-					text = unzip(
-						zipEntries(bytes).find((entry) => entry.name === "document.json")!,
-						MAX_SOURCE,
-					).toString("utf8");
-				} catch {
-					throw new Refused(`${fileName} is damaged or its design is larger than 16 MB.`);
-				}
-			}
-			const read = readShare(text);
-			source = read.design;
-			// A bare SolidCraft design has no Brozzle name, so it is named after its file as in the studio.
-			if (format === "json" && text.includes('"brozzle"')) share = read;
-		}
-		const title = fileName.replace(/(?:\.brozzle)?\.\w+$/, "") || "Imported design";
-		const name = cleanText(input.name, 80) || target?.name || share?.name || title;
-		const kind = input.kind !== undefined ? designKind(input.kind) : (target?.kind ?? share?.kind ?? "one-off");
-		const note = cleanText(input.note, 200) || share?.note || `From ${fileName}.`;
-
-		const saved = await withCad(async (client, folder) => {
-			if (!source) {
-				// As the Open page does: SolidCraft imports the file, and only the portable design of it is kept.
-				// SolidCraft names the body after the file, and a refusal names the body.
-				const file = join(folder, (title.replace(/[^\w-]+/g, "-").slice(0, 60) || "model") + "." + format);
-				await writeFile(file, bytes);
-				const opened = await callMcp(client, "open", { path: file });
-				if (opened.isError) {
-					const reason = opened.output.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(" ");
-					throw new Refused(`SolidCraft couldn't open ${fileName}: ${cleanText(reason, 300) || "no reason given"}`);
-				}
-				const exported = join(folder, "import.json");
-				await run(client, "export", { path: exported });
-				source = portable(await readJson(exported));
-			}
-			await openSource(client, folder, source);
-			return writeVersion(client, { design: target?.id ?? null, name, kind, note, request, author: agent.name });
-		});
+		const saved = await save(designs, bytes, { ...input, file_name: fileName, request, author: agent.name });
 		if (input.upload_id !== undefined) forget(input.upload_id);
-		return { design_id: saved.design, version: saved.version, name, size_mm: saved.size };
+		return saved;
 	});
+}
+
+/** Saves a downloaded model as a new design, once for each request: a second import of it answers the design the first one saved. */
+export const importFile = (bytes: Buffer, details: Details): Promise<Imported> =>
+	oneAtATime(async () => {
+		const designs = await listDesigns();
+		return (await earlier(designs, details.request)) ?? save(designs, bytes, details);
+	});
+
+type Details = Pick<ImportInput, "file_name" | "design" | "name" | "note" | "kind"> & { request: string; author: string; credit?: Credit };
+
+/** Call it inside `oneAtATime`. */
+async function save(designs: Design[], bytes: Buffer, input: Details): Promise<Imported> {
+	const { file_name: fileName, request } = input;
+	const format = formatOf(fileName, bytes);
+	const target = input.design === undefined ? undefined : designs.find((design) => design.id === input.design);
+	if (input.design !== undefined && !target) throw new Refused(`There is no design ${input.design}. designs.list() names them.`);
+
+	let source: object | undefined;
+	let share: { name: string; kind: DesignKind; note: string } | undefined;
+	if (format === "json" || format === "sc") {
+		if (bytes.length > MAX_SOURCE) throw new Refused("A design file can be up to 16 MB.");
+		let text = bytes.toString("utf8");
+		if (format === "sc") {
+			try {
+				text = unzip(
+					zipEntries(bytes).find((entry) => entry.name === "document.json")!,
+					MAX_SOURCE,
+				).toString("utf8");
+			} catch {
+				throw new Refused(`${fileName} is damaged or its design is larger than 16 MB.`);
+			}
+		}
+		const read = readShare(text);
+		source = read.design;
+		// A bare SolidCraft design has no Brozzle name, so it is named after its file as in the studio.
+		if (format === "json" && text.includes('"brozzle"')) share = read;
+	}
+	const title = fileName.replace(/(?:\.brozzle)?\.\w+$/, "") || "Imported design";
+	const name = cleanText(input.name, 80) || target?.name || share?.name || title;
+	const kind = input.kind !== undefined ? designKind(input.kind) : (target?.kind ?? share?.kind ?? "one-off");
+	const note = cleanText(input.note, 200) || share?.note || `From ${fileName}.`;
+
+	const saved = await withCad(async (client, folder) => {
+		if (!source) {
+			// As the Open page does: SolidCraft imports the file, and only the portable design of it is kept.
+			// SolidCraft names the body after the file, and a refusal names the body.
+			const file = join(folder, (title.replace(/[^\w-]+/g, "-").slice(0, 60) || "model") + "." + format);
+			await writeFile(file, bytes);
+			const opened = await callMcp(client, "open", { path: file });
+			if (opened.isError) {
+				const reason = opened.output.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(" ");
+				throw new Refused(`SolidCraft couldn't open ${fileName}: ${cleanText(reason, 300) || "no reason given"}`);
+			}
+			const exported = join(folder, "import.json");
+			await run(client, "export", { path: exported });
+			source = portable(await readJson(exported));
+		}
+		await openSource(client, folder, source);
+		return writeVersion(client, { design: target?.id ?? null, name, kind, note, request, author: input.author, ...(input.credit && { credit: input.credit }) });
+	});
+	return { design_id: saved.design, version: saved.version, name, size_mm: saved.size };
 }

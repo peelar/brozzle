@@ -6,6 +6,7 @@ import { printerCapabilities } from "../../src/capabilities.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { AccountPanel, workspace } from "./account-panel.ts";
 import { ConnectionForm } from "./connection-forms.ts";
+import { MakerWorldPanel } from "./makerworld.ts";
 import { Blank, Icon, IconButton } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -249,6 +250,7 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 								? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
 								: h.p(outside(h, BAMBUDDY, "Print through Bambuddy")),
 						),
+					MakerWorldPanel(h, { key: "makerworld", props: {} }),
 				),
 			),
 );

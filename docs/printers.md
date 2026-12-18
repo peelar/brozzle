@@ -11,7 +11,7 @@ On a [server](server.md), `brozzle printer add --host IP --code ACCESS_CODE` doe
 
 brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the printer, and the ones it opens for an upload. It only talks to a device with a certificate from Bambu Lab for that printer's serial number.
 
-With printers connected directly, it can't print in more than one filament at once, print on printers with two nozzles, or open MakerWorld links, and only a P1 or A1 sends camera pictures.
+With printers connected directly, it can't print in more than one filament at once or print on printers with two nozzles, and only a P1 or A1 sends camera pictures.
 
 ### Change colour partway through
 
@@ -24,6 +24,12 @@ Times you say and read in the chat, such as "at 18:30", are on the clock of the 
 In LAN Only Mode, Bambu's cloud no longer keeps your prints, so brozzle does. Every print that ends on a printer connected directly shows in **Printing → Done**, wherever it was started: its name, printer, start, end, how long it took, and whether it finished, was cancelled or failed with the printer's error. A P1 or A1 also gets one camera photo of the plate when the print ends. Open a print to see it larger, mark how it turned out and add a note. For a print of a file brozzle sliced, **Reprint** queues that file again and opens its approval card; nothing prints until you approve it there. With memories on, the agent finds these prints and your notes too, and sees the photo when it troubleshoots one, whatever started it.
 
 brozzle learns of a print from the status the printer reports, and only records prints it saw running: one that starts and ends while brozzle is off isn't kept. The filament used is known only for files brozzle sliced. For this, brozzle only reads the printer's status and camera, and sends it no command.
+
+## Import from MakerWorld
+
+Paste a MakerWorld link into the chat, or choose **New design → Import from MakerWorld** on the Designs page. Brozzle saves the model as a design that names its creator, license and page. When the creator made a print profile for your printer, Brozzle keeps its print settings, such as the layer height, walls and supports, and the agent slices with them. Otherwise only the shape comes. When the model's profiles hold different parts, you choose one. It is printed like any design: sliced here, and started only from the approval card.
+
+MakerWorld lets only a signed-in Bambu Lab account download a model, so sign in once under **Settings → Printer → MakerWorld**. An account made with Google or Apple leaves the password empty and gets a code by email. The server keeps the sign-in, never the password, and uses it for MakerWorld downloads alone, never for Bambu Cloud printing or your printers.
 
 ## Why an agent can't start your printer
 

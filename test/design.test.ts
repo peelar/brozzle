@@ -26,7 +26,7 @@ for (const [where, env, skip] of [
 
 		it("has the printer's tools only with a printer", async () => {
 			const tools = await studio.ask<string[]>("tools");
-			for (const name of ["design", "list_designs"]) assert.ok(tools.includes(name), name);
+			for (const name of ["design", "list_designs", "import_makerworld"]) assert.ok(tools.includes(name), name);
 			for (const name of ["add_to_queue", "slice_model", "request_print"]) assert.equal(tools.includes(name), where === "with a printer", name);
 		});
 

@@ -74,6 +74,7 @@ import { addDevice, publicKey, removeDevices } from "./push.ts";
 import { alertPicture, dismiss, isWatching, onAlertsChanged, openAlerts, pause, setWatching } from "./alerts.ts";
 import { askModel, watchPrints } from "./watcher.ts";
 import { receiveUpload } from "./imports.ts";
+import { importMakerWorld, makerWorldAccount, signInStep, signOut } from "./makerworld.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
@@ -623,6 +624,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		return picture ? sendFile(response, "alert.jpg", picture, FOREVER) : json(response, 404, { error: "No such picture." });
 	}
 	if (pathname === "/api/notifications/stream") return noticeStream(request, response);
+	if (pathname === "/api/makerworld") return json(response, 200, makerWorldAccount());
 	if (pathname === "/api/queue/printers") return json(response, 200, directPrinters(getConnection()));
 	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
 	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn } satisfies Health);
@@ -785,6 +787,13 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			if (!sent) throw new Refused("The browser's push service didn't take it. Turn notifications off and on again.");
 			return;
 		}
+		case "/api/makerworld/import": {
+			const { link, profile } = (await body.json().catch(() => null)) ?? {};
+			if (typeof link !== "string" || link.length > 2000) throw new BadRequest("Paste the address of a MakerWorld model.");
+			return importMakerWorld(link, "Brozzle", Number.isSafeInteger(profile) ? profile : null);
+		}
+		case "/api/makerworld/sign-out":
+			return signOut();
 		default:
 			throw new BadRequest("Not found");
 	}
@@ -849,12 +858,25 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== home) return json(response, 403, { error: `Open the studio at ${home}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
-	if (url.pathname === "/api/printer-setup/connect" || url.pathname === "/api/token") {
+	if (url.pathname === "/api/printer-setup/connect" || url.pathname === "/api/token" || url.pathname === "/api/makerworld/sign-in") {
 		response.setHeader("Cache-Control", "no-store");
 		const origin = new URL(home);
 		if (origin.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
 			return json(response, 403, { error: "Open the studio over HTTPS or on localhost to send credentials." });
 		if (Number(request.headers["content-length"]) > 1024) return json(response, 413, { error: "Setup request too large." });
+		if (url.pathname === "/api/makerworld/sign-in") {
+			if (!browserId(request)) return json(response, 400, { error: "Enable cookies and reload the studio to sign in." });
+			try {
+				return json(
+					response,
+					200,
+					await signInStep(browserId(request), await new Response(Readable.toWeb(request) as ReadableStream).json().catch(() => null)),
+				);
+			} catch (error) {
+				// Anything else may carry the password.
+				return json(response, 400, { error: error instanceof Refused ? error.message : "Couldn’t sign in to MakerWorld. Try again." });
+			}
+		}
 		if (url.pathname === "/api/token") {
 			try {
 				await connectToken(browserId(request), request);

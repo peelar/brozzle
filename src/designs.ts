@@ -30,7 +30,7 @@ export async function readJson<T>(path: string): Promise<T> {
 }
 
 type DesignFile = Pick<Design, "name" | "kind">;
-type VersionFile = Pick<DesignVersion, "number" | "note" | "author" | "createdAt" | "size" | "libraryFileId" | "verification" | "parameters"> & {
+type VersionFile = Pick<DesignVersion, "number" | "note" | "author" | "credit" | "createdAt" | "size" | "libraryFileId" | "verification" | "parameters"> & {
 	/** The browser's save it came from, so that a retry isn't a second version. */
 	request?: string;
 	/** Written atomically with the geometry, so a retry can recover a committed fit result. */
@@ -132,11 +132,11 @@ export function createQueue() {
 /** Versions are written one at a time, so that designers and the browser can't take the same number. */
 export const oneAtATime = createQueue();
 
-type NewVersion = DesignFile & Pick<VersionFile, "note" | "author" | "request" | "fit"> & { design: string | null; targets?: DesignTargets };
+type NewVersion = DesignFile & Pick<VersionFile, "note" | "author" | "credit" | "request" | "fit"> & { design: string | null; targets?: DesignTargets };
 export type Written = SavedVersion & { size: DesignVersion["size"]; libraryFileId: number | null; verification: Verification };
 
 /** Saves the design this CAD program has open as the next version. Call it inside `oneAtATime`. */
-export async function writeVersion(client: Client, { design, name, kind, note, author, request, fit, targets }: NewVersion): Promise<Written> {
+export async function writeVersion(client: Client, { design, name, kind, note, author, credit, request, fit, targets }: NewVersion): Promise<Written> {
 	const extents = await measurePrintable(client);
 	const size = extents.map((mm) => Number(mm.toFixed(1))) as DesignVersion["size"];
 	const { parameters: rows, bodies } = await inspect(client);
@@ -147,7 +147,12 @@ export async function writeVersion(client: Client, { design, name, kind, note, a
 	let id = design ?? base;
 	for (let n = 2; design === null && taken.has(id); n++) id = `${base}-${n}`;
 	const number = ((await versionNumbers(id))[0] ?? 0) + 1;
-	if (number > 1 && targets === undefined) targets = (await versionFile(id, number - 1)).verification?.targets;
+	if (number > 1) {
+		const before = await versionFile(id, number - 1);
+		if (targets === undefined) targets = before.verification?.targets;
+		// A change to someone else's model is still theirs.
+		credit ??= before.credit;
+	}
 
 	// Written aside first, so that a crash leaves no half version.
 	let verification: Verification;
@@ -164,6 +169,7 @@ export async function writeVersion(client: Client, { design, name, kind, note, a
 			number,
 			note,
 			author,
+			...(credit && { credit }),
 			createdAt: new Date().toISOString(),
 			size,
 			libraryFileId: null,

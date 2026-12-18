@@ -674,6 +674,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"inspect_mesh",
 			"preview_remix",
 			"save_remix",
+			"import_makerworld",
 		]);
 		connect(printer);
 		assert.ok((await ask<string[]>("tools")).includes("add_to_queue"));
@@ -701,6 +702,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"inspect_mesh",
 			"preview_remix",
 			"save_remix",
+			"import_makerworld",
 		]);
 	});
 

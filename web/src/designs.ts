@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
-import type { Chat, Design, DirectPrinter } from "../../src/api.ts";
+import type { Chat, Credit, Design, DirectPrinter } from "../../src/api.ts";
 import { portable } from "../../src/portable.ts";
 import { workspace } from "./account-panel.ts";
 import { Bench } from "./bench.ts";
@@ -13,6 +13,7 @@ import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
+import { NewDesign } from "./makerworld.ts";
 import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
 import { ModelView } from "./model-view.ts";
 import { attempt, request } from "./portal-common.ts";
@@ -433,12 +434,13 @@ const DesignPage = Html.component({
 							canSend && stl,
 						),
 					h.p.class("version-note").children(version.note),
+					version.credit && credit(h, version.credit),
 					h.p
 						.class("meta")
 						.children(
 							h.span(size(version.size)),
 							h.span(date(version.createdAt)),
-							version.author && h.span.class("design-author").children(`By ${version.author}`),
+							!version.credit && version.author && h.span.class("design-author").children(`By ${version.author}`),
 							h.span(KIND[design.kind]),
 							h.a
 								.class("text-button source-download")
@@ -473,6 +475,23 @@ const DesignPage = Html.component({
 		);
 	},
 });
+
+const outside = <M>(h: Html.H<M>, href: string, text: string) => h.a.attrs({ href, target: "_blank", rel: "noopener noreferrer" }).children(text);
+/** Someone else's model says whose it is, under which license, and whether their print profile came along. */
+const credit = <M>(h: Html.H<M>, { url, title, creator, creatorUrl, license, profile }: Credit) =>
+	h.div
+		.class("design-credit")
+		.children(
+			h.p.children(outside(h, url, title), " by ", creatorUrl ? outside(h, creatorUrl, creator) : creator, " on MakerWorld"),
+			h.p
+				.class("meta")
+				.children(
+					h.span(license),
+					h.span(
+						profile ? `Print profile “${profile.title}” for ${profile.printer.replace(/^Bambu Lab /, "")}` : "Shape only: no print profile for your printer",
+					),
+				),
+		);
 
 /** What the open chat has open comes first. */
 const openCard = (h: Html.H<typeof Message.Type>, { chat, openDesign: design, live }: StudioModel) =>
@@ -551,7 +570,7 @@ const DesignGallery = Html.component({
 											Picture(h, version.pictures[0]),
 											h.div.children(
 												h.div.class("gallery-name").children(design.name),
-												version.author && h.div.class("meta design-author").children(`By ${version.author}`),
+												(version.credit || version.author) && h.div.class("meta design-author").children(`By ${version.credit?.creator ?? version.author}`),
 											),
 											h.span.class("stencil gallery-version").children(`v${version.number}`),
 										),
@@ -583,18 +602,17 @@ const DesignGallery = Html.component({
 
 export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined) =>
 	h.main.class("page").children(
-		h.header
-			.class("bar")
-			.children(
-				h.h1.class("tag").children("Designs"),
-				h.span.class("gap"),
-				setup && cadFor(setup) && IconLink(h, { icon: "open", label: "Open a file", href: AppRoute.Open.href() }),
-				setup?.connected !== false &&
-					Button(h, { onPress: Message.ClickedNewDesign() })
-						.class("button primary new-design")
-						.attrs({ "aria-label": "New design", title: "New design" })
-						.children(Icon(h, "plus"), h.span.class("new-design-label").children("New design")),
-			),
+		h.header.class("bar").children(
+			h.h1.class("tag").children("Designs"),
+			h.span.class("gap"),
+			setup?.connected !== false
+				? NewDesign(h, {
+						key: "new-design",
+						props: { canOpen: !!(setup && cadFor(setup)) },
+						onEmit: { Chat: () => Message.ClickedNewDesign(), Saved: (saved) => Message.SavedDesign(saved) },
+					})
+				: setup && cadFor(setup) && IconLink(h, { icon: "open", label: "Open a file", href: AppRoute.Open.href() }),
+		),
 		openCard(h, model),
 		AsyncResult.match(h.queries.designs, {
 			onInitial: () => h.ul.class("gallery").attrs({ "aria-busy": "true", "aria-label": "Loading designs" }),

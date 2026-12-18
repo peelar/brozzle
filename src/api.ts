@@ -303,9 +303,30 @@ export type Instructions = {
 	}[];
 };
 
+/** Where a design made by someone else comes from, kept with each of its versions. */
+export type Credit = {
+	site: "MakerWorld";
+	/** The model's page. */
+	url: string;
+	title: string;
+	creator: string;
+	creatorUrl: string | null;
+	license: string;
+	/** The creator's print profile it came with, when one was made for the user's printer. Else only the shape was kept. */
+	profile: { title: string; printer: string; settings: Record<string, string> } | null;
+};
+
+/** `GET /api/makerworld`: the studio's sign-in for downloading from MakerWorld. */
+export type MakerWorldAccount = { signedIn: boolean; account: string | null };
+/** `POST /api/makerworld/sign-in` answers with the next step: done, or a code Bambu Lab emailed or the authenticator app shows. */
+/** A print profile of a MakerWorld model to choose from, when its profiles hold different parts. */
+export type MakerWorldProfile = { id: number; title: string; printer: string | null; settings: boolean; default: boolean };
+export type MakerWorldSignIn = { done: true; account: string } | { done: false; code: "email" | "app" };
+
 export type DesignVersion = {
 	/** Agent that saved this version, when recorded. */
 	author?: string;
+	credit?: Credit;
 	verification?: Verification;
 	parameters?: { name: string; value: number }[];
 	number: number;

@@ -16,6 +16,7 @@ import type {
 	Draft,
 	Events,
 	FitTest,
+	MakerWorldAccount,
 	Parameter,
 	Print,
 	Progress,
@@ -48,6 +49,7 @@ type State = {
 	projects: Project[];
 	account: Account;
 	connection: Connection;
+	makerworld: MakerWorldAccount;
 };
 
 /** Stands in for the CAD program: a box as wide as the parameter `span`. */
@@ -476,6 +478,7 @@ function reset(empty = false) {
 		projects: empty ? [] : projects(),
 		account: { signedIn: true },
 		connection: { step: "ready", printers: [{ id: 1, name: "Workshop", model: "P1S", state: "ready" }], slicer: true },
+		makerworld: { signedIn: false, account: null },
 		prints: empty
 			? {}
 			: {
@@ -536,6 +539,47 @@ const slice = (change: Partial<Slice>) => {
 	clients.forEach((client) => emit(client, "slices", s.slices));
 };
 const later = (ms: number, f: () => void, on = timers) => void on.push(setTimeout(f, ms));
+/**
+ * What the studio answers for the seed starter on MakerWorld, whose profiles for a P1S are those of the real model: the design
+ * it saved, the profiles to choose from when the link names none, or why it couldn't.
+ */
+function importSeedStarter(link: string, profile?: number) {
+	const named = profile ?? Number(/profileId-(\d+)/.exec(link)?.[1] ?? 0);
+	if (!named)
+		return {
+			choose: [
+				{ id: 1532322, title: "7% less filament, one color, without a lid", printer: "P1S 0.4 nozzle", settings: true, default: false },
+				{ id: 1452154, title: "Seed Starter Tray – 9 Cells", printer: "X1 Carbon 0.4 nozzle", settings: false, default: true },
+			],
+		};
+	if (!s.makerworld.signedIn)
+		return "Found “Self Watering Seed Starter with Modular Grow Kit” by Meyui. MakerWorld only lets a signed-in Bambu Lab account download models. Sign in under Settings → Printer → MakerWorld.";
+	const credit = {
+		site: "MakerWorld" as const,
+		url: `https://makerworld.com/models/1400373#profileId-${named}`,
+		title: "Self Watering Seed Starter with Modular Grow Kit",
+		creator: "Meyui",
+		creatorUrl: "https://makerworld.com/@Meyui",
+		license: "Standard Digital File License",
+		profile:
+			named === 1532322
+				? { title: "7% less filament, one color, without a lid", printer: "Bambu Lab P1S 0.4 nozzle", settings: { layer_height: "0.2" } }
+				: null,
+	};
+	const note = credit.profile ? `Imported from MakerWorld with the print profile “${credit.profile.title}”.` : "Imported from MakerWorld, the shape only.";
+	const slug = "self-watering-seed-starter-with-modular-grow-kit";
+	s.designs = [
+		{
+			id: slug,
+			name: credit.title,
+			kind: "one-off",
+			versions: [{ ...version(1, note, 0, [124, 124, 46], [B], slug), credit }],
+		},
+		...s.designs.filter(({ id }) => id !== slug),
+	];
+	clients.forEach((client) => emit(client, "designs", null));
+	return { design_id: slug, version: 1, name: credit.title, size_mm: [124, 124, 46], creator: "Meyui", license: credit.license, page: credit.url };
+}
 function answer(chat: Talk, text: string) {
 	const soon = (ms: number, f: () => void) => later(ms, f, chat.timers);
 	chat.busy = true;
@@ -545,16 +589,23 @@ function answer(chat: Talk, text: string) {
 	const sourced = `The 2.13" e-Paper HAT board is **65 x 30.2 mm**, and the display's active area is 48.55 x 23.71 mm ([Waveshare wiki](https://www.waveshare.com/wiki/2.13inch_e-Paper_HAT)).\n\nI'll give the case 0.4 mm of clearance around the board. It costs about $15 at [Waveshare's shop](https://www.waveshare.com/2.13inch-e-paper-hat.htm).`;
 	// Short columns next to a long one, as on a parts list.
 	const placed = `Here is where each sensor sits:\n\n| Position | Part | Why there |\n| --- | --- | --- |\n| Back right | [Sensirion SPS30](https://sensirion.com/products/catalog/SPS30) | Its fan pulls air in through the side vents and out at the back, away from the other sensors, so it never measures its own exhaust. |\n| Front left | [Adafruit SHT45 breakout #5665](https://www.adafruit.com/product/5665) | Farthest from the Pico W and the fan, which both warm the air, so the temperature reads true. |\n| Top centre | SCD41 | Under the vent in the lid, where fresh air reaches it first. |`;
+	// A MakerWorld link is imported, as the prompt says, and the answer names the creator and license.
+	const link = /https:\/\/makerworld\.com\/\S*models\/\d+\S*/.exec(text)?.[0];
+	const imported = link ? importSeedStarter(link, 1532322) : undefined;
 	const words = (
-		/e-paper/i.test(text)
-			? sourced
-			: /sensor/i.test(text)
-				? placed
-				: text.startsWith("Measured: ")
-					? `Thanks. I'll size it from those measurements and mark the photo estimates as approximate, so check those fits by hand first.`
-					: /^About .* \(.*\): /.test(text)
-						? `I see where you drew. I'll open up the lip there by 0.4 mm in version 4 and keep the rest as it is.`
-						: `Right. The hook **clears** the desk by 0.3 mm on each side, so it should slide on without sanding.\n\n1. Print it on its side\n2. Let the plate cool before you pull it off\n3. Try it on the desk\n\nIf it wobbles, I'll take 0.1 mm off the clearance and cut version 4.`
+		typeof imported === "string"
+			? "I found **Self Watering Seed Starter with Modular Grow Kit** by Meyui, but MakerWorld only lets a signed-in Bambu Lab account download it. Sign in under **Settings → Printer → MakerWorld**, which Brozzle uses only for these downloads, and send the link again."
+			: imported
+				? "Imported **Self Watering Seed Starter with Modular Grow Kit** by Meyui (Standard Digital File License). It came with Meyui's print profile for your P1S, “7% less filament, one color, without a lid”, so I'll slice with those settings when you want to print it."
+				: /e-paper/i.test(text)
+					? sourced
+					: /sensor/i.test(text)
+						? placed
+						: text.startsWith("Measured: ")
+							? `Thanks. I'll size it from those measurements and mark the photo estimates as approximate, so check those fits by hand first.`
+							: /^About .* \(.*\): /.test(text)
+								? `I see where you drew. I'll open up the lip there by 0.4 mm in version 4 and keep the rest as it is.`
+								: `Right. The hook **clears** the desk by 0.3 mm on each side, so it should slide on without sanding.\n\n1. Print it on its side\n2. Let the plate cool before you pull it off\n3. Try it on the desk\n\nIf it wobbles, I'll take 0.1 mm off the clearance and cut version 4.`
 	).split(" ");
 	if (/fail/.test(text))
 		return soon(600, () => {
@@ -562,7 +613,9 @@ function answer(chat: Talk, text: string) {
 			chat.failure = "The model is overloaded. Send the message again in a minute.";
 			all();
 		});
-	const call = { type: "call" as const, id: id(), name: "get_printer_status", args: { printer_id: 1 } };
+	const call = link
+		? { type: "call" as const, id: id(), name: "import_makerworld", args: { link } }
+		: { type: "call" as const, id: id(), name: "get_printer_status", args: { printer_id: 1 } };
 	soon(400, () => {
 		chat.draft = [call];
 		all();
@@ -574,8 +627,8 @@ function answer(chat: Talk, text: string) {
 				id: id(),
 				type: "result",
 				callId: call.id,
-				text: JSON.stringify({ state: "IDLE", nozzle: 24, bed: 23, door: "closed" }),
-				isError: false,
+				text: typeof imported === "string" ? imported : JSON.stringify(imported ?? { state: "IDLE", nozzle: 24, bed: 23, door: "closed" }),
+				isError: typeof imported === "string",
 				pictures: [],
 			},
 		);
@@ -887,6 +940,9 @@ const server = createServer(async (request, response) => {
 		}
 		case "/api/health":
 			return json(200, { signedIn: s.account.signedIn });
+		case "/api/makerworld":
+			if (request.method === "GET") return json(200, s.makerworld);
+			break;
 		case "/api/designs":
 			if (request.method === "GET") return json(200, s.designs);
 			break;
@@ -1003,6 +1059,18 @@ const server = createServer(async (request, response) => {
 			if (params.some(({ expr }) => Number.isNaN(parseFloat(expr)))) return json(400, { error: "That isn't a number or an expression." });
 			const rows = params.map(({ name, expr }) => parameter(name, expr));
 			return later(120, () => json(200, { source: { ...design, params }, stl: box([width(rows), 20, 4]).toString("base64"), parameters: rows, problems: [] }));
+		}
+		// MakerWorld asks for an emailed code, which is 123456 here, and then lets the model download.
+		if (name === "makerworld/sign-in") {
+			if (data.code === undefined) return json(200, { done: false, code: "email" });
+			if (data.code !== "123456") return json(400, { error: "Code does not exist or has expired; please request a new verification code." });
+			s.makerworld = { signedIn: true, account: "maker@example.com" };
+			return json(200, { done: true, account: "maker@example.com" });
+		}
+		if (name === "makerworld/sign-out") s.makerworld = { signedIn: false, account: null };
+		if (name === "makerworld/import") {
+			const imported = importSeedStarter(data.link, data.profile ?? undefined);
+			return typeof imported === "string" ? json(400, { error: imported }) : later(400, () => json(200, imported));
 		}
 		if (name === "designs/delete") {
 			s.designs = s.designs.filter(({ id }) => id !== data.design);

@@ -38,6 +38,9 @@ it("only print-job.ts uses the approval key of Bambuddy", () => {
 		[],
 	);
 });
+it("only makerworld.ts uses the MakerWorld sign-in, which is for downloads alone", () => {
+	assert.deepEqual(having(/makerworld\.json/), ["src/makerworld.ts"]);
+});
 it("the agent's Bambuddy tools can't start a print, change a queued job, or move or heat the printer", () => {
 	const tools = [.../const MCP_TOOLS = \[([^\]]*)\]/.exec(readFileSync(new URL("../src/tools.ts", import.meta.url), "utf8"))![1]!.matchAll(/"(\w+)"/g)].map(
 		([, name]) => name,

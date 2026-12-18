@@ -164,7 +164,9 @@ async function build(input: RemixRequest, save?: RemixSave, author?: string): Pr
 					return { design: id, version: 1 };
 				}
 			}
-			const { design, version } = await writeVersion(client, { design: null, name, kind: "one-off", note, request, author });
+			// A remix of someone else's model still credits them.
+			const credit = "design" in input ? (await versionFile(input.design, input.version)).credit : undefined;
+			const { design, version } = await writeVersion(client, { design: null, name, kind: "one-off", note, request, author, ...(credit && { credit }) });
 			return { design, version };
 		});
 	});
