@@ -224,6 +224,22 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.deepEqual([failed.state, failed.note], ["failed", "Failed at 43% with printer error 07008011"]);
 		// The picture kept is the one the camera showed at the end.
 		assert.equal(readFileSync(join(studio.data, failed.picture!.replace(/^api\//, ""))).compare(printer.frame), 0);
+		// The agent finds it like a print from a chat, and sees the camera's picture of the end.
+		const note = "Spaghetti from the first overhang";
+		await ask("historyOutcome", { job: "record-1", previous: null, outcome: { result: "failed", note } });
+		const { prints } = JSON.parse((await use("print_history", { result: "failed" })).text);
+		assert.deepEqual(
+			prints.map(({ job_id, file, started_outside_brozzle }: Record<string, unknown>) => [job_id, file, started_outside_brozzle]),
+			[["record-1", "Vase", true]],
+		);
+		const inspected = await ask<{ text: string; isError: boolean; pictures?: { data: string }[] }>("use", {
+			tool: "inspect_print",
+			args: { job_id: "record-1" },
+		});
+		const report = JSON.parse(inspected.text);
+		assert.deepEqual([report.state, report.printer_report, report.outcome.note], ["failed", "Failed at 43% with printer error 07008011", note]);
+		assert.equal(Buffer.from(inspected.pictures![0]!.data, "base64").compare(camera("spaghetti.jpg")), 0);
+		assert.ok((await use("inspect_print", { job_id: "record-9" })).isError);
 		await mini.say({ gcode_state: "PREPARE", subtask_id: "0", subtask_name: "Bracket", mc_percent: 0, gcode_start_time: "1700001000" });
 		await mini.say({ gcode_state: "RUNNING", mc_percent: 7 });
 		await wait(300);
@@ -231,6 +247,12 @@ describe("a print on the studio's own printer needs one approval and starts once
 		const cancelled = await until("the cancelled print is done", async () => (await done()).find(({ id }) => id === "record-2"));
 		// The A1 mini has a camera, and this one sends a picture too.
 		assert.deepEqual([cancelled.state, cancelled.note, cancelled.printer], ["cancelled", "Cancelled on the printer at 7%", "Small one"]);
+		// Unrated, it is still there for "why did last night's print stop?"
+		const listed = JSON.parse((await use("print_history", { query: "bracket" })).text).prints;
+		assert.deepEqual(
+			listed.map(({ job_id, state, printer_report }: Record<string, unknown>) => [job_id, state, printer_report]),
+			[["record-2", "cancelled", "Cancelled on the printer at 7%"]],
+		);
 		assert.deepEqual([...printer.commands, ...mini.commands], []);
 	});
 
@@ -247,6 +269,14 @@ describe("a print on the studio's own printer needs one approval and starts once
 			[`hook-v${files}.gcode.3mf`, "completed", 3, "PLA", false, true],
 		);
 		assert.equal((await done()).length, 1);
+		// The chat's job is inspected with the picture of its end, and its record isn't listed twice.
+		const inspected = await ask<{ text: string; pictures?: unknown[] }>("use", { tool: "inspect_print", args: { job_id: (await card(item)).job } });
+		assert.equal(JSON.parse(inspected.text).end_photo, "attached");
+		assert.equal(inspected.pictures?.length, 1);
+		assert.deepEqual(
+			JSON.parse((await use("print_history")).text).prints.map(({ job_id }: { job_id: string }) => job_id),
+			[(await card(item)).job],
+		);
 		const files_ = printer.files.size;
 
 		const first = await ask<{ url: string }>("reprint", { record: record(print) });

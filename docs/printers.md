@@ -21,7 +21,7 @@ Times you say and read in the chat, such as "at 18:30", are on the clock of the 
 
 ## Print history
 
-In LAN Only Mode, Bambu's cloud no longer keeps your prints, so brozzle does. Every print that ends on a printer connected directly shows in **Printing → Done**, wherever it was started: its name, printer, start, end, how long it took, and whether it finished, was cancelled or failed with the printer's error. A P1 or A1 also gets one camera photo of the plate when the print ends. Open a print to see it larger, mark how it turned out and add a note. For a print of a file brozzle sliced, **Reprint** queues that file again and opens its approval card; nothing prints until you approve it there.
+In LAN Only Mode, Bambu's cloud no longer keeps your prints, so brozzle does. Every print that ends on a printer connected directly shows in **Printing → Done**, wherever it was started: its name, printer, start, end, how long it took, and whether it finished, was cancelled or failed with the printer's error. A P1 or A1 also gets one camera photo of the plate when the print ends. Open a print to see it larger, mark how it turned out and add a note. For a print of a file brozzle sliced, **Reprint** queues that file again and opens its approval card; nothing prints until you approve it there. With memories on, the agent finds these prints and your notes too, and sees the photo when it troubleshoots one, whatever started it.
 
 brozzle learns of a print from the status the printer reports, and only records prints it saw running: one that starts and ends while brozzle is off isn't kept. The filament used is known only for files brozzle sliced. For this, brozzle only reads the printer's status and camera, and sends it no command.
 

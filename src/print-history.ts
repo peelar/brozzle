@@ -57,7 +57,7 @@ function database(): DatabaseSync {
 }
 
 export const getRecord = (id: number) => database().prepare("SELECT * FROM records WHERE id = ?").get(id) as PrintRecord | undefined;
-const listRecords = () => database().prepare("SELECT * FROM records WHERE endedAt IS NOT NULL ORDER BY endedAt DESC LIMIT 200").all() as PrintRecord[];
+export const endedRecords = () => database().prepare("SELECT * FROM records WHERE endedAt IS NOT NULL ORDER BY endedAt DESC LIMIT 200").all() as PrintRecord[];
 const openRecord = (printerId: number) =>
 	database().prepare("SELECT * FROM records WHERE printerId = ? AND endedAt IS NULL ORDER BY id DESC LIMIT 1").get(printerId) as PrintRecord | undefined;
 
@@ -143,24 +143,26 @@ export function setOutcome(id: number, previous: PrintOutcome | null, outcome: P
 }
 
 const NOTES: Partial<Record<State, string>> = { cancelled: "Cancelled on the printer", unknown: "The printer didn't say how it ended" };
+/** What the printer said about how a print ended, unless it simply finished. */
+export function reportOf(record: PrintRecord): string | null {
+	const stopped = record.state !== "completed" && record.progress ? ` at ${record.progress}%` : "";
+	if (record.state === "failed") return `Failed${stopped}${record.error ? ` with printer error ${errorCode(record.error)}` : ""}`;
+	return NOTES[record.state] ? `${NOTES[record.state]}${stopped}` : null;
+}
 
 /** Done, as the board shows it: each ended print, with the studio's job where it was one. */
 export function historyItems(designs: Design[]): BoardItem[] {
-	return listRecords().map((record) => {
+	return endedRecords().map((record) => {
 		const file = record.fileId === null ? undefined : getFile(record.fileId);
 		const title = file?.name ?? record.name;
-		const stopped = record.state !== "completed" && record.progress ? ` at ${record.progress}%` : "";
-		const note =
-			record.state === "failed"
-				? `Failed${stopped}${record.error ? ` with printer error ${errorCode(record.error)}` : ""}`
-				: NOTES[record.state] && `${NOTES[record.state]}${stopped}`;
+		const note = reportOf(record);
 		const minutes = Math.round((Date.parse(record.endedAt!) - Date.parse(record.startedAt)) / 60_000);
 		return {
 			id: record.jobId === null ? `record-${record.id}` : `queue-${record.jobId}`,
 			title,
 			printer: record.printerName,
 			state: record.state as Exclude<State, "printing">,
-			note: note ?? null,
+			note,
 			minutes,
 			grams: record.state === "completed" ? (file?.facts?.grams ?? null) : null,
 			filament: file?.facts?.filamentType ?? null,
