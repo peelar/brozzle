@@ -91,6 +91,12 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 						.children(local.map((key) => tabLink(h, key, tab))),
 		workspace() && overflow.includes(tab) && h.h2.class("settings-subtitle").children(tabs[tab]),
 		!connecting && map,
+		devices &&
+			!connecting &&
+			h.div
+				.key("notifications")
+				.class("account-panel")
+				.onMount(AccountPanel({ path: "/notifications" })),
 		tab === "Agents"
 			? agentsView(h, model)
 			: tab === "Printer" || !workspace()

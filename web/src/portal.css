@@ -331,3 +331,6 @@ header .icon,
 	stroke-linecap: round;
 	stroke-linejoin: round;
 }
+.notifications .problem {
+	color: var(--red);
+}

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell } from "electron";
+import { followNotices } from "./notices.js";
 import { desktopSpeech } from "./speech.js";
 import { desktopUpdates } from "./updates.js";
 import { startLocal } from "./local.js";
@@ -18,6 +19,8 @@ let local;
 let quitting = false;
 /** The studio on another computer the window shows, or null for this Mac's. */
 let uses = null;
+/** Stops following the notifications of the studio the window shows. */
+let stopNotices = () => {};
 
 async function localAddress() {
 	local ??= startLocal((url) => {
@@ -320,6 +323,14 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 			{ role: "windowMenu" },
 		]),
 	);
+	// The studio's notifications go on with the window closed. A click shows their page, in a new window if need be.
+	stopNotices();
+	stopNotices = followNotices(studio.origin, (path) => {
+		if (win.isDestroyed()) return openStudio(studio, true, embedded, path);
+		win.show();
+		win.focus();
+		void show(path);
+	});
 	void show(first);
 }
 

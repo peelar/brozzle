@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { accounts, dropCodes, firstUser, loginCode, owner, redeem, root, workspaceFor } from "./accounts.ts";
-import { forward, resume, shutdown } from "./gateway.ts";
+import { ask, forward, resume, shutdown } from "./gateway.ts";
 import { MAX_UPLOAD } from "./portable.ts";
 import { PAGE, serveWeb } from "./web.ts";
 import { dictate, prepareDictation, prepareSpeech, speechAvailable } from "./speech.ts";
@@ -59,6 +59,13 @@ async function checkStreams() {
 	}
 }
 setInterval(() => void checkStreams(), 15000).unref();
+
+/** A device that signs out gets no more notifications, which can show its studio's prints. */
+async function forgetNotifications(session: string, origin: string, user: string) {
+	const workspace = workspaceFor(user);
+	if (workspace)
+		await ask(workspace, origin, "/api/notifications/forget", { session }).catch(() => console.error("A signed-out device may still get notifications."));
+}
 
 function json(res: ServerResponse, value: unknown, status = 200) {
 	res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
@@ -162,6 +169,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		switch (path) {
 			case "/access/logout": {
 				dropCodes(user.id);
+				await forgetNotifications(session.session.id, origin, user.id);
 				const result = await api.signOut({ headers, returnHeaders: true });
 				res.setHeader("set-cookie", result.headers.getSetCookie());
 				break;
@@ -171,6 +179,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				if (!match) return error(res, 404, "Session not found");
 				await api.revokeSession({ headers, body: { token: match.token } });
 				dropCodes(user.id);
+				await forgetNotifications(match.id, origin, user.id);
 				break;
 			}
 			case "/access/phone": {

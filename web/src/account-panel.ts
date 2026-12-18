@@ -26,7 +26,9 @@ export const AccountPanel = Mount.make("AccountPanel", { args: { path: Schema.St
 		root.adoptedStyleSheets = [sheet];
 		const panel = document.createElement("div");
 		root.replaceChildren(panel);
-		if (path === "/agents") yield* BrowserHost.mountEffect(Models, {}, panel, { head: false });
+		if (path === "/notifications")
+			yield* BrowserHost.mountEffect((yield* Effect.promise(() => import("./notifications.ts"))).Notifications, {}, panel, { head: false });
+		else if (path === "/agents") yield* BrowserHost.mountEffect(Models, {}, panel, { head: false });
 		else if (path === "/memories") yield* BrowserHost.mountEffect(Memories, {}, panel, { head: false });
 		else if (path === "/mcp") yield* BrowserHost.mountEffect(Agents(), {}, panel, { head: false });
 		else yield* BrowserHost.mountEffect(ConnectDevice(path === "/connect"), {}, panel, { head: false });

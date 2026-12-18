@@ -65,6 +65,8 @@ import {
 	ProjectOffer,
 } from "./asks.ts";
 import { images } from "./images.ts";
+import { followPrinters, notify, onNotice } from "./notices.ts";
+import { addDevice, publicKey, removeDevices } from "./push.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
@@ -105,6 +107,7 @@ const account = createAccount(models, undefined, async () => {
 	await chats.configure();
 });
 await account.check();
+followPrinters();
 void harness.closed.then((end) => {
 	console.error("The agent stopped:", end);
 	process.exit(end.kind === "failed" ? 1 : 0);
@@ -380,6 +383,18 @@ async function showPrints(send: Send): Promise<() => void> {
 	};
 }
 
+/** What the Mac app shows as notifications, as they happen. */
+function noticeStream(request: IncomingMessage, response: ServerResponse) {
+	response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+	response.write(":\n\n");
+	const ping = setInterval(() => response.write(":\n\n"), 20_000);
+	const stop = onNotice((notice) => response.write(`event: notice\ndata: ${JSON.stringify(notice)}\n\n`));
+	request.on("close", () => {
+		clearInterval(ping);
+		stop();
+	});
+}
+
 async function events(id: string | null, request: IncomingMessage, response: ServerResponse): Promise<void> {
 	// The page opens a connection for each chat it shows, so it may be gone before everything here has begun.
 	const stops: (() => void)[] = [];
@@ -578,6 +593,8 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		);
 	}
 	if (pathname === "/api/chat-model") return json(response, 200, await chatSettings());
+	if (pathname === "/api/notifications") return json(response, 200, { publicKey: publicKey() });
+	if (pathname === "/api/notifications/stream") return noticeStream(request, response);
 	if (pathname === "/api/queue/printers") return json(response, 200, directPrinters(getConnection()));
 	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
 	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn } satisfies Health);
@@ -708,6 +725,23 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		}
 		case "/api/connection":
 			return checkConnection();
+		case "/api/notifications/subscribe": {
+			const { subscription, device } = (await body.json().catch(() => null)) ?? {};
+			return addDevice(subscription, browserId(request), typeof device === "string" ? device.slice(0, 60) : "Browser");
+		}
+		case "/api/notifications/unsubscribe":
+			return removeDevices({ endpoint: ((await body.json().catch(() => null)) ?? {}).endpoint });
+		case "/api/notifications/forget":
+			return removeDevices({ session: String(((await body.json().catch(() => null)) ?? {}).session ?? "") });
+		case "/api/notifications/test": {
+			const { endpoint } = (await body.json().catch(() => null)) ?? {};
+			const sent = await notify(
+				{ title: "Notifications work", body: "Brozzle tells you here when a print ends or needs you.", url: "/devices", tag: "test" },
+				(device) => device.endpoint === endpoint,
+			);
+			if (!sent) throw new Refused("The browser's push service didn't take it. Turn notifications off and on again.");
+			return;
+		}
 		default:
 			throw new BadRequest("Not found");
 	}
@@ -759,7 +793,12 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 		const limit = url.pathname === "/api/projects/reference" ? MAX_STEP + 65536 : 1024 * 1024;
 		if (Number(request.headers["content-length"]) > limit) return json(response, 413, { error: "Project upload too large." });
 	}
-	if (url.pathname === "/api/memories" || url.pathname === "/api/outcomes" || url.pathname.startsWith("/api/fits")) {
+	if (
+		url.pathname === "/api/memories" ||
+		url.pathname === "/api/outcomes" ||
+		url.pathname.startsWith("/api/fits") ||
+		url.pathname.startsWith("/api/notifications")
+	) {
 		response.setHeader("Cache-Control", "no-store");
 		if (Number(request.headers["content-length"]) > 4096) return json(response, 413, { error: "Request too large." });
 	}

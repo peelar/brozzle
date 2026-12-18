@@ -14,6 +14,8 @@ import { changeMemories, MemoriesDoc } from "../src/memories.ts";
 import { recordOutcome } from "../src/outcomes.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 import { photo } from "../src/printers.ts";
+import { followPrinters } from "../src/notices.ts";
+import { addDevice, removeDevices } from "../src/push.ts";
 
 type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
 const AGENT = "gpt-6.2-sol";
@@ -94,6 +96,7 @@ faux.setResponses(
 const models = createModels();
 models.setProvider(faux.provider);
 const { harness, chats } = await openStudio(models);
+followPrinters();
 
 /** What a page that watches would have heard of each chat's open design, with the sizes of the shapes on the way. */
 const told: { chat: string; draft: Draft; shapes: number[] }[] = [];
@@ -173,6 +176,9 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			),
 		/** Asks the camera of a printer for `count` pictures at once, and says how big each was. */
 		photos: async () => (await Promise.all(Array.from({ length: args.count }, () => photo(args.printer)))).map((frame) => frame.length),
+		/** Turns notifications on for a browser, as Settings does, or with `session` alone off for all of its sign-in. */
+		subscribe: async () => addDevice(args.subscription, "test-session", "Test browser"),
+		signOut: async () => removeDevices({ session: "test-session" }),
 		/** Designs that still have work to do. */
 		working: async () => (await harness.inspect(context)).tasks.filter(({ record }) => record.conversationId !== chat.id).length,
 	};

@@ -16,6 +16,7 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 - **Lets you step in.** Change a design's named dimensions, edit it in SolidCraft, or look through the layers of a slicing. The chat and these tabs show the same job.
 - **Asks first.** Every print gets a card with its time, filament and plate. Only the button on that card starts it.
 - **Several chats.** Each has its own conversation, and they can work at the same time.
+- **Tells you.** Turn on notifications for a phone or browser, and the studio sends them itself when a print ends or a printer stops. See [Notifications](docs/devices.md#notifications).
 - **Keeps going.** Close the browser or restart the server, and it picks up where it was.
 - **Keeps a record.** Designs by version, and a board of planned, running and finished prints.
 - **Troubleshoots a failed print.** In Done or the original chat, choose **Troubleshoot** or **With photo**. Review the draft before sending it. With memories on, Brozzle can compare the printer report, settings from the saved local slice and earlier attempts to suggest one change to try. Nothing gets reprinted.

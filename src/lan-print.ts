@@ -9,13 +9,11 @@ import { EXTERNAL, type Status, type Tray } from "./lan.ts";
 import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, releaseJob, setJob } from "./library.ts";
 import { text } from "./mcp.ts";
 import { APPROVAL_VALID, Decision, DECISION_KEY, finish, POLL, PrintsDoc, tell, update } from "./print-job.ts";
-import { askStatus, isIdle, modelOfPrinter, ownPrinter, sendFile, startPrint } from "./printers.ts";
+import { askStatus, errorCode, isIdle, modelOfPrinter, ownPrinter, sendFile, startPrint, wasCancelled } from "./printers.ts";
 
 /** How long the printer may take to show a print it was sent. */
 const CONFIRM = Number(process.env.CONFIRM_MS ?? 3 * 60_000);
 const LOOK = Math.min(POLL, 3_000);
-/** How a print says that a person cancelled it. */
-const CANCELLED = new Set([0x0300400c, 0x0500400e]);
 
 type Input = { jobId: number; approves: string; dispatch: string; name: string; ignoresFilamentCheck: boolean };
 type Sent = { sentAt: number; pauses: number; paused: boolean; seen: boolean };
@@ -223,10 +221,9 @@ export const LanPrint = defineTask<Input, State, null>({
 			if (!next.seen && !isSettled) return again();
 			if (status.state === "FINISH")
 				return end("completed", "Finished printing", `${name} finished printing. Tell the user${printer.hasPhotos ? ", with a camera snapshot" : ""}.`);
-			if (status.state === "FAILED" && CANCELLED.has(status.error))
-				return end("cancelled", "Was cancelled", `${name} was cancelled on the printer. Tell the user.`);
+			if (wasCancelled(status)) return end("cancelled", "Was cancelled", `${name} was cancelled on the printer. Tell the user.`);
 			if (status.state === "FAILED") {
-				const error = status.error ? ` with printer error ${status.error.toString(16).padStart(8, "0").toUpperCase()}` : "";
+				const error = status.error ? ` with printer error ${errorCode(status.error)}` : "";
 				return end("failed", `Failed${error}`, `${name} failed${error}. Tell the user.`);
 			}
 			return end(

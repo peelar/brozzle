@@ -14,3 +14,11 @@ The other device only reaches the studio while the Mac is awake, Brozzle is open
 A device stays signed in while you use it. After 30 days without use it signs out, and you connect it again. **Settings → Devices** signs out any device at once.
 
 A studio you [run from source](server.md#run-it-from-source) on `localhost` can do the same. One with an HTTPS `ORIGIN`, such as one [installed with Docker](server.md#install-it-with-one-command), shows the QR code for that address. [`TAILSCALE`](settings.md) names the Tailscale command when it isn't the installed one.
+
+## Notifications
+
+The studio tells you when a print on one of its own printers finishes, fails or is cancelled and when a printer stops for filament or an error. Tapping one opens the Printing page.
+
+Turn them on for each device under **Settings → Devices → Notifications**, then **Send a test**. The studio sends them itself with Web Push, encrypted for that device and signed with a key it makes once and keeps in its data folder. No Brozzle service is involved; your browser's push service (Apple's, Google's or Mozilla's) carries them without reading them. A device that signs out gets no more.
+
+They need the studio's HTTPS address. On iPhone and iPad they work only in Brozzle added to the Home Screen, on iOS 16.4 or later. The Mac app shows the same notifications by itself while it runs, also with its window closed. Printers connected through Bambuddy aren't covered: Bambuddy sends its own.

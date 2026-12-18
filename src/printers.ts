@@ -77,6 +77,13 @@ export const hasOwnPrinters = () => open.size > 0;
 const BUSY = new Set(["RUNNING", "PAUSE", "PREPARE", "SLICING"]);
 const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
 export const isIdle = ({ state }: Status) => IDLE.has(state);
+/** How a print says that a person cancelled it. */
+const CANCELLED = new Set([0x0300400c, 0x0500400e]);
+export const wasCancelled = ({ state, error }: Status) => state === "FAILED" && CANCELLED.has(error);
+/** A spool ran out: error 8011 or 801A of an AMS (07), or of an AMS HT (12, 18). */
+export const ranOut = ({ error }: Status) => [0x07, 0x12, 0x18].includes(error >>> 24) && [0x8011, 0x801a].includes(error & 0xffff);
+/** As the printer's screen and Bambu's error list write it, for example 0300400C. */
+export const errorCode = (error: number) => error.toString(16).padStart(8, "0").toUpperCase();
 const PROBLEMS: Record<Trouble, string> = {
 	offline: "It doesn't answer. Check that it is on, and that its address is still the same.",
 	"access-code": "It refuses the access code. The code changes when someone renews it on the printer.",
