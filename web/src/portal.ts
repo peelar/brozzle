@@ -9,6 +9,8 @@ channel.onmessage = () => location.reload();
 window.addEventListener("pageshow", (event) => {
 	if (event.persisted) location.reload();
 });
+// A pairing link pasted into the login page only changes its fragment.
+window.addEventListener("hashchange", () => location.reload());
 const next = new URLSearchParams(location.search).get("next") || "/";
 const target = next.startsWith("/") && URL.parse(next, location.origin)?.origin === location.origin ? next : "/";
 function changed(to: string) {
