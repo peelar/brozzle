@@ -36,7 +36,7 @@ const load = async (url: string) => {
 	return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
 };
 
-/** `view` names the model: the camera stays while it is the same. `steps` are the shapes on the way to `stl`, which is the last of them. */
+/** `view` names the model: the camera stays while it is the same. An empty `stl` shows nothing yet. `steps` are the shapes on the way to `stl`, which is the last of them. */
 const ShowModel = Mount.make(
 	"ShowModel",
 	{
@@ -78,6 +78,8 @@ const ShowModel = Mount.make(
 			yield* Stream.runForEach(arriving, ({ stl, view, point, steps }) =>
 				Effect.tryPromise(async (signal) => {
 					waiting--;
+					// Nothing to show yet.
+					if (!stl) return;
 					const isNew = view !== last;
 					const isPlayed = played.has(stl);
 					played.add(stl);
