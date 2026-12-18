@@ -41,7 +41,7 @@ jobs:
           notes=desktop/release-notes.md
           footer='For Apple silicon Macs. Brozzle updates itself within an hour. To update now, choose **Brozzle → Check for Updates…**, or download the ZIP below, unzip it and replace Brozzle.app in Applications after quitting the app. The app is ad-hoc signed.'
           # What the app is built from. A change elsewhere, such as a test, releases nothing.
-          app=(src web desktop package.json package-lock.json ':(exclude)web/test' ':(exclude)desktop/release-notes.md')
+          app=(src scripts web desktop package.json package-lock.json ':(exclude)web/test' ':(exclude)desktop/release-notes.md')
           publish=false
           if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$SHA" ]; then

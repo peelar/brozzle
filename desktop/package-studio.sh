@@ -25,7 +25,8 @@ unzip -q "dist/cache/$cad.zip" -d "$out"
 mv "$out/$cad" "$out/solidcraft"
 cp ../package.json ../package-lock.json "$out/"
 npm ci --prefix "$out" --omit=dev --ignore-scripts --no-bin-links --no-audit --no-fund
-cp -R ../src "$out/"
+cp -R ../src ../scripts "$out/"
+cp brozzle "$out/bin/brozzle"
 cp -R ../web/dist "$out/web/"
 for engine in solidcraft slicer cad speech; do
 	test -s "../engines/$engine/pin.json" || { echo "Install the $engine engine before packaging." >&2; exit 1; }

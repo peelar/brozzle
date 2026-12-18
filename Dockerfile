@@ -56,6 +56,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src ./src
 COPY scripts ./scripts
+# The brozzle command: docker compose exec brozzle brozzle status
+RUN ln -s /app/scripts/brozzle.ts /usr/local/bin/brozzle
 COPY --from=web /app/web/dist ./web/dist
 COPY --from=engines /app/engines ./engines
 USER node

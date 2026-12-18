@@ -1,0 +1,13 @@
+#!/bin/sh
+# The brozzle command in the app, run with the app's own Node. `brozzle install` links it into ~/.local/bin.
+set -eu
+self=$0
+while [ -L "$self" ]; do
+	target=$(readlink "$self")
+	case $target in
+	/*) self=$target ;;
+	*) self=$(dirname "$self")/$target ;;
+	esac
+done
+studio=$(cd "$(dirname "$self")/.." && pwd)
+exec "$studio/bin/node" "$studio/scripts/brozzle.ts" "$@"

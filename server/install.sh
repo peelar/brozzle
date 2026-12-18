@@ -4,6 +4,7 @@
 # To move in the studio the Mac app exported, pass the file:
 #   curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.sh | sh -s -- brozzle-studio.tar.gz
 # Other devices reach the studio at this computer's Tailscale HTTPS address. Set ORIGIN to use an HTTPS address of your own instead.
+# It puts the brozzle command in ~/.local/bin, which runs in the studio's container: brozzle status says what is left to set up.
 set -eu
 dir=${BROZZLE_DIR:-$HOME/brozzle}
 port=${BROZZLE_PORT:-8080}
@@ -36,6 +37,7 @@ fi
 
 mkdir -p "$dir"
 cd "$dir"
+dir=$(pwd)
 cat >compose.yml <<'EOF'
 # Written by Brozzle's installer, which rewrites it on each run. Put settings in .env.
 services:
@@ -61,14 +63,33 @@ grep -v -e '^ORIGIN=' -e '^BROZZLE_PORT=' .env >.env.new || true
 printf 'ORIGIN=%s\nBROZZLE_PORT=%s\n' "$origin" "$port" >>.env.new
 mv .env.new .env
 
+# The brozzle command runs in the studio's container. Moving a studio in needs the studio stopped, so that runs in a container of its own.
+cat >brozzle <<EOF
+#!/bin/sh
+# Written by Brozzle's installer, which rewrites it on each run. Runs the brozzle command in the studio's container.
+set -eu
+if [ "\${1:-}" = import ] && [ -f "\${2:-}" ]; then
+	file=\$(cd "\$(dirname "\$2")" && pwd)/\$(basename "\$2")
+	shift 2
+	cd "$dir"
+	docker compose stop brozzle >/dev/null 2>&1 || true
+	status=0
+	docker compose run --rm --no-deps -T -v "\$file:/tmp/studio.tar.gz:ro" brozzle brozzle import /tmp/studio.tar.gz "\$@" || status=\$?
+	docker compose up -d >/dev/null 2>&1
+	exit \$status
+fi
+cd "$dir"
+if [ -t 0 ] && [ -t 1 ]; then exec docker compose exec brozzle brozzle "\$@"; fi
+exec docker compose exec -T brozzle brozzle "\$@"
+EOF
+chmod 755 brozzle
+mkdir -p "$HOME/.local/bin"
+ln -sf "$dir/brozzle" "$HOME/.local/bin/brozzle"
+
 # BROZZLE_IMAGE in .env pins another image, such as one built here.
 grep -q '^BROZZLE_IMAGE=' .env || docker compose pull --quiet
 if [ -n "$import" ]; then
-	docker compose stop brozzle 2>/dev/null || true
-	if ! docker compose run --rm --no-deps -v "$import:/tmp/studio.tar.gz:ro" brozzle npm run --silent import -- /tmp/studio.tar.gz; then
-		docker compose up -d
-		fail "Nothing was moved in. The studio runs as before."
-	fi
+	./brozzle import "$import" || fail "Nothing was moved in. The studio runs as before."
 fi
 docker compose up -d
 if [ -n "$serve" ]; then
@@ -84,5 +105,9 @@ until curl -fsS -H "Host: ${origin#https://}" "http://127.0.0.1:$port/api/health
 	sleep 2
 done
 echo "Brozzle runs at $origin and starts with this computer."
+case ":$PATH:" in
+*":$HOME/.local/bin:"*) echo "brozzle status says what is left to set up." ;;
+*) echo "$HOME/.local/bin/brozzle status says what is left to set up. Add $HOME/.local/bin to PATH to run it as brozzle." ;;
+esac
 echo
-docker compose exec -T brozzle npm run --silent access -- pair
+./brozzle pair

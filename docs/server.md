@@ -19,33 +19,63 @@ curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.
 
 It puts `compose.yml` and `.env` in `~/brozzle`, starts the studio, and has Tailscale give it an HTTPS address such as `https://homeserver.your-tailnet.ts.net`. Docker starts it again at boot and after a crash. At the end it shows a QR code and a [sign-in link](#sign-in).
 
-Run the same command to update. The image follows `main`, so `cd ~/brozzle && docker compose pull && docker compose up -d` updates it too.
+It also puts the `brozzle` command in `~/.local/bin`, which runs in the studio's container. Run the same command to update. The image follows `main`, so `cd ~/brozzle && docker compose pull && docker compose up -d` updates it too.
 
 The studio keeps its data in the Docker volume `brozzle_data`. Settings go in `~/brozzle/.env` ([Settings](settings.md) lists them); run the installer again after changing it. To use an HTTPS address of your own instead of Tailscale, set `ORIGIN` to it when you run the installer and point your reverse proxy at `http://127.0.0.1:8080`, preserving the Host header and without buffering event streams. `BROZZLE_HTTPS_PORT` picks another Tailscale port than 443, and `BROZZLE_PORT` another local one than 8080.
 
+## Set it up with an agent
+
+An agent with a terminal can do the whole setup with the `brozzle` command, without opening Brozzle's windows. Each command takes `--json` and says what went wrong when it fails. `brozzle status` lists what is left, and which of it needs a person.
+
+On the computer that stays on:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.sh | sh -s -- brozzle-studio.tar.gz   # without the file for a new studio
+brozzle status --json
+brozzle pair --json             # a sign-in link for the Mac app, a phone or a browser
+brozzle printer add --host 192.168.1.40 --code 12345678 --name Workshop --json
+brozzle printer list --json
+```
+
+On the Mac, with Brozzle installed:
+
+```sh
+/Applications/Brozzle.app/Contents/Resources/studio/bin/brozzle install   # puts brozzle in ~/.local/bin
+brozzle export --json           # packs this Mac's studio into ~/Downloads/brozzle-studio.tar.gz
+brozzle use 'https://homeserver.your-tailnet.ts.net/login#code=…'   # the link brozzle pair showed
+brozzle use mac                 # back to this Mac's own studio
+brozzle status --json
+```
+
+A person still has to:
+
+- sign the computer in to Tailscale and turn on its HTTPS certificates, before the installer runs;
+- turn on LAN Only Mode and Developer Mode on the printer, and read its IP address and access code off its screen;
+- connect an AI: **Continue with ChatGPT** in the studio and agree in ChatGPT, or enter an API token there.
+
 ## Move the studio from your Mac
 
-On the Mac, choose **Studio → Export This Mac’s Studio…** in Brozzle. It saves `brozzle-studio.tar.gz` with your designs, chats, projects, printers and memories, and your AI sign-in. Copy the file to the other computer and run the installer with it:
+On the Mac, choose **Studio → Export This Mac’s Studio…** in Brozzle, or run `brozzle export`. It saves `brozzle-studio.tar.gz` with your designs, chats, projects, printers and memories, and your AI sign-in. Copy the file to the other computer and run the installer with it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.sh | sh -s -- brozzle-studio.tar.gz
 ```
 
-It moves the studio in only when the studio there has no accounts yet. Then connect the Mac app to it, below. The Mac keeps its own copy, which you can open again with **Use this Mac**; the two don't sync. Finish or cancel prints waiting for approval before you move.
+It moves the studio in only when the studio there has no accounts yet. Where the studio is installed already, `brozzle import brozzle-studio.tar.gz` does the same, and stops the studio meanwhile. Then connect the Mac app to it, below. The Mac keeps its own copy, which you can open again with **Use this Mac**; the two don't sync. Finish or cancel prints waiting for approval before you move.
 
-From source, stop the studio and run `npm run import -- brozzle-studio.tar.gz` with the same `DATA_DIR`.
+From source, stop the studio and run `npm run brozzle -- import brozzle-studio.tar.gz` with the same `DATA_DIR`.
 
 ## Sign in
 
 A studio moved from the Mac, or a new one, signs in with a link instead of a password. On the computer that runs it:
 
 ```sh
-cd ~/brozzle && docker compose exec brozzle npm run access -- pair
+brozzle pair
 ```
 
-From source, run `npm run access -- pair`. It shows a QR code and a link that signs in one device within 10 minutes. On a new studio it also makes the owner's account. Once one device is signed in, **Connect a device** in its sidebar makes more links.
+From source, run `npm run brozzle -- pair` (or `npm run access -- pair`). It shows a QR code and a link that signs in one device within 10 minutes. On a new studio it also makes the owner's account. Once one device is signed in, **Connect a device** in its sidebar makes more links.
 
-- **Mac app**: choose **Studio → Change Studio…**, or **On a computer that stays on** the first time it opens, and paste the link. **Use this Mac** goes back to the Mac's own studio.
+- **Mac app**: choose **Studio → Change Studio…**, or **On a computer that stays on** the first time it opens, and paste the link. **Use this Mac** goes back to the Mac's own studio. In Terminal on the Mac, `brozzle use <link>` and `brozzle use mac` do the same.
 - **Phone**: scan the QR code with the camera. Add Brozzle to the home screen from the Share menu, and it opens like an app.
 - **Browser**: open the link.
 

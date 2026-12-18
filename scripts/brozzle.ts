@@ -1,0 +1,401 @@
+#!/usr/bin/env node
+// The `brozzle` command sets a studio up from a terminal, as t3code's `t3` does for T3 Code. It asks nothing: what it
+// needs comes as arguments and flags, it says what is wrong when it fails, and --json prints what an agent reads.
+// In Docker it runs in the studio's container (server/install.sh puts a `brozzle` on the host that runs it there). On a
+// Mac it comes with the app, which `brozzle install` puts on PATH, and works on the app's own studio.
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { connect } from "node:net";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { parseArgs } from "node:util";
+import { renderUnicodeCompact } from "uqr";
+
+const HELP = `Sets up a Brozzle studio from the terminal.
+
+Usage: brozzle <command> [--json]
+
+  status                     What is set up, and what is left to do and who does it
+  pair                       A link and QR code that sign in one device or app within 10 minutes.
+                             On a new studio it makes the owner's account
+  import <file>              Moves in the studio a Mac exported, when this studio has no accounts yet.
+                             The studio has to be stopped. With Docker, brozzle on the host does that
+  printer add --host <ip> --code <access code> [--name <name>]
+                             Connects a Bambu Lab printer, or enters its new address or access code
+  printer list
+  printer remove <id>
+  printer bambuddy           Prints through Bambuddy instead. Reads its address and two keys from stdin
+
+  --json                     Prints JSON, also {"error": "…"} when it fails
+
+On a Mac, with the app:
+  export [file]              Packs this Mac's studio, for brozzle import on another computer. The studio
+                             stops for a moment if it runs. Default: ~/Downloads/brozzle-studio.tar.gz
+  use <address | link>       Makes the Mac app use the studio at this HTTPS address, signing in with the
+                             link brozzle pair made there
+  use mac                    Makes it use this Mac's own studio again
+  install                    Puts brozzle on PATH, in ~/.local/bin
+`;
+
+/** What the person or agent has to do differently. Printed without a stack. */
+class Problem extends Error {}
+
+const { values: flags, positionals } = (() => {
+	try {
+		return parseArgs({
+			allowPositionals: true,
+			options: {
+				json: { type: "boolean" },
+				help: { type: "boolean", short: "h" },
+				host: { type: "string" },
+				code: { type: "string" },
+				name: { type: "string" },
+			},
+		});
+	} catch (error) {
+		console.error(`${(error as Error).message}\nbrozzle --help lists the commands.`);
+		process.exit(2);
+	}
+})();
+
+function done(text: string, data: object): never {
+	console.log(flags.json ? JSON.stringify(data, null, "\t") : text);
+	process.exit(0);
+}
+
+const isMac = process.platform === "darwin";
+/** Where the Mac app keeps its things, as Electron's userData for Brozzle. */
+const APP_DATA = join(homedir(), "Library/Application Support/Brozzle");
+/** The app this command came with. */
+const BUNDLE = /^(.+?\.app)\/Contents\/Resources\/studio\//.exec(`${import.meta.dirname}/`)?.[1];
+const LAUNCHER = "Contents/Resources/studio/bin/brozzle";
+if (BUNDLE) process.env.DATA_DIR ??= join(APP_DATA, "studio");
+const DATA = resolve(process.env.DATA_DIR ?? "data");
+
+/** The Mac app's studio says which port it took. Others listen on PORT. */
+function localPort(): number {
+	const port = Number(readText(join(DATA, "port")));
+	return Number.isInteger(port) && port > 0 ? port : Number(process.env.PORT ?? 8080);
+}
+const isDesktopStudio = () => existsSync(join(DATA, "port"));
+const origin = () => process.env.ORIGIN ?? (isDesktopStudio() ? `http://127.0.0.1:${localPort()}` : `http://localhost:${localPort()}`);
+const isLoopback = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+
+function readText(file: string): string | undefined {
+	try {
+		return readFileSync(file, "utf8").trim();
+	} catch {
+		return undefined;
+	}
+}
+
+/** Whether a studio answers on this computer's port, whatever it says. */
+const isRunning = () =>
+	new Promise<boolean>((done) => {
+		const ask = request({ host: "127.0.0.1", port: localPort(), path: "/api/health", timeout: 3000 }, (response) => {
+			response.resume();
+			done(true);
+		});
+		ask.on("timeout", () => ask.destroy());
+		ask.on("error", () => done(false));
+		ask.end();
+	});
+
+/** Read without changing anything: a studio that never started has no database yet. */
+function readAccounts() {
+	const file = join(DATA, "accounts.sqlite");
+	if (!existsSync(file)) return { users: [] as { id: string }[], sessions: 0, workspaceOf: () => undefined as string | undefined };
+	const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+	const has = (table: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+	const users = has("user") ? (db.prepare("SELECT id FROM user ORDER BY createdAt").all() as { id: string }[]) : [];
+	const sessions = has("session") ? Number(db.prepare("SELECT count(*) AS n FROM session WHERE expiresAt > ?").get(Date.now())!.n) : 0;
+	return {
+		users,
+		sessions,
+		workspaceOf: (owner: string) =>
+			has("workspaces") ? (db.prepare("SELECT id FROM workspaces WHERE owner = ?").get(owner)?.id as string | undefined) : undefined,
+	};
+}
+
+/** Points the printer and AI code at the owner's workspace. It reads DATA_DIR once, when it is first loaded. */
+async function openWorkspace() {
+	const { accounts, owner, root, workspaceFor } = await import("../src/accounts.ts");
+	// A new studio gets its owner now.
+	const id = await owner(await accounts(origin()));
+	process.env.DATA_DIR = join(root, "workspaces", workspaceFor(id));
+	return id;
+}
+
+async function pair() {
+	const id = await openWorkspace();
+	const { loginCode } = await import("../src/accounts.ts");
+	const link = `${origin()}/login#code=${loginCode(id)}`;
+	const local = isLoopback(new URL(link));
+	done(
+		`${renderUnicodeCompact(link)}\n\nOpen this link, or scan the code, within 10 minutes. It signs in one browser or app.\n${link}${
+			local ? "\nOnly this computer reaches this address." : ""
+		}`,
+		{ link, expires: new Date(Date.now() + 10 * 60000).toISOString(), onlyThisComputer: local },
+	);
+}
+
+async function importStudio(file?: string) {
+	if (!file) throw new Problem("Say which file: brozzle import <the file brozzle export or the Mac app made>");
+	if (!existsSync(file)) throw new Problem(`${file} isn't a file.`);
+	if (await isRunning()) throw new Problem("The studio is running. Stop it first. With Docker, run brozzle import on the host, which does that.");
+	// A studio someone uses already is never overwritten. One that only started up is.
+	if (readAccounts().users.length) throw new Problem(`The studio in ${DATA} has accounts already. Import into a new one.`);
+	mkdirSync(DATA, { recursive: true, mode: 0o700 });
+	for (const name of ["accounts.sqlite", "accounts.sqlite-wal", "accounts.sqlite-shm", "session-secret"]) rmSync(join(DATA, name), { force: true });
+	execFileSync("tar", ["-xzf", resolve(file), "-C", DATA, "--no-same-owner"], { stdio: ["ignore", "ignore", "inherit"] });
+	// The Mac's own port and Tailscale address don't apply here.
+	for (const name of ["port", "phone.json"]) rmSync(join(DATA, name), { force: true });
+	done(`Moved the studio into ${DATA}. Start the studio, then sign in with brozzle pair.`, { imported: DATA });
+}
+
+async function printer(action?: string, argument?: string) {
+	const usage = "Use brozzle printer add --host <ip> --code <access code> [--name <name>], list, remove <id> or bambuddy.";
+	if (!["add", "list", "remove", "bambuddy"].includes(action ?? "")) throw new Problem(usage);
+	const { host, code, name } = flags;
+	if (action === "add" && (!host || !code)) {
+		const { ON_THE_PRINTER } = await import("./connect.ts");
+		throw new Problem(`A person has to do this first.\n${ON_THE_PRINTER}\nThen run: brozzle printer add --host <IP address> --code <access code>`);
+	}
+	await openWorkspace();
+	const { connectAt, connectBambuddy, isAddress, printerList, removePrinter } = await import("./connect.ts");
+	if (action === "list") {
+		const printers = printerList();
+		done(
+			printers.length ? printers.map(({ id, name, model, host }) => `${id}  ${name} (${model}) at ${host}`).join("\n") : "No printer is connected directly.",
+			{ printers },
+		);
+	}
+	if (action === "remove") {
+		if (!removePrinter(Number(argument))) throw new Problem(`There is no printer ${argument ?? ""}. brozzle printer list shows their ids.`);
+		done("Removed. A print it has running goes on.", { removed: Number(argument) });
+	}
+	if (action === "bambuddy") {
+		await connectBambuddy();
+		process.exit();
+	}
+	if (!isAddress(host!)) throw new Problem(`${host} is no address.`);
+	const added = await connectAt(host!, code!, name).catch((error: Error) => {
+		throw new Problem(`Not saved. ${error.message}`);
+	});
+	done([`Connected ${added.name}, printer ${added.id}.`, ...added.notes].join("\n"), added);
+}
+
+// The Mac app. It listens on a socket only its user can open, and works on its files itself when it runs.
+
+const SOCKET = join(APP_DATA, "cli.sock");
+const PREFERENCE = join(APP_DATA, "studio-url");
+type Reply = { error?: string; uses?: string | null; window?: "studio" | "setup" | "none"; file?: string };
+
+/** Asks the running app. Undefined when it isn't running. */
+const askApp = (question: object) =>
+	new Promise<Reply | undefined>((done, fail) => {
+		let answer = "";
+		const socket = connect(SOCKET, () => socket.end(JSON.stringify(question)));
+		socket.setEncoding("utf8");
+		socket.on("data", (chunk) => (answer += chunk));
+		socket.on("end", () => done(JSON.parse(answer) as Reply));
+		socket.on("error", (error: NodeJS.ErrnoException) => (["ENOENT", "ECONNREFUSED"].includes(error.code ?? "") ? done(undefined) : fail(error)));
+	});
+
+function needsMac() {
+	if (!isMac) throw new Problem("This command is for the Mac app. Run it on the Mac.");
+}
+
+/** As the app checks an address: HTTPS, or HTTP on this Mac, and either the studio's root or a sign-in link from it. */
+function studioAddress(address: string): URL {
+	const url = URL.parse(address);
+	const link = url?.pathname === "/login" && /^#code=[\w-]+$/.test(url.hash) && !url.search;
+	if (url && !url.username && !url.password && (url.href === `${url.origin}/` || link)) {
+		if (url.protocol === "https:" || (isLoopback(url) && url.protocol === "http:")) return url;
+	}
+	throw new Problem("Enter the studio’s HTTPS address, or the sign-in link brozzle pair showed there.");
+}
+
+async function use(target?: string) {
+	needsMac();
+	if (!target) throw new Problem("Say which studio: brozzle use <HTTPS address or sign-in link>, or brozzle use mac.");
+	const isOwn = target === "mac";
+	const studio = isOwn ? undefined : studioAddress(target);
+	const reply = await askApp({ command: "use", address: isOwn ? null : target });
+	if (reply?.error) throw new Problem(reply.error);
+	if (reply) done(`Brozzle uses ${studio ? studio.origin : "this Mac’s studio"} now.`, { uses: studio?.origin ?? null, app: "running" });
+	// The app isn't running. It reads the choice when it opens.
+	if (!studio) {
+		rmSync(PREFERENCE, { force: true });
+		done("Brozzle uses this Mac’s studio when it opens.", { uses: null, app: "closed" });
+	}
+	try {
+		const health = await fetch(new URL("/api/health", studio), { redirect: "error", signal: AbortSignal.timeout(8000) });
+		if (!health.ok || typeof ((await health.json()) as { signedIn?: unknown })?.signedIn !== "boolean") throw new Error("Not a studio");
+	} catch {
+		throw new Problem(`Brozzle couldn’t reach a self-hosted studio at ${studio.origin}. Check the address, and that this Mac is on Tailscale.`);
+	}
+	mkdirSync(APP_DATA, { recursive: true });
+	writeFileSync(`${PREFERENCE}.${process.pid}.tmp`, studio.origin, { mode: 0o600 });
+	renameSync(`${PREFERENCE}.${process.pid}.tmp`, PREFERENCE);
+	const isLink = studio.pathname === "/login";
+	// A sign-in link works only for 10 minutes, so the app opens now and uses it.
+	if (isLink && BUNDLE) {
+		spawn("open", ["-a", BUNDLE, "--args", `--studio=${target}`], { stdio: "ignore", detached: true }).unref();
+		done(`Opened Brozzle on ${studio.origin}. It signs in with the link.`, { uses: studio.origin, app: "opened" });
+	}
+	done(`Brozzle uses ${studio.origin} when it opens.${isLink ? " Open it with the link to sign in: open -a Brozzle --args --studio=<link>" : ""}`, {
+		uses: studio.origin,
+		app: "closed",
+	});
+}
+
+async function exportStudio(to = join(homedir(), "Downloads/brozzle-studio.tar.gz")) {
+	needsMac();
+	const file = resolve(to);
+	if (existsSync(file)) throw new Problem(`${file} exists already. Move it away, or name another file.`);
+	if (!existsSync(dirname(file))) throw new Problem(`There is no folder ${dirname(file)}.`);
+	const reply = await askApp({ command: "export", file });
+	if (reply?.error) throw new Problem(reply.error);
+	if (!reply) {
+		// The app isn't running, and so neither is its studio.
+		const studio = join(APP_DATA, "studio");
+		if (!existsSync(join(studio, "accounts.sqlite"))) throw new Problem("This Mac has no studio to export yet.");
+		execFileSync("/usr/bin/tar", ["-czf", file, "-C", studio, "."], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+		chmodSync(file, 0o600);
+	}
+	done(
+		`Exported this Mac’s studio to ${file}. It holds the printers’ access codes and the AI sign-in: keep it private.
+Copy it to the computer that will run the studio, and run there:
+  curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.sh | sh -s -- ${file.split("/").pop()}
+or, where Brozzle runs already, brozzle import ${file.split("/").pop()}`,
+		{ file },
+	);
+}
+
+/** Like t3's install: a link in ~/.local/bin, replacing only a link of ours. */
+function install() {
+	needsMac();
+	if (!BUNDLE) throw new Problem(`Run the brozzle that comes with the app: /Applications/Brozzle.app/${LAUNCHER} install`);
+	const folder = join(homedir(), ".local/bin");
+	const link = join(folder, "brozzle");
+	const found = (() => {
+		try {
+			return lstatSync(link);
+		} catch {
+			return undefined;
+		}
+	})();
+	if (found && !(found.isSymbolicLink() && readlinkSync(link).endsWith(`.app/${LAUNCHER}`)))
+		throw new Problem(`${link} is another program. Remove it, then run this again.`);
+	mkdirSync(folder, { recursive: true });
+	rmSync(link, { force: true });
+	symlinkSync(join(BUNDLE, LAUNCHER), link);
+	const onPath = (process.env.PATH ?? "").split(":").some((entry) => entry.replace(/\/+$/, "") === folder);
+	done(
+		`Installed brozzle at ${link}.${
+			onPath ? "" : `\n${folder} isn't on your PATH yet. Add it with:\n  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile\nThen open a new terminal.`
+		}`,
+		{ path: link, onPath },
+	);
+}
+
+async function status() {
+	const running = await isRunning();
+	const { users, sessions, workspaceOf } = readAccounts();
+	const owner = users[0];
+	const workspace = owner && workspaceOf(owner.id);
+	if (workspace) process.env.DATA_DIR = join(DATA, "workspaces", workspace);
+	const { ON_THE_PRINTER, printerList } = await import("./connect.ts");
+	const { hasBambuddy } = await import("../src/print-job.ts");
+	const { FileCredentialStore } = await import("../src/auth.ts");
+	const printers = workspace ? printerList() : [];
+	const isBambuddy = !!workspace && hasBambuddy();
+	const hasAi = !!workspace && (await new FileCredentialStore().list()).length > 0;
+	const hasSlicer = (await import("../src/profiles.ts")).hasSlicer();
+
+	const app = isMac ? await askApp({ command: "status" }).catch(() => undefined) : undefined;
+	const uses = app ? (app.uses ?? null) : readText(PREFERENCE) || null;
+	const command = isMac ? join(homedir(), ".local/bin/brozzle") : undefined;
+	const mac = isMac
+		? { app: app ? "running" : "closed", window: app?.window ?? null, uses, command: command && existsSync(command) ? command : null }
+		: undefined;
+
+	const address = origin();
+	/** The Mac app's own studio, which the app starts and signs in to by itself. */
+	const isOwn = !!BUNDLE || isDesktopStudio();
+	const next: { who: "agent" | "person"; step: string }[] = [];
+	if (uses) next.push({ who: "agent", step: `The Mac app uses the studio at ${uses}. Run brozzle status on that computer for what is left there.` });
+	else {
+		if (isOwn && (app?.window === "setup" || (!app && !existsSync(DATA))))
+			next.push({
+				who: "agent",
+				step: "Choose where the studio runs: brozzle use mac for this Mac, or brozzle use <sign-in link> for a studio on another computer, where brozzle pair makes the link.",
+			});
+		else if (!running)
+			next.push({
+				who: "agent",
+				step: isOwn
+					? "Open Brozzle (open -a Brozzle), which starts this Mac’s studio."
+					: "Start the studio: cd ~/brozzle && docker compose up -d, or npm start from source.",
+			});
+		if (!isOwn && isLoopback(new URL(address)))
+			next.push({
+				who: "person",
+				step: "Only this computer reaches the studio. Sign this computer in to Tailscale (tailscale up) and turn on HTTPS certificates at https://login.tailscale.com/admin/dns, then run server/install.sh again.",
+			});
+		if (!isOwn && (!users.length || !sessions))
+			next.push({ who: "agent", step: "Sign in a device or the Mac app: brozzle pair, then brozzle use <link> on the Mac." });
+		if (!hasAi)
+			next.push({
+				who: "person",
+				step: "Connect an AI: in the studio, Settings → Agents → Continue with ChatGPT, and agree in ChatGPT. Or use an API token there.",
+			});
+		if (!printers.length && !isBambuddy)
+			next.push({ who: "person", step: `${ON_THE_PRINTER}\nThen: brozzle printer add --host <IP address> --code <access code>` });
+		if (!hasSlicer) next.push({ who: "agent", step: "Install the slicer: npm run engines -- slicer" });
+	}
+
+	const data = {
+		studio: { dataDir: DATA, origin: address, running, accounts: users.length, signedIn: sessions },
+		workspace: owner ? { printers, bambuddy: isBambuddy, ai: hasAi } : null,
+		slicer: hasSlicer,
+		...(mac ? { mac } : {}),
+		next,
+	};
+	const lines = [
+		`Studio     ${DATA}, at ${address}, ${running ? "running" : "not running"}`,
+		`Accounts   ${users.length || "none yet"}${users.length ? `, ${sessions} device${sessions === 1 ? "" : "s"} signed in` : ""}`,
+		`AI         ${hasAi ? "connected" : "not connected"}`,
+		`Printers   ${printers.length ? printers.map(({ id, name, model }) => `${id} ${name} (${model})`).join(", ") : isBambuddy ? "through Bambuddy" : "none"}`,
+		`Slicer     ${hasSlicer ? "installed" : "missing"}`,
+		...(mac ? [`Mac app    ${mac.app}, uses ${uses ?? "this Mac’s studio"}`, `Command    ${mac.command ?? "not on PATH. Run brozzle install"}`] : []),
+		...(next.length
+			? ["", "Left to do:", ...next.map(({ who, step }) => `  ${who === "person" ? "[a person] " : ""}${step}`)]
+			: ["", "Nothing left to set up."]),
+	];
+	done(lines.join("\n"), data);
+}
+
+const [command, ...rest] = positionals;
+try {
+	if (flags.help || !command || command === "help") {
+		console.log(HELP);
+		process.exit(command || flags.help ? 0 : 2);
+	}
+	if (command === "status") await status();
+	else if (command === "pair") await pair();
+	else if (command === "import") await importStudio(rest[0]);
+	else if (command === "printer") await printer(rest[0], rest[1]);
+	else if (command === "export") await exportStudio(rest[0]);
+	else if (command === "use") await use(rest[0]);
+	else if (command === "install") install();
+	else throw new Problem(`There is no command ${command}. brozzle --help lists them.`);
+} catch (error) {
+	const message = (error as Error).message;
+	if (flags.json) console.log(JSON.stringify({ error: message }));
+	else console.error(message);
+	process.exit(1);
+}

@@ -5,6 +5,7 @@ import { startLocal } from "./local.js";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -14,6 +15,8 @@ let setupWindow;
 let studioWindow;
 let local;
 let quitting = false;
+/** The studio on another computer the window shows, or null for this Mac's. */
+let uses = null;
 
 async function localAddress() {
 	local ??= startLocal((url) => {
@@ -46,7 +49,7 @@ app.on("before-quit", (event) => {
 });
 app.on("second-instance", () => (setupWindow ?? studioWindow)?.focus());
 
-/** A studio's address, or the sign-in link a studio made (`npm run access -- pair`, or Connect a device), which also signs the app in. */
+/** A studio's address, or the sign-in link a studio made (`brozzle pair`, or Connect a device), which also signs the app in. */
 function studioAddress(address) {
 	const url = URL.parse(address);
 	const link = url?.pathname === "/login" && /^#code=[\w-]+$/.test(url.hash) && !url.search;
@@ -60,15 +63,9 @@ function studioAddress(address) {
 const studioData = () => join(app.getPath("userData"), "studio");
 const SERVER_DOCS = "https://github.com/peelar/brozzle/blob/main/docs/server.md";
 
-/** Packs this Mac's studio into one file, for a studio on another computer to move in (`npm run import`). */
-async function exportStudio(win) {
-	const { canceled, filePath } = await dialog.showSaveDialog(win, {
-		title: "Export This Mac’s Studio",
-		defaultPath: join(app.getPath("downloads"), "brozzle-studio.tar.gz"),
-		buttonLabel: "Export",
-		message: "The studio stops for a moment while it is packed. The file holds your printers’ access codes and AI sign-in, so keep it private.",
-	});
-	if (canceled || !filePath) return;
+/** Packs this Mac's studio into one file, for a studio on another computer to move in (`brozzle import`). A studio that runs stops for it, and starts again. */
+async function packStudio(filePath) {
+	const running = !!local;
 	// Stopped, so that its databases are complete on disk.
 	await stopLocal();
 	let failed;
@@ -78,12 +75,29 @@ async function exportStudio(win) {
 	} catch (error) {
 		failed = error;
 	}
-	try {
-		openStudio(await localAddress(), true, true);
-	} catch (error) {
-		return showSetup("", error.message);
+	if (running) {
+		try {
+			openStudio(await localAddress(), true, true);
+		} catch (error) {
+			showSetup("", error.message);
+		}
 	}
-	if (failed) return dialog.showErrorBox("Brozzle couldn’t export the studio", failed.message);
+	if (failed) throw failed;
+}
+
+async function exportStudio(win) {
+	const { canceled, filePath } = await dialog.showSaveDialog(win, {
+		title: "Export This Mac’s Studio",
+		defaultPath: join(app.getPath("downloads"), "brozzle-studio.tar.gz"),
+		buttonLabel: "Export",
+		message: "The studio stops for a moment while it is packed. The file holds your printers’ access codes and AI sign-in, so keep it private.",
+	});
+	if (canceled || !filePath) return;
+	try {
+		await packStudio(filePath);
+	} catch (error) {
+		return dialog.showErrorBox("Brozzle couldn’t export the studio", error.message);
+	}
 	const command = `curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.sh | sh -s -- ${filePath.split("/").pop()}`;
 	const { response } = await dialog.showMessageBox({
 		message: "Exported this Mac’s studio",
@@ -156,6 +170,7 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 		},
 	});
 	updates.attach(win);
+	uses = embedded ? null : studio.origin;
 	const previous = studioWindow;
 	studioWindow = win;
 	previous?.close();
@@ -306,58 +321,105 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 	void show(first);
 }
 
+let connecting = false;
+/** Points the app at a studio and opens it, for the setup window and `brozzle use`. Null is this Mac's own. Says what went wrong. */
+async function useStudio(address, setup) {
+	if (connecting) return "Brozzle is already checking a studio.";
+	connecting = true;
+	const embedded = address === null;
+	const abandoned = () => setup?.isDestroyed();
+	try {
+		let studio;
+		try {
+			studio = embedded ? await localAddress() : studioAddress(address.trim());
+		} catch (error) {
+			return error.message;
+		}
+		if (!embedded) {
+			try {
+				await checkStudio(studio);
+			} catch {
+				return "Brozzle couldn’t reach a self-hosted studio at this address. Check the address and try again.";
+			}
+		}
+		if (abandoned()) return;
+		const file = preferenceFile();
+		try {
+			if (embedded) await rm(file, { force: true });
+			else {
+				const pending = `${file}.${process.pid}.tmp`;
+				await writeFile(pending, studio.origin, { mode: 0o600 });
+				await rename(pending, file);
+			}
+		} catch {
+			return "Brozzle couldn’t save the studio address on this Mac.";
+		}
+		if (abandoned()) return;
+		openStudio(new URL(studio.origin), true, embedded, studio.pathname + studio.hash);
+		setupWindow?.close();
+		if (!embedded) await stopLocal();
+	} finally {
+		connecting = false;
+	}
+}
+
+/** What `brozzle` asks the running app. */
+async function answer({ command, address, file }) {
+	if (command === "status") return { uses, window: studioWindow ? "studio" : setupWindow ? "setup" : "none" };
+	if (command === "use" && (address === null || typeof address === "string")) {
+		const error = await useStudio(address);
+		return error ? { error } : { uses };
+	}
+	if (command === "export" && typeof file === "string" && file.startsWith("/")) {
+		if (!existsSync(join(studioData(), "accounts.sqlite"))) return { error: "This Mac has no studio to export yet." };
+		await packStudio(file);
+		return { file };
+	}
+	return { error: "This Brozzle doesn’t know that command. Update it." };
+}
+
+/** `brozzle` on this Mac reaches the app over a socket only this user can open. */
+function listenForCommands() {
+	const path = join(app.getPath("userData"), "cli.sock");
+	const server = createServer({ allowHalfOpen: true }, (socket) => {
+		let question = "";
+		socket.setEncoding("utf8");
+		socket.on("data", (chunk) => (question += chunk));
+		socket.on(
+			"end",
+			() =>
+				void Promise.resolve()
+					.then(() => answer(JSON.parse(question)))
+					.catch((error) => ({ error: error.message }))
+					.then((reply) => socket.end(JSON.stringify(reply))),
+		);
+		socket.on("error", () => {});
+	});
+	// This app holds the single-instance lock, so a socket left there is from one that crashed.
+	void rm(path, { force: true })
+		.then(() => server.listen(path, () => void chmod(path, 0o600)))
+		.catch((error) => console.error("Couldn’t listen for the brozzle command:", error.message));
+	app.on("will-quit", () => server.close());
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else
 	app
 		.whenReady()
 		.then(async () => {
 			updates = desktopUpdates();
-			let connecting = false;
-			ipcMain.handle("setup:connect", async (event, address) => {
+			ipcMain.handle("setup:connect", (event, address) => {
 				const win = setupWindow;
 				if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || (address !== null && typeof address !== "string"))
 					return "Open Brozzle’s setup window to change studios.";
-				if (connecting) return "Brozzle is already checking a studio.";
-				connecting = true;
-				const embedded = address === null;
-				try {
-					let studio;
-					try {
-						studio = embedded ? await localAddress() : studioAddress(address.trim());
-					} catch (error) {
-						return error.message;
-					}
-					if (!embedded) {
-						try {
-							await checkStudio(studio);
-						} catch {
-							return "Brozzle couldn’t reach a self-hosted studio at this address. Check the address and try again.";
-						}
-					}
-					if (win.isDestroyed()) return;
-					const file = preferenceFile();
-					try {
-						if (embedded) await rm(file, { force: true });
-						else {
-							const pending = `${file}.${process.pid}.tmp`;
-							await writeFile(pending, studio.origin, { mode: 0o600 });
-							await rename(pending, file);
-						}
-					} catch {
-						return "Brozzle couldn’t save the studio address on this Mac.";
-					}
-					if (win.isDestroyed()) return;
-					openStudio(new URL(studio.origin), true, embedded, studio.pathname + studio.hash);
-					win.close();
-					if (!embedded) await stopLocal();
-				} finally {
-					connecting = false;
-				}
+				return useStudio(address, win);
 			});
+			listenForCommands();
 
 			const override = app.commandLine.getSwitchValue("studio") || process.env.BROZZLE_STUDIO_URL;
 			const studio = override ? studioAddress(override) : await savedStudio();
-			if (studio) openStudio(new URL(studio.origin));
+			// A sign-in link from `brozzle use` or `--studio` signs the app in.
+			if (studio) openStudio(new URL(studio.origin), false, false, studio.pathname + studio.hash);
 			// The first time, the person chooses where the studio runs. A Mac that has one keeps using it.
 			else if (!existsSync(studioData())) showSetup();
 			else {

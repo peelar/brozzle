@@ -1,9 +1,6 @@
-// Connects the studio to printers. Run it where the studio runs, as the same user: what it asks for is checked without
-// changing anything on the printer, and kept in DATA_DIR where only that user can read it.
-//   npm run connect -- <email>       add a printer, or enter its new address or access code
-//   npm run connect -- <email> list
-//   npm run connect -- <email> remove <id>
-//   npm run connect -- <email> bambuddy      print through Bambuddy instead
+// Connects a workspace to printers, for `brozzle printer` and `npm run connect`. Runs where the studio runs, as the same
+// user, with DATA_DIR set to the workspace: what is entered is checked without changing anything on the printer, and kept
+// in DATA_DIR where only that user can read it.
 import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
@@ -15,18 +12,23 @@ import { addPrinter, findPrinter, forgetPrinter, openProblems, savedPrinters } f
 import { hasSlicer } from "../src/profiles.ts";
 
 let isHidden = false;
-const output = new Writable({
-	write(chunk, _encoding, done) {
-		if (!isHidden) process.stdout.write(chunk);
-		done();
-	},
-});
-const lines = createInterface({ input: process.stdin, output, terminal: process.stdin.isTTY });
-const answers = lines[Symbol.asyncIterator]();
+let lines: ReturnType<typeof createInterface> | undefined;
+let answers: AsyncIterator<string> | undefined;
+/** Reads the answer from the terminal, or the next line of what was piped in. */
 async function ask(question: string, hidden = false): Promise<string> {
+	if (!lines) {
+		const output = new Writable({
+			write(chunk, _encoding, done) {
+				if (!isHidden) process.stdout.write(chunk);
+				done();
+			},
+		});
+		lines = createInterface({ input: process.stdin, output, terminal: process.stdin.isTTY });
+		answers = lines[Symbol.asyncIterator]();
+	}
 	process.stdout.write(question);
 	isHidden = hidden;
-	const { value = "" } = await answers.next();
+	const { value = "" } = await answers!.next();
 	isHidden = false;
 	if (hidden) process.stdout.write("\n");
 	return String(value).trim();
@@ -36,41 +38,68 @@ function fail(message: string): never {
 	console.error(message);
 	process.exit(1);
 }
-const sayWhatsNext = () =>
-	console.log(
-		existsSync(`${DATA_DIR}/studio.sqlite`)
-			? "A running studio notices by itself, at once with Check again on its Connections page."
-			: "Start the studio with npm start.",
-	);
+const whatsNext = () =>
+	existsSync(`${DATA_DIR}/studio.sqlite`) ? "A running studio notices by itself, at once with Check again on its Connections page." : "Start the studio.";
+const sayWhatsNext = () => console.log(whatsNext());
 
-async function connectPrinter() {
-	console.log(`On the printer's screen, under its network settings:
+/** What only the person at the printer can do. */
+export const ON_THE_PRINTER = `On the printer's screen, under its network settings:
   1. Turn on LAN Only Mode, then Developer Mode. Without both, the printer takes no prints from the studio.
      Bambu's cloud and the Bambu Handy app don't reach the printer any more then.
-  2. Note the IP address and the access code shown there.
-`);
+  2. Note the IP address and the access code shown there.`;
+
+export const isAddress = (host: string) => /^[\w.:-]+$/.test(host);
+
+/** Finds the printer at this address. Throws what is wrong in words. */
+export const identify = (host: string) =>
+	findPrinter({ host }).catch((error: Error & { code?: string }) => {
+		throw new Error(error.code ? "No Bambu Lab printer answers there." : `${error.message}.`);
+	});
+
+/** Connects the printer at this address, or enters its new address or code. Without a name it keeps the one it has, or is named after its model. */
+export async function connectAt(host: string, code: string, name?: string) {
+	const found = await identify(host);
+	const known = savedPrinters().find(({ serial }) => serial === found.serial);
+	const label = name || known?.name || found.model;
+	const result = await addPrinter({ host, serial: found.serial, code }, label);
+	if ("problem" in result) throw new Error(result.problem);
+	const id = savedPrinters().find(({ serial }) => serial === found.serial)!.id;
+	const notes = [
+		...(hasBambuddy() ? ["The studio doesn't use Bambuddy while a printer is connected this way."] : []),
+		...openProblems(result.status).map((problem) => `It can't print yet. ${problem}`),
+		...(hasSlicer() ? [] : ["The studio has no slicer yet. Install it with npm run engines -- slicer."]),
+		whatsNext(),
+	];
+	return { id, name: label, model: found.model, notes };
+}
+
+/** The printers the workspace has, without their access codes. */
+export const printerList = () => savedPrinters().map(({ id, name, model, host }) => ({ id, name, model, host }));
+
+/** Whether there was such a printer. */
+export function removePrinter(id: number): boolean {
+	if (!savedPrinters().some((printer) => printer.id === id)) return false;
+	forgetPrinter(id);
+	return true;
+}
+
+async function connectPrinter() {
+	console.log(`${ON_THE_PRINTER}\n`);
 	const host = await ask("IP address: ");
-	if (!/^[\w.:-]+$/.test(host)) fail("That is no address.");
-	const found = await findPrinter({ host }).catch((error: Error & { code?: string }) =>
-		fail(`\nNot saved. ${error.code ? "No Bambu Lab printer answers there." : `${error.message}.`}`),
-	);
+	if (!isAddress(host)) fail("That is no address.");
+	const found = await identify(host).catch((error: Error) => fail(`\nNot saved. ${error.message}`));
 	console.log(`Found a ${found.model}.`);
 	const known = savedPrinters().find(({ serial }) => serial === found.serial);
 	const code = await ask("Access code (not shown): ", true);
 	const name = (await ask(`Its name in the studio [${known?.name ?? found.model}]: `)) || (known?.name ?? found.model);
-	lines.close();
-	const result = await addPrinter({ host, serial: found.serial, code }, name);
-	if ("problem" in result) fail(`\nNot saved. ${result.problem}`);
+	lines?.close();
+	const { notes } = await connectAt(host, code, name).catch((error: Error) => fail(`\nNot saved. ${error.message}`));
 	console.log(`\nConnected ${name}.`);
-	if (hasBambuddy()) console.log("The studio doesn't use Bambuddy while a printer is connected this way.");
-	for (const problem of openProblems(result.status)) console.log(`It can't print yet. ${problem}`);
-	if (!hasSlicer()) console.log("The studio has no slicer yet. Run npm run engines.");
-	sayWhatsNext();
+	for (const note of notes) console.log(note);
 }
 
-async function connectBambuddy() {
-	if (savedPrinters().length)
-		fail("The studio has printers of its own, and doesn't use Bambuddy while it has. Remove them first: npm run connect -- <email> list");
+export async function connectBambuddy() {
+	if (savedPrinters().length) fail("The studio has printers of its own, and doesn't use Bambuddy while it has. Remove them first: brozzle printer list");
 	const set = ["BAMBUDDY_URL", "BAMBUDDY_KEY", "BAMBUDDY_APPROVER_KEY"].filter((name) => process.env[name]);
 	if (set.length) {
 		console.error(
@@ -94,7 +123,7 @@ async function connectBambuddy() {
 		key: await ask("Key of the agent user (not shown): ", true),
 		approverKey: await ask("Key of the approver user (not shown): ", true),
 	};
-	lines.close();
+	lines?.close();
 	if (!/^https?:\/\//.test(next.url)) throw new Error("The address starts with http:// or https://");
 
 	usePrinterSettings(next);
@@ -115,15 +144,15 @@ async function connectBambuddy() {
 	sayWhatsNext();
 }
 
-const [command, argument] = process.argv.slice(2);
-if (command === undefined) await connectPrinter();
-else if (command === "bambuddy") await connectBambuddy();
-else if (command === "list") {
-	for (const { id, name, model, host } of savedPrinters()) console.log(`${id}  ${name} (${model}) at ${host}`);
-	if (!savedPrinters().length) console.log("No printer is connected directly.");
+/** `node scripts/connect.ts [list | remove <id> | bambuddy]` with DATA_DIR set to a workspace, and `npm run connect`. */
+export async function run([command, argument]: string[]) {
+	if (command === undefined) await connectPrinter();
+	else if (command === "bambuddy") await connectBambuddy();
+	else if (command === "list") {
+		for (const { id, name, model, host } of printerList()) console.log(`${id}  ${name} (${model}) at ${host}`);
+		if (!printerList().length) console.log("No printer is connected directly.");
+	} else if (command === "remove" && removePrinter(Number(argument))) console.log("Removed. A print it has running goes on.");
+	else fail("Use: npm run connect -- <email> [list | remove <id> | bambuddy]");
 	process.exit();
-} else if (command === "remove" && savedPrinters().some(({ id }) => id === Number(argument))) {
-	forgetPrinter(Number(argument));
-	console.log("Removed. A print it has running goes on.");
-	process.exit();
-} else fail("Use: npm run connect -- <email> [list | remove <id> | bambuddy]");
+}
+if (import.meta.main) await run(process.argv.slice(2));
