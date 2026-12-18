@@ -9,10 +9,11 @@ import { ChatsDoc, listChats } from "../src/chats.ts";
 import { listDesigns } from "../src/designs.ts";
 import type { Draft } from "../src/api.ts";
 import { changeDraft, draftStep, getDraft, onDraftChanged } from "../src/draft.ts";
+import { queueReprint } from "../src/direct-queue.ts";
 import { requestQueueReview } from "../src/external.ts";
 import { addFile } from "../src/library.ts";
 import { changeMemories, MemoriesDoc } from "../src/memories.ts";
-import { recordOutcome } from "../src/outcomes.ts";
+import { recordHistoryOutcome, recordOutcome } from "../src/outcomes.ts";
 import { cancelScheduledPause, resumeAfterSwap } from "../src/pauses.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 import { photo } from "../src/printers.ts";
@@ -151,6 +152,22 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		prints: async () => (await harness.snapshot(PrintsDoc, context))?.prints,
 		outcome: () => harness.commit((tx) => recordOutcome(tx, args), context).catch((error: Error) => error.message),
 		review: () => requestQueueReview(args, chats, harness).catch((error: Error) => ({ error: error.message })),
+		/** As the Reprint button of a print in Done does. */
+		reprint: async () => {
+			try {
+				return await requestQueueReview({ queueItemId: queueReprint(args) }, chats, harness);
+			} catch (error) {
+				return { error: (error as Error).message };
+			}
+		},
+		board: async () => board(await listDesigns()),
+		historyOutcome: async () => {
+			try {
+				return recordHistoryOutcome(args);
+			} catch (error) {
+				return (error as Error).message;
+			}
+		},
 		decide: () => harness.signal(args.job, Decision, DECISION_KEY, { allow: args.allow, at: Date.now() }, context),
 		events: async () => (await read()).filter(({ kind }) => kind === "studio.event").map(({ data }) => (data as { text: string }).text),
 		/** How each design call ended, oldest first. */
@@ -171,7 +188,6 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			return { text: result.content.map(({ text }) => text ?? "").join("\n"), isError: result.isError, ...(pictures.length && { pictures }) };
 		},
 		/** What the Printing page shows, and its buttons for a filament swap. */
-		board: async () => board(await listDesigns()),
 		cancelPause: () => (async () => cancelScheduledPause(args))().catch((error: Error) => ({ error: error.message })),
 		resume: () => resumeAfterSwap(args).catch((error: Error) => ({ error: error.message })),
 		/** Puts a file into the studio's own library, print-ready when it has facts. */

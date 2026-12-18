@@ -6,6 +6,7 @@ import { SWAP } from "./lan-print.ts";
 import { getFile, type Job, type LibraryFile, listJobs, listPauses } from "./library.ts";
 import { minutesTo, printOf, swapLayer } from "./pauses.ts";
 import { archiveKey } from "./print-job.ts";
+import { historyItems } from "./print-history.ts";
 import { hasOwnPrinters, type Known, ownPrinter, ownPrinters } from "./printers.ts";
 
 type Archive = {
@@ -104,6 +105,8 @@ function ownBoard(designs: Design[]): Board {
 	const jobs = listJobs();
 	const isPrinting = ({ state }: Job) => state === "sending" || state === "printing";
 	const printing = jobs.filter(isPrinting);
+	const history = historyItems(designs);
+	const recorded = new Set(history.map(({ id }) => id));
 	return {
 		planned: jobs.filter(({ state }) => state === "held").map(item),
 		printing: [
@@ -112,10 +115,10 @@ function ownBoard(designs: Design[]): Board {
 				.filter(({ id, job }) => job && !printing.some(({ printerId }) => printerId === id))
 				.map((printer) => ({ ...outside(printer, designs), ...swaps(printer) })),
 		],
-		done: jobs
-			.filter((job) => job.state !== "held" && !isPrinting(job))
-			.map(item)
-			.sort((a, b) => b.at.localeCompare(a.at)),
+		// Jobs that ended before the history was kept, or without the printer showing them, have no record.
+		done: [...history, ...jobs.filter((job) => job.state !== "held" && !isPrinting(job) && !recorded.has(`queue-${job.id}`)).map(item)].sort((a, b) =>
+			b.at.localeCompare(a.at),
+		),
 	};
 }
 

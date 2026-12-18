@@ -19,7 +19,7 @@ import { OpenPage } from "./open.ts";
 import { printerStatus, statusLabel } from "./printing.ts";
 import { remixPage } from "./remix.ts";
 import { projectsView } from "./projects.ts";
-import { printsView } from "./prints.ts";
+import { printRecordView, printsView } from "./prints.ts";
 import { running, slicingView } from "./slicing-page.ts";
 import {
 	AppRoute,
@@ -149,7 +149,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 			href: AppRoute.Prints.href(),
 			icon: "prints",
 			label: "Printing",
-			active: here === "Slicing" || here === "Prints",
+			active: here === "Slicing" || here === "Prints" || here === "PrintRecord",
 			badge: share(printing) || share(sliced),
 			about: printing.length ? "printed" : "prepared",
 			status: printerStatus(model.connection),
@@ -650,6 +650,7 @@ const StudioNoDeps = StudioDef.make({
 				Open: open,
 				Slicing: ({ search }) => slicingPage(search),
 				Prints: () => (setup ? printsView(h, model) : h.main.class("page").attr("aria-busy", "true")),
+				PrintRecord: ({ params }) => (setup ? printRecordView(h, model, params.id) : h.main.class("page").attr("aria-busy", "true")),
 				Account: () => settingsView(h, model, setup, "Devices", AppRoute.Devices.href()),
 				Devices: () => settingsView(h, model, setup, "Devices"),
 				Connect: () => settingsView(h, model, setup, "Devices", AppRoute.Connect.href()),

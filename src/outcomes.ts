@@ -7,28 +7,41 @@ import { text } from "./mcp.ts";
 import { checkMemory, recallChats } from "./memories.ts";
 import { Refused } from "./portable.ts";
 import { PrintsDoc } from "./print-job.ts";
+import { setOutcome } from "./print-history.ts";
 import { diagnosticSettings } from "./slicer.ts";
 
 const results = ["worked", "change", "failed"] as const;
 
+type Change = { job: string; outcome: PrintOutcome | null; previous: PrintOutcome | null };
+const HISTORY = /^record-(\d+)$/;
+
+function checked(outcome: PrintOutcome): PrintOutcome {
+	if (!results.includes(outcome?.result) || typeof outcome.note !== "string" || outcome.note.length > 500)
+		throw new Refused("Choose an outcome and use up to 500 characters.");
+	const note = outcome.note.trim();
+	checkMemory(note.replace(/\s+/gu, " "));
+	return { result: outcome.result, note };
+}
+
+/** Whether the outcome is for a print in the history that no chat's print job holds. */
+export const isForHistory = (input: unknown) => HISTORY.test(String((input as Partial<Change> | null)?.job));
+
 /** Only the owner can record a result. Neither the model nor the printer decides whether the part worked. */
 export async function recordOutcome(tx: Tx, input: unknown) {
 	if (!input || typeof input !== "object") throw new Refused("Choose a finished print.");
-	const { job, outcome, previous } = input as { job: string; outcome: PrintOutcome | null; previous: PrintOutcome | null };
+	const { job, outcome, previous } = input as Change;
 	const prints = (await tx.doc(PrintsDoc)).prints;
 	const finished = typeof job === "string" && Object.hasOwn(prints, job) && prints[job]?.finished;
 	if (!finished) throw new Refused("Choose a finished print.");
 	if (previous?.result !== finished.outcome?.result || previous?.note !== finished.outcome?.note)
 		throw new Stale("Someone changed this outcome. Cancel and open it again.");
-	if (outcome === null) {
-		delete finished.outcome;
-		return;
-	}
-	if (!results.includes(outcome?.result) || typeof outcome.note !== "string" || outcome.note.length > 500)
-		throw new Refused("Choose an outcome and use up to 500 characters.");
-	const note = outcome.note.trim();
-	checkMemory(note.replace(/\s+/gu, " "));
-	finished.outcome = { result: outcome.result, note };
+	if (outcome === null) delete finished.outcome;
+	else finished.outcome = checked(outcome);
+}
+
+export function recordHistoryOutcome(input: unknown): void {
+	const { job, outcome, previous } = input as Change;
+	setOutcome(Number(HISTORY.exec(job)![1]), previous ?? null, outcome === null ? null : checked(outcome));
 }
 
 export function printRecord(job_id: string, { queueItemId, finished, facts, local }: Print) {

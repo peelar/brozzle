@@ -8,7 +8,8 @@ import { printerCapabilities } from "./capabilities.ts";
 import { createQueue, DESIGNS, listDesigns } from "./designs.ts";
 import { fitStl, getFit } from "./fit.ts";
 import { filamentProblem, misfit } from "./lan-print.ts";
-import { addFile, claimPrepared, getFile, keepPrepared, prepared, readChecked, recordQueued } from "./library.ts";
+import { addFile, addJob, claimPrepared, getFile, getJob, keepPrepared, listJobs, prepared, readChecked, recordQueued } from "./library.ts";
+import { getRecord } from "./print-history.ts";
 import { Refused } from "./portable.ts";
 import { MODES } from "./presets.ts";
 import { hasOwnPrinters, ownPrinter } from "./printers.ts";
@@ -201,4 +202,34 @@ export async function enqueuePrint(connection: Connection, input: unknown) {
 		await putSlice({ ...preview, direct: { ...preview.direct, queueItemId: job } });
 		return { queueItemId: job };
 	});
+}
+
+/**
+ * Queues the sliced file of a print in the history again, on the printer it printed on, and returns the held job. It
+ * starts nothing: the job waits for the approval card like any other.
+ */
+export function queueReprint(input: unknown): number {
+	const id = input && typeof input === "object" && "record" in input ? input.record : undefined;
+	const record = typeof id === "number" && Number.isSafeInteger(id) ? getRecord(id) : undefined;
+	if (!record?.endedAt) throw new Refused("Choose a finished print.");
+	const file = record.fileId === null ? undefined : getFile(record.fileId);
+	if (!file?.facts) throw new Refused("The studio doesn't have the sliced file of this print.");
+	try {
+		readChecked(file);
+	} catch {
+		throw new Refused("The sliced file changed in the library. Slice it again.");
+	}
+	const printer = ownPrinter(record.printerId);
+	if (!printer?.status) throw new Refused(`${record.printerName} isn't connected. Check it in Settings.`);
+	if (printer.problem) throw new Refused(`${printer.name}: ${printer.problem}`);
+	const wrong = misfit(file, printer.id);
+	if (wrong) throw new Refused(wrong);
+	// A second tap finds the job of the first.
+	const held = listJobs().find((job) => job.state === "held" && job.fileId === file.id && job.printerId === printer.id);
+	if (held) return held.id;
+	const trays = printer.status.trays.filter((tray) => !filamentProblem(file, tray));
+	const before = record.jobId === null ? undefined : getJob(record.jobId);
+	const tray = trays.find(({ id }) => id === before?.tray) ?? trays[0];
+	if (!tray) throw new Refused(`Load ${file.facts.filamentType} on ${printer.name} first.`);
+	return addJob({ fileId: file.id, printerId: printer.id, printerName: printer.name, tray: tray.id, trayName: tray.name }).id;
 }

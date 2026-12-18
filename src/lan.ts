@@ -75,6 +75,8 @@ export type Status = {
 	/** False when the printer says it only takes commands from Bambu Lab's own software. Null when it doesn't say. */
 	isOpen: boolean | null;
 	error: number;
+	/** When the printer says its print began, in milliseconds. Null when it doesn't say. */
+	startedAt: number | null;
 };
 
 type Report = Record<string, any>;
@@ -124,6 +126,7 @@ function readStatus(report: Report): Status {
 		hasCard: !("sdcard" in report) || !/^(?:false|no_sdcard|0)$/i.test(String(report.sdcard)),
 		isOpen: fun === undefined ? null : (fun & 0x20000000n) === 0n,
 		error: Number(report.print_error ?? 0),
+		startedAt: Number(report.gcode_start_time) > 0 ? Number(report.gcode_start_time) * 1000 : null,
 	};
 }
 

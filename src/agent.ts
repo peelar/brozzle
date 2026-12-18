@@ -28,6 +28,7 @@ import { designBodiesTool, makeInstructionsTool } from "./instructions.ts";
 import { lanTools } from "./lan-tools.ts";
 import type { Tool } from "./mcp.ts";
 import { hasBambuddy, PrintJob, PrintsDoc, requestPrint, usePrinterSettings } from "./print-job.ts";
+import { keepHistory } from "./print-history.ts";
 import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryPrinters, usePrinters } from "./printers.ts";
 import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProjectTool } from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
@@ -174,6 +175,7 @@ function setConnection(next: Connection): void {
 onPrintersChanged(() => {
 	if (hasOwnPrinters() && connection.through === "lan") setConnection(ownConnection(connection.slicer === true));
 });
+keepHistory();
 
 let printer: PrinterTools = { kind: "none", tools: [] };
 export const printerTools = (): readonly Tool[] => printer.tools;

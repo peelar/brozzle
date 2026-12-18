@@ -1,9 +1,9 @@
 // Printers the studio works by itself, against simulated ones. No real printer is involved.
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
-import type { BoardItem } from "../src/api.ts";
+import type { Board, BoardItem } from "../src/api.ts";
 import type { LibraryFile } from "../src/library.ts";
 import { hasSlicer } from "../src/profiles.ts";
 import { unzip, zipEntries } from "../src/zip.ts";
@@ -22,6 +22,7 @@ const P1S: PrintFacts = {
 	layer: "0.2 mm",
 	plate: "Textured PEI Plate",
 };
+const camera = (name: string) => readFileSync(new URL(`fixtures/camera/${name}`, import.meta.url));
 const NO_BAMBUDDY = { BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" };
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -103,7 +104,10 @@ describe("a print on the studio's own printer needs one approval and starts once
 				print_error: 0,
 				fun: "0",
 				sdcard: true,
+				gcode_start_time: "0",
 			});
+			one.photos = 0;
+			one.frame = camera("printing.jpg");
 			one.report.ams.ams[0].tray[0] = { id: "0", tray_type: "PLA", tray_info_idx: "GFA00", tray_color: "FF0000FF" };
 		}
 		studio = createStudio();
@@ -175,6 +179,101 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.match((await ask<string[]>("events")).join(), /finished printing/);
 		assert.equal(printer.starts.length, 1);
 		assert.equal(mini.starts.length, 0);
+	});
+
+	const done = async () => (await ask<Board>("board")).done;
+	const ended = (id: string) => until(`${id} is done`, async () => (await done()).find((item) => item.id === id && item.picture));
+	const record = (item: BoardItem) => item.record!.id;
+
+	it("keeps a print started outside Brozzle in Done when it ends, with the camera's photo, sending the printer nothing", async () => {
+		const began = Math.floor(Date.now() / 1000) - 90 * 60;
+		await printer.say({ gcode_state: "RUNNING", subtask_id: "8841", subtask_name: "Cable clip", mc_percent: 12, gcode_start_time: String(began) });
+		await until("it shows as printing", async () => (await ask<Board>("board")).printing.some(({ title }) => title === "Cable clip"));
+		assert.deepEqual(await done(), []);
+		// Restarted in the middle of it, the studio goes on with the same record.
+		await kill();
+		await open();
+		await printer.say({ mc_percent: 80 });
+		await wait(300);
+		await printer.say({ gcode_state: "FINISH", mc_percent: 100 });
+		const item = await ended("record-1");
+		assert.deepEqual(
+			[item.title, item.printer, item.state, item.note, item.record?.outside, item.record?.canReprint, item.record?.startedAt],
+			["Cable clip", "Big one", "completed", null, true, false, new Date(began * 1000).toISOString()],
+		);
+		assert.ok(item.minutes! >= 90 && item.minutes! <= 91, String(item.minutes));
+		assert.match(item.picture!, /^api\/photos\/[a-f0-9-]{36}\.jpg$/);
+		assert.equal(printer.photos, 1);
+		assert.deepEqual(printer.commands, []);
+		assert.equal((await done()).length, 1);
+
+		const outcome = { result: "failed", note: "Clip snapped at the hinge" };
+		assert.equal(await ask("historyOutcome", { job: "record-1", previous: null, outcome }), undefined);
+		assert.match(await ask<string>("historyOutcome", { job: "record-1", previous: null, outcome }), /changed this outcome/);
+		assert.deepEqual((await done())[0]!.record?.outcome, outcome);
+		assert.match((await ask<{ error: string }>("reprint", { record: 1 })).error, /doesn't have the sliced file/);
+	});
+
+	it("records how an outside print failed or was cancelled, and where it stopped", async () => {
+		await printer.say({ gcode_state: "RUNNING", subtask_id: "0", subtask_name: "Vase", mc_percent: 5, gcode_start_time: "1700000000" });
+		await wait(300);
+		await printer.say({ mc_percent: 43 });
+		printer.frame = camera("spaghetti.jpg");
+		await printer.say({ gcode_state: "FAILED", print_error: 0x07008011 });
+		const failed = await ended("record-1");
+		assert.deepEqual([failed.state, failed.note], ["failed", "Failed at 43% with printer error 07008011"]);
+		// The picture kept is the one the camera showed at the end.
+		assert.equal(readFileSync(join(studio.data, failed.picture!.replace(/^api\//, ""))).compare(printer.frame), 0);
+		await mini.say({ gcode_state: "PREPARE", subtask_id: "0", subtask_name: "Bracket", mc_percent: 0, gcode_start_time: "1700001000" });
+		await mini.say({ gcode_state: "RUNNING", mc_percent: 7 });
+		await wait(300);
+		await mini.say({ gcode_state: "FAILED", print_error: 0x0300400c });
+		const cancelled = await until("the cancelled print is done", async () => (await done()).find(({ id }) => id === "record-2"));
+		// The A1 mini has a camera, and this one sends a picture too.
+		assert.deepEqual([cancelled.state, cancelled.note, cancelled.printer], ["cancelled", "Cancelled on the printer at 7%", "Small one"]);
+		assert.deepEqual([...printer.commands, ...mini.commands], []);
+	});
+
+	it("keeps Brozzle's own print once, and reprints it only after a new approval on its card", async () => {
+		const item = await queue();
+		await approve(item);
+		await status(item, "printing");
+		await printer.say({ mc_percent: 60 });
+		await printer.say({ gcode_state: "FINISH", mc_percent: 100 });
+		await status(item, "done");
+		const print = await ended(`queue-${item}`);
+		assert.deepEqual(
+			[print.title, print.state, print.grams, print.filament, print.record?.outside, print.record?.canReprint],
+			[`hook-v${files}.gcode.3mf`, "completed", 3, "PLA", false, true],
+		);
+		assert.equal((await done()).length, 1);
+		const files_ = printer.files.size;
+
+		const first = await ask<{ url: string }>("reprint", { record: record(print) });
+		assert.match(first.url, /^\/prints\/[a-f0-9-]{36}$/);
+		// A second tap opens the same card, for the same held job.
+		assert.deepEqual(await ask("reprint", { record: record(print) }), first);
+		const again = JSON.parse((await use("queue_overview")).text).find((job: { state: string }) => job.state === "waits for request_print");
+		const card_ = await card(again.queue_item_id);
+		assert.equal(card_.status, "awaiting_approval");
+		await wait(1_000);
+		assert.deepEqual([printer.starts.length, printer.files.size, printer.commands], [1, files_, ["project_file"]]);
+		await ask("decide", { job: card_.job, allow: false });
+		await status(again.queue_item_id, "done");
+		await wait(500);
+		assert.deepEqual([printer.starts.length, printer.files.size], [1, files_]);
+
+		const second = await ask<{ url: string }>("reprint", { record: record(print) });
+		assert.notEqual(second.url, first.url);
+		const next = await until("the new card shows", async () => {
+			const prints = await ask<Record<string, { status: string; queueItemId: number }>>("prints");
+			return Object.entries(prints).find(([, { status }]) => status === "awaiting_approval");
+		});
+		assert.equal(printer.starts.length, 1);
+		await ask("decide", { job: next[0], allow: true });
+		await status(next[1].queueItemId, "printing");
+		assert.equal(printer.starts.length, 2);
+		assert.equal(printer.starts[1]!.file.endsWith(`hook-v${files}.gcode.3mf`), true);
 	});
 
 	it("waits for the approval, also across a crash", async () => {

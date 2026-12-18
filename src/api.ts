@@ -402,6 +402,17 @@ export type BoardItem = {
 	at: string;
 	/** Set when the file came from a design here. */
 	design: { id: string; version: number } | null;
+	/** A print in the studio's history of its own printers. `picture` is then the camera's photo at its end, when there is one. */
+	record?: {
+		id: number;
+		startedAt: string;
+		/** Started in Bambu Studio, Handy or on the printer, not from here. */
+		outside: boolean;
+		/** The studio has the sliced file, so it can queue it again for an approval. */
+		canReprint: boolean;
+		/** The owner's, for a print that the chats' print jobs don't hold. */
+		outcome: PrintOutcome | null;
+	};
 };
 
 /** `GET /engines/index.json`: the programs the browser can run, by id. Each is served from `/engines/<id>/`. */

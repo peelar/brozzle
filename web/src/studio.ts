@@ -73,6 +73,8 @@ export const AppRoute = Route.union({
 			job: Schema.optional(Schema.String),
 		},
 	}),
+	/** One print in Done, by its id on the board. */
+	PrintRecord: Route.make("/prints/history/:id", { params: { id: Schema.String } }),
 	Prints: Route.make("/prints"),
 	/** Settings' address while it had an Account tab. It opens Devices. */
 	Account: Route.make("/account"),
@@ -108,7 +110,9 @@ export type QueueAction =
 	| { kind: "add"; request: string; slice: string; tray?: number }
 	| { kind: "review"; queueItemId: number }
 	| { kind: "cancel-pause"; pause: number }
-	| { kind: "resume"; printer: number };
+	| { kind: "resume"; printer: number }
+	/** Queues the file of a print in the history again, and opens its approval card. */
+	| { kind: "reprint"; record: number };
 
 export type Column = "planned" | "printing" | "done";
 
@@ -317,7 +321,8 @@ export const QueueRequest = Command.make("QueueRequest", { args: { action: wire<
 	return request<{ url?: string }>(`queue/${kind}`, body).pipe(
 		Effect.tap(({ url }) =>
 			Effect.sync(() => {
-				if (kind === "review" && url && /^\/prints\/[a-f0-9-]{36}$/.test(url) && location.pathname === "/prints") location.assign(url);
+				if ((kind === "review" || kind === "reprint") && url && /^\/prints\/[a-f0-9-]{36}$/.test(url) && location.pathname.startsWith("/prints"))
+					location.assign(url);
 			}),
 		),
 		Effect.match({
@@ -634,7 +639,7 @@ export const StudioDef = Html.component({
 		},
 		board: {
 			query: Prints,
-			args: ({ model }) => (model.route._tag === "Prints" || isRunning(model.prints) ? {} : undefined),
+			args: ({ model }) => (model.route._tag === "Prints" || model.route._tag === "PrintRecord" || isRunning(model.prints) ? {} : undefined),
 			restore: false,
 		},
 	},

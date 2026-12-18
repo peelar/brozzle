@@ -3,11 +3,11 @@ import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { BoardItem, Design, Print, Printer } from "../../src/api.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
-import { outcomeCard } from "./outcome.ts";
+import { outcomeCard, recordOutcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
 import { needsAttention, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { date, duration, Failed, Icon, IconButton, Picture, swapPause, weight } from "./ui.ts";
+import { Blank, date, duration, Failed, Icon, IconButton, IconLink, Picture, swapPause, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -30,8 +30,27 @@ const STATE = {
 
 const discuss = (h: H, text: string) => IconButton(h, { icon: "chat", label: "Discuss in chat", onPress: Message.ClickedDiscuss({ text }) });
 
-const title = (h: H, text: string, design: BoardItem["design"]) =>
-	h.h3.children(design ? h.a.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } })).children(text) : text);
+const designHref = (design: NonNullable<BoardItem["design"]>) => AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } });
+/** A print in Done opens its record, any other the design it came from. */
+const title = (h: H, text: string, design: BoardItem["design"], record?: string) =>
+	h.h3.children(
+		record
+			? h.a.attr("href", AppRoute.PrintRecord.href({ params: { id: record } })).children(text)
+			: design
+				? h.a.attr("href", designHref(design)).children(text)
+				: text,
+	);
+const isEnded = ({ state }: BoardItem) => !["held", "queued", "printing"].includes(state);
+
+/** The chat's print job of each finished print on the board, by its id there. */
+function finishedJobs(model: StudioModel) {
+	const finished = new Map<string, string>();
+	for (const [job, print] of Object.entries(model.prints)) {
+		const key = print.finished && boardKey(print);
+		if (key) finished.set(key, job);
+	}
+	return finished;
+}
 
 const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[], job?: string) => {
 	const print = job ? model.prints[job] : undefined;
@@ -45,11 +64,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 		.children(
 			Picture(h, item.picture ?? version?.pictures[0]),
 			h.div.class("item-text").children(
-				title(
-					h,
-					design && version && item.title === `${design.id}-v${version.number}.gcode.3mf` ? `${design.name} v${version.number}` : item.title,
-					item.design,
-				),
+				title(h, nameOf(item, designs), item.design, isEnded(item) ? item.id : undefined),
 				h.p.class("meta").children(
 					item.halted
 						? h.span
@@ -64,7 +79,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					item.filament && h.span(item.filament),
 					print?.local && h.span(`${print.local.nozzle} mm nozzle`),
 					print?.local?.mode && h.span(print.local.mode),
-					!["held", "queued", "printing"].includes(item.state) && h.span(date(item.at)),
+					isEnded(item) && h.span(date(item.at)),
 				),
 				item.note && h.p.class("item-note").children(item.note),
 				item.halted === "swap" &&
@@ -116,9 +131,16 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					? `About the print "${item.title}" that ${item.printer} is on, started outside Brozzle: `
 					: `About the print "${item.title}" (${item.id}): `,
 			),
-			job && print && feedback(h, model, job, print),
+			job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item),
 		);
 };
+
+const hasRecord = (item: BoardItem): item is BoardItem & { record: NonNullable<BoardItem["record"]> } => !!item.record;
+function nameOf(item: BoardItem, designs: readonly Design[]) {
+	const design = item.design && designs.find((d) => d.id === item.design?.id);
+	const version = design?.versions.find((v) => v.number === item.design?.version);
+	return design && version && item.title === `${design.id}-v${version.number}.gcode.3mf` ? `${design.name} v${version.number}` : item.title;
+}
 
 const feedback = (h: H, model: StudioModel, job: string, print: Print) => outcomeCard(h, job, print, model.chats?.find(({ id }) => id === print.chat)?.id);
 
@@ -234,12 +256,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 					onFailure: () => Failed(h, "The printer's queue couldn't be loaded.", Message.ClickedReload()),
 					onSuccess: ({ value: board }) => {
 						const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
-						const finished = new Map<string, string>();
-						for (const [job, print] of Object.entries(model.prints)) {
-							if (!print.finished) continue;
-							const key = boardKey(print);
-							if (key) finished.set(key, job);
-						}
+						const finished = finishedJobs(model);
 						const items: Record<Column, ReturnType<typeof printItem>[]> = {
 							planned: board.planned.map((item) => printItem(h, item, model, designs)),
 							printing: board.printing.map((item) => printItem(h, item, model, designs)),
@@ -277,5 +294,63 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 				}),
 		pastPrints(h, model),
 		previews(h, model),
+	),
+);
+
+/** One print in Done, opened from its row: the camera's photo at its end, what the printer said, the owner's verdict, and Reprint. */
+export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: string) =>
+	h.main.class("page print-record").children(
+		h.header.class("bar").children(IconLink(h, { icon: "back", label: "Printing", href: AppRoute.Prints.href() }), h.h1.class("tag").children("Print")),
+		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
+		AsyncResult.match(h.queries.board, {
+			onInitial: () => h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print" }),
+			onFailure: () => Failed(h, "The print history couldn't be loaded.", Message.ClickedReload()),
+			onSuccess: ({ value: board }) => {
+				const item = board.done.find((one) => one.id === id);
+				if (!item)
+					return Blank(h, "Not in Done", "This print isn't in the history any more.", [
+						h.a.class("button").attr("href", AppRoute.Prints.href()).children("Printing"),
+					]);
+				const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
+				const job = finishedJobs(model).get(item.archive ?? item.id);
+				const print = job ? model.prints[job] : undefined;
+				const version = designs.find((d) => d.id === item.design?.id)?.versions.find((v) => v.number === item.design?.version);
+				const facts = [
+					["Result", item.state === "completed" ? "Finished" : STATE[item.state]],
+					["Printer", item.printer],
+					["Started", item.record && date(item.record.startedAt)],
+					["Ended", date(item.at)],
+					["Took", item.minutes !== null && duration(item.minutes)],
+					["Filament", [item.grams !== null && weight(item.grams), item.filament].filter(Boolean).join(" ")],
+					["Started from", item.record && (item.record.outside ? "Outside Brozzle" : "Brozzle")],
+				] as const;
+				const isOpening = model.queueAction?.kind === "reprint";
+				return h.article.children(
+					item.picture
+						? h.img.class("record-photo").attrs({ src: item.picture, alt: `The camera of ${item.printer ?? "the printer"} at the end of the print` })
+						: Picture(h, version?.pictures[0]),
+					h.h2.class("record-title").children(nameOf(item, designs)),
+					item.note && h.p.class("item-note").children(item.note),
+					h.dl.class("record-facts").children(facts.filter(([, value]) => value).map(([term, value]) => h.div.key(term).children(h.dt(term), h.dd(value)))),
+					job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item),
+					(item.record?.canReprint || item.design) &&
+						h.div.class("actions").children(
+							item.record?.canReprint &&
+								Button(h, {
+									props: { disabled: model.queueAction !== null },
+									onPress: Message.RequestedQueueAction({ action: { kind: "reprint", record: item.record.id } }),
+								})
+									.class("button primary")
+									.children(Icon(h, "prints"), isOpening ? "Opening…" : "Reprint"),
+							item.design &&
+								h.a
+									.class(item.record?.canReprint ? "text-button" : "button")
+									.attr("href", designHref(item.design))
+									.children("Open design"),
+						),
+					item.record?.canReprint && h.p.class("meta").children("Reprint opens the approval card for the same file. Nothing prints until you approve it."),
+				);
+			},
+		}),
 	),
 );

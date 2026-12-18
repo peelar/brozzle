@@ -126,7 +126,9 @@ describe("the studio's own printers", () => {
 		await until(({ step }) => step === "ready");
 
 		const board = await (await fetch(`${STUDIO}/api/board`)).text();
-		assert.deepEqual(JSON.parse(board), { planned: [], printing: [], done: [] });
+		const { planned, printing, done } = JSON.parse(board) as Board;
+		// The print went from paused with an error to idle, so the history keeps it without knowing how it ended.
+		assert.deepEqual([planned, printing, done.map(({ id, printer, state }) => [id, printer, state])], [[], [], [["record-1", "Garage", "unknown"]]]);
 		const kept = readdirSync(data, { recursive: true, withFileTypes: true })
 			.filter((entry) => entry.isFile() && entry.name !== "printers.json")
 			.map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"))
@@ -184,7 +186,16 @@ describe("the studio's own printers", () => {
 
 		await printer.say({ gcode_state: "FINISH", mc_percent: 100, mc_remaining_time: 0 });
 		await until(({ printers }) => printers[0]?.state === "ready");
-		assert.deepEqual((await (await fetch(`${STUDIO}/api/board`)).json()) as Board, { planned: [], printing: [], done: [] });
+		// Once it ends it moves to Done, under the name it had last, with the camera's photo.
+		let ended = (await (await fetch(`${STUDIO}/api/board`)).json()) as Board;
+		for (let n = 0; n < 50 && !ended.done[0]?.picture; n++) {
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			ended = (await (await fetch(`${STUDIO}/api/board`)).json()) as Board;
+		}
+		assert.deepEqual(
+			[ended.printing, ended.done.slice(0, 1).map(({ title, printer, state, record }) => [title, printer, state, record?.outside])],
+			[[], [["cable clip.gcode.3mf", "Garage", "completed", true]]],
+		);
 		await printer.say({ gcode_state: "IDLE", gcode_file: "", mc_percent: 0 });
 		assert.deepEqual(printer.starts, []);
 		assert.deepEqual(printer.commands, []);
@@ -230,7 +241,7 @@ describe("the studio's own printers", () => {
 			[[`queue-${printing}`, "Garage", 7, 40]],
 		);
 		assert.deepEqual(
-			board.done.map(({ id, state, note, grams }) => [id, state, note, grams]),
+			board.done.filter(({ record }) => !record).map(({ id, state, note, grams }) => [id, state, note, grams]),
 			[[`queue-${ended}`, "unknown", "Not clear whether it started", 3]],
 		);
 		await printer.say({ gcode_state: "IDLE", subtask_name: "" });

@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Print, PrintOutcome } from "../../src/api.ts";
+import type { BoardItem, Print, PrintOutcome } from "../../src/api.ts";
 import { Message, request, wire } from "./studio.ts";
 
 const choices = { worked: "Worked", change: "Needs a change", failed: "Print failed" };
@@ -11,13 +11,14 @@ const Action = UiSchema.TaggedEnum({
 	Pick: { result: wire<PrintOutcome["result"]>() },
 	Typed: { note: Schema.String },
 	Close: {},
+	Saved: {},
 	Save: { outcome: Outcome },
 	Failed: { error: Schema.String },
 	Discuss: { pickPhotos: Schema.optional(Schema.Boolean) },
 });
-const Events = UiSchema.TaggedEnum({ Discuss: { pickPhotos: Schema.optional(Schema.Boolean) } });
+const Events = UiSchema.TaggedEnum({ Discuss: { pickPhotos: Schema.optional(Schema.Boolean) }, Saved: {} });
 const Save = Command.make("RecordOutcome", { args: { job: Schema.String, previous: Outcome, outcome: Outcome } }, (body) =>
-	request("outcomes", body).pipe(Effect.match({ onSuccess: () => Action.Close(), onFailure: (error) => Action.Failed({ error }) })),
+	request("outcomes", body).pipe(Effect.match({ onSuccess: () => Action.Saved(), onFailure: (error) => Action.Failed({ error }) })),
 );
 
 const Card = Html.component({
@@ -34,6 +35,7 @@ const Card = Html.component({
 			$.evolve({ draft: { result, note: $.model.draft?.note ?? $.props.saved?.note ?? "" }, previous: $.model.draft ? $.model.previous : $.props.saved }),
 		Typed: ($, { note }) => $.evolve({ draft: { ...$.model.draft!, note } }),
 		Close: ($) => $.evolve({ draft: null, previous: null, busy: false, error: "" }),
+		Saved: ($) => $.evolve({ draft: null, previous: null, busy: false, error: "" }).emit(Events.Saved()),
 		Save: ($, { outcome }) =>
 			$.model.busy ? $.model : $.evolve({ busy: true, error: "" }).run(Save.make({ job: $.props.job, previous: $.model.previous, outcome })),
 		Failed: ($, { error }) => $.evolve({ busy: false, error }),
@@ -119,6 +121,28 @@ export function outcomeCard(h: Html.H<typeof Message.Type>, job: string, print: 
 		props: { job, saved, troubleshoot },
 		onEmit: {
 			Discuss: ({ pickPhotos }) => Message.ClickedDiscuss({ chat, text, pickPhotos }),
+			// The chat's print jobs come back by themselves.
+			Saved: () => undefined,
+		},
+	});
+}
+
+/** For a print in the history that no chat's print job holds, such as one started outside Brozzle. */
+export function recordOutcomeCard(h: Html.H<typeof Message.Type>, item: BoardItem & { record: NonNullable<BoardItem["record"]> }) {
+	const job = `record-${item.record.id}`;
+	const saved = item.record.outcome;
+	const troubleshoot = saved ? saved.result === "failed" : item.state === "failed";
+	const where = `${item.title}${item.printer ? ` on ${item.printer}` : ""}${item.record.outside ? ", started outside Brozzle" : ""}`;
+	const text = troubleshoot
+		? `Help me troubleshoot the print ${where}. ${[item.note, saved?.note].filter(Boolean).join(". ") || "What should I check first?"}`
+		: `About my print ${where}: ${saved ? `${choices[saved.result]}. ${saved.note}` : ""}`;
+	return Card(h, {
+		key: job,
+		props: { job, saved, troubleshoot },
+		onEmit: {
+			Discuss: ({ pickPhotos }) => Message.ClickedDiscuss({ text, pickPhotos }),
+			// Done reads it from the board, which doesn't hear of the change by itself.
+			Saved: () => Message.ClickedReload(),
 		},
 	});
 }

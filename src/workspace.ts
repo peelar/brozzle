@@ -48,7 +48,8 @@ import { defaultDesignerModel, design, type DesignDetails } from "./designer.ts"
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
-import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
+import { readPhoto } from "./camera.ts";
+import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
 import { zoneOf } from "./clock.ts";
 import { cancelScheduledPause, resumeAfterSwap } from "./pauses.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
@@ -72,7 +73,7 @@ import { addDevice, publicKey, removeDevices } from "./push.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
-import { forReview, recordOutcome } from "./outcomes.ts";
+import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
 import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
@@ -601,6 +602,9 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
 	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn } satisfies Health);
 
+	const [, kept] = /^\/api\/photos\/([a-f0-9-]{36}\.jpg)$/.exec(pathname) ?? [];
+	const photo = kept && readPhoto(kept);
+	if (photo) return void response.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": FOREVER }).end(photo);
 	const [, entry, index] = /^\/api\/images\/(\d+)\/(\d+)$/.exec(pathname) ?? [];
 	const [, source, id] = /^\/api\/thumbnails\/(library|archive)\/(\d+)$/.exec(pathname) ?? [];
 	const found = entry
@@ -649,6 +653,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return cancelScheduledPause(await body.json().catch(() => null));
 		case "/api/queue/resume":
 			return resumeAfterSwap(await body.json().catch(() => null));
+		case "/api/queue/reprint":
+			return requestQueueReview({ queueItemId: queueReprint(await body.json().catch(() => null)) }, chats, harness);
 		case "/api/messages":
 			return message(await body.formData());
 		case "/api/projects/reference":
@@ -668,7 +674,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		}
 		case "/api/outcomes": {
 			const change = await body.json().catch(() => null);
-			return harness.commit((tx) => recordOutcome(tx, change), context);
+			return isForHistory(change) ? recordHistoryOutcome(change) : harness.commit((tx) => recordOutcome(tx, change), context);
 		}
 		case "/api/fits":
 			return createFit(await body.json().catch(() => null));
