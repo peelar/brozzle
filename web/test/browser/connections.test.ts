@@ -315,8 +315,9 @@ for (const [label, viewport, mobile] of [
 			await printers().getByText("1 h 47 min left").waitFor();
 			await says("Printer connected", "connected", "Printing", "printing-busy");
 			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy", job: { ...job, paused: true } }] });
-			assert.equal(await printers().getByText("left").count(), 0);
+			// The page hears of the pause after the fake answers, so count the time left once it shows Paused.
 			await says("Printer connected", "connected", "Paused", "printing-paused");
+			assert.equal(await printers().getByText("left").count(), 0);
 			const stopped = { ...WORKSHOP, state: "busy", job: { ...job, paused: true }, problem: "It paused the print with an error. See its screen." };
 			await connection({ ...ready, printers: [stopped, { ...WORKSHOP, id: 2, name: "Garage", state: "offline" }] });
 			await printers().getByText("See its screen.", { exact: false }).waitFor();
