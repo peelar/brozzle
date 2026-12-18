@@ -82,7 +82,7 @@ Brozzle uses Better Auth with email and a password of at least 12 characters. Ea
 
 Set up a sending domain with [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/). Workers Free only sends to verified destination addresses. Use Workers Paid to reach other recipients. Set `MAIL_FROM`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` on the studio server and restart it. Use a dedicated token with **Email Sending: Edit** on that account. Keep the token out of the web build and source control.
 
-- New users receive an eight-digit code at signup. Enter it in **Settings → Verify your email** within 10 minutes. Existing users can select **Send verification code** there. Verification is optional for using the studio.
+- New users receive an eight-digit code at signup. Enter it under **Verify your email** in **Settings → Account** within 10 minutes. Existing users can select **Send verification code** there. Verification is optional for using the studio.
 - After verification, **Forgot password?** sends a single-use recovery code valid for one hour. Select **I have a code** for manual recovery.
 - Run `npm run access -- invite ACCOUNT_EMAIL` on the host with the same mail settings and the public HTTPS `ORIGIN`. The invitation code works once within 24 hours. Anyone with the code can redeem it. The command without an address still prints a code locally.
 

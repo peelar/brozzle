@@ -1,10 +1,7 @@
 // Only a person starts a print. What can start one, or open a printer, stays in the files that are meant to.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { isBuiltin, stripTypeScriptTypes } from "node:module";
-import { dirname, join } from "node:path";
 import { it } from "node:test";
-import { init, parse } from "es-module-lexer";
 
 const files = ["src", "scripts"].flatMap((folder) =>
 	readdirSync(new URL(`../${folder}/`, import.meta.url), { recursive: true, encoding: "utf8" })
@@ -28,41 +25,31 @@ it("only printers.ts opens a printer and reads the access codes", () => {
 });
 it("only print-job.ts uses the approval key of Bambuddy", () => {
 	assert.deepEqual(having(/BAMBUDDY_APPROVER_KEY/), ["src/print-job.ts", "scripts/connect.ts"]);
+	assert.deepEqual(having(/\bACCESS_FILE\b|bambuddy\.json/), ["src/print-job.ts", "scripts/connect.ts"]);
 	assert.deepEqual(
 		having(/\/start\b/).filter((name) => name !== "src/print-job.ts"),
 		[],
 	);
 });
-
-it("browser modules only load shared code from the studio, and the server never loads the UI", async () => {
-	await init;
-	const shared = new Set([
-		"src/assembly.ts",
-		"src/capabilities.ts",
-		"src/fit-geometry.ts",
-		"src/portable.ts",
-		"src/presets.ts",
-		"src/project.ts",
-		"src/portal.css",
-	]);
-	for (const folder of ["web/src", "web/public", "src"]) {
-		for (const file of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
-			if (!/\.[cm]?[jt]s$/.test(file) || file.endsWith(".d.ts")) continue;
-			const name = join(folder, file);
-			const browser = folder !== "src" || shared.has(name);
-			const source = readFileSync(name, "utf8");
-			const [imports] = parse(file.endsWith(".ts") ? stripTypeScriptTypes(source) : source);
-			for (const { n: specifier } of imports) {
-				if (!specifier) continue; // import.meta or a computed engine URL
-				const path = specifier.split("?")[0];
-				const target = path.startsWith(".") ? join(dirname(name), path) : path;
-				const edge = `${name} imports ${specifier}`;
-				if (browser) {
-					assert.ok(!isBuiltin(path), edge);
-					if (path.startsWith(".")) assert.ok(target.startsWith("web/") || shared.has(target), edge);
-				}
-				if (folder === "src") assert.ok(!target.startsWith("web/"), edge);
-			}
-		}
-	}
+it("the agent's Bambuddy tools can't start a print, change a queued job, or move or heat the printer", () => {
+	const tools = [.../const MCP_TOOLS = \[([^\]]*)\]/.exec(readFileSync(new URL("../src/tools.ts", import.meta.url), "utf8"))![1]!.matchAll(/"(\w+)"/g)].map(
+		([, name]) => name,
+	);
+	assert.ok(tools.includes("add_to_queue"));
+	assert.deepEqual(
+		tools.filter((name) => /start|reprint|update_queue|move_(?!files)|home|jog|axis|temperature|heat|fan|gcode/.test(name!)),
+		[],
+	);
+});
+it("only mail.ts has the Cloudflare credentials", () => {
+	assert.deepEqual(having(/CLOUDFLARE_/), ["src/mail.ts"]);
+});
+it("the image's web build gets every module the browser shares with the studio", () => {
+	const copied = /^COPY (src\/.*) \.\.\/src\/$/m.exec(readFileSync(new URL("../Dockerfile", import.meta.url), "utf8"))![1]!.split(" ");
+	// The browser's shared modules are listed once, for the brozzle/boundaries lint rule.
+	const shared = /const shared = new Set\(\[([^\]]*)\]/
+		.exec(readFileSync(new URL("../scripts/oxlint-plugin.mjs", import.meta.url), "utf8"))![1]!
+		.match(/src\/[\w.-]+/g)!;
+	assert.ok(shared.length > 3);
+	for (const file of shared) assert.ok(copied.includes(file), `Dockerfile doesn't copy ${file} for the web build`);
 });

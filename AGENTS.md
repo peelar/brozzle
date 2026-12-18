@@ -31,4 +31,4 @@ Passing tests are not enough. Deliver irrefutable proof that what you built work
 - A printer prints what it is sent, twice if it is sent twice. So a job is claimed on the disk before the command is sent, and never sent again. Run the print tests after any change to these files.
 - Never start a print on a real printer from a test.
 - This repository is public. No private addresses, host names, emails, keys or chat logs, in code, fixtures, screenshots or commit messages.
-- Nothing may assume one particular home setup. What differs between installs is a setting with a default, listed in `docs/settings.md`.
+- Nothing may assume one particular home setup. What differs between installs is a setting with a default, listed in `docs/settings.md`. `test/docs.test.ts` checks that list, and the other facts the docs copy from code.

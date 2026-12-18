@@ -6,5 +6,3 @@
 - Secondary choices are text buttons, and empty Projects, Designs and Memories pages explain what goes there.
 - The sidebar shows the app's version.
 - **Print via a computer** is removed. Brozzle slices with its built-in Bambu Studio engine; use **Preview only** to slice and download the file yourself.
-
-For Apple silicon Macs. Brozzle updates itself within an hour. To update now, choose **Brozzle → Check for Updates…**, or download the ZIP below, unzip it and replace Brozzle.app in Applications after quitting the app. The app is ad-hoc signed.
