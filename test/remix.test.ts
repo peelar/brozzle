@@ -107,7 +107,7 @@ it("recognises an imported two-hole plate, preserves the other hole and refuses 
 			assert.deepEqual(pocket.holes, []);
 			await writeFile(path, plate);
 			await run(client, "open", { path });
-			const { design, version } = await writeVersion(client, { design: null, kind: "product", name: "Imported plate", note: "Original" });
+			const { design, version } = await writeVersion(client, { design: null, kind: "ongoing", name: "Imported plate", note: "Original" });
 			return { design, version };
 		}),
 	);

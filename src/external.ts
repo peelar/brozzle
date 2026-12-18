@@ -78,7 +78,7 @@ const catalog: Tool[] = [
 				design: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,99}$", description: "Existing design_id to add a version to. Omit for a new design." },
 				name: { type: "string", maxLength: 80, description: "Design name. Default: the file name, or the existing design's name" },
 				note: { type: "string", maxLength: 200, description: "Version note. Default: From <file name>." },
-				kind: { type: "string", enum: ["one-off", "product"] },
+				kind: { type: "string", enum: ["one-off", "ongoing"], description: "one-off, or ongoing for a design the user keeps improving" },
 			},
 			required: ["file_name", "request_id"],
 			additionalProperties: false,

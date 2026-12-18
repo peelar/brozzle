@@ -1,6 +1,6 @@
 // Designs kept in this browser. They look like the studio's own, with `blob:` addresses, so every view shows both.
 import type { Design, DesignVersion } from "../../src/api.ts";
-import { type DesignSource, portable } from "../../src/portable.ts";
+import { designKind, type DesignSource, portable } from "../../src/portable.ts";
 import { newId } from "./insecure.ts";
 
 /** Bytes, because a private window in Safari stores no `Blob`. */
@@ -89,7 +89,7 @@ export async function localDesigns(): Promise<Design[]> {
 		.map(({ id, name, kind, versions }) => ({
 			id,
 			name,
-			kind,
+			kind: designKind(kind),
 			versions: versions
 				.map(({ source, stl, picture, ...version }): DesignVersion => {
 					const key = `${id}/${version.number}`;

@@ -350,7 +350,7 @@ const saveVersion = defineTool({
 	parameters: obj({
 		design_id: opt(str({ description: "Existing design to add a version to. Omit for a new design." })),
 		name: str({ description: "Short name of the design, in the user's language" }),
-		kind: oneOf(["one-off", "product"]),
+		kind: oneOf(["one-off", "ongoing"], { description: "one-off, or ongoing for a design the user keeps improving" }),
 		note: str({ description: "What this version is or what changed, in one short sentence" }),
 		targets: opt(targets),
 		despite_newer: opt(bool({ description: "Save although someone saved a newer version than the one you opened" })),

@@ -6,7 +6,7 @@ import { makeShare, portable, readShare } from "../src/portable.ts";
 const plate = JSON.parse(readFileSync(new URL("../web/verify/fixtures/plate.json", import.meta.url), "utf8"));
 
 test("a share keeps the shape and its parameters, and nothing about its author", () => {
-	const share = makeShare("Plate", "product", "With a hole", {
+	const share = makeShare("Plate", "ongoing", "With a hole", {
 		...plate,
 		metadata: { author: "someone" },
 		plugin_data: { "a.js": "steal()" },
@@ -51,4 +51,10 @@ test("anything else is refused", () => {
 test("commands beside a design are dropped", () => {
 	const share = readShare(JSON.stringify({ ...makeShare("a", "one-off", "", plate), commands: [{ id: "script.run" }], script: "x" }));
 	assert.deepEqual(Object.keys(share), ["brozzle", "name", "kind", "note", "design"]);
+});
+
+test("a design shared as a product before the rename opens as ongoing", () => {
+	const old = JSON.stringify({ ...makeShare("Plate", "one-off", "", plate), kind: "product" });
+	assert.equal(readShare(old).kind, "ongoing");
+	assert.equal(readShare(JSON.stringify(makeShare("Plate", "one-off", "", plate))).kind, "one-off");
 });

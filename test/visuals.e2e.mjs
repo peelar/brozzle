@@ -64,7 +64,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 			await command(client, "solid.box", { length: 68, width: 44, height: 22 });
 			await command(client, "solid.box", { corner: [2.4, 2.4, 2.4], length: 63.2, width: 39.2, height: 22, operation: "cut" });
 			await command(client, "solid.box", { corner: [28, -1, 5], length: "portWidth", width: 5, height: 8, operation: "cut" });
-			await writeVersion(client, { design: null, name: "Display case", kind: "product", note: "Rear shell with a USB-C opening." });
+			await writeVersion(client, { design: null, name: "Display case", kind: "ongoing", note: "Rear shell with a USB-C opening." });
 		}),
 	);
 	const browser = await launch();

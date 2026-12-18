@@ -10,7 +10,7 @@ import { DATA_DIR } from "./auth.ts";
 import { run } from "./cad.ts";
 import { listDesigns, oneAtATime, openSource, readJson, versionFile, withCad, writeVersion } from "./designs.ts";
 import { callMcp } from "./mcp.ts";
-import { cleanText, MAX_SOURCE, MAX_UPLOAD, portable, readShare, Refused } from "./portable.ts";
+import { cleanText, designKind, type DesignKind, MAX_SOURCE, MAX_UPLOAD, portable, readShare, Refused } from "./portable.ts";
 import { unzip, zipEntries } from "./zip.ts";
 
 /** What fits in one MCP request, as base64 under the gateway's 1 MB limit. */
@@ -127,7 +127,7 @@ export type ImportInput = {
 	design?: string;
 	name?: string;
 	note?: string;
-	kind?: "one-off" | "product";
+	kind?: string;
 };
 
 /** Saves the file as a new design, or as the next version of `design`. A retry with the same request id answers the first import. */
@@ -160,7 +160,7 @@ export function importDesign(
 		if (input.design !== undefined && !target) throw new Refused(`There is no design ${input.design}. designs.list() names them.`);
 
 		let source: object | undefined;
-		let share: { name: string; kind: "one-off" | "product"; note: string } | undefined;
+		let share: { name: string; kind: DesignKind; note: string } | undefined;
 		if (format === "json" || format === "sc") {
 			if (bytes.length > MAX_SOURCE) throw new Refused("A design file can be up to 16 MB.");
 			let text = bytes.toString("utf8");
@@ -181,7 +181,7 @@ export function importDesign(
 		}
 		const title = fileName.replace(/(?:\.brozzle)?\.\w+$/, "") || "Imported design";
 		const name = cleanText(input.name, 80) || target?.name || share?.name || title;
-		const kind = input.kind ?? target?.kind ?? share?.kind ?? "one-off";
+		const kind = input.kind !== undefined ? designKind(input.kind) : (target?.kind ?? share?.kind ?? "one-off");
 		const note = cleanText(input.note, 200) || share?.note || `From ${fileName}.`;
 
 		const saved = await withCad(async (client, folder) => {

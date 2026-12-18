@@ -1,4 +1,5 @@
 // What the server sends the web app and gets back.
+import type { DesignKind } from "./portable.ts";
 
 /**
  * `GET /api/events?chat=<id>` is a server-sent event stream with these events, each with a JSON body. Without a chat
@@ -212,7 +213,7 @@ export type Design = {
 	/** Folder name; stable. */
 	id: string;
 	name: string;
-	kind: "one-off" | "product";
+	kind: DesignKind;
 	/** Newest first. Never empty. */
 	versions: DesignVersion[];
 };

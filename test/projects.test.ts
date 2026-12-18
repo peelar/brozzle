@@ -149,7 +149,7 @@ test("pins the original and tested revisions and rejects mismatched tests", { sk
 		await command(client, "parameters.change", { name: "opening", value: "12 mm" });
 		await command(client, "solid.box", { length: 30, width: 2.4, height: 22 });
 		await command(client, "solid.box", { corner: [5, -1, 5], length: "opening", width: 5, height: 8, operation: "cut" });
-		await writeVersion(client, { design: null, name: "Case", kind: "product", note: "Rear opening" });
+		await writeVersion(client, { design: null, name: "Case", kind: "ongoing", note: "Rear opening" });
 	});
 	const original = { design: "case", version: 1, requirement: "Pass the plug" };
 	const request = { ...original, parameter: "opening", widths: [12.2, 12.6, 13], height: 8, wall: 2.4 };

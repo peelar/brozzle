@@ -11,7 +11,7 @@ import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
 import { fitParameter } from "./fit-geometry.ts";
 import { addFile } from "./library.ts";
 import { text } from "./mcp.ts";
-import { cleanText, portable, Refused } from "./portable.ts";
+import { cleanText, designKind, portable, Refused } from "./portable.ts";
 import { hasOwnPrinters } from "./printers.ts";
 import { verify } from "./verification.ts";
 
@@ -58,7 +58,10 @@ export async function listDesigns(): Promise<Design[]> {
 				return { ...version, pictures: VIEWS.map((view) => `${url}/${view}.png`), stl: `${url}/model.stl`, source: `${url}/model.sc` };
 			}),
 		);
-		if (versions.length) designs.push({ id, ...(await readJson<DesignFile>(join(DESIGNS, id, "design.json"))), versions });
+		if (versions.length) {
+			const { name, kind } = await readJson<DesignFile>(join(DESIGNS, id, "design.json"));
+			designs.push({ id, name, kind: designKind(kind), versions });
+		}
 	}
 	return designs.sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt));
 }
@@ -253,7 +256,7 @@ export function saveFromBrowser(save: SaveRequest): Promise<SavedVersion> {
 			const { design, version } = await writeVersion(client, {
 				design: save.design,
 				name,
-				kind: save.kind === "product" ? "product" : "one-off",
+				kind: designKind(save.kind),
 				note,
 				request: save.request,
 			});

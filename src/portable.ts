@@ -1,7 +1,11 @@
 // A design as it may leave this studio or come into it: in a share link, a file, or a save from the browser.
 
 /** What people can pass on. `design` is SolidCraft's own JSON, so it stays editable. */
-export type Share = { brozzle: 1; name: string; kind: "one-off" | "product"; note: string; design: DesignSource };
+/** A one-off is made once; an ongoing design is one the user keeps improving. Designs saved before the rename say "product". */
+export type DesignKind = "one-off" | "ongoing";
+export const designKind = (value: unknown): DesignKind => (value === "ongoing" || value === "product" ? "ongoing" : "one-off");
+
+export type Share = { brozzle: 1; name: string; kind: DesignKind; note: string; design: DesignSource };
 export type DesignSource = { format: string; name?: string; params?: { name: string }[]; features: object[] } & Record<string, unknown>;
 
 /** Worded for the person whose request it answers. */
@@ -95,7 +99,7 @@ export function readShare(text: string): Share {
 	return {
 		brozzle: 1,
 		name: cleanText(isShare ? value.name : design.name, 80) || "Shared design",
-		kind: value.kind === "product" ? "product" : "one-off",
+		kind: designKind(value.kind),
 		note: cleanText(value.note, 200),
 		design,
 	};

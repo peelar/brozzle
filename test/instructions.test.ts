@@ -25,7 +25,7 @@ before(async () => {
 			await command(client, "solid.box", { corner: [2, 2, 2], length: 36, width: 26, height: 20, operation: "cut" });
 			await command(client, "solid.box", { corner: [60, 0, 0], length: 40, width: 30, height: 2, body_name: "Lid", operation: "new" });
 			await command(client, "solid.box", { corner: [62.2, 2.2, 2], length: 35.6, width: 25.6, height: 1, operation: "join", targets: ["Lid"] });
-			await writeVersion(client, { design: null, name: "Tray", kind: "product", note: "Tray and lid" });
+			await writeVersion(client, { design: null, name: "Tray", kind: "ongoing", note: "Tray and lid" });
 		}),
 	);
 });

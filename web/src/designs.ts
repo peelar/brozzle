@@ -21,7 +21,7 @@ import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, date, Failed, Icon, IconLink, Picture, size } from "./ui.ts";
 
-const KIND = { "one-off": "One-off", product: "Product" } as const;
+const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 
 const Menu = Schema.Literals(["versions", "actions"]);
 const destinations = wire<readonly DirectPrinter[]>();

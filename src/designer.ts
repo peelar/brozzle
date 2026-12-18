@@ -75,7 +75,7 @@ export const design = defineTool({
 	parameters: obj({
 		task: str({
 			description:
-				"What to make or change: the purpose, the dimensions that decide the fit, one-off or product, and the design_id when it changes a saved design",
+				"What to make or change: the purpose, the dimensions that decide the fit, one-off or ongoing, and the design_id when it changes a saved design",
 		}),
 		follow_up: bool({ description: "True to go on from the last call in this chat, with what the designer learned there. False for another part." }),
 	}),

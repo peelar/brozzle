@@ -41,7 +41,7 @@ it("models three labelled openings in one strip and applies a single result to t
 			await command(client, "parameters.change", { name: "derived", value: "2 * opening" });
 			await command(client, "solid.box", { length: 30, width: 2.4, height: 22 });
 			await command(client, "solid.box", { corner: [5, -1, 5], length: "opening", width: 5, height: 8, operation: "cut" });
-			await writeVersion(client, { design: null, name: "Case", kind: "product", note: "Original port" });
+			await writeVersion(client, { design: null, name: "Case", kind: "ongoing", note: "Original port" });
 		}),
 	);
 	assert.deepEqual(await fitParameters("case", 1), [{ name: "opening", value: 12 }]);

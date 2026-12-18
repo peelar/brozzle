@@ -226,7 +226,7 @@ const designs = (): Design[] => [
 	{
 		id: "spool-dryer-foot",
 		name: "Spool dryer foot with a rather long name",
-		kind: "product",
+		kind: "ongoing",
 		versions: [version(2, "Grip ribs under the foot.", 2, [80.5, 80.5, 12], [A, B, A], "sd"), version(1, "First shape.", 3, [80, 80, 10], [B], "sd")],
 	},
 	{ id: "cable-clip", name: "Cable clip", kind: "one-off", versions: [version(1, "First shape.", 5, [18, 12, 9], [B, A], "cc")] },
@@ -263,7 +263,7 @@ const designs = (): Design[] => [
 	{
 		id: "shelf-bracket",
 		name: "Shelf bracket",
-		kind: "product",
+		kind: "ongoing",
 		versions: [version(4, "Second screw hole.", 8, [90, 60, 45], [A, B], "sb"), version(1, "First shape.", 12, [90, 60, 40], [B], "sb")],
 	},
 ];
