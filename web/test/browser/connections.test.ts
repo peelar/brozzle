@@ -67,6 +67,7 @@ for (const [label, viewport, mobile] of [
 			await link("Printer").click();
 			await page.waitForURL("**/printer");
 		};
+		const printers = () => page.getByRole("region", { name: "Printers" });
 		const message = () => page.getByLabel("Message", { exact: true });
 		const primaries = () => page.locator(".log .primary:visible").allTextContents();
 
@@ -293,6 +294,34 @@ for (const [label, viewport, mobile] of [
 			}
 		});
 
+		it("shows on the Printing page what the menu's dot says", async () => {
+			const job = { paused: false, progress: 62, minutesLeft: 107 };
+			await page.goto(`${url}/prints`);
+			const dot = page.getByRole("navigation", { name: "Views" }).locator(".printer-status");
+			const says = async (label: string, state: string, shown: string, name: string) => {
+				await printers().getByText(label, { exact: true }).waitFor();
+				await printers().locator("li", { hasText: "Workshop" }).getByText(shown, { exact: true }).waitFor();
+				assert.equal(await printers().getByRole("link", { name: "Fix in Settings" }).count(), state === "attention" ? 1 : 0);
+				// The phone's menu is closed, so only the rail shows the dot beside the page.
+				if (!mobile) assert.equal(await dot.getAttribute("data-state"), state);
+				await shot(name);
+			};
+			await says("Printer connected", "connected", "Idle", "printing-idle");
+			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy", job }] });
+			await printers().getByText("1 h 47 min left").waitFor();
+			await says("Printer connected", "connected", "Printing", "printing-busy");
+			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy", job: { ...job, paused: true } }] });
+			assert.equal(await printers().getByText("left").count(), 0);
+			await says("Printer connected", "connected", "Paused", "printing-paused");
+			const stopped = { ...WORKSHOP, state: "busy", job: { ...job, paused: true }, problem: "It paused the print with an error. See its screen." };
+			await connection({ ...ready, printers: [stopped, { ...WORKSHOP, id: 2, name: "Garage", state: "offline" }] });
+			await printers().getByText("See its screen.", { exact: false }).waitFor();
+			await printers().locator("li", { hasText: "Garage" }).getByText("Offline").waitFor();
+			await says("Printer needs attention", "attention", "Error", "printing-error");
+			await printers().getByRole("link", { name: "Fix in Settings" }).click();
+			await page.waitForURL("**/printer");
+		});
+
 		// Without a printer, only the slicer in the page prepares a print.
 		it("keeps preparation available without a printer and offers setup from both printing views", { skip: without("slicer") }, async () => {
 			await fake("reset");
@@ -328,7 +357,8 @@ for (const [label, viewport, mobile] of [
 			await connection({ step: "unreachable", problem: "Bambuddy doesn't answer." });
 			await willFind({ step: "ready", printers: [{ ...WORKSHOP, state: "offline" }], slicer: false });
 			await page.goto(`${url}/prints`);
-			await page.locator(".job-link", { hasText: "Bambuddy doesn't answer." }).click();
+			await printers().getByText("Bambuddy doesn't answer.").waitFor();
+			await printers().getByRole("link", { name: "Fix in Settings" }).click();
 			await page.getByRole("status").getByText("Bambuddy doesn't answer.").waitFor();
 			await page.getByText("npm run connect -- bambuddy", { exact: true }).waitFor();
 			await page.getByText("docker exec -it brozzle npm run connect -- bambuddy", { exact: true }).waitFor();
@@ -374,7 +404,8 @@ for (const [label, viewport, mobile] of [
 			const offline = { ...WORKSHOP, state: "offline", problem: "It doesn't answer. Check that it is on, and that its address is still the same." };
 			await own([offline], { step: "unreachable", problem: "Workshop isn't connected." });
 			await page.goto(`${url}/prints`);
-			await page.locator(".job-link", { hasText: "Workshop isn't connected." }).click();
+			await printers().locator("li", { hasText: "It doesn't answer." }).getByText("Offline").waitFor();
+			await printers().getByRole("link", { name: "Fix in Settings" }).click();
 			await page.locator(".printers li", { hasText: "It doesn't answer." }).getByText("Offline").waitFor();
 			await page.getByText("enter a new address or access code").waitFor();
 			assert.equal(await page.getByText("Bambuddy").count(), 0);

@@ -84,6 +84,7 @@ const PROBLEMS: Record<Trouble, string> = {
 };
 const CLOSED = "It only takes commands from Bambu Lab's own software. Turn on Developer Mode on the printer.";
 const NO_CARD = "It has no memory card, which it needs for prints.";
+const STOPPED = "It paused the print with an error. See its screen.";
 
 /** What may be shown and told to the agent. Never an address, a serial number or a code. */
 export type Known = Printer & { profile: string; hasPhotos: boolean; status: Status | undefined };
@@ -91,12 +92,22 @@ export type Known = Printer & { profile: string; hasPhotos: boolean; status: Sta
 function describe({ saved: { id, name, serial }, link }: Open): Known {
 	const { status, trouble } = link;
 	const { model, short, hasPhotos = false } = modelOf(serial)!;
-	const problem = trouble ? PROBLEMS[trouble] : status?.isOpen === false ? CLOSED : status?.hasCard === false ? NO_CARD : undefined;
+	const problem = trouble
+		? PROBLEMS[trouble]
+		: status?.isOpen === false
+			? CLOSED
+			: status?.hasCard === false
+				? NO_CARD
+				: status?.state === "PAUSE" && status.error
+					? STOPPED
+					: undefined;
+	const state = !status ? "offline" : BUSY.has(status.state) ? "busy" : "ready";
 	return {
 		id,
 		name,
 		model: short,
-		state: !status ? "offline" : BUSY.has(status.state) ? "busy" : "ready",
+		state,
+		...(state === "busy" ? { job: { paused: status!.state === "PAUSE", progress: status!.progress, minutesLeft: status!.minutesLeft } } : {}),
 		...(problem ? { problem } : {}),
 		profile: `${model} ${status?.nozzle ?? "0.4"} nozzle`,
 		hasPhotos,
@@ -113,7 +124,14 @@ export const ownPrinter = (id: number): Known | undefined => {
 export const modelOfPrinter = (id: number) => modelOf(open.get(id)?.saved.serial ?? "")?.model;
 
 export function ownConnection(slicer: boolean): Connection {
-	const printers = ownPrinters().map(({ id, name, model, state, problem }): Printer => ({ id, name, model, state, ...(problem ? { problem } : {}) }));
+	const printers = ownPrinters().map(({ id, name, model, state, job, problem }): Printer => ({
+		id,
+		name,
+		model,
+		state,
+		...(job ? { job } : {}),
+		...(problem ? { problem } : {}),
+	}));
 	const isReachable = printers.some(({ state }) => state !== "offline");
 	return {
 		through: "lan",

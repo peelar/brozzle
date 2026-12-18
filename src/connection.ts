@@ -39,7 +39,9 @@ const discovery = discover.pipe(
 		status: (id) =>
 			probe(async (signal) => {
 				const status = await api<PrinterStatus>(`/printers/${id}/status`, { signal });
-				return !status?.connected ? "offline" : ["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(status.state ?? "") ? "busy" : "ready";
+				if (!status?.connected) return { state: "offline" };
+				if (!["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(status.state ?? "")) return { state: "ready" };
+				return { state: "busy", job: { paused: status.state === "PAUSE", progress: status.progress, minutesLeft: status.remaining_time } };
 			}),
 		slicer: probe(async (signal) => {
 			const { use_slicer_api: isOn } = await api<{ use_slicer_api: boolean }>("/settings/ui-flags", { signal });

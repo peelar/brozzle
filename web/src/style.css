@@ -2911,6 +2911,42 @@ button.design-version[aria-expanded="true"] {
 		900 13px/1 Archivo,
 		sans-serif;
 }
+/* The printers on the Printing page. Its list is the one of Settings → Printer. */
+.printer-panel {
+	max-width: 640px;
+	margin-bottom: 20px;
+	padding: 10px 12px 0;
+	border: 1.5px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--slab);
+}
+.printer-panel[data-state="attention"] {
+	border-left: 6px solid var(--red);
+}
+.printer-panel header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 10px;
+	min-height: 44px;
+	padding-bottom: 10px;
+}
+.printer-panel header .button {
+	margin-left: auto;
+}
+.printer-panel > .printer-problem {
+	padding-bottom: 10px;
+}
+.printer-panel .printers {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border-top: 1px solid var(--line);
+}
+.printers .progress.inline {
+	flex-basis: 100%;
+	margin-top: 0;
+}
 .previews {
 	max-width: 640px;
 }

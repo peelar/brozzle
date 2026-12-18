@@ -61,6 +61,8 @@ export type Printer = {
 	name: string;
 	model: string | null;
 	state: "ready" | "busy" | "offline";
+	/** The print a busy printer is on, as far as it says. */
+	job?: { paused: boolean; progress: number | null; minutesLeft: number | null };
 	/** Why it can't print, in a sentence to show. */
 	problem?: string;
 };

@@ -4,8 +4,8 @@ import type { Printer } from "./api.ts";
 export class Discovery extends Context.Service<
 	Discovery,
 	{
-		printers: Effect.Effect<Omit<Printer, "state" | "problem">[], unknown>;
-		status: (id: number) => Effect.Effect<Printer["state"], unknown>;
+		printers: Effect.Effect<Omit<Printer, "state" | "job" | "problem">[], unknown>;
+		status: (id: number) => Effect.Effect<Pick<Printer, "state" | "job">, unknown>;
 		slicer: Effect.Effect<boolean, unknown>;
 	}
 >()("brozzle/Discovery") {}
@@ -19,8 +19,8 @@ export const discover = Effect.gen(function* () {
 			found,
 			(printer) =>
 				read.status(printer.id).pipe(
-					Effect.orElseSucceed(() => "offline" as const),
-					Effect.map((state) => ({ ...printer, state })),
+					Effect.orElseSucceed((): Pick<Printer, "state"> => ({ state: "offline" })),
+					Effect.map((status) => ({ ...printer, ...status })),
 				),
 			{ concurrency: "unbounded" },
 		);

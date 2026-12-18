@@ -1,10 +1,10 @@
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
-import type { BoardItem, Design } from "../../src/api.ts";
+import type { BoardItem, Design, Printer } from "../../src/api.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { previews } from "./slicing-page.ts";
-import { printerStatus } from "./printing.ts";
+import { needsAttention, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
 import { date, duration, Failed, Icon, IconButton, Picture, weight } from "./ui.ts";
 
@@ -80,6 +80,62 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 		);
 };
 
+/** One word for what a printer does, and the sticker colour of the board's prints that matches it. Red for those that turn the menu's dot. */
+const doing = (printer: Printer): [string, string?] => {
+	const { state, job } = printer;
+	if (needsAttention(printer)) return [state === "offline" ? "Offline" : state === "busy" ? "Error" : "Can't print", "failed"];
+	if (job?.paused) return ["Paused", "held"];
+	return state === "busy" ? ["Printing", "printing"] : ["Idle"];
+};
+
+/** What the menu's dot is made of: the way to the printers, then each of them. */
+const printers = (h: H, { connection }: StudioModel) => {
+	const status = printerStatus(connection);
+	if (!connection || !status) return undefined;
+	return h.section
+		.class("printer-panel")
+		.attrs({ "aria-label": "Printers", "data-state": status })
+		.children(
+			h.header.children(
+				h.span
+					.class("printer-status")
+					.attrs({ "data-state": status, "aria-hidden": "true" })
+					.children(status === "attention" && "!"),
+				h.strong(statusLabel[status]),
+				status === "attention" && h.a.class("button").attr("href", AppRoute.Printer.href()).children(Icon(h, "settings"), "Fix in Settings"),
+			),
+			// The studio's own printers each say what is wrong with them, as in Settings.
+			connection.problem && !connection.printers.length && h.p.class("printer-problem").children(connection.problem),
+			connection.printers.length > 0 &&
+				h.ul.class("printers").children(
+					connection.printers.map((printer) => {
+						const [word, look] = doing(printer);
+						const { job } = printer;
+						return h.li.key(String(printer.id)).children(
+							h.strong(printer.name),
+							printer.model && h.span.class("meta").children(printer.model),
+							h.span.class("sticker").attr("data-state", look).children(word),
+							printer.problem
+								? h.p.class("printer-problem").children(printer.problem)
+								: job &&
+										Progress(h, {
+											key: `printer-${printer.id}`,
+											props: { value: job.progress },
+											view: (bar) =>
+												bar
+													.root(h.div.class("progress inline").attr("aria-label", `${printer.name} progress`))
+													.children(
+														bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill"))),
+														bar.value(h.span),
+														job.minutesLeft !== null && !job.paused && h.span.class("meta").children(`${duration(job.minutesLeft)} left`),
+													),
+										}),
+						);
+					}),
+				),
+		);
+};
+
 export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 	h.main.class("page wide").children(
 		h.header
@@ -90,23 +146,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 				h.a.class("button primary add-item").attr("href", AppRoute.Slicing.href()).children(Icon(h, "plus"), "Add item"),
 			),
 		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
-		model.connection &&
-			printerStatus(model.connection) === "attention" &&
-			h.a
-				.class("job-link")
-				.attr("href", AppRoute.Printer.href())
-				.children(
-					Icon(h, "alert"),
-					h.span
-						.class("job-link-text")
-						.children(
-							h.strong("Printer needs attention"),
-							h.span
-								.class("meta")
-								.children(model.connection.problem ?? model.connection.printers.find((p) => p.problem)?.problem ?? "Check your printer connection."),
-						),
-					Icon(h, "next"),
-				),
+		printers(h, model),
 		printerCapabilities(model.connection?.step).setup
 			? h.figure.class("empty-library").children(
 					h.div

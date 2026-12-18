@@ -92,9 +92,15 @@ describe("the studio's own printers", () => {
 		);
 		await printer.say({ fun: "20000000" });
 		assert.match((await until(({ printers }) => printers[0]?.problem !== undefined)).printers[0]!.problem!, /Developer Mode/);
-		await printer.say({ fun: "0", gcode_state: "RUNNING" });
-		await until(({ printers }) => printers[0]?.state === "busy");
-		await printer.say({ gcode_state: "IDLE" });
+		await printer.say({ fun: "0", gcode_state: "RUNNING", mc_percent: 40, mc_remaining_time: 25 });
+		const busy = await until(({ printers }) => printers[0]?.job?.progress === 40);
+		assert.deepEqual(busy.printers[0], { id: 1, name: "Garage", model: "P1S", state: "busy", job: { paused: false, progress: 40, minutesLeft: 25 } });
+		await printer.say({ gcode_state: "PAUSE", print_error: 50348044 });
+		const stopped = (await until(({ printers }) => printers[0]?.problem !== undefined)).printers[0]!;
+		assert.deepEqual([stopped.state, stopped.job?.paused], ["busy", true]);
+		assert.match(stopped.problem!, /paused the print with an error/);
+		await printer.say({ gcode_state: "IDLE", print_error: 0 });
+		assert.equal((await until(({ printers }) => printers[0]?.state === "ready")).printers[0]!.problem, undefined);
 
 		await printer.offline();
 		assert.match((await until(({ step }) => step === "unreachable")).printers[0]!.problem!, /doesn't answer/);

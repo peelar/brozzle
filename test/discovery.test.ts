@@ -12,7 +12,7 @@ it("a missing status and unknown slicer do not hide the other printers", async (
 		discover.pipe(
 			Effect.provideService(Discovery, {
 				printers: Effect.succeed(printers),
-				status: (id) => (id === 7 ? Effect.fail("offline") : Effect.succeed("busy")),
+				status: (id) => (id === 7 ? Effect.fail("offline") : Effect.succeed({ state: "busy", job: { paused: false, progress: 40, minutesLeft: 25 } })),
 				slicer: Effect.fail("unreachable"),
 			}),
 		),
@@ -20,7 +20,7 @@ it("a missing status and unknown slicer do not hide the other printers", async (
 	assert.deepEqual(result, {
 		printers: [
 			{ ...printers[0], state: "offline" },
-			{ ...printers[1], state: "busy" },
+			{ ...printers[1], state: "busy", job: { paused: false, progress: 40, minutesLeft: 25 } },
 		],
 		slicer: null,
 	});
