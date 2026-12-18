@@ -7,6 +7,7 @@ import { printerLines } from "./backend.ts";
 import { designTools, openDraft, restDraft, type SaveDetails } from "./draft.ts";
 import { fitImages } from "./images.ts";
 import { preferences } from "./memories.ts";
+import { webSearch } from "./web-search.ts";
 
 const PROMPT = `You design parts for 3D printing on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). You get a task from an agent that talks to the user, and what the user wrote. You model in SolidCraft, through its tools. Read skill_reference {"skill":"solidcraft-modeling"} before your first build in a conversation, and "solidcraft-editing" before changing an existing design.
 
@@ -104,7 +105,7 @@ export const design = defineTool({
 			await configure(tx, id, {
 				model: studioModel(designerModel.resolve((await tx.doc(ChatsDoc)).designerModel)),
 				thinkingLevel: "medium",
-				extensions: [designer, fitImages],
+				extensions: [designer, webSearch, fitImages],
 				maxTurns: 60,
 			});
 			return { id, messages };

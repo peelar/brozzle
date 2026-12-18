@@ -16,6 +16,7 @@ Environment variables of the studio server. Each has a default, so a studio star
 | `OPENAI_MODEL` | `gpt-4.1` | Chat and design with a token |
 | `AGENT_MODEL` | `gpt-6.2-sol` | Default ChatGPT conversation model |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | Default ChatGPT design model |
+| `WEB_SEARCH` | `1` | Set to `0` to keep chat and design from searching the web. Search runs at OpenAI, with Sign in with ChatGPT only |
 
 Two more are read when the web app is built, not by the server:
 

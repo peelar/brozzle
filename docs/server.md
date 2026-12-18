@@ -120,6 +120,8 @@ Or choose **Use an API token**, over HTTPS or on localhost. Brozzle shows the mo
 
 For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle. Use a model with streaming Chat Completions, tool calls and image input. Chat and design use the same API model. Changing the endpoint requires entering a token for that endpoint.
 
+With ChatGPT, chat and design search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI runs the search; a workspace whose admin turned it off goes on without. With an API token they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
+
 Neither is needed when [your own AI client](agents.md) does the thinking over MCP.
 
 ## Dictation

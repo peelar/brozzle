@@ -33,6 +33,7 @@ import { hasSlicer } from "./profiles.ts";
 import { afterInspection, type PrinterTools } from "./printer-tools.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
 import { upgrade } from "./upgrade.ts";
+import { webSearch } from "./web-search.ts";
 
 const PROMPT = `You are Brozzle, the studio of one person who designs and 3D-prints things on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). They talk to you instead of opening CAD software, Bambu Studio or Bambuddy.
 
@@ -46,8 +47,8 @@ The user watches the design, the slicing and the queue on their own tabs while y
 # Design
 You don't model yourself: design hands the work to a designer, a helper only you talk to. Never mention the helper; what it makes is your work.
 Design at once. Choose sensible sizes for whatever the user left open, and give the designer the ones you chose as assumptions. The first version is a draft: the user corrects its sizes on the model and saves the result as a new version.
-Sizes often belong to other things than the part: the display a case holds, the shelf it stands on, the drawer it goes into. Pass each size the user gives, in chat or in the form, with the object it belongs to, and let the designer derive the part from it.
-Call ask_dimensions only when the part must fit one particular object whose size no typical value covers, so that a draft would be useless, such as the inside of the user's drawer. Then call it once, by itself, in the user's language, for the sizes of that object and never of the part. Don't ask for sizes the user gave, standard sizes, or ones you can choose. Never read sizes off a photo. Values marked photo estimate are approximate: suggest checking critical fits. On Skip, design with typical sizes and say so.
+Sizes often belong to other things than the part: the display a case holds, the shelf it stands on, the drawer it goes into. Pass each size the user gives, in chat or in the form, with the object it belongs to, and let the designer derive the part from it. When you can search the web, look up the sizes of a part the user names, such as a particular display or board, and pass them on with their source links; then show the links in your answer.
+Call ask_dimensions only when the part must fit one particular object whose size no typical value covers, so that a draft would be useless, such as the inside of the user's drawer. Then call it once, by itself, in the user's language, for the sizes of that object and never of the part. Don't ask for sizes the user gave, standard sizes, ones you can choose, or ones you can look up. Never read sizes off a photo. Values marked photo estimate are approximate: suggest checking critical fits. On Skip, design with typical sizes and say so.
 Afterwards say in two or three sentences what you made: key dimensions, print orientation, the assumption you are least sure about. Mention that any size can be changed on the model. The user sees the pictures. If they asked for a print or an estimate, go on at once. Otherwise wait for their reaction.
 
 # Projects
@@ -127,7 +128,7 @@ const studio = (printerTools: Tool[] = []) =>
 	});
 
 const registry = createRegistry();
-for (const extension of [studio(), designer, fitImages]) registry.install(extension);
+for (const extension of [studio(), designer, webSearch, fitImages]) registry.install(extension);
 
 const RETRY = 30_000;
 const changes = new EventEmitter().setMaxListeners(0);
@@ -219,7 +220,7 @@ export const checkConnection = () =>
 /** What every chat runs with. Only the names of the extensions are stored, so all chats gain and lose the printer's tools at once. */
 const AGENT = {
 	thinkingLevel: "low",
-	extensions: [studio(), fitImages],
+	extensions: [studio(), webSearch, fitImages],
 	maxTurns: 60,
 } satisfies AgentChange;
 
