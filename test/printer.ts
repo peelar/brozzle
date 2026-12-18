@@ -73,6 +73,10 @@ export async function createPrinter(serial: string) {
 		/** How long it goes on reporting the state from before, after it took a print command. */
 		shownAfter: 50,
 		onUpload: undefined as (() => unknown) | undefined,
+		/** What its camera shows, a JPEG as a P1's sends. `test/fixtures/camera` has some. */
+		frame: readFileSync(new URL("fixtures/camera/printing.jpg", import.meta.url)),
+		/** How many pictures it was asked for. */
+		photos: 0,
 		report: {
 			command: "push_status",
 			gcode_state: "IDLE",
@@ -109,12 +113,13 @@ export async function createPrinter(serial: string) {
 		},
 		/** Cuts every connection and doesn't answer until `online`. */
 		async offline() {
-			for (const server of [mqtt, ftp]) server.close();
+			for (const server of [mqtt, ftp, camera]) server.close();
 			for (const socket of sockets) socket.destroy();
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		},
 		async online() {
-			await Promise.all([listen(mqtt, printer.address.ports!.mqtt!), listen(ftp, printer.address.ports!.ftp!)]);
+			const { mqtt: m, ftp: f, camera: c } = printer.address.ports!;
+			await Promise.all([listen(mqtt, m!), listen(ftp, f!), listen(camera, c!)]);
 		},
 		async close() {
 			await printer.offline();
@@ -211,17 +216,31 @@ export async function createPrinter(serial: string) {
 			});
 		}),
 	);
-	ftp.on("tlsClientError", () => undefined);
-	mqtt.on("tlsClientError", () => undefined);
+	// The camera of a P1 or A1: after a greeting with the access code, pictures, each after 16 bytes that give its size.
+	const camera = track(
+		createServer(tls, (socket) => {
+			let hello = Buffer.alloc(0);
+			socket.on("data", (chunk: Buffer) => {
+				hello = Buffer.concat([hello, chunk]);
+				if (hello.length < 80) return;
+				const text = (at: number) =>
+					hello
+						.subarray(at, at + 32)
+						.toString("ascii")
+						.replace(/\0+$/, "");
+				if (hello.readUInt32LE(0) !== 0x40 || text(16) !== "bblp" || text(48) !== printer.address.code) return void socket.destroy();
+				printer.photos++;
+				const head = Buffer.alloc(16);
+				head.writeUInt32LE(printer.frame.length, 0);
+				socket.write(Buffer.concat([head, printer.frame]));
+			});
+		}),
+	);
+	for (const server of [ftp, mqtt, camera]) server.on("tlsClientError", () => undefined);
 
 	const listen = (server: Server, port: number) => new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
-	await Promise.all([listen(mqtt, 0), listen(ftp, 0)]);
-	printer.address = {
-		host: "127.0.0.1",
-		serial,
-		code: CODE,
-		ca,
-		ports: { mqtt: (mqtt.address() as AddressInfo).port, ftp: (ftp.address() as AddressInfo).port },
-	};
+	await Promise.all([listen(mqtt, 0), listen(ftp, 0), listen(camera, 0)]);
+	const port = (server: Server) => (server.address() as AddressInfo).port;
+	printer.address = { host: "127.0.0.1", serial, code: CODE, ca, ports: { mqtt: port(mqtt), ftp: port(ftp), camera: port(camera) } };
 	return printer;
 }

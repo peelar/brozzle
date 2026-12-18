@@ -150,7 +150,26 @@ function linkOf(id: number): PrinterLink {
 	return found.link;
 }
 export const control = (id: number, command: Command): Promise<Answer | undefined> => linkOf(id).control(command);
-export const photo = (id: number): Promise<Buffer> => linkOf(id).photo();
+
+/** The last picture of each camera, and the one on its way. */
+const frames = new Map<number, { link: PrinterLink; at: number; frame: Promise<Buffer>; isTaking: boolean }>();
+/**
+ * One picture from a printer's camera. Everyone who looks shares the camera: the live view, the print watcher, the agent
+ * and the photo at the end of a print get the picture taken in the last `fresh` milliseconds, or the one being taken,
+ * so a camera that gives about one picture a second has one connection at a time.
+ */
+export function photo(id: number, fresh = 1_000): Promise<Buffer> {
+	const link = linkOf(id);
+	const known = frames.get(id);
+	if (known?.link === link && (known.isTaking || Date.now() - known.at < fresh)) return known.frame;
+	const taking = { link, at: Date.now(), frame: link.photo(), isTaking: true };
+	frames.set(id, taking);
+	taking.frame.then(
+		() => Object.assign(taking, { at: Date.now(), isTaking: false }),
+		() => frames.get(id) === taking && frames.delete(id),
+	);
+	return taking.frame;
+}
 /** What the printer says now, not what it last said. */
 export const askStatus = (id: number): Promise<Status | undefined> => linkOf(id).refresh();
 

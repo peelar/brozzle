@@ -90,6 +90,18 @@ describe("a print on the studio's own printer needs one approval and starts once
 	});
 	afterEach(kill);
 
+	it("everyone who looks shares one picture from the camera at a time", async () => {
+		const { pictures } = await ask<{ pictures: { data: string }[] }>("use", { tool: "camera_snapshot", args: { printer_id: 1 } });
+		assert.equal(Buffer.from(pictures[0]!.data, "base64").compare(printer.frame), 0);
+		await wait(1_100);
+		const before = printer.photos;
+		assert.deepEqual(await ask("photos", { printer: 1, count: 5 }), Array(5).fill(printer.frame.length));
+		assert.equal(printer.photos, before + 1);
+		await wait(1_100);
+		await ask("photos", { printer: 1, count: 1 });
+		assert.equal(printer.photos, before + 2);
+	});
+
 	it("the queue and chat share one approval, and a removed job cannot get another", async () => {
 		const item = await queue();
 		const job = await request(item);

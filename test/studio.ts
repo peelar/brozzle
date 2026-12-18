@@ -13,6 +13,7 @@ import { addFile } from "../src/library.ts";
 import { changeMemories, MemoriesDoc } from "../src/memories.ts";
 import { recordOutcome } from "../src/outcomes.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
+import { photo } from "../src/printers.ts";
 
 type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
 const AGENT = "gpt-6.2-sol";
@@ -170,6 +171,8 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 				() => null,
 				(error: Error) => error.message,
 			),
+		/** Asks the camera of a printer for `count` pictures at once, and says how big each was. */
+		photos: async () => (await Promise.all(Array.from({ length: args.count }, () => photo(args.printer)))).map((frame) => frame.length),
 		/** Designs that still have work to do. */
 		working: async () => (await harness.inspect(context)).tasks.filter(({ record }) => record.conversationId !== chat.id).length,
 	};
