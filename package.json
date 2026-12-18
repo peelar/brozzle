@@ -15,6 +15,7 @@
 		"cad": "node scripts/cad.ts",
 		"standalone": "node scripts/standalone.ts",
 		"access": "node scripts/access.ts",
+		"import": "node scripts/import.ts",
 		"test:e2e": "node --test test/*.e2e.mjs",
 		"benchmark": "node test/benchmark.mjs"
 	},

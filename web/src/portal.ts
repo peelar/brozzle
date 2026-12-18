@@ -122,17 +122,26 @@ const Reload = Command.make("ReloadReview", {}, () => Effect.sync(() => location
 
 type H = Html.H<typeof Message.Type>;
 function login(h: H, me: Access, { mode, requested, busy }: typeof State.Type) {
-	if (mode === "login" && !me.passwords)
+	if (mode === "login" && !me.passwords) {
+		const onMac = ["127.0.0.1", "localhost"].includes(location.hostname);
 		return h.section.children(
 			h.h1("Connect this browser"),
 			h.p.children(
-				"In Brozzle on your Mac, choose ",
-				["127.0.0.1", "localhost"].includes(location.hostname)
-					? h.strong("Studio → Open Page in Browser")
-					: [h.strong("Connect a device"), ". Scan the code with a phone, or copy the link for another computer"],
-				".",
+				...(onMac
+					? ["In Brozzle on your Mac, choose ", h.strong("Studio → Open Page in Browser"), "."]
+					: ["On a device that is signed in, choose ", h.strong("Connect a device"), ". Scan the code with a phone, or copy the link for another computer."]),
 			),
+			// A studio on a computer of its own makes a link too, where it runs.
+			!onMac &&
+				h.p.children(
+					"Nothing signed in yet? ",
+					h.a
+						.attrs({ href: "https://github.com/peelar/brozzle/blob/main/docs/server.md#sign-in", target: "_blank", rel: "noopener noreferrer" })
+						.children("Make a sign-in link"),
+					" on the computer that runs the studio.",
+				),
 		);
+	}
 	const switchTo = (mode: typeof Mode.Type, label: string) =>
 		h.button.attr("type", "button").disabled(busy).on("click", Message.Switched({ mode })).children(label);
 	const email = h.label.key("email").children("Email", h.input.attrs({ name: "email", required: "", type: "email", autocomplete: "username" }));

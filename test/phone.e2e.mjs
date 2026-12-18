@@ -94,12 +94,12 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	assert.equal(manifest.display, "standalone");
 	stopped = true;
 	await phone.reload();
-	await phone.getByRole("heading", { name: "Your Mac isn’t reachable" }).waitFor();
+	await phone.getByRole("heading", { name: "Your studio isn’t reachable" }).waitFor();
 	await shot(phone, "unreachable");
 	stopped = false;
 	await context.setOffline(true);
 	await phone.goto(new URL("/designs", link).href);
-	await phone.getByRole("heading", { name: "Your Mac isn’t reachable" }).waitFor();
+	await phone.getByRole("heading", { name: "Your studio isn’t reachable" }).waitFor();
 	await context.setOffline(false);
 	await phone.getByRole("link", { name: "Try again" }).click();
 	await phone.locator("#app").waitFor({ state: "attached" });

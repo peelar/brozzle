@@ -1,6 +1,57 @@
-# Run your own server
+# Run the studio on another computer
 
-The [Mac app](mac-app.md) needs none of this. Run a server to host the studio on another computer, or for several people.
+The [Mac app](mac-app.md) runs the studio on the Mac by itself, so printing stops when the Mac sleeps or Brozzle quits. To keep printing with the Mac closed, run the studio on a computer that stays on, such as a home server, mini PC or NAS, and connect the Mac app, phones and browsers to it.
+
+Brozzle talks to Bambu printers over the local network, so that computer has to be on the printers' network, or reach it through a VPN.
+
+## Install it with one command
+
+You need a Linux computer, x86-64 or arm64 (such as a Raspberry Pi 5 with 8 GB), with:
+
+- [Docker](https://docs.docker.com/engine/install/) and its Compose plugin
+- [Tailscale](https://tailscale.com/download), signed in to the same account as your phone and Mac, with [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) turned on
+
+Then run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.sh | sh
+```
+
+It puts `compose.yml` and `.env` in `~/brozzle`, starts the studio, and has Tailscale give it an HTTPS address such as `https://homeserver.your-tailnet.ts.net`. Docker starts it again at boot and after a crash. At the end it shows a QR code and a [sign-in link](#sign-in).
+
+Run the same command to update. The image follows `main`, so `cd ~/brozzle && docker compose pull && docker compose up -d` updates it too.
+
+The studio keeps its data in the Docker volume `brozzle_data`. Settings go in `~/brozzle/.env` ([Settings](settings.md) lists them); run the installer again after changing it. To use an HTTPS address of your own instead of Tailscale, set `ORIGIN` to it when you run the installer and point your reverse proxy at `http://127.0.0.1:8080`, preserving the Host header and without buffering event streams. `BROZZLE_HTTPS_PORT` picks another Tailscale port than 443, and `BROZZLE_PORT` another local one than 8080.
+
+## Move the studio from your Mac
+
+On the Mac, choose **Studio → Export This Mac’s Studio…** in Brozzle. It saves `brozzle-studio.tar.gz` with your designs, chats, projects, printers and memories, and your AI sign-in. Copy the file to the other computer and run the installer with it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.sh | sh -s -- brozzle-studio.tar.gz
+```
+
+It moves the studio in only when the studio there has no accounts yet. Then connect the Mac app to it, below. The Mac keeps its own copy, which you can open again with **Use this Mac**; the two don't sync. Finish or cancel prints waiting for approval before you move.
+
+From source, stop the studio and run `npm run import -- brozzle-studio.tar.gz` with the same `DATA_DIR`.
+
+## Sign in
+
+A studio moved from the Mac, or a new one, signs in with a link instead of a password. On the computer that runs it:
+
+```sh
+cd ~/brozzle && docker compose exec brozzle npm run access -- pair
+```
+
+From source, run `npm run access -- pair`. It shows a QR code and a link that signs in one device within 10 minutes. On a new studio it also makes the owner's account. Once one device is signed in, **Connect a device** in its sidebar makes more links.
+
+- **Mac app**: choose **Studio → Change Studio…**, or **On a computer that stays on** the first time it opens, and paste the link. **Use this Mac** goes back to the Mac's own studio.
+- **Phone**: scan the QR code with the camera. Add Brozzle to the home screen from the Share menu, and it opens like an app.
+- **Browser**: open the link.
+
+Every device needs Tailscale connected. The address is HTTPS because browsers allow dictation, copying and adding to the home screen only there, so Brozzle doesn't take plain HTTP from the home network.
+
+To give other people their own workspace, use [accounts](#accounts) instead.
 
 ## Run it from source
 
@@ -13,13 +64,10 @@ You need:
 ```sh
 npm ci && (cd web && npm ci && npm run build)
 npm run engines   # the slicer, local dictation and SolidCraft's editor for the browser
-npm run access -- invite
 npm start
 ```
 
-Open `http://localhost:8080`, choose **Create account** and enter the invitation. It works once and expires in 24 hours. In Docker, run `docker exec -it brozzle npm run access -- invite` in the running container.
-
-For a remote server set `HOST=0.0.0.0` and `ORIGIN` to the exact public HTTPS origin without a trailing slash. Preserve the Host header at your reverse proxy and disable buffering for event streams. [Settings](settings.md) lists every variable and its default. Then [connect a printer](printers.md).
+Open `http://localhost:8080` and [sign in](#sign-in), or run `npm run access -- invite`, choose **Create account** and enter the invitation, which works once within 24 hours. On a computer of its own, set `ORIGIN` to its exact HTTPS origin without a trailing slash, and run `tailscale serve --bg http://127.0.0.1:8080` or your own reverse proxy. Without an HTTPS `ORIGIN`, **Connect a device** sets up Tailscale itself, as on the Mac ([Use it from another device](devices.md)). [Settings](settings.md) lists every variable and its default. Then [connect a printer](printers.md).
 
 ## Accounts
 
