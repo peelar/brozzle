@@ -359,3 +359,19 @@ button.labeled {
 	align-items: center;
 	gap: 10px;
 }
+/* A lesser choice: its words alone, no border. */
+button.text-button {
+	border: 0;
+	background: none;
+	padding: 10px 0;
+	font-weight: 650;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+button.text-button:hover {
+	box-shadow: none;
+	transform: none;
+}
+section > .text-button {
+	margin-top: 10px;
+}

@@ -58,7 +58,7 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	}
 	async function signup(tab, code) {
 		await tab.goto(origin + "/login");
-		await tab.getByRole("button", { name: "Create account" }).click();
+		await tab.getByRole("button", { name: "Sign up" }).click();
 		await tab.getByLabel("Name", { exact: true }).fill("Maker");
 		await tab.getByLabel("Email").fill(crypto.randomUUID() + "@example.org");
 		await tab.getByLabel(/New password/).fill(crypto.randomUUID());

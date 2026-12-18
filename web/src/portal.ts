@@ -179,16 +179,17 @@ function login(h: H, me: Access, { mode, requested, busy }: typeof State.Type) {
 				mode === "login" && h.label.children("Password", h.input.attrs({ type: "password", name: "password", required: "", autocomplete: "current-password" })),
 				(mode === "signup" || mode === "reset") && password(h),
 				mode === "signup" && !me.open && h.label.children("Invitation code", h.input.attrs({ name: "code", type: "text", required: "" }).onMount(Invite())),
-				submit(h, label, busy),
+				mode === "login" ? h.div.class("actions").children(submit(h, label, busy), switchTo("signup", "Sign up")) : submit(h, label, busy),
 			),
-		h.div
-			.class("actions")
-			.children(
-				mode === "login" && [switchTo("signup", "Create account"), switchTo(me.mail ? "forgot" : "reset", "Forgot password?")],
-				mode === "forgot" && switchTo("reset", "I have a code"),
-				mode === "reset" && me.mail && switchTo("forgot", "Request a code"),
-				mode !== "login" && switchTo("login", "Back to sign in"),
-			),
+		mode === "login" && switchTo(me.mail ? "forgot" : "reset", "Forgot password?").class("text-button"),
+		mode !== "login" &&
+			h.div
+				.class("actions")
+				.children(
+					mode === "forgot" && switchTo("reset", "I have a code"),
+					mode === "reset" && me.mail && switchTo("forgot", "Request a code"),
+					switchTo("login", "Back to sign in"),
+				),
 	);
 }
 
