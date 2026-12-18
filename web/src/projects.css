@@ -280,8 +280,7 @@
 		font-size: 18px;
 	}
 	.project-tabs {
-		justify-content: space-between;
-		gap: 4px;
+		gap: 22px;
 		font-size: 14px;
 	}
 	.project-editor form {
