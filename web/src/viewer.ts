@@ -24,6 +24,7 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Reference } from "../../src/api.ts";
 import { stlCorners } from "../../src/project.ts";
+import { edgeLines } from "./edges.ts";
 
 type Overlay = { shape: Reference; color: string; access: boolean };
 
@@ -169,7 +170,7 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 			}
 			for (const [object, next] of [
 				[body, geometry],
-				[edges, new EdgesGeometry(geometry, 25)],
+				[edges, new BufferGeometry().setAttribute("position", new BufferAttribute(edgeLines(geometry.getAttribute("position").array as Float32Array, 25), 3))],
 			] as const) {
 				object.geometry.dispose();
 				object.geometry = next;
