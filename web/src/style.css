@@ -1823,6 +1823,9 @@ button.design-version[aria-expanded="true"] {
 		opacity 0.2s,
 		translate 0.2s;
 }
+.toast[data-type="success"] {
+	border-left-color: var(--green);
+}
 .toast[data-starting-style],
 .toast[data-ending-style] {
 	opacity: 0;

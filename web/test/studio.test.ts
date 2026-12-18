@@ -6,10 +6,11 @@ import { ToastProvider } from "effect/ui/kit";
 import { Story } from "effect/ui/testing";
 import type { ChatEntry, Draft, Print } from "../../src/api.ts";
 import { complain, Studio } from "../src/app.ts";
-import { AppRoute, ChangeDraft, Decide, draftOf, Message, ReloadDesigns, ReloadPrints, SendMessage } from "../src/studio.ts";
+import { AppRoute, ChangeDraft, Decide, draftOf, Message, ReadPairing, ReloadDesigns, ReloadPrints, SendMessage } from "../src/studio.ts";
 
 const route = (id: string) => AppRoute.Chat({ params: { id } });
-const open = (at: typeof AppRoute.Type) => Story.start(Studio, { route: at }).loaded("setup", { connected: true, engines: {} }).loaded("designs", []);
+const open = (at: typeof AppRoute.Type) =>
+	Story.start(Studio, { route: at }).resolve(ReadPairing, Component.noop).loaded("setup", { connected: true, engines: {} }).loaded("designs", []);
 const start = () => open(route("7"));
 
 const entry = (id: string): ChatEntry => ({ id, type: "event", text: id });

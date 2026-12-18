@@ -239,6 +239,8 @@ export const Message = UiSchema.TaggedEnum({
 	FailedDecide: { job: Schema.String, reason: Schema.String },
 	ClickedStop: {},
 	FailedPost: { reason: Schema.String },
+	/** This browser was just signed in with a pairing link. */
+	Paired: { device: Schema.String },
 	ScrolledLog: { atBottom: Schema.Boolean },
 	ClickedLatest: {},
 	ClickedDiscuss: { text: Schema.String },
@@ -336,6 +338,15 @@ export const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ t
 const LATER = "printer-later" + (typeof document === "undefined" ? "" : (document.documentElement.dataset.workspace ?? ""));
 export const wasPrinterPutOff = () => typeof localStorage !== "undefined" && localStorage.getItem(LATER) !== null;
 export const PutPrinterOff = Command.make("PutPrinterOff", { args: {} }, () => Effect.sync(() => localStorage.setItem(LATER, "")));
+
+/** What the login page left after a pairing link signed this tab in. Read once, so a reload says nothing. */
+export const ReadPairing = Command.make("ReadPairing", { args: {} }, () =>
+	Effect.sync(() => {
+		const device = sessionStorage.getItem("brozzle-paired");
+		sessionStorage.removeItem("brozzle-paired");
+		return device ? Message.Paired({ device }) : Component.noop;
+	}),
+);
 
 export const ChangeDraft = Command.make("ChangeDraft", { args: { request: wire<DraftRequest>() } }, ({ request: body }) =>
 	request("draft", body).pipe(

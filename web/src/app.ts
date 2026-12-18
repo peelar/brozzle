@@ -37,6 +37,7 @@ import {
 	QueuePrinters,
 	QueueRequest,
 	PutPrinterOff,
+	ReadPairing,
 	Projects,
 	ReloadProjects,
 	ReloadDesigns,
@@ -249,7 +250,7 @@ const menu = StudioDef.fragment((h, model: StudioModel) => {
 const StudioNoDeps = StudioDef.make({
 	init: ($) => {
 		const defaults = inCloud() ? browserDefaults() : undefined;
-		return {
+		return $.set({
 			route: $.props.route,
 			...openChat(chatOf($.props.route) ?? null),
 			chats: null,
@@ -273,7 +274,7 @@ const StudioNoDeps = StudioDef.make({
 			queueAction: null,
 			queueError: null,
 			sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false, ...defaults },
-		};
+		}).run(ReadPairing.make());
 	},
 	update: {
 		ChangedRoute: ($, { route }) => {
@@ -424,6 +425,17 @@ const StudioNoDeps = StudioDef.make({
 
 		ClickedStop: ($) => ($.model.chat === null ? $.model : $.run(Stop.make({ chat: $.model.chat }))),
 		FailedPost: ($, { reason }) => $.send(ToastProvider, complain("That didn't work", reason)),
+		Paired: ($, { device }) =>
+			$.send(ToastProvider, {
+				_tag: "RequestedAdd",
+				toast: {
+					id: "paired",
+					title: device === "phone" ? "Phone connected" : "Browser connected",
+					description: `This ${device} is connected to your studio.`,
+					type: "success",
+					timeout: 10_000,
+				},
+			}),
 
 		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom }),
 		ClickedLatest: ($) => $.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),

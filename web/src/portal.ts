@@ -62,6 +62,8 @@ const Open = Command.make("OpenPortal", {}, () =>
 			else if (code) {
 				try {
 					await request(signal, "/access/use-code", { code });
+					// The studio's first screen says it worked, once. The Mac app's own window signs itself in without asking.
+					if (!me.app) sessionStorage.setItem("brozzle-paired", /Mobi/.test(navigator.userAgent) ? "phone" : "browser");
 					changed(target);
 				} catch (cause) {
 					error = (cause as Error).message;

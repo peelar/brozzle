@@ -106,7 +106,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await mac.locator('[data-do="revoke"]').click();
 	await phone.getByRole("heading", { name: "Connect this browser" }).waitFor({ timeout: 20000 });
 	await phone.goto(link);
-	await phone.getByText("This code was used or ran out").waitFor();
+	await phone.getByText("This link was already used, or it expired").waitFor();
 	await mac.getByRole("button", { name: "Turn off" }).click();
 	await mac.getByRole("button", { name: "Turn on" }).waitFor();
 	assert.deepEqual(tailscale.read().serve.Web, {});

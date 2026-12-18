@@ -120,7 +120,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		const data = JSON.parse(raw);
 		if (path === "/access/use-code") {
 			const account = redeem(String(data.code ?? ""));
-			if (!account) return error(res, 403, "This code was used or ran out. Make a new one.");
+			if (!account) return error(res, 403, "This link was already used, or it expired. Make a new one and open it here.");
 			const { headers: set } = await api.openSession({
 				body: { owner: account },
 				headers: new Headers({ "user-agent": req.headers["user-agent"] ?? "" }),
