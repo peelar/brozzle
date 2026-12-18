@@ -212,7 +212,7 @@ const DesignPage = Html.component({
 			!isOwn &&
 				Button(h, { onPress: PageMessage.Asked({ text: about(design, version.number) }) })
 					.class("design-action")
-					.children(Icon(h, "chat"), "Discuss in chat"),
+					.children(Icon(h, "chat"), h.props.chat === undefined ? "Discuss in a new chat" : "Discuss in the chat"),
 			Button(h, { onPress: PageMessage.RequestedShare({ open: true }) })
 				.class("design-action")
 				.children(Icon(h, "share"), "Share"),

@@ -654,7 +654,10 @@ for (const [label, viewport, mobile] of [
 			await page.keyboard.press("Escape");
 			await share.waitFor({ state: "hidden" });
 			await actions.click();
-			await page.getByRole("button", { name: "Discuss in chat" }).click();
+			await page.getByRole("button", { name: "Discuss in a new chat" }).waitFor();
+			await page.waitForTimeout(200);
+			await shot("menu-new-chat");
+			await page.getByRole("button", { name: "Discuss in a new chat" }).click();
 			await page.waitForURL(`${url}/`);
 			assert.equal(await box.inputValue(), "About Headphone hook v2 (headphone-hook): ");
 			assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
@@ -727,6 +730,12 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("button", { name: "Design version v3" }).click();
 			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: /^v2/ }).click();
 			await page.waitForURL(/v=2&chat=7$/);
+			// The menu says it goes back there too.
+			await page.getByRole("button", { name: "Design actions" }).click();
+			await page.getByRole("button", { name: "Discuss in the chat" }).waitFor();
+			await page.waitForTimeout(200);
+			await shot("menu-from-chat");
+			await page.keyboard.press("Escape");
 			await markUp("markup-from-chat", "Add to the chat", "then say what you mean back in “I want a hook for my headphones");
 			await page.waitForURL(`${url}/chats/7`);
 			assert.equal(await box.inputValue(), "The lip again.\n\nAbout Headphone hook v2 (headphone-hook): ");
