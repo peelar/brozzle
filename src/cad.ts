@@ -81,7 +81,9 @@ export async function measurePrintable(client: Client): Promise<[number, number,
 	if (!bodies.length) throw new Refused("The design has no bodies");
 	const open = bodies.filter(({ closed }) => !closed).map((body) => body.name);
 	if (open.length) throw new Refused(`These bodies are not closed solids and cannot be printed: ${open.join(", ")}`);
-	return [0, 1, 2].map((axis) =>
-		Math.max(...bodies.map(({ bbox }) => bbox.max[axis]!)) - Math.min(...bodies.map(({ bbox }) => bbox.min[axis]!)),
-	) as [number, number, number];
+	return [0, 1, 2].map((axis) => Math.max(...bodies.map(({ bbox }) => bbox.max[axis]!)) - Math.min(...bodies.map(({ bbox }) => bbox.min[axis]!))) as [
+		number,
+		number,
+		number,
+	];
 }

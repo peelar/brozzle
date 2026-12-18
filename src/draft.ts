@@ -203,7 +203,7 @@ export async function draftFile(chat: string, revision: number, name: string): P
 	if (!session || !isCurrent() || session.notes.draft.bodies === 0) return undefined;
 	const path = join(FOLDER, `${randomUUID()}-${name}`);
 	try {
-		if (name === "preview.png") await run(await cad(session), "screenshot", { view:"iso", source:"model", grid:false, width:640, height:480, path });
+		if (name === "preview.png") await run(await cad(session), "screenshot", { view: "iso", source: "model", grid: false, width: 640, height: 480, path });
 		else await run(await cad(session), "export", { path });
 		return isCurrent() ? await readFile(path) : undefined;
 	} finally {
@@ -242,7 +242,9 @@ export async function takeNews(chat: string): Promise<string | undefined> {
 		const session = sessions.get(chat)!;
 		const { news } = session.notes;
 		await keepNotes(session, { news: [] });
-		return news.length ? `[Since your last answer the user changed the open design by hand: ${news.join("; ")}. It is still open with these changes.]` : undefined;
+		return news.length
+			? `[Since your last answer the user changed the open design by hand: ${news.join("; ")}. It is still open with these changes.]`
+			: undefined;
 	});
 }
 
@@ -295,7 +297,11 @@ const openDesign = defineTool({
 	name: "open_design",
 	description:
 		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The design open now is discarded; save_version keeps it.",
-	parameters: obj({ attachment: opt(str({ description: "Path of an attached file, instead of design_id" })), design_id: opt(str()), version: opt(int({ description: "Default: the newest" })) }),
+	parameters: obj({
+		attachment: opt(str({ description: "Path of an attached file, instead of design_id" })),
+		design_id: opt(str()),
+		version: opt(int({ description: "Default: the newest" })),
+	}),
 	execute: async ({ attachment, design_id: id, version }, { conversationId }) => {
 		if (attachment) return openFile(conversationId, attachment, null);
 		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
@@ -316,14 +322,29 @@ const openFile = (designer: ConversationId, path: string, base: Draft["base"]): 
 export type SaveDetails = SavedVersion & { size: number[] };
 
 const length = num({ minimum: 0.001, maximum: 100000 });
-const targets = obj({
-	x: opt(length), y: opt(length), z: opt(length),
-	holes: opt(arr(obj({
-		body: str({ minLength: 1, maxLength: 100 }),
-		x: num(), y: num(), diameter: length,
-	}), { maxItems: 32 })),
-	tolerance: opt(num({ minimum: 0, maximum: 1 })),
-}, { description: "Required overall X/Y/Z extents and vertical circular holes by body name, XY centre and diameter. All in mm, CAD tolerance defaults to 0.05. Omit targets to inherit, pass {} to clear. Use requirements, never copy measured results." });
+const targets = obj(
+	{
+		x: opt(length),
+		y: opt(length),
+		z: opt(length),
+		holes: opt(
+			arr(
+				obj({
+					body: str({ minLength: 1, maxLength: 100 }),
+					x: num(),
+					y: num(),
+					diameter: length,
+				}),
+				{ maxItems: 32 },
+			),
+		),
+		tolerance: opt(num({ minimum: 0, maximum: 1 })),
+	},
+	{
+		description:
+			"Required overall X/Y/Z extents and vertical circular holes by body name, XY centre and diameter. All in mm, CAD tolerance defaults to 0.05. Omit targets to inherit, pass {} to clear. Use requirements, never copy measured results.",
+	},
+);
 
 const saveVersion = defineTool({
 	name: "save_version",
@@ -343,7 +364,9 @@ const saveVersion = defineTool({
 			const saved = await oneAtATime(async () => {
 				const newest = design_id ? (await versionNumbers(design_id))[0] : undefined;
 				if (base && base.id === design_id && newest !== undefined && newest > base.version && !despite_newer) {
-					throw new Refused(`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer if yours should replace them.`);
+					throw new Refused(
+						`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer if yours should replace them.`,
+					);
 				}
 				return writeVersion(client, { design: design_id ?? null, name, kind, note, targets });
 			}).finally(() => run(client, "save", { path: fileOf(session.designer), overwrite: true }));
@@ -351,7 +374,10 @@ const saveVersion = defineTool({
 			await keep(session, client, { id: design, version });
 			return {
 				output: [
-					{ type: "text" as const, text: JSON.stringify({ design_id: design, version, library_file_id: libraryFileId, size_mm: size, verification: saved.verification }) },
+					{
+						type: "text" as const,
+						text: JSON.stringify({ design_id: design, version, library_file_id: libraryFileId, size_mm: size, verification: saved.verification }),
+					},
 					{ type: "image" as const, data: await readFile(join(DESIGNS, design, `v${version}`, "iso.png"), "base64"), mimeType: "image/png" },
 				],
 				details: { design, version, size } satisfies SaveDetails,

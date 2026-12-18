@@ -2,9 +2,6 @@
 	"name": "brozzle-web",
 	"private": true,
 	"type": "module",
-	"engines": {
-		"node": ">=24"
-	},
 	"scripts": {
 		"dev": "vite",
 		"build": "vite build",
@@ -27,5 +24,8 @@
 		"playwright": "1.66.0",
 		"typescript": "7.0.2",
 		"vite": "8.4.2"
+	},
+	"engines": {
+		"node": ">=24"
 	}
 }

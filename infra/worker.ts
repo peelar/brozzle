@@ -23,19 +23,21 @@ function stream(file: File, origin: string, env: Env) {
 				reader = undefined;
 			}
 		},
-		cancel(reason) { return reader?.cancel(reason); },
+		cancel(reason) {
+			return reader?.cancel(reason);
+		},
 	});
 }
 
 export default {
 	async fetch(request: Request, env: Env) {
 		const { pathname, origin } = new URL(request.url);
-		if (request.method !== "GET" && request.method !== "HEAD")
-			return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+		if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
 		// Never forward requests to a user's studio, even if a link contains a private address.
 		if (/^\/api(?:\/|$)/.test(pathname)) return new Response(null, { status: 404 });
-		const file = files[pathname === "/" ? "/welcome.html" : pathname] ?? (request.headers.get("Accept")?.includes("text/html") &&
-			!/^\/(engines|assets)(\/|$)/.test(pathname) ? files["/index.html"] : undefined);
+		const file =
+			files[pathname === "/" ? "/welcome.html" : pathname] ??
+			(request.headers.get("Accept")?.includes("text/html") && !/^\/(engines|assets)(\/|$)/.test(pathname) ? files["/index.html"] : undefined);
 		if (!file) return new Response(null, { status: 404 });
 		const headers = new Headers({
 			"Content-Type": file.type,

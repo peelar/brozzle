@@ -7,7 +7,17 @@ import type { PrintFacts } from "../src/slicer.ts";
 import { createStudio, until } from "./driver.ts";
 import { createPrinter, type Simulated } from "./printer.ts";
 
-const P1S: PrintFacts = { model: "Bambu Lab P1S", nozzle: "0.4", minutes: 12, grams: 3, filamentType: "PLA", filamentId: "GFA00", filament: "Bambu PLA Basic @BBL X1C", layer: "0.2 mm", plate: "Textured PEI Plate" };
+const P1S: PrintFacts = {
+	model: "Bambu Lab P1S",
+	nozzle: "0.4",
+	minutes: 12,
+	grams: 3,
+	filamentType: "PLA",
+	filamentId: "GFA00",
+	filament: "Bambu PLA Basic @BBL X1C",
+	layer: "0.2 mm",
+	plate: "Textured PEI Plate",
+};
 const NO_BAMBUDDY = { BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" };
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -21,7 +31,11 @@ describe("a print on the studio's own printer needs one approval and starts once
 	const ask = <T>(name: string, args?: object): Promise<T> => studio.ask<T>(name, args);
 	const use = (tool: string, args: object = {}) => ask<{ text: string; isError: boolean }>("use", { tool, args });
 	const connect = (...printers: Simulated[]) =>
-		writeFileSync(join(studio.data, "printers.json"), JSON.stringify({ next: 9, printers: printers.map(({ address }, n) => ({ id: n + 1, name: ["Big one", "Small one"][n], ...address })) }), { mode: 0o600 });
+		writeFileSync(
+			join(studio.data, "printers.json"),
+			JSON.stringify({ next: 9, printers: printers.map(({ address }, n) => ({ id: n + 1, name: ["Big one", "Small one"][n], ...address })) }),
+			{ mode: 0o600 },
+		);
 
 	let files = 0;
 	/** Queues a file of its own, on the red PLA. */
@@ -42,7 +56,8 @@ describe("a print on the studio's own printer needs one approval and starts once
 	};
 	const approve = async (item: number) => ask("decide", { job: await request(item), allow: true });
 	const status = (item: number, wanted: string, seconds = 10) => until(`the print is ${wanted}`, async () => (await card(item)).status === wanted, seconds);
-	const state = async (item: number): Promise<string> => JSON.parse((await use("queue_overview")).text).find((job: { queue_item_id: number }) => job.queue_item_id === item)?.state;
+	const state = async (item: number): Promise<string> =>
+		JSON.parse((await use("queue_overview")).text).find((job: { queue_item_id: number }) => job.queue_item_id === item)?.state;
 	const HELD = "waits for request_print";
 
 	before(async () => {
@@ -56,7 +71,16 @@ describe("a print on the studio's own printer needs one approval and starts once
 			one.mode = "prints";
 			one.shownAfter = 50;
 			one.onStart = one.onUpload = undefined;
-			Object.assign(one.report, { gcode_state: "IDLE", nozzle_diameter: "0.4", subtask_id: "0", subtask_name: "", mc_percent: 0, print_error: 0, fun: "0", sdcard: true });
+			Object.assign(one.report, {
+				gcode_state: "IDLE",
+				nozzle_diameter: "0.4",
+				subtask_id: "0",
+				subtask_name: "",
+				mc_percent: 0,
+				print_error: 0,
+				fun: "0",
+				sdcard: true,
+			});
 			one.report.ams.ams[0].tray[0] = { id: "0", tray_type: "PLA", tray_info_idx: "GFA00", tray_color: "FF0000FF" };
 		}
 		studio = createStudio();
@@ -87,7 +111,16 @@ describe("a print on the studio's own printer needs one approval and starts once
 		const job = await request(item);
 		const { status: before, facts } = await card(item);
 		assert.equal(before, "awaiting_approval");
-		assert.deepEqual(facts, { file: `hook-v${files}.gcode.3mf`, printer: "Big one", minutes: 12, grams: 3, filament: "Bambu PLA Basic @BBL X1C from AMS A1", layer: "0.2 mm", plate: "Textured PEI Plate", ignoresFilamentCheck: false });
+		assert.deepEqual(facts, {
+			file: `hook-v${files}.gcode.3mf`,
+			printer: "Big one",
+			minutes: 12,
+			grams: 3,
+			filament: "Bambu PLA Basic @BBL X1C from AMS A1",
+			layer: "0.2 mm",
+			plate: "Textured PEI Plate",
+			ignoresFilamentCheck: false,
+		});
 		await wait(500);
 		assert.equal(printer.starts.length, 0);
 		await ask("decide", { job, allow: true });
@@ -203,7 +236,10 @@ describe("a print on the studio's own printer needs one approval and starts once
 	it("doesn't send the command again after the connection was cut", async () => {
 		printer.onStart = () => {
 			printer.onStart = undefined;
-			void printer.offline().then(() => wait(300)).then(() => printer.online());
+			void printer
+				.offline()
+				.then(() => wait(300))
+				.then(() => printer.online());
 		};
 		const item = await queue();
 		await approve(item);
@@ -219,7 +255,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await status(item, "done", 20);
 		assert.equal((await card(item)).note, "Not clear whether it started");
 		assert.equal(await state(item), "nobody knows how it ended");
-		assert.equal((await ask<string>("say", { text: `print ${item}` })), "done");
+		assert.equal(await ask<string>("say", { text: `print ${item}` }), "done");
 		assert.equal((await card(item)).status, "done", "it can't be put up again");
 	});
 
@@ -257,7 +293,14 @@ describe("a print on the studio's own printer needs one approval and starts once
 		const [one, two] = [await queue(), await queue()];
 		const jobs = [await request(one), await request(two)];
 		await Promise.all(jobs.map((job) => ask("decide", { job, allow: true })));
-		await until("both cards settle", async () => (await Promise.all([card(one), card(two)])).map(({ status }) => status).sort().join() === "done,printing");
+		await until(
+			"both cards settle",
+			async () =>
+				(await Promise.all([card(one), card(two)]))
+					.map(({ status }) => status)
+					.sort()
+					.join() === "done,printing",
+		);
 		assert.equal(printer.starts.length, 1);
 		assert.deepEqual([await state(one), await state(two)].sort(), ["printing", HELD]);
 	});
@@ -290,11 +333,15 @@ describe("a print on the studio's own printer needs one approval and starts once
 
 	it("checks the nozzle and spool color again after uploading", async () => {
 		const item = await queue();
-		printer.onUpload = () => { printer.report.ams.ams[0].tray[0]!.tray_color = "00FF00FF"; };
+		printer.onUpload = () => {
+			printer.report.ams.ams[0].tray[0]!.tray_color = "00FF00FF";
+		};
 		await approve(item);
 		await status(item, "done");
 		assert.equal((await card(item)).note, "Changed after approval");
-		printer.onUpload = () => { printer.report.nozzle_diameter = "0.6"; };
+		printer.onUpload = () => {
+			printer.report.nozzle_diameter = "0.6";
+		};
 		await approve(item);
 		await status(item, "done");
 		assert.equal((await card(item)).note, "Doesn't fit the printer");
@@ -362,15 +409,50 @@ describe("a print on the studio's own printer needs one approval and starts once
 	it("goes back to Bambuddy's setup when its last printer is removed", async () => {
 		assert.ok((await ask<string[]>("tools")).includes("request_print"));
 		connect();
-		assert.deepEqual(await ask<string[]>("tools"), ["list_designs", "design", "ask_dimensions", "remember_preference", "show_checks", "propose_fit_test", "design_bodies", "make_instructions", "list_projects", "save_project", "check_assembly", "inspect_mesh", "preview_remix", "save_remix"]);
+		assert.deepEqual(await ask<string[]>("tools"), [
+			"list_designs",
+			"design",
+			"ask_dimensions",
+			"remember_preference",
+			"show_checks",
+			"propose_fit_test",
+			"design_bodies",
+			"make_instructions",
+			"list_projects",
+			"save_project",
+			"check_assembly",
+			"inspect_mesh",
+			"preview_remix",
+			"save_remix",
+		]);
 		connect(printer);
 		assert.ok((await ask<string[]>("tools")).includes("add_to_queue"));
 		writeFileSync(join(studio.data, "printers.json"), "{");
-		assert.deepEqual(await ask<string[]>("tools"), ["list_designs", "design", "ask_dimensions", "remember_preference", "show_checks", "propose_fit_test", "design_bodies", "make_instructions", "list_projects", "save_project", "check_assembly", "inspect_mesh", "preview_remix", "save_remix"]);
+		assert.deepEqual(await ask<string[]>("tools"), [
+			"list_designs",
+			"design",
+			"ask_dimensions",
+			"remember_preference",
+			"show_checks",
+			"propose_fit_test",
+			"design_bodies",
+			"make_instructions",
+			"list_projects",
+			"save_project",
+			"check_assembly",
+			"inspect_mesh",
+			"preview_remix",
+			"save_remix",
+		]);
 	});
 
 	it("controls the printer without an approval, but can't start it", async () => {
-		for (const [tool, args] of [["pause_print", {}], ["set_chamber_light", { on: true }], ["set_print_speed", { speed: "sport" }], ["stop_print", {}]] as const) {
+		for (const [tool, args] of [
+			["pause_print", {}],
+			["set_chamber_light", { on: true }],
+			["set_print_speed", { speed: "sport" }],
+			["stop_print", {}],
+		] as const) {
 			assert.equal((await use(tool, { printer_id: 1, ...args })).isError, false, tool);
 		}
 		assert.deepEqual(printer.commands, ["pause", "ledctrl", "print_speed", "stop"]);

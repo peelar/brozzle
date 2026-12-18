@@ -5,7 +5,11 @@ export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16))
 
 /** Answers whether the text is on the clipboard. */
 export async function copy(text: string): Promise<boolean> {
-	if (navigator.clipboard) return navigator.clipboard.writeText(text).then(() => true, () => false);
+	if (navigator.clipboard)
+		return navigator.clipboard.writeText(text).then(
+			() => true,
+			() => false,
+		);
 	const field = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
 	field.style.position = "fixed";
 	const focused = document.activeElement;

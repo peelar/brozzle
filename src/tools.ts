@@ -13,12 +13,35 @@ import { putSlice } from "./slices.ts";
  * approved one must not change), or moves and heats the printer directly.
  */
 const MCP_TOOLS = [
-	"printer_overview", "get_printer_status", "list_loaded_spools", "get_available_filaments", "list_spools",
-	"pause_print", "resume_print", "stop_print", "set_chamber_light", "set_print_speed",
-	"queue_overview", "get_queue_item", "add_to_queue", "cancel_queue_item", "delete_queue_item", "stop_queue_item",
-	"list_files", "get_file", "update_file", "delete_file", "list_folders", "create_folder", "move_files",
-	"get_library_file_plates", "get_library_file_filament_requirements", "get_preset_values",
-	"resolve_url", "import_instance", "list_archives",
+	"printer_overview",
+	"get_printer_status",
+	"list_loaded_spools",
+	"get_available_filaments",
+	"list_spools",
+	"pause_print",
+	"resume_print",
+	"stop_print",
+	"set_chamber_light",
+	"set_print_speed",
+	"queue_overview",
+	"get_queue_item",
+	"add_to_queue",
+	"cancel_queue_item",
+	"delete_queue_item",
+	"stop_queue_item",
+	"list_files",
+	"get_file",
+	"update_file",
+	"delete_file",
+	"list_folders",
+	"create_folder",
+	"move_files",
+	"get_library_file_plates",
+	"get_library_file_filament_requirements",
+	"get_preset_values",
+	"resolve_url",
+	"import_instance",
+	"list_archives",
 ];
 export const bambuddyTools = (client: Client): Promise<Tool[]> => mcpTools(client, MCP_TOOLS);
 
@@ -42,7 +65,10 @@ function pick(presets: Preset[], name: string, kind: Kind): Preset {
 	if (found) return found;
 	const words = name.toLowerCase().split(/\s+/);
 	const score = (preset: Preset) => words.filter((word) => preset.name.toLowerCase().includes(word)).length;
-	const close = presets.toSorted((a, b) => score(b) - score(a)).slice(0, 10).map((preset) => preset.name);
+	const close = presets
+		.toSorted((a, b) => score(b) - score(a))
+		.slice(0, 10)
+		.map((preset) => preset.name);
 	throw new Error(`There is no ${kind} preset "${name}"${kind === "printer" ? "" : " for this printer"}. Closest: ${close.join("; ") || "none"}`);
 }
 
@@ -79,7 +105,9 @@ const sliceModel = defineTool({
 		mode: oneOf(["prototype", "standard", "production"]),
 		filament_presets: arr(str(), { description: "Exact filament preset names, one per filament slot of the model", minItems: 1 }),
 		process_preset: opt(str({ description: "Exact process preset name, instead of the mode's" })),
-		settings: opt(map(union([str(), num(), bool()]), { description: "Process settings to change, for example {\"enable_support\": true}. Names as in get_preset_values." })),
+		settings: opt(
+			map(union([str(), num(), bool()]), { description: 'Process settings to change, for example {"enable_support": true}. Names as in get_preset_values.' }),
+		),
 		plate: opt(int({ description: "Plate of a multi-plate 3MF, from 1" })),
 		build_plate: opt(oneOf(PLATES, { description: "Build plate on the printer. Default: Textured PEI Plate" })),
 		auto_orient: opt(bool({ description: "Let the slicer choose the orientation" })),

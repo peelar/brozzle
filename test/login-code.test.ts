@@ -29,7 +29,10 @@ test("the Mac app's code signs one browser in, once, without a password", { time
 	const code = await ownerCode(server);
 	const page = await get("/login");
 	assert.equal(page.status, 200);
-	assert.equal((await fetch(origin + "/access/use-code", { method: "POST", headers: { origin: "https://example.com" }, body: JSON.stringify({ code }) })).status, 403);
+	assert.equal(
+		(await fetch(origin + "/access/use-code", { method: "POST", headers: { origin: "https://example.com" }, body: JSON.stringify({ code }) })).status,
+		403,
+	);
 	const entered = await use(code);
 	assert.equal(entered.status, 200);
 	assert.match(entered.headers.getSetCookie()[0]!, /HttpOnly/i);
@@ -44,9 +47,12 @@ test("the Mac app's code signs one browser in, once, without a password", { time
 	assert.equal(db.prepare("SELECT count(*) AS users FROM user").get()!.users, 1);
 
 	// A device stays signed in for 30 days without use. Using it on a later day starts them again, in the cookie too.
-	const left30 = () => (Date.parse(String(db.prepare("SELECT expiresAt FROM session ORDER BY createdAt DESC LIMIT 1").get()!.expiresAt)) - Date.now()) / 86400000;
+	const left30 = () =>
+		(Date.parse(String(db.prepare("SELECT expiresAt FROM session ORDER BY createdAt DESC LIMIT 1").get()!.expiresAt)) - Date.now()) / 86400000;
 	assert.ok(Math.abs(left30() - 30) < 0.01);
-	db.prepare("UPDATE session SET expiresAt = ? WHERE id = (SELECT id FROM session ORDER BY createdAt DESC LIMIT 1)").run(new Date(Date.now() + 10 * 86400000).toISOString());
+	db.prepare("UPDATE session SET expiresAt = ? WHERE id = (SELECT id FROM session ORDER BY createdAt DESC LIMIT 1)").run(
+		new Date(Date.now() + 10 * 86400000).toISOString(),
+	);
 	const used = await get("/settings", phone);
 	assert.equal(used.status, 200);
 	assert.ok(Math.abs(left30() - 30) < 0.01);

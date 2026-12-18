@@ -9,64 +9,69 @@ import { command, inspect, measurePrintable, run } from "../src/cad.ts";
 import { verify } from "../src/verification.ts";
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
-const data = process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "brozzle-checks-"));
+const data = (process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "brozzle-checks-")));
 process.env.BAMBUDDY_KEY = "";
 after(() => rmSync(data, { force: true, recursive: true }));
 const { listDesigns, oneAtATime, withCad, writeVersion, versionFile } = await import("../src/designs.ts");
 const statuses = ({ checks }: Verification) => Object.fromEntries(checks.map(({ kind, status }) => [kind, status]));
 
 describe("SolidCraft verification", { skip: !hasCad && "solidcraft-cli is not installed" }, () => {
-	it("retains requirements across revisions and checks the exact geometry of each save", () => oneAtATime(() => withCad(async (client) => {
-		const design = { name: "Plate", kind: "one-off" as const, note: "" };
-		await command(client, "parameters.add", { name: "span", expression: "40 mm" });
-		await command(client, "parameters.add", { name: "half", expression: "span / 2" });
-		await command(client, "solid.box", { length: "span", width: "half", height: 12 });
-		await command(client, "solid.cylinder", { radius: 2, base: ["span - 8", 10, 0], height: 12, operation: "cut" });
-		const targets = { x: 40, holes: [{ body: "Body1", x: 32, y: 10, diameter: 4 }], tolerance: 0.01 };
-		const first = await writeVersion(client, { ...design, design: null, targets });
-		assert.equal(statuses(first.verification).dimensions, "pass");
-		assert.equal(statuses(first.verification).holes, "pass");
+	it("retains requirements across revisions and checks the exact geometry of each save", () =>
+		oneAtATime(() =>
+			withCad(async (client) => {
+				const design = { name: "Plate", kind: "one-off" as const, note: "" };
+				await command(client, "parameters.add", { name: "span", expression: "40 mm" });
+				await command(client, "parameters.add", { name: "half", expression: "span / 2" });
+				await command(client, "solid.box", { length: "span", width: "half", height: 12 });
+				await command(client, "solid.cylinder", { radius: 2, base: ["span - 8", 10, 0], height: 12, operation: "cut" });
+				const targets = { x: 40, holes: [{ body: "Body1", x: 32, y: 10, diameter: 4 }], tolerance: 0.01 };
+				const first = await writeVersion(client, { ...design, design: null, targets });
+				assert.equal(statuses(first.verification).dimensions, "pass");
+				assert.equal(statuses(first.verification).holes, "pass");
 
-		// The rounded size shown in the library is still 40.0. The checks must see the real difference.
-		await command(client, "parameters.change", { changes: { span: "40.04 mm" } });
-		const fit = { id: "test", result: { at: new Date().toISOString(), choice: "B" as const } };
-		const second = await writeVersion(client, { ...design, design: first.design, fit });
-		assert.equal(second.size[0], 40);
-		assert.deepEqual(second.verification.targets, targets);
-		assert.equal(statuses(second.verification).dimensions, "warning");
-		assert.equal(statuses(second.verification).holes, "warning");
-		assert.match(second.verification.checks.find(({ kind }) => kind === "holes")!.detail, /32\.04/);
-		assert.deepEqual((await versionFile(first.design, 2)).fit, fit);
-		const [latest, original] = (await listDesigns())[0]!.versions;
-		assert.ok(!("fit" in latest!));
-		assert.deepEqual(original!.parameters, [{ name: "span", value: 40 }]);
-		assert.deepEqual(original!.verification, first.verification);
-		assert.deepEqual(latest!.verification, second.verification);
+				// The rounded size shown in the library is still 40.0. The checks must see the real difference.
+				await command(client, "parameters.change", { changes: { span: "40.04 mm" } });
+				const fit = { id: "test", result: { at: new Date().toISOString(), choice: "B" as const } };
+				const second = await writeVersion(client, { ...design, design: first.design, fit });
+				assert.equal(second.size[0], 40);
+				assert.deepEqual(second.verification.targets, targets);
+				assert.equal(statuses(second.verification).dimensions, "warning");
+				assert.equal(statuses(second.verification).holes, "warning");
+				assert.match(second.verification.checks.find(({ kind }) => kind === "holes")!.detail, /32\.04/);
+				assert.deepEqual((await versionFile(first.design, 2)).fit, fit);
+				const [latest, original] = (await listDesigns())[0]!.versions;
+				assert.ok(!("fit" in latest!));
+				assert.deepEqual(original!.parameters, [{ name: "span", value: 40 }]);
+				assert.deepEqual(original!.verification, first.verification);
+				assert.deepEqual(latest!.verification, second.verification);
 
-		const third = await writeVersion(client, { ...design, design: first.design, targets: {} });
-		assert.equal(statuses(third.verification).dimensions, undefined);
-		assert.equal(statuses(third.verification).holes, undefined);
-	})));
+				const third = await writeVersion(client, { ...design, design: first.design, targets: {} });
+				assert.equal(statuses(third.verification).dimensions, undefined);
+				assert.equal(statuses(third.verification).holes, undefined);
+			}),
+		));
 
-	it("locates a thin wall, an overhang and an overlap without changing the model", () => withCad(async (client) => {
-		await command(client, "solid.box", { length: 20, width: 10, height: 3 });
-		await command(client, "solid.box", { length: 20, width: 10, height: 0.8, corner: [19, 0, 2.5] });
-		const before = await inspect(client);
-		const report = await verify(client, before.bodies, await measurePrintable(client));
-		assert.deepEqual(statuses(report), { thickness: "warning", overhang: "warning", interference: "warning" });
-		assert.match(report.checks[0]!.detail, /0\.8 mm/);
-		assert.equal(report.checks[1]!.body, "Body2");
-		assert.match(report.checks[2]!.detail, /5 mm³/);
-		assert.equal(report.checks[2]!.point?.length, 3);
-		assert.deepEqual(await inspect(client), before);
-	}));
+	it("locates a thin wall, an overhang and an overlap without changing the model", () =>
+		withCad(async (client) => {
+			await command(client, "solid.box", { length: 20, width: 10, height: 3 });
+			await command(client, "solid.box", { length: 20, width: 10, height: 0.8, corner: [19, 0, 2.5] });
+			const before = await inspect(client);
+			const report = await verify(client, before.bodies, await measurePrintable(client));
+			assert.deepEqual(statuses(report), { thickness: "warning", overhang: "warning", interference: "warning" });
+			assert.match(report.checks[0]!.detail, /0\.8 mm/);
+			assert.equal(report.checks[1]!.body, "Body2");
+			assert.match(report.checks[2]!.detail, /5 mm³/);
+			assert.equal(report.checks[2]!.point?.length, 3);
+			assert.deepEqual(await inspect(client), before);
+		}));
 
-	it("does not claim a mesh passed analyses that require solid geometry", () => withCad(async (client, folder) => {
-		await command(client, "solid.box", { length: 20, width: 10, height: 3 });
-		const path = join(folder, "plate.stl");
-		await run(client, "export", { path });
-		await run(client, "open", { path });
-		const report = await verify(client, 1, await measurePrintable(client));
-		assert.deepEqual(statuses(report), { thickness: "unknown", overhang: "unknown" });
-	}));
+	it("does not claim a mesh passed analyses that require solid geometry", () =>
+		withCad(async (client, folder) => {
+			await command(client, "solid.box", { length: 20, width: 10, height: 3 });
+			const path = join(folder, "plate.stl");
+			await run(client, "export", { path });
+			await run(client, "open", { path });
+			const report = await verify(client, 1, await measurePrintable(client));
+			assert.deepEqual(statuses(report), { thickness: "unknown", overhang: "unknown" });
+		}));
 });

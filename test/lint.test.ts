@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-test("the root lint command catches shortcuts across packages and allows browser-safe types", async t => {
+test("the root lint command catches shortcuts across packages and allows browser-safe types", async (t) => {
 	const cwd = await mkdtemp(join(tmpdir(), "brozzle-lint-"));
 	t.after(() => rm(cwd, { recursive: true, force: true }));
 	await symlink(resolve("node_modules"), join(cwd, "node_modules"), "dir");
@@ -27,7 +27,11 @@ test("the root lint command catches shortcuts across packages and allows browser
 	assert.ifError(result.error);
 	assert.equal(result.status, 1, result.stderr);
 	const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: { filename: string; code: string }[] };
-	const rules = (file: string) => diagnostics.filter(d => d.filename === file).map(d => d.code).sort();
+	const rules = (file: string) =>
+		diagnostics
+			.filter((d) => d.filename === file)
+			.map((d) => d.code)
+			.sort();
 	assert.deepEqual(rules("src/job.ts"), ["typescript(no-floating-promises)"]);
 	assert.deepEqual(rules("src/portable.ts"), ["brozzle(boundaries)"]);
 	assert.deepEqual(rules("desktop/main.js"), ["eslint(no-eval)"]);

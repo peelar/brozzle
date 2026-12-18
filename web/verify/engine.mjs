@@ -30,7 +30,7 @@ async function run() {
 			checkMesh(design.stl(), 30, plate);
 			if (!plate && file !== "block.sc") continue;
 			for (let i = 0; i < (plate ? 21 : 1); i++) {
-				const span = 31 + i % 5;
+				const span = 31 + (i % 5);
 				const begin = performance.now();
 				design.change(JSON.stringify({ span: span + " mm" }));
 				const changed = performance.now();
@@ -55,4 +55,7 @@ async function run() {
 	return { ready, files, samples, errors };
 }
 
-run().then((report) => postMessage(report), (error) => postMessage({ fatal: String(error) }));
+run().then(
+	(report) => postMessage(report),
+	(error) => postMessage({ fatal: String(error) }),
+);

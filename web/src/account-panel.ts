@@ -19,9 +19,9 @@ export function endSession() {
 // Each settings tab owns an isolated Effect UI root. Leaving it closes its requests and subscriptions.
 export const AccountPanel = Mount.make("AccountPanel", { args: { path: Schema.String } }, (host: HTMLDivElement, { path }) =>
 	Effect.gen(function* () {
-		const [{ Account, Devices }, { Models, Memories }, { Agents }, { default: css }] = yield* Effect.promise(() => Promise.all([
-			import("./portal-account.ts"), import("./portal-preferences.ts"), import("./portal-agents.ts"), import("../../src/portal.css?inline"),
-		]));
+		const [{ Account, Devices }, { Models, Memories }, { Agents }, { default: css }] = yield* Effect.promise(() =>
+			Promise.all([import("./portal-account.ts"), import("./portal-preferences.ts"), import("./portal-agents.ts"), import("../../src/portal.css?inline")]),
+		);
 		const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
 		const sheet = new CSSStyleSheet();
 		sheet.replaceSync(css);

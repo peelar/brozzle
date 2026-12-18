@@ -76,7 +76,7 @@ for (const connected of [false, true])
 			assert.match(JSON.stringify(await call("search", { query: "rectangular pattern" })), /solid.pattern.rectangular/);
 			await run("return process.env", true);
 			await run('return await cad.command("file.open",{})', true);
-			await run('return await cad.screenshot({width:100000})', true);
+			await run("return await cad.screenshot({width:100000})", true);
 			await run('return await cad.batch([{command:"execute",params:{command:"file.open"}}])', true);
 			const id = crypto.randomUUID();
 			await run('await cad.newDesign("Block"); return await cad.command("solid.box",{length:20,width:20,height:5})', false, "main", id);
@@ -115,8 +115,7 @@ for (const connected of [false, true])
 			assert.equal(link.url, origin + "/prints/" + card.review);
 			const review = (queueItemId: unknown) => access(origin, "/api/queue/review", { queueItemId }, cookie);
 			assert.equal((await access(origin, "/api/queue/review", { queueItemId: queue_item_id })).status, 401);
-			for (const bad of [null, 0, -1, 1.5, String(queue_item_id), {}, Number.MAX_SAFE_INTEGER + 1])
-				assert.equal((await review(bad)).status, 400);
+			for (const bad of [null, 0, -1, 1.5, String(queue_item_id), {}, Number.MAX_SAFE_INTEGER + 1]) assert.equal((await review(bad)).status, 400);
 			assert.deepEqual(await (await review(queue_item_id)).json(), { url: "/prints/" + card.review });
 			assert.ok((await fetch(link.url, { headers: { cookie } })).ok);
 			assert.equal(printer.files.size, 0);
@@ -138,7 +137,7 @@ for (const connected of [false, true])
 		},
 	);
 
-test("MCP workspace access is opt-in, keeps chat links private and cannot choose a fit or start a print", { skip: !hasCad, timeout: 60000 }, async t => {
+test("MCP workspace access is opt-in, keeps chat links private and cannot choose a fit or start a print", { skip: !hasCad, timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "mcp-projects-"));
 	const child = fork(new URL("../src/server.ts", import.meta.url), [], {
 		env: { PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, PORT: "0", DATA_DIR: data, BROZZLE_DESKTOP: "1", OPEN_REGISTRATION: "1" },
@@ -172,7 +171,7 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	await previous.run("return await projects.list()", true);
 	await previous.run("return await remix.inspect({design:'case',version:1})", true);
 	const { client, run, call, search, headers } = await connect(cookie, { workspace: true, print: false });
-	assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ["execute", "search"]);
+	assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), ["execute", "search"]);
 	assert.equal((await fetch(origin + "/api/projects", { headers })).status, 403);
 	await call("request_print", { queue_item_id: 1 }, true);
 	const overview = await search("api");
@@ -211,10 +210,22 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	assert.equal((await answered.json()).result.choice, "other");
 	assert.equal((await checks()).fits[0].result, undefined);
 	const project = {
-		id: "", revision: 0, name: "Bench",
+		id: "",
+		revision: 0,
+		name: "Bench",
 		designs: [{ design: "case", version: 1, fit: test.id, requirement: "Plug clearance" }],
-		parts: [{ id: "plug", name: "Plug", source: "", url: "", variant: "Straight", quantity: 1, owned: false,
-			reference: { width: 10, depth: 5, height: 6, x: 6, y: -1, z: 6, holes: [] } }],
+		parts: [
+			{
+				id: "plug",
+				name: "Plug",
+				source: "",
+				url: "",
+				variant: "Straight",
+				quantity: 1,
+				owned: false,
+				reference: { width: 10, depth: 5, height: 6, x: 6, y: -1, z: 6, holes: [] },
+			},
+		],
 	};
 	const save = (input: object, error = false) => run("return await projects.save(" + JSON.stringify(input) + ")", error);
 	const first = await save(project);

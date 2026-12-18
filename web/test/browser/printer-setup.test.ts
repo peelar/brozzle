@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { close, open } from "./fake-server.ts";
 import { launch } from "./launch.ts";
 
-test("printer setup works without AI, clears rejected codes and allows a second printer", async t => {
+test("printer setup works without AI, clears rejected codes and allows a second printer", async (t) => {
 	const url = await open();
 	t.after(close);
 	const browser = await launch();
@@ -17,7 +17,7 @@ test("printer setup works without AI, clears rejected codes and allows a second 
 		const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: width < 400, hasTouch: width < 400 });
 		page.setDefaultTimeout(6000);
 		let attempts = 0;
-		await page.route("**/api/printer-setup/*", async route => {
+		await page.route("**/api/printer-setup/*", async (route) => {
 			const req = route.request();
 			const action = req.url().split("/").pop();
 			assert.equal(req.method(), "POST");

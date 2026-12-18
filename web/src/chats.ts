@@ -25,4 +25,6 @@ const chatLink = (h: H, model: StudioModel, { id, title, busy }: Chat) => {
 	);
 };
 
-export const chatList = StudioDef.fragment((h, model: StudioModel) => h.ul.class("chat-list").children((model.chats ?? []).map((chat) => chatLink(h, model, chat))));
+export const chatList = StudioDef.fragment((h, model: StudioModel) =>
+	h.ul.class("chat-list").children((model.chats ?? []).map((chat) => chatLink(h, model, chat))),
+);

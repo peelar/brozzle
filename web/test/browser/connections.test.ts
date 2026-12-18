@@ -91,7 +91,7 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: true });
 			await button("Skip for now").waitFor();
 			assert.equal(await page.locator(".intro, .specimen").count(), 0);
-			assert.ok(await page.locator(".log").evaluate(el => el.scrollHeight <= el.clientHeight));
+			assert.ok(await page.locator(".log").evaluate((el) => el.scrollHeight <= el.clientHeight));
 			await shot("optional-printer");
 			await button("Skip for now").click();
 			await page.locator(".starters .button").first().waitFor();
@@ -142,7 +142,7 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: true });
 			await connection({ step: "unconfigured" });
 			// The server checks the printer again after saving it.
-			await page.route("**/api/printer-setup/connect", async route => {
+			await page.route("**/api/printer-setup/connect", async (route) => {
 				await connection({ step: "ready", printers: [{ ...WORKSHOP, name: "Desk" }], slicer: true });
 				await route.fulfill({ json: { name: "Desk" } });
 			});
@@ -158,22 +158,26 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.locator(".onboarding").count(), 0);
 		});
 
-		it("finishes the sign-in from another computer with the address of the last page", { skip: isWebkit && "Playwright can't map the name there" }, async () => {
-			await account({ signedIn: false, link: "https://example.com/authorize" });
-			await page.goto(url.replace("127.0.0.1", ELSEWHERE));
-			const address = page.getByLabel("Address of the last page");
-			await address.fill("https://example.com");
-			await shot("sign-in-elsewhere");
-			await button("Finish sign-in").click();
-			await page.getByText("Copy the whole address.").waitFor();
-			assert.equal(await address.inputValue(), "");
-			await address.fill("http://127.0.0.1:1455/auth/callback?code=x");
-			await button("Finish sign-in").click();
-			await address.waitFor({ state: "detached" });
-			await message().fill("Hello");
-			await page.locator(".send").click();
-			await page.getByText("Right. The hook").waitFor();
-		});
+		it(
+			"finishes the sign-in from another computer with the address of the last page",
+			{ skip: isWebkit && "Playwright can't map the name there" },
+			async () => {
+				await account({ signedIn: false, link: "https://example.com/authorize" });
+				await page.goto(url.replace("127.0.0.1", ELSEWHERE));
+				const address = page.getByLabel("Address of the last page");
+				await address.fill("https://example.com");
+				await shot("sign-in-elsewhere");
+				await button("Finish sign-in").click();
+				await page.getByText("Copy the whole address.").waitFor();
+				assert.equal(await address.inputValue(), "");
+				await address.fill("http://127.0.0.1:1455/auth/callback?code=x");
+				await button("Finish sign-in").click();
+				await address.waitFor({ state: "detached" });
+				await message().fill("Hello");
+				await page.locator(".send").click();
+				await page.getByText("Right. The hook").waitFor();
+			},
+		);
 
 		it("says why a sign-in failed and starts another", async () => {
 			await connection(ready);
@@ -205,7 +209,14 @@ for (const [label, viewport, mobile] of [
 		it("keeps the page of a link while something is missing", async () => {
 			await account({ signedIn: false });
 			await connection({ step: "unconfigured" });
-			for (const [path, name] of [["designs", "Designs"], ["slicing", "Add item"], ["prints", "Printing"], ["agents", "Settings"], ["printer", "Settings"], ["connections", "Settings"]] as const) {
+			for (const [path, name] of [
+				["designs", "Designs"],
+				["slicing", "Add item"],
+				["prints", "Printing"],
+				["agents", "Settings"],
+				["printer", "Settings"],
+				["connections", "Settings"],
+			] as const) {
 				// Let the initial queries finish before navigating away from each deep link.
 				await page.goto(`${url}/${path}`, { waitUntil: "networkidle" });
 				await page.getByRole("heading", { level: 1, name }).waitFor();
@@ -292,7 +303,11 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Bambuddy's slicer is off").waitFor();
 			await button("Check again").waitFor();
 			assert.deepEqual(await posts(), ["POST /api/connection"]);
-			for (const [step, text] of [["agent-key", "Change the permissions"], ["approver-key", "Change the permissions"], ["mcp", "In Bambuddy, turn on"]] as const) {
+			for (const [step, text] of [
+				["agent-key", "Change the permissions"],
+				["approver-key", "Change the permissions"],
+				["mcp", "In Bambuddy, turn on"],
+			] as const) {
 				await connection({ step, problem: `Problem with ${step}` });
 				await page.getByText(text).first().waitFor();
 				// The other command would replace Bambuddy.
@@ -328,7 +343,19 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("enter a new address or access code").waitFor();
 			assert.equal(await page.getByText("Bambuddy").count(), 0);
 			await shot("connections-own-offline");
-			await own([WORKSHOP, { id: 2, name: "Garage", model: "A1 mini", state: "ready", problem: "It only takes commands from Bambu Lab's own software. Turn on Developer Mode on the printer." }], { slicer: false });
+			await own(
+				[
+					WORKSHOP,
+					{
+						id: 2,
+						name: "Garage",
+						model: "A1 mini",
+						state: "ready",
+						problem: "It only takes commands from Bambu Lab's own software. Turn on Developer Mode on the printer.",
+					},
+				],
+				{ slicer: false },
+			);
 			await page.locator(".printers li", { hasText: "Turn on Developer Mode" }).getByText("Not ready").waitFor();
 			await page.getByText("npm run engines", { exact: true }).waitFor();
 			assert.equal(await page.getByText("Bambuddy").count(), 0);
@@ -336,7 +363,15 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("lists several printers without asking for one", async () => {
-			await connection({ step: "ready", printers: [WORKSHOP, { id: 2, name: "Garage", model: "X1C", state: "busy" }, { id: 3, name: "Attic, with a rather long name", model: "A1 mini", state: "offline" }], slicer: true });
+			await connection({
+				step: "ready",
+				printers: [
+					WORKSHOP,
+					{ id: 2, name: "Garage", model: "X1C", state: "busy" },
+					{ id: 3, name: "Attic, with a rather long name", model: "A1 mini", state: "offline" },
+				],
+				slicer: true,
+			});
 			await page.goto(`${url}/printer`);
 			await page.locator(".printers li").nth(2).waitFor();
 			assert.equal(await page.locator("main select, main input").count(), 0);

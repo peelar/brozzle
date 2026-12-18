@@ -12,27 +12,39 @@ export function accessBox(ref: Reference): Reference | undefined {
 	const { x, y, z, width, depth, height } = ref;
 	const box = { x, y, z, width, depth, height, holes: [] };
 	switch (face) {
-		case "left": return { ...box, x: x - distance, width: distance };
-		case "right": return { ...box, x: x + width, width: distance };
-		case "front": return { ...box, y: y - distance, depth: distance };
-		case "back": return { ...box, y: y + depth, depth: distance };
-		case "bottom": return { ...box, z: z - distance, height: distance };
-		case "top": return { ...box, z: z + height, height: distance };
+		case "left":
+			return { ...box, x: x - distance, width: distance };
+		case "right":
+			return { ...box, x: x + width, width: distance };
+		case "front":
+			return { ...box, y: y - distance, depth: distance };
+		case "back":
+			return { ...box, y: y + depth, depth: distance };
+		case "bottom":
+			return { ...box, z: z - distance, height: distance };
+		case "top":
+			return { ...box, z: z + height, height: distance };
 	}
 }
 
 // A convex polygon is completely inside a cylindrical bore iff all its vertices are inside.
 function inHole(ref: Reference, points: Point[]) {
-	return ref.holes.some(hole => points.every(p =>
-		Math.hypot(p[0] - ref.x - hole.x, p[1] - ref.y - hole.y) <= hole.diameter / 2 + eps));
+	return ref.holes.some((hole) => points.every((p) => Math.hypot(p[0] - ref.x - hole.x, p[1] - ref.y - hole.y) <= hole.diameter / 2 + eps));
 }
 
 function overlap(a: Reference, b: Reference) {
-	const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y), z = Math.max(a.z, b.z);
+	const x = Math.max(a.x, b.x),
+		y = Math.max(a.y, b.y),
+		z = Math.max(a.z, b.z);
 	const right = Math.min(a.x + a.width, b.x + b.width);
 	const back = Math.min(a.y + a.depth, b.y + b.depth);
 	if (right - x <= eps || back - y <= eps || Math.min(a.z + a.height, b.z + b.height) - z <= eps) return false;
-	const corners: Point[] = [[x, y, z], [right, y, z], [right, back, z], [x, back, z]];
+	const corners: Point[] = [
+		[x, y, z],
+		[right, y, z],
+		[right, back, z],
+		[x, back, z],
+	];
 	return !inHole(a, corners) && !inHole(b, corners);
 }
 
@@ -69,7 +81,11 @@ function crossing(a: Point, b: Point, c: Point, x: number, y: number) {
 }
 
 function triangle(mesh: Float32Array, i: number): [Point, Point, Point] {
-	return [[mesh[i], mesh[i + 1], mesh[i + 2]], [mesh[i + 3], mesh[i + 4], mesh[i + 5]], [mesh[i + 6], mesh[i + 7], mesh[i + 8]]];
+	return [
+		[mesh[i], mesh[i + 1], mesh[i + 2]],
+		[mesh[i + 3], mesh[i + 4], mesh[i + 5]],
+		[mesh[i + 6], mesh[i + 7], mesh[i + 8]],
+	];
 }
 
 function outside(m: Float32Array, i: number, lo: number, hi: number) {
@@ -82,7 +98,8 @@ function interference(mesh: Float32Array, ref: Reference): Result["status"] {
 	const hi = [ref.x + ref.width - eps, ref.y + ref.depth - eps, ref.z + ref.height - eps];
 	// Surface clipping alone misses a box buried entirely in the print. Probe near a corner
 	// (the centre can be in a mounting hole), counting signed crossings for nested shells.
-	let above = 0, below = 0;
+	let above = 0,
+		below = 0;
 	for (let i = 0; i < mesh.length; i += 9) {
 		if (outside(mesh, i, lo[0], hi[0]) || outside(mesh, i + 1, lo[1], hi[1])) continue;
 		const tri = triangle(mesh, i);
@@ -105,7 +122,8 @@ function interference(mesh: Float32Array, ref: Reference): Result["status"] {
 function blocks(points: Point[], x: number, y: number, radius: number) {
 	let a = points[points.length - 1];
 	for (const b of points) {
-		const dx = b[0] - a[0], dy = b[1] - a[1];
+		const dx = b[0] - a[0],
+			dy = b[1] - a[1];
 		const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
 		if (Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < radius) return true;
 		a = b;
@@ -115,10 +133,16 @@ function blocks(points: Point[], x: number, y: number, radius: number) {
 }
 
 function holePath(mesh: Float32Array, ref: Reference, hole: Reference["holes"][number]): Result["status"] {
-	const x = ref.x + hole.x, y = ref.y + hole.y;
+	const x = ref.x + hole.x,
+		y = ref.y + hole.y;
 	const r = hole.diameter / 2;
 	const ring = r + 0.5;
-	const probes = [[x - ring, y], [x + ring, y], [x, y - ring], [x, y + ring]];
+	const probes = [
+		[x - ring, y],
+		[x + ring, y],
+		[x, y - ring],
+		[x, y + ring],
+	];
 	for (let i = 0; i < mesh.length; i += 9) {
 		if (outside(mesh, i, x - ring, x + ring) || outside(mesh, i + 1, y - ring, y + ring)) continue;
 		const tri = triangle(mesh, i);
@@ -136,7 +160,7 @@ function holePath(mesh: Float32Array, ref: Reference, hole: Reference["holes"][n
 
 /** Inspect the saved, uncentred STL. Reference solids are never added to its triangles. */
 export function checkAssembly(stl: Uint8Array, parts: PurchasedPart[]): Result[] {
-	const placed = parts.flatMap(part => part.reference ? [{ part, ref: part.reference }] : []);
+	const placed = parts.flatMap((part) => (part.reference ? [{ part, ref: part.reference }] : []));
 	const results: Result[] = [];
 	if (!placed.length) return [];
 	let mesh: Float32Array;
@@ -151,23 +175,31 @@ export function checkAssembly(stl: Uint8Array, parts: PurchasedPart[]): Result[]
 	const available = () => (budget -= mesh.length / 9) >= 0;
 	for (const { part, ref } of placed) {
 		function check(box: Reference, name: string) {
-			const other = placed.find(p => p.part !== part && overlap(box, p.ref));
+			const other = placed.find((p) => p.part !== part && overlap(box, p.ref));
 			const status = other ? "warning" : available() ? interference(mesh, box) : "unknown";
-			const detail = other ? `${name} overlaps ${other.part.name}.`
-				: status === "warning" ? `${name} intersects the print.`
-				: status === "pass" ? `${name} is clear.` : `${name} could not be fully checked.`;
+			const detail = other
+				? `${name} overlaps ${other.part.name}.`
+				: status === "warning"
+					? `${name} intersects the print.`
+					: status === "pass"
+						? `${name} is clear.`
+						: `${name} could not be fully checked.`;
 			results.push({ part: part.id, status, detail });
 		}
 		check(ref, "Component");
 		const access = accessBox(ref);
 		if (access) check(access, "Insertion path");
 		if (!ref.holes.length) continue;
-		const paths = ref.holes.map(h => available() ? holePath(mesh, ref, h) : "unknown");
-		const blocked = paths.indexOf("warning"), missing = paths.indexOf("unknown");
+		const paths = ref.holes.map((h) => (available() ? holePath(mesh, ref, h) : "unknown"));
+		const blocked = paths.indexOf("warning"),
+			missing = paths.indexOf("unknown");
 		const status = blocked >= 0 ? "warning" : missing >= 0 ? "unknown" : "pass";
-		const detail = blocked >= 0 ? `Hole ${blocked + 1} is obstructed below the component.`
-			: missing >= 0 ? `Could not confirm a matching opening below hole ${missing + 1}.`
-			: "Vertical hole paths clear below the component (up to 0.05 mm radial allowance).";
+		const detail =
+			blocked >= 0
+				? `Hole ${blocked + 1} is obstructed below the component.`
+				: missing >= 0
+					? `Could not confirm a matching opening below hole ${missing + 1}.`
+					: "Vertical hole paths clear below the component (up to 0.05 mm radial allowance).";
 		results.push({ part: part.id, status, detail });
 	}
 	return results;

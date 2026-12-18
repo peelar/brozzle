@@ -114,9 +114,16 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	assert.ok(!posts.includes("/api/messages"));
 
 	second = await createPrinter("03000A000000006");
-	writeFileSync(join(folder, "printers.json"), JSON.stringify({ next: 3, printers: [
-		{ id: 1, name: "Workshop", ...printer.address }, { id: 2, name: "Garage", ...second.address },
-	] }));
+	writeFileSync(
+		join(folder, "printers.json"),
+		JSON.stringify({
+			next: 3,
+			printers: [
+				{ id: 1, name: "Workshop", ...printer.address },
+				{ id: 2, name: "Garage", ...second.address },
+			],
+		}),
+	);
 	assert.ok((await access(origin, "/api/connection", {}, cookie)).ok);
 	await until("both simulators are available", async () => (await (await page.request.get(origin + "/api/queue/printers")).json()).length === 2);
 	await page.goto(origin + "/designs/mounting-plate?v=1");

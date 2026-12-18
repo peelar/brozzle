@@ -1,5 +1,15 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { type AgentChange, configure, type Conversation, type ConversationId, defineDoc, type Harness, type InputSubmissionDraft, type SubmissionId, type TaskGraph } from "@earendil-works/pi-durable";
+import {
+	type AgentChange,
+	configure,
+	type Conversation,
+	type ConversationId,
+	defineDoc,
+	type Harness,
+	type InputSubmissionDraft,
+	type SubmissionId,
+	type TaskGraph,
+} from "@earendil-works/pi-durable";
 import type { Chat } from "./api.ts";
 
 type Stored = Pick<Chat, "title" | "at"> & {

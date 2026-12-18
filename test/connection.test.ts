@@ -32,7 +32,11 @@ before(async () => {
 		const body = Buffer.concat(chunks);
 		requests.push(url === "/mcp" ? `MCP ${JSON.parse(body.toString() || "{}").method}` : `${method} ${url}`);
 		if (trouble === "no-mcp" && url === "/mcp") return void response.writeHead(404, { "Content-Type": "application/json" }).end('{"detail":"Not Found"}');
-		const picked = Object.fromEntries(["x-api-key", "authorization", "content-type", "accept", "mcp-protocol-version"].flatMap((name) => (headers[name] ? [[name, String(headers[name])]] : [])));
+		const picked = Object.fromEntries(
+			["x-api-key", "authorization", "content-type", "accept", "mcp-protocol-version"].flatMap((name) =>
+				headers[name] ? [[name, String(headers[name])]] : [],
+			),
+		);
 		const answer = await fetch(`${real}${url}`, { method, headers: picked, ...(body.length ? { body } : {}) });
 		let text = await answer.text();
 		if (url === "/api/v1/printers/") {
@@ -54,7 +58,10 @@ afterEach(() => {
 	studio?.kill("SIGKILL");
 	if (data) rmSync(data, { recursive: true, force: true });
 	// Reads, and listing the MCP tools. Nothing that could start, queue or clear.
-	assert.deepEqual(requests.filter((line) => !/^GET |^MCP (?:initialize|notifications\/initialized|tools\/list|undefined)$/.test(line)), []);
+	assert.deepEqual(
+		requests.filter((line) => !/^GET |^MCP (?:initialize|notifications\/initialized|tools\/list|undefined)$/.test(line)),
+		[],
+	);
 	for (const secret of [key!, approverKey!]) assert.ok(!output.includes(secret), "a key was logged");
 	requests = [];
 	trouble = "none";
@@ -94,7 +101,11 @@ async function until(step: Connection["step"]): Promise<Connection> {
 		stop.abort();
 	}
 }
-const check = async () => assert.equal((await fetch(`${STUDIO}/api/connection`, { method: "POST", headers: { origin: STUDIO, "Content-Type": "application/json" }, body: "{}" })).status, 200);
+const check = async () =>
+	assert.equal(
+		(await fetch(`${STUDIO}/api/connection`, { method: "POST", headers: { origin: STUDIO, "Content-Type": "application/json" }, body: "{}" })).status,
+		200,
+	);
 
 describe("the way to the printer", { skip: !real && "there is no test Bambuddy" }, () => {
 	it("a studio without keys runs, says which one is missing, and finds both without a restart", async () => {
@@ -133,7 +144,13 @@ describe("the way to the printer", { skip: !real && "there is no test Bambuddy" 
 		trouble = "two-printers";
 		await check();
 		const { printers, slicer } = await until("ready");
-		assert.deepEqual(printers.map(({ name, state }) => [name, state]), [["Nowhere", "offline"], ["Second", "offline"]]);
+		assert.deepEqual(
+			printers.map(({ name, state }) => [name, state]),
+			[
+				["Nowhere", "offline"],
+				["Second", "offline"],
+			],
+		);
 		assert.deepEqual(Object.keys(printers[0]!).sort(), ["id", "model", "name", "state"]);
 		assert.equal(slicer, false);
 	});

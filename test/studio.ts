@@ -36,7 +36,9 @@ function agent(messages: Messages) {
 async function designer(messages: Messages) {
 	// The chat's earlier messages come along, so this one goes first.
 	if (/design copy/.test(JSON.stringify(messages))) {
-		return messages.some(({ role }) => role === "toolResult") ? fauxAssistantMessage("Saved.") : call("save_version", { name: "Copy", kind: "one-off", note: "As it was." });
+		return messages.some(({ role }) => role === "toolResult")
+			? fauxAssistantMessage("Saved.")
+			: call("save_version", { name: "Copy", kind: "one-off", note: "As it was." });
 	}
 	const [, box] = /design box (\d+)/.exec(JSON.stringify(messages)) ?? [];
 	if (box) {
@@ -49,10 +51,21 @@ async function designer(messages: Messages) {
 		return steps[messages.filter(({ role, isError }) => role === "toolResult" && !isError).length] ?? fauxAssistantMessage("Saved.");
 	}
 	if (/design tower/.test(JSON.stringify(messages))) {
-		const box = (z: number, operation?: string) => ({ command: "solid.box", params: { corner: [0, 0, z], length: z ? 10 : "base", width: 10, height: 5, ...(operation && { operation }) } });
+		const box = (z: number, operation?: string) => ({
+			command: "solid.box",
+			params: { corner: [0, 0, z], length: z ? 10 : "base", width: 10, height: 5, ...(operation && { operation }) },
+		});
 		const steps = [
 			call("new_design", { name: "Tower" }),
-			call("batch", { commands: [{ command: "parameters.change", params: { name: "base", value: "20 mm" } }, box(0), box(5, "join"), { command: "sketch.create", params: { plane: "XY" } }, box(10, "join")] }),
+			call("batch", {
+				commands: [
+					{ command: "parameters.change", params: { name: "base", value: "20 mm" } },
+					box(0),
+					box(5, "join"),
+					{ command: "sketch.create", params: { plane: "XY" } },
+					box(10, "join"),
+				],
+			}),
 			call("call_command", { id: "parameters.change", params: { name: "base", value: "30 mm" } }),
 		];
 		return steps[messages.filter(({ role }) => role === "toolResult").length] ?? fauxAssistantMessage("Built.");
@@ -82,18 +95,24 @@ const { harness, chats } = await openStudio(models);
 
 /** What a page that watches would have heard of each chat's open design, with the sizes of the shapes on the way. */
 const told: { chat: string; draft: Draft; shapes: number[] }[] = [];
-onDraftChanged((chat, draft) => void told.push({ chat, draft, shapes: Array.from({ length: draft.steps ?? 0 }, (_, i) => draftStep(chat, draft.revision, i + 1)?.length ?? 0) }));
+onDraftChanged(
+	(chat, draft) =>
+		void told.push({ chat, draft, shapes: Array.from({ length: draft.steps ?? 0 }, (_, i) => draftStep(chat, draft.revision, i + 1)?.length ?? 0) }),
+);
 
 /** Chats are called by name. The name stands for the first message, so a name finds its chat again, also after a crash. */
 const open = (name = "first") => chats.start(name, name);
 
 process.on("message", async ({ id, name, args }: { id: number; name: string; args: any }) => {
 	const chat = await open(args.chat);
-	const say = (text: string) => chats.send(chat, { type: "input", content: text, entry: { kind: "studio.message", data: { text: args.userText ?? text, files: [] } }, whenBusy: "steer" });
+	const say = (text: string) =>
+		chats.send(chat, { type: "input", content: text, entry: { kind: "studio.message", data: { text: args.userText ?? text, files: [] } }, whenBusy: "steer" });
 	const read = async () => (await chat.entries({}, 200, undefined, context)).items;
 	const commands: Record<string, () => Promise<unknown>> = {
 		say: async () => (await (await harness.submission(await say(args.text), context))!.wait(context)).status,
-		begin: async () => { await say(args.text); },
+		begin: async () => {
+			await say(args.text);
+		},
 		stop: () => chat.abort(context),
 		idle: () => chat.waitForIdle(context),
 		reset: () => chat.reset(undefined, context),
@@ -104,7 +123,7 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		/** Saves models as Settings does. */
 		choose: () => chats.configure(args),
 		memories: async () => {
-			if (args.action) await harness.commit(async tx => changeMemories(await tx.doc(MemoriesDoc), args), context);
+			if (args.action) await harness.commit(async (tx) => changeMemories(await tx.doc(MemoriesDoc), args), context);
 			return harness.snapshot(MemoriesDoc, context);
 		},
 		prints: async () => (await harness.snapshot(PrintsDoc, context))?.prints,
@@ -135,7 +154,11 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		draft: async () => getDraft(String(chat.id)),
 		told: async () => told.filter((one) => one.chat === String(chat.id)),
 		/** Changes the open design by hand, and answers with what was wrong. */
-		change: () => changeDraft({ chat: String(chat.id), ...args.change }).then(() => null, (error: Error) => error.message),
+		change: () =>
+			changeDraft({ chat: String(chat.id), ...args.change }).then(
+				() => null,
+				(error: Error) => error.message,
+			),
 		/** Designs that still have work to do. */
 		working: async () => (await harness.inspect(context)).tasks.filter(({ record }) => record.conversationId !== chat.id).length,
 	};

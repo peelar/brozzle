@@ -68,7 +68,10 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 		assert.equal((await post("designs", save({ design: "plate", base: 1 }))).status, 409);
 		assert.deepEqual((await post("designs", save({ design: "plate", base: 1, anyway: true }))).body, { design: "plate", version: 3 });
 		const [design] = await get<Design[]>("designs");
-		assert.deepEqual(design!.versions.map(({ number }) => number), [3, 2, 1]);
+		assert.deepEqual(
+			design!.versions.map(({ number }) => number),
+			[3, 2, 1],
+		);
 		assert.deepEqual(design!.versions[0]!.size, [30, 20, 10]);
 		assert.equal(design!.versions[0]!.libraryFileId, null);
 		for (const url of [design!.versions[0]!.pictures[0]!, design!.versions[0]!.stl]) assert.ok((await fetch(`${URL_}/${url}`)).ok);

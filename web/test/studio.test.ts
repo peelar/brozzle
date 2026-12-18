@@ -13,8 +13,7 @@ const open = (at: typeof AppRoute.Type) => Story.start(Studio, { route: at }).lo
 const start = () => open(route("7"));
 
 const entry = (id: string): ChatEntry => ({ id, type: "event", text: id });
-const chat = (...ids: string[]) =>
-	Message.ReceivedChat({ chat: "7", update: { entries: ids.map(entry), draft: [], busy: false, queued: [] } });
+const chat = (...ids: string[]) => Message.ReceivedChat({ chat: "7", update: { entries: ids.map(entry), draft: [], busy: false, queued: [] } });
 
 /** Submits, and leaves only the message itself pending. */
 const submit = (story: ReturnType<typeof start>, id: string) =>
@@ -32,11 +31,20 @@ const print: Print = {
 test("a new connection replaces the history, and later updates add to it", () => {
 	const story = start();
 	story.send(Message.OpenedEvents()).resolve(ReloadDesigns, Component.noop).send(chat("a", "b")).send(chat("c"));
-	assert.deepEqual(story.model.entries?.map(({ id }) => id), ["a", "b", "c"]);
+	assert.deepEqual(
+		story.model.entries?.map(({ id }) => id),
+		["a", "b", "c"],
+	);
 	story.send(Message.LostEvents());
 	assert.equal(story.model.entries?.length, 3);
-	story.send(Message.OpenedEvents()).resolve(ReloadDesigns, Component.noop).send(chat("a", "b", "c", "d"));
-	assert.deepEqual(story.model.entries?.map(({ id }) => id), ["a", "b", "c", "d"]);
+	story
+		.send(Message.OpenedEvents())
+		.resolve(ReloadDesigns, Component.noop)
+		.send(chat("a", "b", "c", "d"));
+	assert.deepEqual(
+		story.model.entries?.map(({ id }) => id),
+		["a", "b", "c", "d"],
+	);
 });
 
 test("a failed message keeps its text, files and id for the retry", () => {
@@ -129,7 +137,11 @@ test("a change of a design that is answered after the chat was left doesn't touc
 	const story = start();
 	story.send(Message.ReceivedDraft({ chat: "7", draft: hook })).send(undo);
 	story.expectExact(ChangeDraft.make({ request: { chat: "7", revision: 1, step: "undo" } })).keepPending(ChangeDraft);
-	story.send(Message.ChangedRoute({ route: route("8") })).send(Message.ReceivedDraft({ chat: "8", draft: { ...hook, revision: 2 } })).send(undo).keepPending(ChangeDraft);
+	story
+		.send(Message.ChangedRoute({ route: route("8") }))
+		.send(Message.ReceivedDraft({ chat: "8", draft: { ...hook, revision: 2 } }))
+		.send(undo)
+		.keepPending(ChangeDraft);
 	story.send(Message.SettledDraft({ chat: "7", error: null }));
 	assert.equal(story.model.changing, true);
 	story.send(Message.SettledDraft({ chat: "8", error: null }));

@@ -16,12 +16,16 @@ export async function startLocal(onStopped) {
 		execPath: app.isPackaged ? join(root, "bin/node") : "node",
 		execArgv: [],
 		env: {
-			HOME: app.getPath("home"), TMPDIR: app.getPath("temp"),
+			HOME: app.getPath("home"),
+			TMPDIR: app.getPath("temp"),
 			PATH: app.isPackaged ? "/usr/bin:/bin:/usr/sbin:/sbin" : process.env.PATH,
 			SOLIDCRAFT: app.isPackaged ? join(root, "solidcraft/solidcraft-cli") : process.env.SOLIDCRAFT,
 			TAILSCALE: process.env.TAILSCALE,
-			OPENAI_BASE_URL: process.env.OPENAI_BASE_URL, OPENAI_MODEL: process.env.OPENAI_MODEL,
-			DATA_DIR: data, HOST: "127.0.0.1", BROZZLE_DESKTOP: "1",
+			OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
+			OPENAI_MODEL: process.env.OPENAI_MODEL,
+			DATA_DIR: data,
+			HOST: "127.0.0.1",
+			BROZZLE_DESKTOP: "1",
 			PORT: String(Number.isInteger(port) && port > 1023 && port <= 65535 ? port : 0),
 		},
 	});
@@ -53,18 +57,21 @@ export async function startLocal(onStopped) {
 		});
 		await writeFile(portFile, String(bound), { mode: 0o600 });
 		const url = new URL(`http://127.0.0.1:${bound}`);
-		void exited.then(() => { if (!stopping) onStopped(url); });
-		/** The address that signs a browser on this Mac in to the studio, once, and opens the page there. */
-		const login = (path) => new Promise((resolve, reject) => {
-			asked.push((code) => {
-				if (!code) return reject(new Error("The studio couldn’t sign this Mac in."));
-				const page = new URL("/login", url);
-				page.searchParams.set("next", path);
-				page.hash = "code=" + code;
-				resolve(page.href);
-			});
-			child.send("login-code", (error) => error && reject(error));
+		void exited.then(() => {
+			if (!stopping) onStopped(url);
 		});
+		/** The address that signs a browser on this Mac in to the studio, once, and opens the page there. */
+		const login = (path) =>
+			new Promise((resolve, reject) => {
+				asked.push((code) => {
+					if (!code) return reject(new Error("The studio couldn’t sign this Mac in."));
+					const page = new URL("/login", url);
+					page.searchParams.set("next", path);
+					page.hash = "code=" + code;
+					resolve(page.href);
+				});
+				child.send("login-code", (error) => error && reject(error));
+			});
 		return { url, stop, login };
 	} catch (error) {
 		await stop();

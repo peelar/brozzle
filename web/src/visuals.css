@@ -1,87 +1,382 @@
-.geometry-checks, .fit-section {
+.geometry-checks,
+.fit-section {
 	border-top: 1.5px solid var(--ink);
 	margin-top: 16px;
 	padding-block: 10px;
 	overflow-wrap: anywhere;
 }
-.geometry-checks summary, .fit-section summary { cursor: pointer; font-weight: 720; padding: 4px 0; }
-.geometry-checks summary .meta { float: right; margin-left: 6px; font-size: 13px; font-weight: 500; }
-.finding { padding: 10px 0; border-top: 1px solid var(--wall-dark); font-size: 14px; }
-.finding > div:first-child { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-.finding .model-view { height: 245px; }
-.check-label { font-weight: 700; font-size: 13px; }
-.check-label.check-pass { color: #226647; }
-.check-label.check-warning { color: var(--red); }
-.pin-toggle { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; font-weight: 650; }
-.fit-test, .fit-form { display: grid; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
-.fit-test { margin-top: 16px; }
-.fit-test canvas { display: block; width: 100%; height: auto; background: radial-gradient(#29272224 1px, transparent 1px) 0 0 / 14px 14px #f7f3e8; border-radius: 6px; }
-.fit-test .actions { justify-content: space-between; gap: 6px; }
-.fit-test .button { padding-inline: 10px; }
-.fit-test .pin-toggle { justify-self: start; }
-.fit-choices, .fit-misses, .fit-form .sizes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.fit-misses, .fit-form .sizes.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.fit-settings summary { cursor: pointer; font-size: 14px; }
-.fit-settings input { width: 100%; min-width: 0; }
-.fit-history a { font-weight: 700; }
-.fit-form { margin-top: 10px; }
-.entry .fit-test, .entry .geometry-checks { width: min(100%, 490px); padding: 16px; border: 2px solid var(--ink); border-radius: 10px; background: var(--slab); box-shadow: 3px 3px var(--ink); }
-.fit-response, .fit-fields { display: grid; gap: 10px; }
-.fit-response .model-view { height: 224px; min-height: 0; }
-.fit-response .model-view canvas { height: 100%; }
-.fit-test h3 .tag { font-size: 16px; }
-.fit-test h3 { font-size: 16px; }
-.estimate-pair p:not(.credit) { display: flex; justify-content: space-between; gap: 8px; padding-block: 4px; }
+.geometry-checks summary,
+.fit-section summary {
+	cursor: pointer;
+	font-weight: 720;
+	padding: 4px 0;
+}
+.geometry-checks summary .meta {
+	float: right;
+	margin-left: 6px;
+	font-size: 13px;
+	font-weight: 500;
+}
+.finding {
+	padding: 10px 0;
+	border-top: 1px solid var(--wall-dark);
+	font-size: 14px;
+}
+.finding > div:first-child {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 4px;
+}
+.finding .model-view {
+	height: 245px;
+}
+.check-label {
+	font-weight: 700;
+	font-size: 13px;
+}
+.check-label.check-pass {
+	color: #226647;
+}
+.check-label.check-warning {
+	color: var(--red);
+}
+.pin-toggle {
+	min-height: 44px;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	font-weight: 650;
+}
+.fit-test,
+.fit-form {
+	display: grid;
+	gap: 10px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.fit-test {
+	margin-top: 16px;
+}
+.fit-test canvas {
+	display: block;
+	width: 100%;
+	height: auto;
+	background: radial-gradient(#29272224 1px, transparent 1px) 0 0 / 14px 14px #f7f3e8;
+	border-radius: 6px;
+}
+.fit-test .actions {
+	justify-content: space-between;
+	gap: 6px;
+}
+.fit-test .button {
+	padding-inline: 10px;
+}
+.fit-test .pin-toggle {
+	justify-self: start;
+}
+.fit-choices,
+.fit-misses,
+.fit-form .sizes {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 8px;
+}
+.fit-misses,
+.fit-form .sizes.pair {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.fit-settings summary {
+	cursor: pointer;
+	font-size: 14px;
+}
+.fit-settings input {
+	width: 100%;
+	min-width: 0;
+}
+.fit-history a {
+	font-weight: 700;
+}
+.fit-form {
+	margin-top: 10px;
+}
+.entry .fit-test,
+.entry .geometry-checks {
+	width: min(100%, 490px);
+	padding: 16px;
+	border: 2px solid var(--ink);
+	border-radius: 10px;
+	background: var(--slab);
+	box-shadow: 3px 3px var(--ink);
+}
+.fit-response,
+.fit-fields {
+	display: grid;
+	gap: 10px;
+}
+.fit-response .model-view {
+	height: 224px;
+	min-height: 0;
+}
+.fit-response .model-view canvas {
+	height: 100%;
+}
+.fit-test h3 .tag {
+	font-size: 16px;
+}
+.fit-test h3 {
+	font-size: 16px;
+}
+.estimate-pair p:not(.credit) {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	padding-block: 4px;
+}
 
 /* Assembly instructions: one frame. The steps are the content, beside the parts with room and swiped under them on a phone. */
-.assembly-guide { display: grid; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--slab); overflow: hidden; }
-.assembly-guide .model-view { border: 0; border-radius: 0; height: clamp(220px, 42dvh, 400px); }
-.assembly-guide-count { position: absolute; top: 10px; left: 14px; display: flex; align-items: baseline; gap: 6px; pointer-events: none; }
-.assembly-guide-count span:first-child { font: var(--display); font-size: 44px; }
-.assembly-guide-count span:last-child { font: 700 13px var(--mono); color: var(--dust); }
-.assembly-guide-sticker { position: absolute; top: 14px; right: 14px; pointer-events: none; }
-.assembly-guide [hidden] { display: none !important; }
+.assembly-guide {
+	display: grid;
+	border: 2px solid var(--ink);
+	border-radius: var(--radius);
+	background: var(--slab);
+	overflow: hidden;
+}
+.assembly-guide .model-view {
+	border: 0;
+	border-radius: 0;
+	height: clamp(220px, 42dvh, 400px);
+}
+.assembly-guide-count {
+	position: absolute;
+	top: 10px;
+	left: 14px;
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	pointer-events: none;
+}
+.assembly-guide-count span:first-child {
+	font: var(--display);
+	font-size: 44px;
+}
+.assembly-guide-count span:last-child {
+	font: 700 13px var(--mono);
+	color: var(--dust);
+}
+.assembly-guide-sticker {
+	position: absolute;
+	top: 14px;
+	right: 14px;
+	pointer-events: none;
+}
+.assembly-guide [hidden] {
+	display: none !important;
+}
 
-.assembly-guide-rail { display: flex; gap: 4px; padding: 0 12px; height: 20px; position: relative; z-index: 1; }
-.assembly-guide-rail button { flex: 1; height: 44px; margin-block: -12px; border: 0; padding: 0; background: none; display: grid; align-items: center; cursor: pointer; }
-.assembly-guide-rail button::before { content: ""; height: 6px; border-radius: 3px; background: var(--wall-dark); }
-.assembly-guide-rail button[data-state="done"]::before { background: var(--ink); }
-.assembly-guide-rail button[data-warning]::before { background: var(--red); }
-.assembly-guide-rail button[data-state="current"]::before { height: 10px; background: var(--accent); outline: 1.5px solid var(--ink); }
+.assembly-guide-rail {
+	display: flex;
+	gap: 4px;
+	padding: 0 12px;
+	height: 20px;
+	position: relative;
+	z-index: 1;
+}
+.assembly-guide-rail button {
+	flex: 1;
+	height: 44px;
+	margin-block: -12px;
+	border: 0;
+	padding: 0;
+	background: none;
+	display: grid;
+	align-items: center;
+	cursor: pointer;
+}
+.assembly-guide-rail button::before {
+	content: "";
+	height: 6px;
+	border-radius: 3px;
+	background: var(--wall-dark);
+}
+.assembly-guide-rail button[data-state="done"]::before {
+	background: var(--ink);
+}
+.assembly-guide-rail button[data-warning]::before {
+	background: var(--red);
+}
+.assembly-guide-rail button[data-state="current"]::before {
+	height: 10px;
+	background: var(--accent);
+	outline: 1.5px solid var(--ink);
+}
 
-.assembly-guide-steps { list-style: none; margin: 0; padding: 0; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
-.assembly-guide-steps::-webkit-scrollbar { display: none; }
-.assembly-guide-step { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; display: grid; grid-template-columns: 36px 1fr; column-gap: 8px; align-content: start; padding: 14px 16px; }
-.assembly-guide-head { grid-column: 1 / -1; display: grid; grid-template-columns: 36px 1fr auto; column-gap: 8px; align-items: center; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; min-height: 36px; }
-.assembly-guide-head h2 { font-size: 19px; font-weight: 750; }
-.assembly-guide-head > .icon { color: var(--red); }
-.assembly-guide-number { font-size: 26px; }
-.assembly-guide-number .icon { width: 22px; height: 22px; }
-.assembly-guide-body { grid-column: 2; display: grid; }
-.assembly-guide-body > div { min-height: 0; overflow: hidden; display: grid; gap: 8px; padding-top: 6px; }
-.assembly-guide-parts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.assembly-guide-chip { background: var(--accent); border: 1.5px solid var(--ink); border-radius: 4px; padding: 2px 8px; font: 700 13px/1.3 Archivo, sans-serif; }
-.assembly-guide-chip.placed { background: var(--wall-dark); }
-.assembly-guide-side { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; color: var(--dust); }
-.assembly-guide-side .icon { width: 16px; height: 16px; }
-.assembly-guide-step .warning { margin: 4px 0 0; font-size: 14px; }
-.assembly-guide[data-at="step"] .assembly-guide-step:first-child .assembly-guide-number, .assembly-guide-step:first-child .assembly-guide-number:empty, .assembly-guide-step:last-child .assembly-guide-number:empty { visibility: hidden; }
+.assembly-guide-steps {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	overflow-x: auto;
+	scroll-snap-type: x mandatory;
+	scrollbar-width: none;
+	overscroll-behavior-x: contain;
+}
+.assembly-guide-steps::-webkit-scrollbar {
+	display: none;
+}
+.assembly-guide-step {
+	flex: 0 0 100%;
+	scroll-snap-align: start;
+	scroll-snap-stop: always;
+	display: grid;
+	grid-template-columns: 36px 1fr;
+	column-gap: 8px;
+	align-content: start;
+	padding: 14px 16px;
+}
+.assembly-guide-head {
+	grid-column: 1 / -1;
+	display: grid;
+	grid-template-columns: 36px 1fr auto;
+	column-gap: 8px;
+	align-items: center;
+	text-align: left;
+	background: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+	min-height: 36px;
+}
+.assembly-guide-head h2 {
+	font-size: 19px;
+	font-weight: 750;
+}
+.assembly-guide-head > .icon {
+	color: var(--red);
+}
+.assembly-guide-number {
+	font-size: 26px;
+}
+.assembly-guide-number .icon {
+	width: 22px;
+	height: 22px;
+}
+.assembly-guide-body {
+	grid-column: 2;
+	display: grid;
+}
+.assembly-guide-body > div {
+	min-height: 0;
+	overflow: hidden;
+	display: grid;
+	gap: 8px;
+	padding-top: 6px;
+}
+.assembly-guide-parts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+.assembly-guide-chip {
+	background: var(--accent);
+	border: 1.5px solid var(--ink);
+	border-radius: 4px;
+	padding: 2px 8px;
+	font:
+		700 13px/1.3 Archivo,
+		sans-serif;
+}
+.assembly-guide-chip.placed {
+	background: var(--wall-dark);
+}
+.assembly-guide-side {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	font-size: 13px;
+	color: var(--dust);
+}
+.assembly-guide-side .icon {
+	width: 16px;
+	height: 16px;
+}
+.assembly-guide-step .warning {
+	margin: 4px 0 0;
+	font-size: 14px;
+}
+.assembly-guide[data-at="step"] .assembly-guide-step:first-child .assembly-guide-number,
+.assembly-guide-step:first-child .assembly-guide-number:empty,
+.assembly-guide-step:last-child .assembly-guide-number:empty {
+	visibility: hidden;
+}
 
-.assembly-guide-nav { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 16px calc(10px + var(--home)); border-top: 2px solid var(--ink); background: var(--slab); }
-.assembly-guide-nav .primary { flex: 1; justify-content: center; }
+.assembly-guide-nav {
+	position: sticky;
+	bottom: 0;
+	display: flex;
+	gap: 8px;
+	padding: 10px 16px calc(10px + var(--home));
+	border-top: 2px solid var(--ink);
+	background: var(--slab);
+}
+.assembly-guide-nav .primary {
+	flex: 1;
+	justify-content: center;
+}
 
 @media (min-width: 900px) {
-	.assembly-guide { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: min(calc(100dvh - 180px), 720px); }
-	.assembly-guide .model-view { grid-row: 1 / 3; height: 100%; border-right: 2px solid var(--ink); }
-	.assembly-guide-rail { display: none; }
-	.assembly-guide-steps { flex-direction: column; overflow: hidden auto; scroll-snap-type: none; }
-	.assembly-guide-step { flex: none; border-bottom: 1px solid var(--wall-dark); }
-	.assembly-guide-head h2 { font-size: 17px; font-weight: 600; }
-	.assembly-guide-step[data-done] .assembly-guide-head { color: var(--dust); }
-	.assembly-guide-step[aria-current] { background: color-mix(in srgb, var(--accent) 20%, var(--slab)); box-shadow: inset 6px 0 var(--accent); }
-	.assembly-guide-step[aria-current] .assembly-guide-head h2 { font-weight: 750; }
-	.assembly-guide-body { grid-template-rows: 0fr; transition: grid-template-rows 180ms ease; }
-	.assembly-guide-step[aria-current] .assembly-guide-body { grid-template-rows: 1fr; }
-	.assembly-guide-nav { position: static; padding-bottom: 10px; }
+	.assembly-guide {
+		grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+		grid-template-rows: minmax(0, 1fr) auto;
+		height: min(calc(100dvh - 180px), 720px);
+	}
+	.assembly-guide .model-view {
+		grid-row: 1 / 3;
+		height: 100%;
+		border-right: 2px solid var(--ink);
+	}
+	.assembly-guide-rail {
+		display: none;
+	}
+	.assembly-guide-steps {
+		flex-direction: column;
+		overflow: hidden auto;
+		scroll-snap-type: none;
+	}
+	.assembly-guide-step {
+		flex: none;
+		border-bottom: 1px solid var(--wall-dark);
+	}
+	.assembly-guide-head h2 {
+		font-size: 17px;
+		font-weight: 600;
+	}
+	.assembly-guide-step[data-done] .assembly-guide-head {
+		color: var(--dust);
+	}
+	.assembly-guide-step[aria-current] {
+		background: color-mix(in srgb, var(--accent) 20%, var(--slab));
+		box-shadow: inset 6px 0 var(--accent);
+	}
+	.assembly-guide-step[aria-current] .assembly-guide-head h2 {
+		font-weight: 750;
+	}
+	.assembly-guide-body {
+		grid-template-rows: 0fr;
+		transition: grid-template-rows 180ms ease;
+	}
+	.assembly-guide-step[aria-current] .assembly-guide-body {
+		grid-template-rows: 1fr;
+	}
+	.assembly-guide-nav {
+		position: static;
+		padding-bottom: 10px;
+	}
 }
-@media (prefers-reduced-motion: reduce) { .assembly-guide-body { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+	.assembly-guide-body {
+		transition: none;
+	}
+}

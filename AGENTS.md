@@ -18,7 +18,7 @@ CI and the pre-commit hook only run `npm run check`. Run the checks that cover y
 
 | Command | Where | Covers |
 |---|---|---|
-| `npm run check` | root | Types of the studio and the web app, the web unit tests, `test/boundaries.test.ts` and the other quick studio tests, and unused files, exports and dependencies (Knip, `knip.json`) |
+| `npm run check` | root | Types of the studio and the web app, the web unit tests, `test/boundaries.test.ts` and the other quick studio tests, and unused files, exports and dependencies (Knip, `knip.json`). Also lint (Oxlint) and formatting (oxfmt, `.oxfmtrc.json`); `npm run format` fixes the formatting |
 | `npm run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `npm run engines` or `npm run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
 | `node --env-file=.env.test --test test/*.test.ts` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`) and through Bambuddy. `test/bambuddy.ts` says how to make `.env.test`. Without it (`npm test`), the Bambuddy tests are skipped. Needs `solidcraft-cli`, `openssl` and `npm run engines -- slicer` |
 

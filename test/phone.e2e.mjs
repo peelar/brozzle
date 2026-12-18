@@ -17,10 +17,14 @@ const { chromium, devices } = createRequire(new URL("../web/package.json", impor
 test("turn on the phone's address, scan the code and sign the phone out again", { timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "brozzle-phone-"));
 	const tailscale = fakeTailscale(data, { TCP: { 443: {} } });
-	const server = fork(new URL("../src/server.ts", import.meta.url), [], { env: { ...process.env, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1", TAILSCALE: tailscale.command } });
+	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
+		env: { ...process.env, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1", TAILSCALE: tailscale.command },
+	});
 	const [port] = await once(server, "message");
 	const [key, cert] = ["key.pem", "cert.pem"].map((name) => join(data, name));
-	execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=" + HOST, "-keyout", key, "-out", cert], { stdio: "ignore" });
+	execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=" + HOST, "-keyout", key, "-out", cert], {
+		stdio: "ignore",
+	});
 	/** Tailscale answers 502 while the studio isn't running. */
 	let stopped = false;
 	const serve = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
@@ -34,7 +38,9 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 		req.pipe(passed);
 	}).listen(0, "127.0.0.1");
 	await once(serve, "listening");
-	const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--ignore-certificate-errors", `--host-resolver-rules=MAP ${HOST}:8443 127.0.0.1:${serve.address().port}`] });
+	const browser = await chromium.launch({
+		args: ["--enable-unsafe-swiftshader", "--ignore-certificate-errors", `--host-resolver-rules=MAP ${HOST}:8443 127.0.0.1:${serve.address().port}`],
+	});
 	t.after(async () => {
 		await browser.close();
 		serve.closeAllConnections();

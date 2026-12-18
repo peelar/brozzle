@@ -27,17 +27,18 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await once(provider, "listening");
 	t.after(() => provider.close());
 	const client = new Client({ name: "e2e", version: "1" });
-	const startServer = (port) => fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: {
-			...process.env,
-			DATA_DIR: data,
-			OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1",
-			PORT: port,
-			BROZZLE_DESKTOP: "1",
-			OPEN_REGISTRATION: "1",
-			POLL_MS: "100",
-		},
-	});
+	const startServer = (port) =>
+		fork(new URL("../src/server.ts", import.meta.url), [], {
+			env: {
+				...process.env,
+				DATA_DIR: data,
+				OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1",
+				PORT: port,
+				BROZZLE_DESKTOP: "1",
+				OPEN_REGISTRATION: "1",
+				POLL_MS: "100",
+			},
+		});
 	let server = startServer("0");
 	t.after(async () => {
 		await client.close();
@@ -116,12 +117,15 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	assert.equal(volume, 2000);
 	await page.goto(origin + "/mcp");
 	await page.locator('img[alt="Current model"]').waitFor();
-	await page.locator("img.preview").first().evaluate(img => img.decode());
+	await page
+		.locator("img.preview")
+		.first()
+		.evaluate((img) => img.decode());
 	await page.getByText("See saved version").click();
 	await page.getByText("v1", { exact: true }).waitFor();
 	await page.evaluate(() => document.fonts.ready);
 	assert.ok((await page.locator(".design .bar").boundingBox()).height <= 64);
-	assert.equal(await page.locator(".next-steps").evaluate(row => new Set([...row.children].map(child => child.offsetTop)).size), 1);
+	assert.equal(await page.locator(".next-steps").evaluate((row) => new Set([...row.children].map((child) => child.offsetTop)).size), 1);
 	assert.equal(await page.getByRole("button", { name: /Design version/ }).count(), 0);
 	await page.getByRole("button", { name: "Design actions" }).click();
 	await page.getByText("Share", { exact: true }).click();

@@ -1,49 +1,51 @@
 {
-  "name": "brozzle",
-  "private": true,
-  "type": "module",
-  "engines": {
-    "node": ">=24"
-  },
-  "scripts": {
-    "start": "node src/server.ts",
-    "connect": "node scripts/workspace-connect.ts",
-    "check": "npm run lint && tsc --noEmit && npm run check --prefix web && npm test --prefix web && node --test test/boundaries.test.ts test/capabilities.test.ts test/discovery.test.ts test/lint.test.ts test/printer-tools.test.ts && knip --no-config-hints",
-    "check:fast": "tsrs --fast --noEmit && tsrs --fast --noEmit -p web",
-    "lint": "node scripts/check-directives.mjs && oxlint --deny-warnings --disable-nested-config --report-unused-disable-directives-severity=error .",
-    "prepare": "husky || true",
-    "test": "node --test test/*.test.ts",
-    "engines": "node scripts/engines.ts",
-    "cad": "node scripts/cad.ts",
-    "standalone": "node scripts/standalone.ts",
-    "access": "node scripts/access.ts",
-    "test:e2e": "node --test test/*.e2e.mjs",
-    "benchmark": "node test/benchmark.mjs"
-  },
-  "dependencies": {
-    "@better-auth/api-key": "1.7.30",
-    "@earendil-works/chord": "1.10.0",
-    "@earendil-works/pi-ai": "1.10.0",
-    "@earendil-works/pi-durable": "1.10.0",
-    "@earendil-works/pi-schema": "1.10.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "basic-ftp": "6.2.6",
-    "better-auth": "1.7.30",
-    "effect": "4.2.1",
-    "mqtt": "5.16.1",
-    "psychoscript": "0.20.0",
-    "uqr": "0.1.3",
-    "zod": "4.6.7"
-  },
-  "devDependencies": {
-    "@types/node": "26.6.12",
-    "aedes": "1.2.0",
-    "es-module-lexer": "2.0.0",
-    "husky": "9.1.7",
-    "knip": "6.56.2",
-    "oxlint": "1.98.0",
-    "tsrs": "7.1.0-rc.5",
-    "typescript": "7.0.2",
-    "ultracite": "8.3.2"
-  }
+	"name": "brozzle",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"start": "node src/server.ts",
+		"connect": "node scripts/workspace-connect.ts",
+		"check": "npm run lint && oxfmt --check && tsc --noEmit && npm run check --prefix web && npm test --prefix web && node --test test/boundaries.test.ts test/capabilities.test.ts test/discovery.test.ts test/lint.test.ts test/printer-tools.test.ts && knip --no-config-hints",
+		"check:fast": "tsrs --fast --noEmit && tsrs --fast --noEmit -p web",
+		"lint": "node scripts/check-directives.mjs && oxlint --deny-warnings --disable-nested-config --report-unused-disable-directives-severity=error .",
+		"format": "oxfmt",
+		"prepare": "husky || true",
+		"test": "node --test test/*.test.ts",
+		"engines": "node scripts/engines.ts",
+		"cad": "node scripts/cad.ts",
+		"standalone": "node scripts/standalone.ts",
+		"access": "node scripts/access.ts",
+		"test:e2e": "node --test test/*.e2e.mjs",
+		"benchmark": "node test/benchmark.mjs"
+	},
+	"dependencies": {
+		"@better-auth/api-key": "1.7.30",
+		"@earendil-works/chord": "1.10.0",
+		"@earendil-works/pi-ai": "1.10.0",
+		"@earendil-works/pi-durable": "1.10.0",
+		"@earendil-works/pi-schema": "1.10.0",
+		"@modelcontextprotocol/sdk": "1.32.2",
+		"basic-ftp": "6.2.6",
+		"better-auth": "1.7.30",
+		"effect": "4.2.1",
+		"mqtt": "5.16.1",
+		"psychoscript": "0.20.0",
+		"uqr": "0.1.3",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"@types/node": "26.6.12",
+		"aedes": "1.2.0",
+		"es-module-lexer": "2.0.0",
+		"husky": "9.1.7",
+		"knip": "6.56.2",
+		"oxfmt": "0.83.0",
+		"oxlint": "1.98.0",
+		"tsrs": "7.1.0-rc.5",
+		"typescript": "7.0.2",
+		"ultracite": "8.3.2"
+	},
+	"engines": {
+		"node": ">=24"
+	}
 }

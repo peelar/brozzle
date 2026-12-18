@@ -117,7 +117,13 @@ export const modelOfPrinter = (id: number) => modelOf(open.get(id)?.saved.serial
 export function ownConnection(slicer: boolean): Connection {
 	const printers = ownPrinters().map(({ id, name, model, state, problem }): Printer => ({ id, name, model, state, ...(problem ? { problem } : {}) }));
 	const isReachable = printers.some(({ state }) => state !== "offline");
-	return { through: "lan", step: isReachable ? "ready" : "unreachable", ...(isReachable ? {} : { problem: printers.length > 1 ? "No printer answers." : `${printers[0]!.name} isn't connected.` }), printers, slicer };
+	return {
+		through: "lan",
+		step: isReachable ? "ready" : "unreachable",
+		...(isReachable ? {} : { problem: printers.length > 1 ? "No printer answers." : `${printers[0]!.name} isn't connected.` }),
+		printers,
+		slicer,
+	};
 }
 
 function linkOf(id: number): PrinterLink {
@@ -141,7 +147,12 @@ export type Found = { serial: string; model: string };
 export async function findPrinter(where: Pick<Address, "host" | "ports" | "ca">): Promise<Found> {
 	const serial = await readSerial(where);
 	const known = modelOf(serial);
-	if (!known) throw new Error(`The printer ${serial} isn't a model the studio can slice for. It works with ${Object.values(MODELS).map(({ short }) => short).join(", ")}.`);
+	if (!known)
+		throw new Error(
+			`The printer ${serial} isn't a model the studio can slice for. It works with ${Object.values(MODELS)
+				.map(({ short }) => short)
+				.join(", ")}.`,
+		);
 	return { serial, model: known.short };
 }
 
@@ -154,7 +165,10 @@ export async function addPrinter(address: Address, name: string): Promise<{ stat
 		const store = load();
 		// An id is never used again, so a job can't end up on another printer.
 		const id = store.printers.find(({ serial }) => serial === address.serial)?.id ?? store.next;
-		save({ next: Math.max(store.next, id + 1), printers: [...store.printers.filter((printer) => printer.id !== id), { id, name, ...address }].sort((a, b) => a.id - b.id) });
+		save({
+			next: Math.max(store.next, id + 1),
+			printers: [...store.printers.filter((printer) => printer.id !== id), { id, name, ...address }].sort((a, b) => a.id - b.id),
+		});
 		return { status };
 	} finally {
 		link.close();
@@ -169,13 +183,12 @@ export function forgetPrinter(id: number): void {
 export const openProblems = ({ isOpen, hasCard }: Status) => [...(isOpen === false ? [CLOSED] : []), ...(hasCard ? [] : [NO_CARD])];
 
 /** Accept only LAN addresses. The browser cannot choose ports, a trust root, serial number or printer id. */
-export async function connectFromBrowser(input: unknown, address: (host: string) => Pick<Address, "host" | "ports" | "ca"> = host => ({ host })) {
-	const { host, code, name } = input as Record<string, unknown> ?? {};
+export async function connectFromBrowser(input: unknown, address: (host: string) => Pick<Address, "host" | "ports" | "ca"> = (host) => ({ host })) {
+	const { host, code, name } = (input as Record<string, unknown>) ?? {};
 	if (!onLan) return { problem: "This studio doesn't run on your network, so it can't reach a printer there." };
 	if (typeof host !== "string" || !isIPv4(host) || !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host))
 		return { problem: "Enter the private IPv4 address shown on the printer." };
-	if (typeof code !== "string" || !/^[a-zA-Z0-9]{8}$/.test(code))
-		return { problem: "Enter the eight letters or digits shown on the printer." };
+	if (typeof code !== "string" || !/^[a-zA-Z0-9]{8}$/.test(code)) return { problem: "Enter the eight letters or digits shown on the printer." };
 	if (typeof name !== "string" || name.length > 48 || /[\p{C}]/u.test(name) || name.includes(code))
 		return { problem: "Choose a short printer name without the access code." };
 	const target = address(host);

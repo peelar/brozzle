@@ -5,7 +5,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
-import { type Conversation, type ConversationId, ConversationIdle, type ConversationView, type ConversationWatch, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
+import {
+	type Conversation,
+	type ConversationId,
+	ConversationIdle,
+	type ConversationView,
+	type ConversationWatch,
+	type EntryRecord,
+	type InputSubmissionDraft,
+} from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { API, CHATGPT, CODEX, FileCredentialStore, savedToken, storeToken } from "./auth.ts";
@@ -13,7 +21,23 @@ import { printerSetup } from "./printer-setup.ts";
 import { apiSettings, checkToken, studioModel } from "./api-provider.ts";
 import { createAccount } from "./account.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
-import type { AssistantPart, Chat, ChatEntry, ChatUpdate, DecisionRequest, DimensionRequest, DraftRequest, Events, Health, MessageAnswer, Progress, RebuildRequest, SaveRequest, StopRequest, Visual } from "./api.ts";
+import type {
+	AssistantPart,
+	Chat,
+	ChatEntry,
+	ChatUpdate,
+	DecisionRequest,
+	DimensionRequest,
+	DraftRequest,
+	Events,
+	Health,
+	MessageAnswer,
+	Progress,
+	RebuildRequest,
+	SaveRequest,
+	StopRequest,
+	Visual,
+} from "./api.ts";
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { picture } from "./bambuddy.ts";
 import { board } from "./board.ts";
@@ -46,8 +70,11 @@ const { harness, chats, models, chatModels, chatModel, defaultModel, designerMod
 async function chatSettings() {
 	const usingToken = !!savedToken();
 	return {
-		model: await chatModel(), defaultModel, usingToken,
-		designerModel: await designerModel(), defaultDesignerModel,
+		model: await chatModel(),
+		defaultModel,
+		usingToken,
+		designerModel: await designerModel(),
+		defaultDesignerModel,
 		models: chatModels(),
 		...(usingToken ? { apiModel: apiSettings.modelId } : {}),
 	};
@@ -98,13 +125,19 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	if (kind === "studio.event") return { id, type: "event", text: (entry.data as { text: string }).text };
 	if (kind === "pi.reset") return { id, type: "topic" };
 	if (message?.role === "assistant") {
-		return { id, type: "assistant", parts: assistantParts(message.content), ...(message.errorMessage ? { error: message.provider.startsWith("studio-api-") ? apiFailure : message.errorMessage } : {}) };
+		return {
+			id,
+			type: "assistant",
+			parts: assistantParts(message.content),
+			...(message.errorMessage ? { error: message.provider.startsWith("studio-api-") ? apiFailure : message.errorMessage } : {}),
+		};
 	}
 	if (message?.role === "toolResult") {
 		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 		const saved = message.toolName === design.name ? (message.details as DesignDetails | undefined)?.saved : undefined;
 		const visual = ["show_checks", "propose_fit_test", "save_project", "check_assembly", "make_instructions"].includes(message.toolName)
-			? (message.details as { visual?: Visual } | undefined)?.visual : undefined;
+			? (message.details as { visual?: Visual } | undefined)?.visual
+			: undefined;
 		return { id, type: "result", ...(visual && { visual }), callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
 	}
 	return undefined;
@@ -119,16 +152,35 @@ type Live = {
 const liveOf = (docs: ConversationView["docs"]) => docs["pi.live"] as unknown as Live | undefined;
 
 function pendingDimensions(live: Live | undefined) {
-	return live?.tools?.find(tool => tool.name === askDimensions.name && tool.status !== "done" && tool.details)?.details as DimensionRequest | undefined;
+	return live?.tools?.find((tool) => tool.name === askDimensions.name && tool.status !== "done" && tool.details)?.details as DimensionRequest | undefined;
 }
 
-async function answerDimensions({ chat, task, values, skip, photoEstimates }: { chat: string; task: string; values: number[]; skip: boolean; photoEstimates?: boolean[] }) {
+async function answerDimensions({
+	chat,
+	task,
+	values,
+	skip,
+	photoEstimates,
+}: {
+	chat: string;
+	task: string;
+	values: number[];
+	skip: boolean;
+	photoEstimates?: boolean[];
+}) {
 	const pending = pendingDimensions(liveOf(await docsOf(await chatOf(chat))));
 	if (!pending || pending.task !== task) throw new BadRequest("This form is no longer waiting for an answer.");
-	if (typeof skip !== "boolean" || !Array.isArray(values) || values.length !== (skip ? 0 : pending.fields.length) ||
-		values.some(value => !Number.isFinite(value) || value < 0.01 || value > 100000))
+	if (
+		typeof skip !== "boolean" ||
+		!Array.isArray(values) ||
+		values.length !== (skip ? 0 : pending.fields.length) ||
+		values.some((value) => !Number.isFinite(value) || value < 0.01 || value > 100000)
+	)
 		throw new BadRequest("Enter a size from 0.01 to 100000 mm for each measurement.");
-	if (photoEstimates !== undefined && (!Array.isArray(photoEstimates) || photoEstimates.length !== values.length || photoEstimates.some(v => typeof v !== "boolean")))
+	if (
+		photoEstimates !== undefined &&
+		(!Array.isArray(photoEstimates) || photoEstimates.length !== values.length || photoEstimates.some((v) => typeof v !== "boolean"))
+	)
 		throw new BadRequest("Invalid photo measurements.");
 	const result = await harness.signal(task as never, Measurements, "fit", { skip, values, ...(photoEstimates && { photoEstimates }) }, context);
 	if (result !== "delivered") throw new BadRequest("This form has already been answered.");
@@ -152,10 +204,12 @@ function progressOf(callId: string, { conversation, entries, docs }: Conversatio
 	const live = liveOf(docs);
 	const drafted = assistantParts(live?.generation?.message?.content ?? []).findLast((part) => part.type === "call");
 	// Ids ascend over all conversations. Older entries belong to the design this one goes on from.
-	const pictures = entries.filter(({ id }) => id > conversation.id).flatMap((entry) => {
-		const shown = chatEntry(entry);
-		return shown?.type === "result" ? shown.pictures : [];
-	});
+	const pictures = entries
+		.filter(({ id }) => id > conversation.id)
+		.flatMap((entry) => {
+			const shown = chatEntry(entry);
+			return shown?.type === "result" ? shown.pictures : [];
+		});
 	return { callId, step: drafted?.name ?? live?.tools?.find(({ status }) => status !== "done")?.name ?? null, picture: pictures.at(-1) ?? null };
 }
 
@@ -197,7 +251,8 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 		for (const { id } of added) sent.add(String(id));
 		const live = liveOf(docs);
 		const inbox = docs["pi.inbox"] as unknown as { items: { entry?: { kind?: string; data?: MessageData } }[] } | undefined;
-		const failure = live?.runFailure && live.runFailure.reason !== "aborted" ? (savedToken() ? apiFailure : live.runFailure.detail ?? live.runFailure.reason) : undefined;
+		const failure =
+			live?.runFailure && live.runFailure.reason !== "aborted" ? (savedToken() ? apiFailure : (live.runFailure.detail ?? live.runFailure.reason)) : undefined;
 		// The sign-in may be what failed.
 		if (failure) void account.check();
 		const dimensions = pendingDimensions(live);
@@ -282,7 +337,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 
 	const projects = (await harness.watchDoc(ProjectsDoc, context))!;
 	send("projects", null);
-	projects.start(async call => {
+	projects.start(async (call) => {
 		if (call.kind === "value") send("projects", null);
 	});
 	untilClosed(() => void projects.stop());
@@ -368,7 +423,7 @@ async function message(form: FormData): Promise<MessageAnswer> {
 
 async function decide({ job, allow }: DecisionRequest): Promise<void> {
 	const { prints } = (await harness.snapshot(PrintsDoc, context))!;
-	const task = typeof job === "string" && job && Object.keys(prints).find(id => prints[id]!.review === job || (!prints[id]!.agent && id === job));
+	const task = typeof job === "string" && job && Object.keys(prints).find((id) => prints[id]!.review === job || (!prints[id]!.agent && id === job));
 	if (!task || typeof allow !== "boolean") throw new BadRequest("There is no such print");
 	// Only the first answer counts. A second one is "duplicate" or "closed" and changes nothing.
 	await harness.signal(task as never, Decision, DECISION_KEY, { allow, at: Date.now() }, context);
@@ -403,8 +458,8 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (pathname === "/api/memories") return json(response, 200, await harness.snapshot(MemoriesDoc, context));
 	if (pathname === "/api/designs") {
 		const [designs, fits, instructions] = await Promise.all([listDesigns(), listFits(), listInstructions()]);
-		const byDesign = Map.groupBy(fits, fit => fit.design);
-		const guides = Map.groupBy(instructions, guide => guide.design);
+		const byDesign = Map.groupBy(fits, (fit) => fit.design);
+		const guides = Map.groupBy(instructions, (guide) => guide.design);
 		for (const design of designs) {
 			const tests = byDesign.get(design.id);
 			if (tests) design.fits = tests;
@@ -421,19 +476,23 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (part) return sendFile(response, "part.stl", await instructionPart(part[1]!, Number(part[2])), FOREVER);
 	const printId = /^\/api\/prints\/([a-f0-9-]{36})$/.exec(pathname)?.[1];
 	if (printId) {
-		const card = Object.values((await harness.snapshot(PrintsDoc, context))!.prints).find(p => p.review === printId);
+		const card = Object.values((await harness.snapshot(PrintsDoc, context))!.prints).find((p) => p.review === printId);
 		if (!card) return json(response, 404, { error: "No such print" });
 		const designs = await listDesigns();
 		const item = designOf(card.facts.file, designs);
-		const picture = designs.find(d => d.id === item?.id)?.versions.find(v => v.number === item?.version)?.pictures[0];
+		const picture = designs.find((d) => d.id === item?.id)?.versions.find((v) => v.number === item?.version)?.pictures[0];
 		return json(response, 200, { ...card, picture });
 	}
 	if (pathname === "/api/agent-drafts") {
 		const { chats } = (await harness.snapshot(ChatsDoc, context))!;
-		return json(response, 200, Object.entries(chats).flatMap(([id, owner]) => {
-			const draft = owner.external && getDraft(id);
-			return draft && draft.bodies ? [{ id, agent: owner.title, ...draft }] : [];
-		}));
+		return json(
+			response,
+			200,
+			Object.entries(chats).flatMap(([id, owner]) => {
+				const draft = owner.external && getDraft(id);
+				return draft && draft.bodies ? [{ id, agent: owner.title, ...draft }] : [];
+			}),
+		);
 	}
 	if (pathname === "/api/chat-model") return json(response, 200, await chatSettings());
 	if (pathname === "/api/queue/printers") return json(response, 200, directPrinters(getConnection()));
@@ -491,21 +550,21 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return importReference((await body.formData().catch(() => null))?.get("file") ?? null);
 		case "/api/projects": {
 			const project = await validateProject(await body.json().catch(() => null));
-			return harness.commit(tx => saveProject(tx, project), context);
+			return harness.commit((tx) => saveProject(tx, project), context);
 		}
 		case "/api/projects/delete": {
 			const key = await body.json().catch(() => null);
-			return harness.commit(tx => deleteProject(tx, key), context);
+			return harness.commit((tx) => deleteProject(tx, key), context);
 		}
 		case "/api/memories": {
 			const change = await body.json().catch(() => null);
-			await harness.commit(async tx => changeMemories(await tx.doc(MemoriesDoc), change), context);
+			await harness.commit(async (tx) => changeMemories(await tx.doc(MemoriesDoc), change), context);
 			return harness.snapshot(MemoriesDoc, context);
 		}
 		case "/api/fits":
 			return createFit(await body.json().catch(() => null));
 		case "/api/fits/parameters": {
-			const { design, version } = await body.json().catch(() => null) ?? {};
+			const { design, version } = (await body.json().catch(() => null)) ?? {};
 			return fitParameters(design, version);
 		}
 		case "/api/fits/result":
@@ -520,7 +579,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return saveFromBrowser((await body.json()) as SaveRequest);
 		case "/api/designs/delete": {
 			const { design } = (await body.json().catch(() => null)) ?? {};
-			const pinned = (await harness.snapshot(ProjectsDoc, context))!.projects.filter(project => project.designs.some(pin => pin.design === design));
+			const pinned = (await harness.snapshot(ProjectsDoc, context))!.projects.filter((project) => project.designs.some((pin) => pin.design === design));
 			if (pinned.length) throw new Refused(`Take it out of ${pinned.map(({ name }) => name).join(", ")} first.`);
 			return deleteDesign(design);
 		}
@@ -621,8 +680,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 				return json(response, 400, { error: error instanceof Refused ? error.message : "Couldn’t save the API token." });
 			}
 		}
-		const result = await setupPrinter(browserId(request),
-			() => new Response(Readable.toWeb(request) as ReadableStream).json());
+		const result = await setupPrinter(browserId(request), () => new Response(Readable.toWeb(request) as ReadableStream).json());
 		return json(response, "error" in result ? 403 : 200, result);
 	}
 	return json(response, 200, (await post(url.pathname, request)) ?? {});

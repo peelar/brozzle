@@ -69,8 +69,7 @@ export async function shares(
 		);
 		return json(res, { id });
 	}
-	const [, id, chosen, number, file] =
-		/^\/shared\/([\w-]+)(?:\/([a-z0-9-]+)\/(\d+))?(?:\/(iso\.png|model\.stl|source\.json))?$/.exec(url.pathname) ?? [];
+	const [, id, chosen, number, file] = /^\/shared\/([\w-]+)(?:\/([a-z0-9-]+)\/(\d+))?(?:\/(iso\.png|model\.stl|source\.json))?$/.exec(url.pathname) ?? [];
 	const row = id && (db.prepare("SELECT * FROM shares WHERE id=? AND (expires IS NULL OR expires>?)").get(id, Date.now()) as Row | undefined);
 	const missing = () => json(res, { error: "This link is unavailable." }, 404);
 	if (!row || req.method !== "GET") return missing();
@@ -87,9 +86,14 @@ export async function shares(
 			}
 			const project = await projectOf(row, origin);
 			if (!project) return missing();
-			const designs = await Promise.all(project.designs.map(async ({ design, version }) => ({
-				design, version, name: await designName(owner, design), size: (await versionOf(owner, design, version)).size,
-			})));
+			const designs = await Promise.all(
+				project.designs.map(async ({ design, version }) => ({
+					design,
+					version,
+					name: await designName(owner, design),
+					size: (await versionOf(owner, design, version)).size,
+				})),
+			);
 			const parts = project.parts.map(({ name, variant, quantity, url }) => ({ name, variant, quantity, url: url.startsWith("https://") ? url : "" }));
 			return json(res, { kind: "project", name: project.name, designs, parts });
 		}

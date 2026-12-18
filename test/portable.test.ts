@@ -14,7 +14,12 @@ test("a share keeps the shape and its parameters, and nothing about its author",
 		path: "/home/someone/plate.sc",
 		features: [
 			...plate.features,
-			{ id: 9, type: "import", file: "/home/someone/secret project/part.step", step: "ISO-10303-21;\nFILE_NAME('part','2026',('Some One'),('Their Company'),'','','');\nDATA;" },
+			{
+				id: 9,
+				type: "import",
+				file: "/home/someone/secret project/part.step",
+				step: "ISO-10303-21;\nFILE_NAME('part','2026',('Some One'),('Their Company'),'','','');\nDATA;",
+			},
 			{ id: 10, type: "import", file: "C:\\Users\\someone\\part.stl" },
 		],
 	});
@@ -28,7 +33,16 @@ test("a share keeps the shape and its parameters, and nothing about its author",
 test("a bare SolidCraft design opens too", () => assert.equal(readShare(JSON.stringify({ ...plate, name: "Plate" })).name, "Plate"));
 
 test("anything else is refused", () => {
-	for (const text of ["", "null", "[]", "{}", '{"brozzle":2,"design":{}}', '{"commands":[{"id":"script.run"}]}', '{"format":"solidcraft/90"}', "x".repeat(17e6)]) {
+	for (const text of [
+		"",
+		"null",
+		"[]",
+		"{}",
+		'{"brozzle":2,"design":{}}',
+		'{"commands":[{"id":"script.run"}]}',
+		'{"format":"solidcraft/90"}',
+		"x".repeat(17e6),
+	]) {
 		assert.throws(() => readShare(text), /design|Brozzle/i, text.slice(0, 40));
 	}
 	assert.throws(() => portable({ ...plate, links: { 1: { path: "../other.sc" } } }), /other design files/);

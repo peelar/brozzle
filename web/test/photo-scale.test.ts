@@ -17,7 +17,10 @@ test("rectifies a tilted reference and measures beyond the square", () => {
 });
 
 test("rejects crossed, concave and collapsed square references", () => {
-	const a = { x: 0, y: 0 }, b = { x: 1, y: 0 }, c = { x: 1, y: 1 }, d = { x: 0, y: 1 };
+	const a = { x: 0, y: 0 },
+		b = { x: 1, y: 0 },
+		c = { x: 1, y: 1 },
+		d = { x: 0, y: 1 };
 	assert.equal(squarePlane([a, b, d, c]), undefined);
 	assert.equal(squarePlane([a, b, { x: 0.1, y: 0.2 }, d]), undefined);
 	assert.equal(squarePlane([a, a, c, d]), undefined);

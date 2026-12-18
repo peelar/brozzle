@@ -29,7 +29,7 @@ async function setPhone(next: string | undefined) {
 	if (phoneOrigin === next) addresses.set(new URL(next).host, address);
 }
 /** The address another device can open. A studio behind HTTPS already has one. */
-const reachable = () => phone ? phoneOrigin : home.origin;
+const reachable = () => (phone ? phoneOrigin : home.origin);
 const attempts = new Map<string, number>();
 setInterval(() => attempts.clear(), 60000).unref();
 const sent = new Map<string, number>();
@@ -99,11 +99,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	}
 	if (req.headers.authorization) return error(res, 403, "Agent keys only work on /mcp");
 	if (!post && path === "/api/health") return json(res, { signedIn: false, ...(speechAvailable() && { dictation: "cohere" }) });
-	if (!post && path === "/portal.css")
-		return res.writeHead(200, { "content-type": "text/css" }).end(await readFile(new URL("portal.css", import.meta.url)));
+	if (!post && path === "/portal.css") return res.writeHead(200, { "content-type": "text/css" }).end(await readFile(new URL("portal.css", import.meta.url)));
 	if (!post && path === "/portal.js") return serveWeb(path, req, res);
 	// A phone asks for what adds the studio to its home screen, and for the page it shows when the computer can't be reached, without its sign-in.
-	if (!post && (path.startsWith("/assets/") || path.startsWith("/engines/") || ["/icon.svg", "/icon-180.png", "/manifest.json", "/sw.js", "/offline.html"].includes(path)))
+	if (
+		!post &&
+		(path.startsWith("/assets/") || path.startsWith("/engines/") || ["/icon.svg", "/icon-180.png", "/manifest.json", "/sw.js", "/offline.html"].includes(path))
+	)
 		return serveWeb(path, req, res);
 
 	const headers = new Headers({ cookie: req.headers.cookie ?? "", origin });
@@ -155,17 +157,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				return json(res, { workspace: workspaceFor(result.response.user.id) });
 			} catch {
 				if (required) db.prepare("INSERT OR IGNORE INTO invitations VALUES (?,?)").run(code, Date.now() + 600000);
-				return error(
-					res,
-					400,
-					signup ? "Couldn’t create account. Check the email and use at least 12 password characters." : "Check your email and password.",
-				);
+				return error(res, 400, signup ? "Couldn’t create account. Check the email and use at least 12 password characters." : "Check your email and password.");
 			}
 		}
 		if (path === "/access/use-code") {
 			const account = redeem(String(data.code ?? ""));
 			if (!account) return error(res, 403, "This code was used or ran out. Make a new one.");
-			const { headers: set } = await api.openSession({ body: { owner: account }, headers: new Headers({ "user-agent": req.headers["user-agent"] ?? "" }), returnHeaders: true });
+			const { headers: set } = await api.openSession({
+				body: { owner: account },
+				headers: new Headers({ "user-agent": req.headers["user-agent"] ?? "" }),
+				returnHeaders: true,
+			});
 			res.setHeader("set-cookie", set.getSetCookie());
 			return json(res, {});
 		}
@@ -319,7 +321,10 @@ server.once("listening", async () => {
 		// The app's window is the owner's. It asks for a code whenever the window has no session.
 		process.on("message", (message) => {
 			if (message !== "login-code") return;
-			void owner(home.api).then(loginCode).catch((error) => (console.error(error), null)).then((code) => process.send!({ code }));
+			void owner(home.api)
+				.then(loginCode)
+				.catch((error) => (console.error(error), null))
+				.then((code) => process.send!({ code }));
 		});
 		process.send!(address.port);
 	} else console.log("Listening on " + origin);

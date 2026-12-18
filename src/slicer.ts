@@ -52,7 +52,14 @@ export type PrintFacts = {
 	layer: string;
 	plate: string;
 };
-export type SliceJob = { printer: string; mode: Mode; filament: string; process?: string | undefined; settings?: Record<string, string> | undefined; plate: string };
+export type SliceJob = {
+	printer: string;
+	mode: Mode;
+	filament: string;
+	process?: string | undefined;
+	settings?: Record<string, string> | undefined;
+	plate: string;
+};
 export type Sliced = { file: Buffer; facts: PrintFacts; process: string; warnings: string[] };
 
 /** The process preset of a mode. Not every printer has Bambu's thickest one. */
@@ -60,7 +67,9 @@ function processOf(mode: Mode, printer: string): string {
 	const names = presetNames("process", printer);
 	const found = names.find((name) => name.startsWith(MODES[mode].process));
 	if (found || mode !== "prototype") return found ?? pickPreset("process", MODES[mode].process, printer);
-	return names.filter((name) => / @BBL \w+$/.test(name)).toSorted((a, b) => parseFloat(b) - parseFloat(a))[0] ?? pickPreset("process", MODES[mode].process, printer);
+	return (
+		names.filter((name) => / @BBL \w+$/.test(name)).toSorted((a, b) => parseFloat(b) - parseFloat(a))[0] ?? pickPreset("process", MODES[mode].process, printer)
+	);
 }
 
 /** The settings the G-code was made with, which the engine writes into it. */
@@ -84,7 +93,17 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 	const unknown = Object.keys(settings).filter((name) => !processSettings().has(name));
 	if (unknown.length) throw new Error(`Unknown process settings: ${unknown.join(", ")}. All settings: ${[...processSettings()].join(", ")}`);
 
-	const input = pack(stl, { printer: job.printer, model: machine.model, nozzle: machine.nozzle, space: machine.space, process, filament, filamentType: filamentOf(filament).type, plate: job.plate, settings });
+	const input = pack(stl, {
+		printer: job.printer,
+		model: machine.model,
+		nozzle: machine.nozzle,
+		space: machine.space,
+		process,
+		filament,
+		filamentType: filamentOf(filament).type,
+		plate: job.plate,
+		settings,
+	});
 	const { gcode, info, error } = await run(input, onProgress, signal);
 	if (error || !gcode || !info) throw new Error(error?.trim() ?? "The slicer made no print of this model");
 	if (info.outside) throw new Error("The model doesn't fit on the plate");
@@ -125,7 +144,13 @@ const MODEL_IDS: Record<string, string> = {
 	"Bambu Lab H2S": "O1S",
 };
 
-const PLATE_IDS: Record<string, string> = { "Textured PEI Plate": "textured_plate", "High Temp Plate": "hot_plate", "Engineering Plate": "eng_plate", "Cool Plate": "cool_plate", "Supertack Plate": "supertack_plate" };
+const PLATE_IDS: Record<string, string> = {
+	"Textured PEI Plate": "textured_plate",
+	"High Temp Plate": "hot_plate",
+	"Engineering Plate": "eng_plate",
+	"Cool Plate": "cool_plate",
+	"Supertack Plate": "supertack_plate",
+};
 
 /** The `.gcode.3mf` the printer opens, with the same parts Bambu Studio puts into one. The model itself stays out. */
 function printFile(gcode: Uint8Array, info: SliceInfo, facts: PrintFacts, name: string): Buffer {
@@ -139,11 +164,25 @@ function printFile(gcode: Uint8Array, info: SliceInfo, facts: PrintFacts, name: 
 		"3D/3dmodel.model": `${XML}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.08.02.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources></resources><build/></model>`,
 		"Metadata/plate_1.gcode": gcode,
 		"Metadata/plate_1.gcode.md5": createHash("md5").update(gcode).digest("hex").toUpperCase(),
-		"Metadata/plate_1.json": JSON.stringify({ bbox_all: box, bbox_objects: [{ area: width * depth, bbox: box, id, layer_height: parseFloat(facts.layer), name }], bed_type: PLATE_IDS[facts.plate] ?? "", filament_colors: info.filaments.map(({ color }) => color), filament_ids: [0], first_extruder: 0, first_layer_time: Number(info.first_layer_time), is_seq_print: false, nozzle_diameter: Number(facts.nozzle), version: 2 }),
+		"Metadata/plate_1.json": JSON.stringify({
+			bbox_all: box,
+			bbox_objects: [{ area: width * depth, bbox: box, id, layer_height: parseFloat(facts.layer), name }],
+			bed_type: PLATE_IDS[facts.plate] ?? "",
+			filament_colors: info.filaments.map(({ color }) => color),
+			filament_ids: [0],
+			first_extruder: 0,
+			first_layer_time: Number(info.first_layer_time),
+			is_seq_print: false,
+			nozzle_diameter: Number(facts.nozzle),
+			version: 2,
+		}),
 		"Metadata/model_settings.config": `${XML}<config><plate>${data("plater_id", 1)}${data("plater_name", "")}${data("locked", false)}${data("filament_map_mode", "Auto For Flush")}${data("filament_maps", 1)}${data("gcode_file", "Metadata/plate_1.gcode")}</plate></config>`,
 		"Metadata/_rels/model_settings.config.rels": `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/Metadata/plate_1.gcode" Id="rel-1" Type="http://schemas.bambulab.com/package/2021/gcode"/></Relationships>`,
 		"Metadata/slice_info.config": `${XML}<config><header><header_item key="X-BBL-Client-Type" value="slicer"/><header_item key="X-BBL-Client-Version" value="02.08.02.61"/></header><plate>${data("index", 1)}${data("extruder_type", 0)}${data("nozzle_volume_type", 0)}${data("printer_model_id", MODEL_IDS[facts.model] ?? "")}${data("nozzle_diameters", facts.nozzle)}${data("timelapse_type", 0)}${data("prediction", info.prediction)}${data("weight", info.weight)}${data("first_layer_time", info.first_layer_time)}${data("outside", false)}${data("support_used", info.support_used)}${data("label_object_enabled", info.label_object_enabled)}${data("filament_maps", 1)}<object identify_id="${id}" name="${escape(name)}" skipped="false"/>${info.filaments
-			.map((filament) => `<filament id="${filament.id}" tray_info_idx="${escape(filament.tray_info_idx)}" type="${escape(filament.type)}" color="${escape(filament.color)}" used_m="${filament.used_m.toFixed(2)}" used_g="${filament.used_g.toFixed(2)}"/>`)
+			.map(
+				(filament) =>
+					`<filament id="${filament.id}" tray_info_idx="${escape(filament.tray_info_idx)}" type="${escape(filament.type)}" color="${escape(filament.color)}" used_m="${filament.used_m.toFixed(2)}" used_g="${filament.used_g.toFixed(2)}"/>`,
+			)
 			.join("")}</plate></config>`,
 	});
 }

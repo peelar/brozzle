@@ -26,13 +26,18 @@ function checkAddress(address: unknown, link: string): string {
 	if (!url || !["127.0.0.1", "localhost"].includes(url.hostname) || url.port !== "1455" || url.pathname !== "/auth/callback")
 		throw new Refused("Copy the whole address of the page ChatGPT sent you to. It starts with http://127.0.0.1:1455.");
 	if (url.searchParams.get("state") !== state) throw new Refused("This address is from another sign-in. Open ChatGPT from here again.");
-	if (!url.searchParams.has("error") && (!url.searchParams.get("code") || !url.searchParams.get("client_id"))) throw new Refused("A part of the address is missing. Copy all of it.");
+	if (!url.searchParams.has("error") && (!url.searchParams.get("code") || !url.searchParams.get("client_id")))
+		throw new Refused("A part of the address is missing. Copy all of it.");
 	url.hostname = "127.0.0.1";
 	return url.href;
 }
 
 /** The ChatGPT sign-in. It runs here, so it finishes even if the page that asked for it is closed. */
-export function createAccount(models: Pick<Models, "getAuth" | "login">, valid = VALID, onLogin?: (browser: string, credential: Credential) => void | Promise<void>) {
+export function createAccount(
+	models: Pick<Models, "getAuth" | "login">,
+	valid = VALID,
+	onLogin?: (browser: string, credential: Credential) => void | Promise<void>,
+) {
 	const changes = new EventEmitter().setMaxListeners(0);
 	let state: Account = { signedIn: true };
 	let initiator = "";
@@ -62,16 +67,21 @@ export function createAccount(models: Pick<Models, "getAuth" | "login">, valid =
 		initiator = browser;
 		return (starting ??= new Promise<void>((resolve, reject) => {
 			const expiry = AbortSignal.timeout(valid);
-			const login = models.login(CHATGPT, "oauth", {
-				signal: expiry,
-				// Asked while the sign-in also waits for the browser to come by itself.
-				prompt: () => new Promise<string>((resolve) => (enter = resolve)),
-				notify: (event) => {
-					if (event.type !== "auth_url") return;
-					set({ signedIn: state.signedIn, link: event.url });
-					resolve();
+			const login = models.login(
+				CHATGPT,
+				"oauth",
+				{
+					signal: expiry,
+					// Asked while the sign-in also waits for the browser to come by itself.
+					prompt: () => new Promise<string>((resolve) => (enter = resolve)),
+					notify: (event) => {
+						if (event.type !== "auth_url") return;
+						set({ signedIn: state.signedIn, link: event.url });
+						resolve();
+					},
 				},
-			}, { agentName: "Brozzle", getDeviceId: deviceId });
+				{ agentName: "Brozzle", getDeviceId: deviceId },
+			);
 			login
 				.then(
 					async (credential) => {

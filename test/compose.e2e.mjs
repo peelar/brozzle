@@ -48,9 +48,7 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 		const delta = ask
 			? {
 					role: "assistant",
-					tool_calls: [
-						{ index: 0, id: "fit_" + calls.length, type: "function", function: { name: "ask_dimensions", arguments: JSON.stringify(dimensions) } },
-					],
+					tool_calls: [{ index: 0, id: "fit_" + calls.length, type: "function", function: { name: "ask_dimensions", arguments: JSON.stringify(dimensions) } }],
 				}
 			: { role: "assistant", content: "Measurements received " + calls.length };
 		res.writeHead(200, { "content-type": "text/event-stream" });

@@ -35,7 +35,7 @@ function load() {
 	const presets: Record<Kind, Map<string, Preset>> = { printer: new Map(), process: new Map(), filament: new Map() };
 	const tar = engineFile("profiles.tar");
 	const field = (at: number, length: number) => tar.toString("utf8", at, at + length).split("\0", 1)[0]!;
-	for (let at = 0; at + 512 <= tar.length && tar[at]; ) {
+	for (let at = 0; at + 512 <= tar.length && tar[at];) {
 		const size = parseInt(field(at + 124, 12).trim() || "0", 8);
 		const prefix = field(at + 345, 155);
 		const kind = FOLDERS[/^BBL\/(\w+)\/[^/]+\.json$/.exec(`${prefix ? `${prefix}/` : ""}${field(at, 100)}`)?.[1] ?? ""];
@@ -103,6 +103,7 @@ let settings: Set<string> | undefined;
 export const processSettings = () =>
 	(settings ??= new Set(
 		["brim_type", ...[...load().process.values()].flatMap((preset) => Object.keys(preset))].filter(
-			(name) => !/gcode|post_process|^(?:type|name|from|inherits|instantiation|setting_id|description|compatible_\w+|print_settings_id|printer_\w+)$/.test(name),
+			(name) =>
+				!/gcode|post_process|^(?:type|name|from|inherits|instantiation|setting_id|description|compatible_\w+|print_settings_id|printer_\w+)$/.test(name),
 		),
 	));

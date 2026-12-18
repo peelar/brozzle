@@ -81,14 +81,18 @@ export async function ask<T>(id: string, origin: string, path: string): Promise<
 	return new Promise<T>((resolve, reject) => {
 		const call = request({ socketPath, path, headers: { host: new URL(origin).host, "x-brozzle-origin": origin }, agent: false }, (answer) => {
 			let body = "";
-			answer.setEncoding("utf8").on("data", (part) => (body += part)).on("error", reject).on("end", () => {
-				if (answer.statusCode !== 200) return reject(new Error(`Workspace answered ${answer.statusCode}`));
-				try {
-					resolve(JSON.parse(body));
-				} catch (error) {
-					reject(error);
-				}
-			});
+			answer
+				.setEncoding("utf8")
+				.on("data", (part) => (body += part))
+				.on("error", reject)
+				.on("end", () => {
+					if (answer.statusCode !== 200) return reject(new Error(`Workspace answered ${answer.statusCode}`));
+					try {
+						resolve(JSON.parse(body));
+					} catch (error) {
+						reject(error);
+					}
+				});
 		});
 		call.on("error", reject).end();
 	});
@@ -96,14 +100,7 @@ export async function ask<T>(id: string, origin: string, path: string): Promise<
 
 export type AgentAccess = { id: string; name: string; print: boolean; workspace: boolean };
 
-export async function forward(
-	req: IncomingMessage,
-	res: ServerResponse,
-	origin: string,
-	id: string,
-	session: string,
-	agent?: AgentAccess,
-) {
+export async function forward(req: IncomingMessage, res: ServerResponse, origin: string, id: string, session: string, agent?: AgentAccess) {
 	const socketPath = await worker(id, origin);
 	if (res.destroyed) return;
 	const path = new URL(req.url!, origin);
@@ -113,13 +110,10 @@ export async function forward(
 		if (typeof value === "string") headers[key] = value;
 	}
 	if (agent) headers["x-brozzle-agent"] = Buffer.from(JSON.stringify(agent)).toString("base64url");
-	const stream = request(
-		{ socketPath, path: agent ? "/mcp" : path.pathname + path.search, method: req.method, headers, agent: false },
-		(upstream) => {
-			res.writeHead(upstream.statusCode!, { ...upstream.headers, "cache-control": "private, no-store" });
-			upstream.on("error", () => res.destroy()).pipe(res);
-		},
-	);
+	const stream = request({ socketPath, path: agent ? "/mcp" : path.pathname + path.search, method: req.method, headers, agent: false }, (upstream) => {
+		res.writeHead(upstream.statusCode!, { ...upstream.headers, "cache-control": "private, no-store" });
+		upstream.on("error", () => res.destroy()).pipe(res);
+	});
 	stream.on("error", () => {
 		if (res.headersSent) res.destroy();
 		else res.writeHead(503).end('{"error":"Workspace unavailable"}');

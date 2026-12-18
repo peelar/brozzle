@@ -13,21 +13,38 @@ import { fakeTailscale, HOST } from "./tailscale.ts";
 const other = { TCP: { 443: { HTTPS: true } }, Web: { [HOST + ":443"]: { Handlers: { "/": { Proxy: "http://127.0.0.1:1" } } } } };
 
 /** What Tailscale does with a request from a phone: it arrives here from this computer, with the name the phone used. */
-const fromPhone = (port: number, path: string, { body, cookie = "", host = HOST + ":8443", origin = "https://" + host }: { body?: object; cookie?: string; host?: string; origin?: string } = {}) =>
+const fromPhone = (
+	port: number,
+	path: string,
+	{ body, cookie = "", host = HOST + ":8443", origin = "https://" + host }: { body?: object; cookie?: string; host?: string; origin?: string } = {},
+) =>
 	new Promise<{ status: number; cookies: string[]; text: string }>((resolve, reject) => {
 		const sent = body && JSON.stringify(body);
-		request({ port, host: "127.0.0.1", path, method: sent ? "POST" : "GET", headers: { host, cookie, ...(sent && { origin, "content-type": "application/json", "content-length": Buffer.byteLength(sent) }) } }, async (res) => {
-			let text = "";
-			for await (const chunk of res) text += chunk;
-			resolve({ status: res.statusCode!, cookies: res.headers["set-cookie"] ?? [], text });
-		}).on("error", reject).end(sent);
+		request(
+			{
+				port,
+				host: "127.0.0.1",
+				path,
+				method: sent ? "POST" : "GET",
+				headers: { host, cookie, ...(sent && { origin, "content-type": "application/json", "content-length": Buffer.byteLength(sent) }) },
+			},
+			async (res) => {
+				let text = "";
+				for await (const chunk of res) text += chunk;
+				resolve({ status: res.statusCode!, cookies: res.headers["set-cookie"] ?? [], text });
+			},
+		)
+			.on("error", reject)
+			.end(sent);
 	});
 
 test("a phone reaches the studio through Tailscale, beside another app's address", { timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "phone-"));
 	const tailscale = fakeTailscale(data, structuredClone(other));
 	const start = async () => {
-		const server = fork(new URL("../src/server.ts", import.meta.url), [], { env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, TAILSCALE: tailscale.command } });
+		const server = fork(new URL("../src/server.ts", import.meta.url), [], {
+			env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, TAILSCALE: tailscale.command },
+		});
 		return { server, port: (await once(server, "message"))[0] as number };
 	};
 	const stop = async () => {
@@ -99,7 +116,10 @@ test("only the owner shares the studio, and an HTTPS studio uses its own address
 	const data = mkdtempSync(join(tmpdir(), "phone-"));
 	const tailscale = fakeTailscale(data);
 	const start = async (env: NodeJS.ProcessEnv) => {
-		const server = fork(new URL("../src/server.ts", import.meta.url), [], { silent: true, env: { ...process.env, DATA_DIR: data, OPEN_REGISTRATION: "1", TAILSCALE: tailscale.command, ...env } });
+		const server = fork(new URL("../src/server.ts", import.meta.url), [], {
+			silent: true,
+			env: { ...process.env, DATA_DIR: data, OPEN_REGISTRATION: "1", TAILSCALE: tailscale.command, ...env },
+		});
 		t.after(() => server.kill());
 		return server;
 	};

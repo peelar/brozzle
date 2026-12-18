@@ -82,7 +82,7 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		assert.equal(new URL(origin).hostname, "127.0.0.1");
 		assert.equal(await first.locator(".shell").count(), 0);
 		assert.equal((await fetch(origin + "/api/messages", { method: "POST", headers: { origin: "https://example.test" } })).status, 403);
-		await first.getByRole("link",{name:"Open a design"}).click();
+		await first.getByRole("link", { name: "Open a design" }).click();
 		const [picker] = await Promise.all([first.waitForEvent("filechooser"), first.getByText("Choose a file").click()]);
 		await picker.setFiles(join(root, "web/verify/fixtures/plate.json"));
 		await first.getByLabel("More span").click();
@@ -93,7 +93,9 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		await tab.goto(origin + "/designs");
 		await tab.getByRole("heading", { name: "Connect this browser" }).waitFor();
 		const asked = await instance.evaluate(async ({ Menu, BrowserWindow, shell }) => {
-			const opened = new Promise<string>((resolve) => { shell.openExternal = async (address: string) => resolve(address); });
+			const opened = new Promise<string>((resolve) => {
+				shell.openExternal = async (address: string) => resolve(address);
+			});
 			const menu = Menu.getApplicationMenu()?.items.find(({ label }: { label: string }) => label === "Studio")?.submenu;
 			const item = menu?.items.find(({ label }: { label: string }) => label === "Open Page in Browser");
 			item!.click(item, BrowserWindow.getAllWindows()[0]!, {} as never);
@@ -132,7 +134,10 @@ it("remembers a remote address and can switch back to this Mac", { timeout: 90_0
 		const address = setup.getByLabel("Studio address");
 		await address.fill("http://example.test");
 		await setup.getByRole("button", { name: "Connect", exact: true }).click();
-		await setup.getByRole("alert").getByText(/Use an HTTPS studio address/).waitFor();
+		await setup
+			.getByRole("alert")
+			.getByText(/Use an HTTPS studio address/)
+			.waitFor();
 		await address.fill(url);
 		const opened = instance.waitForEvent("window");
 		await setup.getByRole("button", { name: "Connect", exact: true }).click();
@@ -173,61 +178,70 @@ it("shows a staged version in the sidebar without giving web pages an update API
 	await button.waitFor({ state: "detached" });
 });
 
-it("dictates on this Mac with Cohere without fetching Whisper", {
-	timeout: 90_000,
-	skip: process.platform !== "darwin" || process.arch !== "arm64" ||
-		!existsSync(join(homedir(), "Library/Caches/Brozzle/cohere-transcribe-2.0-Q8_0.gguf")) ||
-		(!packaged && !existsSync(join(desktop, "dist/speech/cohere"))),
-}, async () => {
-	await app.goto(url);
-	const speech = join(profile, "speech.wav");
-	execFileSync("say", ["-v", "Samantha", "-o", speech, "--data-format=LEI16@16000", "Please design a small box for my desk."]);
-	const requests: string[] = [];
-	const record = (request: import("playwright").Request) => requests.push(request.url());
-	app.on("request", record);
-	try {
-		await app.evaluate((wav) => {
-			const getUserMedia = async () => {
-				const audio = new AudioContext();
-				const output = audio.createMediaStreamDestination();
-				const source = audio.createBufferSource();
-				source.buffer = await audio.decodeAudioData(Uint8Array.from(atob(wav), c => c.charCodeAt(0)).buffer);
-				source.connect(output);
-				source.onended = () => document.body.dataset.spoken = "yes";
-				source.start(audio.currentTime + 0.25);
-				return output.stream;
-			};
-			Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia } });
-		}, readFileSync(speech).toString("base64"));
-		assert.equal(await app.evaluate(() => typeof window.brozzleSpeech?.transcribe), "function");
-		assert.equal(await app.evaluate(() => window.brozzleSpeech!.transcribe(new ArrayBuffer(3))), null);
-		await app.getByRole("button", { name: "Dictate" }).click();
-		await app.waitForFunction(() => document.body.dataset.spoken);
-		await app.waitForTimeout(250);
-		await app.getByRole("button", { name: "Done", exact: true }).click();
-		await app.waitForFunction(() => document.querySelector("textarea"), undefined, {timeout: 45_000});
-		assert.match(await app.getByLabel("Message", { exact: true }).inputValue(), /small box for my desk/i);
-		assert.ok(!requests.some(url => url.includes("speech.worker") || url.includes("/engines/speech/")));
-		assert.equal(await app.evaluate(() => {
-			const pending = window.brozzleSpeech!.transcribe(new Float32Array(16000).buffer);
-			window.brozzleSpeech!.cancel();
-			return pending;
-		}), null);
-		await writeFile(join(profile, "use-whisper"), "");
-		await app.getByLabel("Message", { exact: true }).fill("");
-		await app.evaluate(() => delete document.body.dataset.spoken);
-		await app.getByRole("button", { name: "Dictate" }).click();
-		await app.waitForFunction(() => document.body.dataset.spoken);
-		await app.waitForTimeout(250);
-		await app.getByRole("button", { name: "Done", exact: true }).click();
-		await app.waitForFunction(() => document.querySelector("textarea"), undefined, {timeout: 45_000});
-		assert.match(await app.getByLabel("Message", { exact: true }).inputValue(), /box/i);
-		assert.ok(requests.some(url => url.includes("speech.worker")));
-	} finally {
-		app.off("request", record);
+it(
+	"dictates on this Mac with Cohere without fetching Whisper",
+	{
+		timeout: 90_000,
+		skip:
+			process.platform !== "darwin" ||
+			process.arch !== "arm64" ||
+			!existsSync(join(homedir(), "Library/Caches/Brozzle/cohere-transcribe-2.0-Q8_0.gguf")) ||
+			(!packaged && !existsSync(join(desktop, "dist/speech/cohere"))),
+	},
+	async () => {
 		await app.goto(url);
-	}
-});
+		const speech = join(profile, "speech.wav");
+		execFileSync("say", ["-v", "Samantha", "-o", speech, "--data-format=LEI16@16000", "Please design a small box for my desk."]);
+		const requests: string[] = [];
+		const record = (request: import("playwright").Request) => requests.push(request.url());
+		app.on("request", record);
+		try {
+			await app.evaluate((wav) => {
+				const getUserMedia = async () => {
+					const audio = new AudioContext();
+					const output = audio.createMediaStreamDestination();
+					const source = audio.createBufferSource();
+					source.buffer = await audio.decodeAudioData(Uint8Array.from(atob(wav), (c) => c.charCodeAt(0)).buffer);
+					source.connect(output);
+					source.onended = () => (document.body.dataset.spoken = "yes");
+					source.start(audio.currentTime + 0.25);
+					return output.stream;
+				};
+				Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia } });
+			}, readFileSync(speech).toString("base64"));
+			assert.equal(await app.evaluate(() => typeof window.brozzleSpeech?.transcribe), "function");
+			assert.equal(await app.evaluate(() => window.brozzleSpeech!.transcribe(new ArrayBuffer(3))), null);
+			await app.getByRole("button", { name: "Dictate" }).click();
+			await app.waitForFunction(() => document.body.dataset.spoken);
+			await app.waitForTimeout(250);
+			await app.getByRole("button", { name: "Done", exact: true }).click();
+			await app.waitForFunction(() => document.querySelector("textarea"), undefined, { timeout: 45_000 });
+			assert.match(await app.getByLabel("Message", { exact: true }).inputValue(), /small box for my desk/i);
+			assert.ok(!requests.some((url) => url.includes("speech.worker") || url.includes("/engines/speech/")));
+			assert.equal(
+				await app.evaluate(() => {
+					const pending = window.brozzleSpeech!.transcribe(new Float32Array(16000).buffer);
+					window.brozzleSpeech!.cancel();
+					return pending;
+				}),
+				null,
+			);
+			await writeFile(join(profile, "use-whisper"), "");
+			await app.getByLabel("Message", { exact: true }).fill("");
+			await app.evaluate(() => delete document.body.dataset.spoken);
+			await app.getByRole("button", { name: "Dictate" }).click();
+			await app.waitForFunction(() => document.body.dataset.spoken);
+			await app.waitForTimeout(250);
+			await app.getByRole("button", { name: "Done", exact: true }).click();
+			await app.waitForFunction(() => document.querySelector("textarea"), undefined, { timeout: 45_000 });
+			assert.match(await app.getByLabel("Message", { exact: true }).inputValue(), /box/i);
+			assert.ok(requests.some((url) => url.includes("speech.worker")));
+		} finally {
+			app.off("request", record);
+			await app.goto(url);
+		}
+	},
+);
 
 it("keeps the renderer sandboxed and opens the studio file picker from the desktop menu", { timeout: 30_000 }, async () => {
 	await app.waitForURL(`${url}/`);
@@ -282,29 +296,35 @@ it("publishes edits from either client to the other without a reload", { timeout
 	await app.getByText("Widened on web", { exact: true }).first().waitFor();
 });
 
-it("saves full SolidCraft edits to the studio from both clients", {
-	timeout: 90_000,
-	skip: !existsSync(join(root, "engines/solidcraft/pin.json")) && "SolidCraft isn't installed",
-}, async () => {
-	await fetch(`${url}/fake/reset`);
-	let version = 3;
-	for (const page of [app, web]) {
-		const other = page === app ? web : app;
-		await Promise.all([page.goto(`${url}${design}/editor?v=${version}`), other.goto(`${url}${design}`)]);
-		await other.getByRole("button", { name: `Design version v${version}`, exact: true }).waitFor();
-		await save(page).and(page.locator(":enabled")).waitFor({ timeout: 35_000 });
-		const expression = `${44 + version} mm`;
-		await page.evaluate(async (expression) => {
-			const frame = document.querySelector("iframe")?.contentWindow as (Window & {
-				solidcraft: { execute: (method: string, args: object) => Promise<unknown> };
-			}) | null;
-			if (!frame) throw new Error("SolidCraft frame is missing");
-			await frame.solidcraft.execute("parameters.change", { name: "span", expression });
-		}, expression);
-		const note = `SolidCraft edit from ${page === app ? "desktop" : "web"}`;
-		await saveVersion(page, note, ++version);
-		await other.getByRole("button", { name: `Design version v${version}`, exact: true }).waitFor();
-		const source = await (await fetch(`${url}/api/designs/headphone-hook/${version}/model.json`)).json() as { params: { name: string; expr: string }[] };
-		assert.equal(source.params.find(({ name }) => name === "span")?.expr, expression);
-	}
-});
+it(
+	"saves full SolidCraft edits to the studio from both clients",
+	{
+		timeout: 90_000,
+		skip: !existsSync(join(root, "engines/solidcraft/pin.json")) && "SolidCraft isn't installed",
+	},
+	async () => {
+		await fetch(`${url}/fake/reset`);
+		let version = 3;
+		for (const page of [app, web]) {
+			const other = page === app ? web : app;
+			await Promise.all([page.goto(`${url}${design}/editor?v=${version}`), other.goto(`${url}${design}`)]);
+			await other.getByRole("button", { name: `Design version v${version}`, exact: true }).waitFor();
+			await save(page).and(page.locator(":enabled")).waitFor({ timeout: 35_000 });
+			const expression = `${44 + version} mm`;
+			await page.evaluate(async (expression) => {
+				const frame = document.querySelector("iframe")?.contentWindow as
+					| (Window & {
+							solidcraft: { execute: (method: string, args: object) => Promise<unknown> };
+					  })
+					| null;
+				if (!frame) throw new Error("SolidCraft frame is missing");
+				await frame.solidcraft.execute("parameters.change", { name: "span", expression });
+			}, expression);
+			const note = `SolidCraft edit from ${page === app ? "desktop" : "web"}`;
+			await saveVersion(page, note, ++version);
+			await other.getByRole("button", { name: `Design version v${version}`, exact: true }).waitFor();
+			const source = (await (await fetch(`${url}/api/designs/headphone-hook/${version}/model.json`)).json()) as { params: { name: string; expr: string }[] };
+			assert.equal(source.params.find(({ name }) => name === "span")?.expr, expression);
+		}
+	},
+);

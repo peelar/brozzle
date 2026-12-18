@@ -15,10 +15,36 @@ export const MAX_SOURCE = 16 * 1024 * 1024;
  * pictures, notes, drawings and whatever a later SolidCraft adds. Opening a design runs no scripts; those are commands.
  */
 const KEPT = [
-	"format", "name", "units", "certify_geometry", "params", "text_params", "param_comments", "configs", "features", "marker",
-	"next_id", "reserved_body_names", "deleted_feature_names", "components", "next_component_color_index", "occurrences", "assembly",
-	"sheet", "plastic", "parts", "gears", "materials", "user_materials", "appearances", "body_components", "body_offsets",
-	"edgeless_bodies", "triangle_edge_bodies", "hidden_bodies", "origin_hidden",
+	"format",
+	"name",
+	"units",
+	"certify_geometry",
+	"params",
+	"text_params",
+	"param_comments",
+	"configs",
+	"features",
+	"marker",
+	"next_id",
+	"reserved_body_names",
+	"deleted_feature_names",
+	"components",
+	"next_component_color_index",
+	"occurrences",
+	"assembly",
+	"sheet",
+	"plastic",
+	"parts",
+	"gears",
+	"materials",
+	"user_materials",
+	"appearances",
+	"body_components",
+	"body_offsets",
+	"edgeless_bodies",
+	"triangle_edge_bodies",
+	"hidden_bodies",
+	"origin_hidden",
 ];
 
 /** An import remembers the file it came from, with its folders, and a STEP file also who made it. */
@@ -38,13 +64,20 @@ export function portable(source: unknown): DesignSource {
 	if (!design || typeof design !== "object" || !/^solidcraft\/\d+$/.test(String(design.format)) || !Array.isArray(design.features)) {
 		throw new Refused("This isn't a SolidCraft design.");
 	}
-	if (design.links && Object.keys(design.links).length) throw new Refused("This design uses other design files. Open it in SolidCraft and break those links first.");
+	if (design.links && Object.keys(design.links).length)
+		throw new Refused("This design uses other design files. Open it in SolidCraft and break those links first.");
 	return withoutOrigin(Object.fromEntries(KEPT.flatMap((key) => (Object.hasOwn(design, key) ? [[key, design[key]]] : [])))) as DesignSource;
 }
 
 export const cleanText = (value: unknown, limit: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, limit) : "");
 
-export const makeShare = (name: string, kind: Share["kind"], note: string, design: unknown): Share => ({ brozzle: 1, name, kind, note, design: portable(design) });
+export const makeShare = (name: string, kind: Share["kind"], note: string, design: unknown): Share => ({
+	brozzle: 1,
+	name,
+	kind,
+	note,
+	design: portable(design),
+});
 
 /** Reads a shared file or link, or a bare SolidCraft design. Keeps only what it knows. */
 export function readShare(text: string): Share {

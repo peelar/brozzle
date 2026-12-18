@@ -3,9 +3,7 @@ import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
 
 const domain = process.env.STUDIO_DOMAIN?.trim() || undefined;
-const state = process.env.BROZZLE_REMOTE_STATE === "1"
-	? Cloudflare.state({ workerName: "brozzle-deploy-state" })
-	: Alchemy.localState();
+const state = process.env.BROZZLE_REMOTE_STATE === "1" ? Cloudflare.state({ workerName: "brozzle-deploy-state" }) : Alchemy.localState();
 
 export default Alchemy.Stack(
 	"Brozzle",

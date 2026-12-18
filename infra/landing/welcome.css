@@ -1,75 +1,377 @@
-@font-face{font-family:Archivo;src:url(/archivo.woff2);font-weight:100 900;font-stretch:62% 125%;font-display:swap}
-@font-face{font-family:Marker;src:url(/marker.woff2);font-display:swap}
-:root{--ink:#1d1d19;--pink:#ff609e;--gold:#ffda24;--paper:#f6f3e9;font:500 16px/1.35 Archivo,system-ui,sans-serif;color:var(--ink);background:var(--paper)}
-*{box-sizing:border-box}
-body{margin:0;min-height:100svh;background:linear-gradient(#f6f3e9b5,#f6f3e9b5),url(/concrete.svg);display:flex;flex-direction:column}
-button,a,input{font:inherit;color:inherit;touch-action:manipulation}
-button,a{cursor:pointer;text-decoration:none;background:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;min-height:44px;font-weight:720}
-button:hover,a:hover{text-decoration:underline;text-underline-offset:4px}
-:focus-visible{outline:3px solid #6f46db;outline-offset:4px}
-header,main{width:min(89%,1400px);margin-inline:auto}
-header,figcaption{display:flex;align-items:center}
-header{height:clamp(84px,12vh,110px);justify-content:space-between;border-bottom:1.6px solid}
+@font-face {
+	font-family: Archivo;
+	src: url(/archivo.woff2);
+	font-weight: 100 900;
+	font-stretch: 62% 125%;
+	font-display: swap;
+}
+@font-face {
+	font-family: Marker;
+	src: url(/marker.woff2);
+	font-display: swap;
+}
+:root {
+	--ink: #1d1d19;
+	--pink: #ff609e;
+	--gold: #ffda24;
+	--paper: #f6f3e9;
+	font:
+		500 16px/1.35 Archivo,
+		system-ui,
+		sans-serif;
+	color: var(--ink);
+	background: var(--paper);
+}
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	min-height: 100svh;
+	background: linear-gradient(#f6f3e9b5, #f6f3e9b5), url(/concrete.svg);
+	display: flex;
+	flex-direction: column;
+}
+button,
+a,
+input {
+	font: inherit;
+	color: inherit;
+	touch-action: manipulation;
+}
+button,
+a {
+	cursor: pointer;
+	text-decoration: none;
+	background: none;
+	border: 0;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 44px;
+	font-weight: 720;
+}
+button:hover,
+a:hover {
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+:focus-visible {
+	outline: 3px solid #6f46db;
+	outline-offset: 4px;
+}
+header,
+main {
+	width: min(89%, 1400px);
+	margin-inline: auto;
+}
+header,
+figcaption {
+	display: flex;
+	align-items: center;
+}
+header {
+	height: clamp(84px, 12vh, 110px);
+	justify-content: space-between;
+	border-bottom: 1.6px solid;
+}
 .wordmark-l {
 	display: inline-block;
-	width: .46em;
-	height: .85em;
-	vertical-align: -.05em;
+	width: 0.46em;
+	height: 0.85em;
+	vertical-align: -0.05em;
 	overflow: visible;
 }
-.logo path{stroke:var(--ink);stroke-width:4.4;stroke-linejoin:round;paint-order:stroke}
-.logo{font:44px/1 Marker;color:var(--pink);transform:rotate(-5deg);-webkit-text-stroke:3px var(--ink);paint-order:stroke;text-shadow:1px 2px var(--ink);position:relative}
-.logo:after{content:"";position:absolute;inset:auto -3% -4px 3%;height:8px;clip-path:polygon(0 60%,35% 12%,97% 5%,100% 50%,35% 70%,4% 100%);background:var(--gold);z-index:-1}
-.logo:hover,#stl:hover{text-decoration:none}
-#stl{border:2px solid var(--ink);border-radius:11px;transition:transform .15s,box-shadow .15s}
-main{flex:1;display:grid;grid-template-columns:46% 54%;align-items:center;padding:clamp(32px,5vh,80px) 0 clamp(56px,8vh,115px)}
-h1,p,figure{margin:0}
-h1{font-size:clamp(82px,min(10.8vw,18svh),190px);line-height:.92;letter-spacing:-.045em;word-spacing:.04em;font-weight:900;font-stretch:83%;margin-left:-.035em}
-.dot{color:var(--pink);-webkit-text-stroke:.025em var(--ink)}
-section p{font-size:clamp(19px,1.67vw,26px);font-weight:500;max-width:19em;line-height:1.37;margin:1.4em 0;letter-spacing:-.022em}
-#stl:hover{transform:translate(-1px,-2px);box-shadow:5px 7px var(--ink)}
-#stl:active{transform:translate(2px,2px);box-shadow:1px 2px var(--ink)}
-.install{display:grid;gap:10px;justify-items:start;max-width:34em}
-#install-label{font-weight:700}
-.command{display:flex;align-items:stretch;width:100%;background:var(--gold);border:2px solid var(--ink);border-radius:11px;box-shadow:4px 5px var(--ink);overflow:hidden}
-.command code{flex:1;min-width:0;padding:14px 16px;font:600 15px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;user-select:all}
-#copy{gap:6px;padding:0 16px;border-left:2px solid var(--ink);background:#fffdf6}
-#copy svg{width:19px}
-.on-phone{display:none}
-.secondary{gap:10px;font-size:19px;margin-top:14px}
-.secondary svg{width:20px;height:20px}
-.formats{margin-top:24px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:650;color:#5a5951}
-i{border-radius:50%;background:currentColor;width:3px;height:3px}
-svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-figure{min-width:0;justify-self:center;width:min(100%,82svh);position:relative}
-canvas{display:block;width:100%;height:auto;touch-action:pan-y;cursor:grab}
-canvas:active{cursor:grabbing}
-figcaption{gap:16px;margin:6px auto 0;width:min(90%,420px);font-weight:700}
-output{width:42px;font-variant-numeric:tabular-nums}
-input[type=range]{appearance:none;cursor:ew-resize;min-width:40px;flex:1;margin:0;height:44px;background:linear-gradient(var(--ink),var(--ink)) center/100% 3px no-repeat}
-input::-webkit-slider-thumb{appearance:none;width:23px;height:23px;border:2px solid;border-radius:50%;background:var(--pink);box-shadow:1px 2px}
-input::-moz-range-thumb{width:21px;height:21px;border:2px solid;border-radius:50%;background:var(--pink);box-shadow:1px 2px}
-#stl{gap:6px;padding:0 14px;background:#fffdf6;box-shadow:2px 3px}
-#stl svg{width:19px}
-@media(max-width:800px){
- header,main{width:90%}
- header{height:74px}
- .logo{font-size:31px;-webkit-text-stroke-width:2px}
- main{display:flex;align-items:center;flex-direction:column;padding:clamp(26px,4svh,48px) 0 30px;justify-content:center}
- section{text-align:center}
- h1{font-size:clamp(46px,12.4vw,86px);letter-spacing:-.04em;line-height:1;font-stretch:81%}
- h1 br{display:none}
- h1>span{margin-left:.21em}
- section p{font-size:clamp(16px,4.35vw,21px);margin:14px auto 19px;max-width:20em}
- /* A phone can't run the installer. It opens the studio on the Mac by scanning the code the Mac shows. */
- .install{display:none}
- section p.on-phone{display:block;margin-top:0}
- .command code{font-size:13px;padding:11px 12px}
- #copy span{display:none}
- #copy{padding:0 12px}
- .secondary{font-size:16px;margin-top:8px}
- .formats{justify-content:center;margin-top:16px;font-size:12px}
- figure{width:min(100%,51svh,530px);margin-top:12px}
- figcaption{width:100%;gap:11px;font-size:15px}
- #stl{padding-inline:10px}
+.logo path {
+	stroke: var(--ink);
+	stroke-width: 4.4;
+	stroke-linejoin: round;
+	paint-order: stroke;
+}
+.logo {
+	font: 44px/1 Marker;
+	color: var(--pink);
+	transform: rotate(-5deg);
+	-webkit-text-stroke: 3px var(--ink);
+	paint-order: stroke;
+	text-shadow: 1px 2px var(--ink);
+	position: relative;
+}
+.logo:after {
+	content: "";
+	position: absolute;
+	inset: auto -3% -4px 3%;
+	height: 8px;
+	clip-path: polygon(0 60%, 35% 12%, 97% 5%, 100% 50%, 35% 70%, 4% 100%);
+	background: var(--gold);
+	z-index: -1;
+}
+.logo:hover,
+#stl:hover {
+	text-decoration: none;
+}
+#stl {
+	border: 2px solid var(--ink);
+	border-radius: 11px;
+	transition:
+		transform 0.15s,
+		box-shadow 0.15s;
+}
+main {
+	flex: 1;
+	display: grid;
+	grid-template-columns: 46% 54%;
+	align-items: center;
+	padding: clamp(32px, 5vh, 80px) 0 clamp(56px, 8vh, 115px);
+}
+h1,
+p,
+figure {
+	margin: 0;
+}
+h1 {
+	font-size: clamp(82px, min(10.8vw, 18svh), 190px);
+	line-height: 0.92;
+	letter-spacing: -0.045em;
+	word-spacing: 0.04em;
+	font-weight: 900;
+	font-stretch: 83%;
+	margin-left: -0.035em;
+}
+.dot {
+	color: var(--pink);
+	-webkit-text-stroke: 0.025em var(--ink);
+}
+section p {
+	font-size: clamp(19px, 1.67vw, 26px);
+	font-weight: 500;
+	max-width: 19em;
+	line-height: 1.37;
+	margin: 1.4em 0;
+	letter-spacing: -0.022em;
+}
+#stl:hover {
+	transform: translate(-1px, -2px);
+	box-shadow: 5px 7px var(--ink);
+}
+#stl:active {
+	transform: translate(2px, 2px);
+	box-shadow: 1px 2px var(--ink);
+}
+.install {
+	display: grid;
+	gap: 10px;
+	justify-items: start;
+	max-width: 34em;
+}
+#install-label {
+	font-weight: 700;
+}
+.command {
+	display: flex;
+	align-items: stretch;
+	width: 100%;
+	background: var(--gold);
+	border: 2px solid var(--ink);
+	border-radius: 11px;
+	box-shadow: 4px 5px var(--ink);
+	overflow: hidden;
+}
+.command code {
+	flex: 1;
+	min-width: 0;
+	padding: 14px 16px;
+	font:
+		600 15px/1.45 ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		monospace;
+	overflow-wrap: anywhere;
+	user-select: all;
+}
+#copy {
+	gap: 6px;
+	padding: 0 16px;
+	border-left: 2px solid var(--ink);
+	background: #fffdf6;
+}
+#copy svg {
+	width: 19px;
+}
+.on-phone {
+	display: none;
+}
+.secondary {
+	gap: 10px;
+	font-size: 19px;
+	margin-top: 14px;
+}
+.secondary svg {
+	width: 20px;
+	height: 20px;
+}
+.formats {
+	margin-top: 24px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-size: 14px;
+	font-weight: 650;
+	color: #5a5951;
+}
+i {
+	border-radius: 50%;
+	background: currentColor;
+	width: 3px;
+	height: 3px;
+}
+svg {
+	width: 24px;
+	height: 24px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+figure {
+	min-width: 0;
+	justify-self: center;
+	width: min(100%, 82svh);
+	position: relative;
+}
+canvas {
+	display: block;
+	width: 100%;
+	height: auto;
+	touch-action: pan-y;
+	cursor: grab;
+}
+canvas:active {
+	cursor: grabbing;
+}
+figcaption {
+	gap: 16px;
+	margin: 6px auto 0;
+	width: min(90%, 420px);
+	font-weight: 700;
+}
+output {
+	width: 42px;
+	font-variant-numeric: tabular-nums;
+}
+input[type="range"] {
+	appearance: none;
+	cursor: ew-resize;
+	min-width: 40px;
+	flex: 1;
+	margin: 0;
+	height: 44px;
+	background: linear-gradient(var(--ink), var(--ink)) center/100% 3px no-repeat;
+}
+input::-webkit-slider-thumb {
+	appearance: none;
+	width: 23px;
+	height: 23px;
+	border: 2px solid;
+	border-radius: 50%;
+	background: var(--pink);
+	box-shadow: 1px 2px;
+}
+input::-moz-range-thumb {
+	width: 21px;
+	height: 21px;
+	border: 2px solid;
+	border-radius: 50%;
+	background: var(--pink);
+	box-shadow: 1px 2px;
+}
+#stl {
+	gap: 6px;
+	padding: 0 14px;
+	background: #fffdf6;
+	box-shadow: 2px 3px;
+}
+#stl svg {
+	width: 19px;
+}
+@media (max-width: 800px) {
+	header,
+	main {
+		width: 90%;
+	}
+	header {
+		height: 74px;
+	}
+	.logo {
+		font-size: 31px;
+		-webkit-text-stroke-width: 2px;
+	}
+	main {
+		display: flex;
+		align-items: center;
+		flex-direction: column;
+		padding: clamp(26px, 4svh, 48px) 0 30px;
+		justify-content: center;
+	}
+	section {
+		text-align: center;
+	}
+	h1 {
+		font-size: clamp(46px, 12.4vw, 86px);
+		letter-spacing: -0.04em;
+		line-height: 1;
+		font-stretch: 81%;
+	}
+	h1 br {
+		display: none;
+	}
+	h1 > span {
+		margin-left: 0.21em;
+	}
+	section p {
+		font-size: clamp(16px, 4.35vw, 21px);
+		margin: 14px auto 19px;
+		max-width: 20em;
+	}
+	/* A phone can't run the installer. It opens the studio on the Mac by scanning the code the Mac shows. */
+	.install {
+		display: none;
+	}
+	section p.on-phone {
+		display: block;
+		margin-top: 0;
+	}
+	.command code {
+		font-size: 13px;
+		padding: 11px 12px;
+	}
+	#copy span {
+		display: none;
+	}
+	#copy {
+		padding: 0 12px;
+	}
+	.secondary {
+		font-size: 16px;
+		margin-top: 8px;
+	}
+	.formats {
+		justify-content: center;
+		margin-top: 16px;
+		font-size: 12px;
+	}
+	figure {
+		width: min(100%, 51svh, 530px);
+		margin-top: 12px;
+	}
+	figcaption {
+		width: 100%;
+		gap: 11px;
+		font-size: 15px;
+	}
+	#stl {
+		padding-inline: 10px;
+	}
 }

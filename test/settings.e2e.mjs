@@ -80,7 +80,10 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.2 Sol (default)");
 	const designer = page.getByRole("combobox", { name: "Design", exact: true });
 	assert.equal(await designer.locator("option:checked").innerText(), "GPT-6.3 Astra (default)");
-	for (const [id, design] of [["gpt-6.1-terra", "gpt-6.2-astra"], ["", ""]]) {
+	for (const [id, design] of [
+		["gpt-6.1-terra", "gpt-6.2-astra"],
+		["", ""],
+	]) {
 		await model.selectOption(id);
 		await designer.selectOption(design);
 		await button("Save").click();
@@ -129,11 +132,14 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await page.reload();
 	await page.getByLabel("Agent name").waitFor();
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
-	assert.ok(await more.evaluate((button) => {
-		const strip = button.closest("nav").getBoundingClientRect();
-		const active = button.getBoundingClientRect();
-		return button.hasAttribute("data-active") && active.left >= strip.left - 1 && active.right <= strip.right + 1;
-	}), "Opening a secondary Settings tab directly keeps its active indicator in view");
+	assert.ok(
+		await more.evaluate((button) => {
+			const strip = button.closest("nav").getBoundingClientRect();
+			const active = button.getBoundingClientRect();
+			return button.hasAttribute("data-active") && active.left >= strip.left - 1 && active.right <= strip.right + 1;
+		}),
+		"Opening a secondary Settings tab directly keeps its active indicator in view",
+	);
 	await shot("mcp");
 	await more.click();
 	assert.equal(await extra("MCP").getAttribute("aria-current"), "page");

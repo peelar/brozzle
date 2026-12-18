@@ -21,13 +21,19 @@ async function thickness(client: Client, bodies: number): Promise<Check> {
 	const kind = "thickness";
 	const thin = report.thinnest;
 	if (!thin || !Number.isFinite(thin.thickness)) return { kind, status: "unknown", detail: "No wall measurement available." };
-	const incomplete = report.left_out?.length || report.measuring?.length || report.bodies.length !== bodies ||
+	const incomplete =
+		report.left_out?.length ||
+		report.measuring?.length ||
+		report.bodies.length !== bodies ||
 		report.bodies.some((body) => !body.measured || body.unmeasured !== 0);
 	const below = thin.thickness < WALL - 1e-6;
 	return {
-		kind, status: below ? "warning" : incomplete ? "unknown" : "pass",
+		kind,
+		status: below ? "warning" : incomplete ? "unknown" : "pass",
 		detail: `${format(thin.thickness)} mm measured · ${WALL} mm minimum.${incomplete ? " Some areas were not checked." : ""}`,
-		body: thin.body, face: thin.face, point: thin.point,
+		body: thin.body,
+		face: thin.face,
+		point: thin.point,
 	};
 }
 
@@ -45,9 +51,12 @@ async function overhang(client: Client): Promise<Check> {
 	const first = report.faces[0];
 	if (!first || !(count > 0)) return { kind, status: "unknown", detail: "Some faces could not be checked." };
 	return {
-		kind, status: "warning",
+		kind,
+		status: "warning",
 		detail: `${count} ${count === 1 ? "face" : "faces"} beyond ${ANGLE}°. Check supports or orientation.${complete ? "" : " Some faces were not checked."}`,
-		body: first.body, face: first.face, point: first.steepest_point_mm,
+		body: first.body,
+		face: first.face,
+		point: first.steepest_point_mm,
 	};
 }
 
@@ -62,13 +71,15 @@ async function interference(client: Client, bodies: number): Promise<Check> {
 		pairs_not_checked: number;
 	}>(client, "inspect.interference", { budget_s: 5 });
 	const kind = "interference";
-	const complete = !report.budget_exceeded && !report.truncated && report.checked === bodies &&
-		!report.unchecked.length && report.pairs_not_checked === 0;
+	const complete = !report.budget_exceeded && !report.truncated && report.checked === bodies && !report.unchecked.length && report.pairs_not_checked === 0;
 	if (complete && report.count === 0) return { kind, status: "pass", detail: "No overlapping bodies." };
 	const first = report.interferences[0];
 	if (!first) return { kind, status: "unknown", detail: "Some bodies could not be checked." };
 	return {
-		kind, status: "warning", body: first.a, point: first.center,
+		kind,
+		status: "warning",
+		body: first.a,
+		point: first.center,
 		detail: `${first.a} and ${first.b} overlap by ${format(first.volume_mm3)} mm³.${report.count > 1 ? ` ${report.count} overlaps in total.` : ""}${complete ? "" : " Some pairs were not checked."}`,
 	};
 }
@@ -94,13 +105,13 @@ async function holes(client: Client, targets: NonNullable<DesignTargets["holes"]
 	const kind = "holes";
 	const available = report.holes.filter((hole) => Math.abs(hole.axis[2]) > 1 - 1e-8);
 	for (const { body, x, y, diameter } of targets) {
-		const distance = (hole: typeof available[number]) => Math.max(
-			Math.hypot(hole.center[0] - x, hole.center[1] - y), Math.abs(hole.diameter - diameter),
-		);
+		const distance = (hole: (typeof available)[number]) => Math.max(Math.hypot(hole.center[0] - x, hole.center[1] - y), Math.abs(hole.diameter - diameter));
 		const nearest = available.filter((hole) => hole.body === body).sort((a, b) => distance(a) - distance(b))[0];
 		if (!nearest || distance(nearest) > tolerance + 1e-6) {
 			if (report.unchecked.some((part) => part.body === body)) return { kind, status: "unknown", body, detail: `Could not inspect holes in ${body}.` };
-			const actual = nearest ? `Nearest is Ø${format(nearest.diameter)} at (${nearest.center.slice(0, 2).map(format).join(", ")}) mm.` : "No matching vertical hole.";
+			const actual = nearest
+				? `Nearest is Ø${format(nearest.diameter)} at (${nearest.center.slice(0, 2).map(format).join(", ")}) mm.`
+				: "No matching vertical hole.";
 			return { kind, status: "warning", body, point: nearest?.center, detail: `${body} needs Ø${diameter} at (${x}, ${y}) mm ±${tolerance} mm. ${actual}` };
 		}
 		// A single opening cannot satisfy two separate mounting points.

@@ -19,26 +19,39 @@ const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version
 // A 40 × 30 × 20 tray open at the top, and its 2 mm lid printed flat beside it with a 1 mm lip that drops inside.
 before(async () => {
 	if (!hasCad) return;
-	await oneAtATime(() => withCad(async client => {
-		await command(client, "solid.box", { corner: [0, 0, 0], length: 40, width: 30, height: 20, body_name: "Tray", operation: "new" });
-		await command(client, "solid.box", { corner: [2, 2, 2], length: 36, width: 26, height: 20, operation: "cut" });
-		await command(client, "solid.box", { corner: [60, 0, 0], length: 40, width: 30, height: 2, body_name: "Lid", operation: "new" });
-		await command(client, "solid.box", { corner: [62.2, 2.2, 2], length: 35.6, width: 25.6, height: 1, operation: "join", targets: ["Lid"] });
-		await writeVersion(client, { design: null, name: "Tray", kind: "product", note: "Tray and lid" });
-	}));
+	await oneAtATime(() =>
+		withCad(async (client) => {
+			await command(client, "solid.box", { corner: [0, 0, 0], length: 40, width: 30, height: 20, body_name: "Tray", operation: "new" });
+			await command(client, "solid.box", { corner: [2, 2, 2], length: 36, width: 26, height: 20, operation: "cut" });
+			await command(client, "solid.box", { corner: [60, 0, 0], length: 40, width: 30, height: 2, body_name: "Lid", operation: "new" });
+			await command(client, "solid.box", { corner: [62.2, 2.2, 2], length: 35.6, width: 25.6, height: 1, operation: "join", targets: ["Lid"] });
+			await writeVersion(client, { design: null, name: "Tray", kind: "product", note: "Tray and lid" });
+		}),
+	);
 });
 
 const lid = (turn: object | undefined, at: number[], from?: string) => ({
-	title: "Put on the lid", text: "Lip down.", parts: [{ body: "Lid", ...(turn && { turn }), at }], ...(from && { from }),
+	title: "Put on the lid",
+	text: "Lip down.",
+	parts: [{ body: "Lid", ...(turn && { turn }), at }],
+	...(from && { from }),
 });
 const request = (step: object) => ({
-	design: "tray", version: 1, title: "Tray",
+	design: "tray",
+	version: 1,
+	title: "Tray",
 	steps: [{ title: "Set down the tray", text: "Open side up.", parts: [{ body: "Tray" }] }, step],
 });
 
 it("reads the bodies as saved for printing", { skip: !hasCad }, async () => {
 	const bodies = await designBodies("tray", 1);
-	assert.deepEqual(bodies.map(b => [b.name, b.min, b.size]), [["Tray", [0, 0, 0], [40, 30, 20]], ["Lid", [60, 0, 0], [40, 30, 3]]]);
+	assert.deepEqual(
+		bodies.map((b) => [b.name, b.min, b.size]),
+		[
+			["Tray", [0, 0, 0], [40, 30, 20]],
+			["Lid", [60, 0, 0], [40, 30, 3]],
+		],
+	);
 });
 
 it("turns and places each real body and exports it where it sits assembled", { skip: !hasCad }, async () => {
@@ -54,13 +67,23 @@ it("turns and places each real body and exports it where it sits assembled", { s
 	assert.equal(stl.length, 84 + 50 * stl.readUInt32LE(80));
 	const z: number[] = [];
 	const x: number[] = [];
-	for (let i = 84; i < stl.length; i += 50) for (const v of [12, 24, 36]) {
-		x.push(stl.readFloatLE(i + v));
-		z.push(stl.readFloatLE(i + v + 8));
-	}
-	assert.deepEqual([Math.min(...x), Math.max(...x)].map(n => +n.toFixed(3)), [0, 40]);
-	assert.deepEqual([Math.min(...z), Math.max(...z)].map(n => +n.toFixed(3)), [19, 22]);
-	assert.deepEqual((await listInstructions()).map(i => i.id), [made.id]);
+	for (let i = 84; i < stl.length; i += 50)
+		for (const v of [12, 24, 36]) {
+			x.push(stl.readFloatLE(i + v));
+			z.push(stl.readFloatLE(i + v + 8));
+		}
+	assert.deepEqual(
+		[Math.min(...x), Math.max(...x)].map((n) => +n.toFixed(3)),
+		[0, 40],
+	);
+	assert.deepEqual(
+		[Math.min(...z), Math.max(...z)].map((n) => +n.toFixed(3)),
+		[19, 22],
+	);
+	assert.deepEqual(
+		(await listInstructions()).map((i) => i.id),
+		[made.id],
+	);
 	await assert.rejects(instructionPart(made.id, 2), Refused);
 });
 

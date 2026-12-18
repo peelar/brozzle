@@ -4,10 +4,20 @@ const KEPT = "brozzle-offline-1";
 const OFFLINE = ["/offline.html", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
-	event.waitUntil(caches.open(KEPT).then((cache) => cache.addAll(OFFLINE)).then(() => self.skipWaiting()));
+	event.waitUntil(
+		caches
+			.open(KEPT)
+			.then((cache) => cache.addAll(OFFLINE))
+			.then(() => self.skipWaiting()),
+	);
 });
 self.addEventListener("activate", (event) => {
-	event.waitUntil(caches.keys().then((names) => Promise.all(names.filter((name) => name !== KEPT).map((name) => caches.delete(name)))).then(() => self.clients.claim()));
+	event.waitUntil(
+		caches
+			.keys()
+			.then((names) => Promise.all(names.filter((name) => name !== KEPT).map((name) => caches.delete(name))))
+			.then(() => self.clients.claim()),
+	);
 });
 self.addEventListener("fetch", (event) => {
 	const { request } = event;

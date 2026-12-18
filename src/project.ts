@@ -82,7 +82,8 @@ function mesh(corners: Float32Array, space: Space): string {
 		high[n % 3] = Math.max(high[n % 3]!, value);
 	});
 	const size = high.map((value, axis) => value - low[axis]!);
-	if (size.some((side, axis) => side > space[axis]!)) throw new Error(`The model is larger than the ${space.every((side) => side === space[0]) ? space[0] : space.join(" x ")} mm build space`);
+	if (size.some((side, axis) => side > space[axis]!))
+		throw new Error(`The model is larger than the ${space.every((side) => side === space[0]) ? space[0] : space.join(" x ")} mm build space`);
 	const move = [space[0] / 2 - (low[0]! + high[0]!) / 2, space[1] / 2 - (low[1]! + high[1]!) / 2, -low[2]!];
 	const indexes = new Map<string, number>();
 	const vertices: string[] = [];
@@ -110,17 +111,32 @@ const x1: Space = [256, 256, 250];
 const cube: Space = [256, 256, 256];
 const draft = "0.24mm Standard";
 const materials = (id: string) => ({
-	PLA: `Bambu PLA Basic @BBL ${id}`, PETG: `Bambu PETG Basic @BBL ${id}`,
-	ABS: `Bambu ABS @BBL ${id}`, TPU: `Bambu TPU 95A @BBL ${id}`,
+	PLA: `Bambu PLA Basic @BBL ${id}`,
+	PETG: `Bambu PETG Basic @BBL ${id}`,
+	ABS: `Bambu ABS @BBL ${id}`,
+	TPU: `Bambu TPU 95A @BBL ${id}`,
 });
 const standard = materials("X1C");
 export const PROFILES: Record<string, Profile> = {
 	[PRINTER]: { space: x1, process: "X1C", filaments: { ...standard, PLA: "Bambu PLA Basic @BBL P1S 0.4 nozzle", ABS: "Bambu ABS @BBL P1S 0.4 nozzle" } },
-	"Bambu Lab P1P 0.4 nozzle": { space: x1, process: "P1P", filaments: { PLA: "Bambu PLA Lite @BBL P1P", PETG: standard.PETG, TPU: "Bambu TPU 95A HF @BBL P1P" } },
+	"Bambu Lab P1P 0.4 nozzle": {
+		space: x1,
+		process: "P1P",
+		filaments: { PLA: "Bambu PLA Lite @BBL P1P", PETG: standard.PETG, TPU: "Bambu TPU 95A HF @BBL P1P" },
+	},
 	"Bambu Lab P2S 0.4 nozzle": { space: cube, process: "P2S", draft, filaments: { ...materials("P2S"), PETG: "Bambu PETG Basic @BBL P2S 0.4 nozzle" } },
 	"Bambu Lab A1 0.4 nozzle": { space: cube, process: "A1", filaments: materials("A1") },
-	"Bambu Lab A1 mini 0.4 nozzle": { space: [180, 180, 180], process: "A1M", filaments: { PLA: "Bambu PLA Basic @BBL A1M", PETG: "Bambu PETG Basic @BBL A1M 0.4 nozzle", TPU: "Bambu TPU 95A @BBL A1M" } },
-	"Bambu Lab A2L 0.4 nozzle": { space: [330, 320, 325], process: "A2L", draft, filaments: { PLA: "Bambu PLA Basic @BBL A2L 0.4 nozzle", PETG: "Bambu PETG Basic @BBL A2L 0.4 nozzle", TPU: "Bambu TPU 95A @BBL A2L" } },
+	"Bambu Lab A1 mini 0.4 nozzle": {
+		space: [180, 180, 180],
+		process: "A1M",
+		filaments: { PLA: "Bambu PLA Basic @BBL A1M", PETG: "Bambu PETG Basic @BBL A1M 0.4 nozzle", TPU: "Bambu TPU 95A @BBL A1M" },
+	},
+	"Bambu Lab A2L 0.4 nozzle": {
+		space: [330, 320, 325],
+		process: "A2L",
+		draft,
+		filaments: { PLA: "Bambu PLA Basic @BBL A2L 0.4 nozzle", PETG: "Bambu PETG Basic @BBL A2L 0.4 nozzle", TPU: "Bambu TPU 95A @BBL A2L" },
+	},
 	"Bambu Lab X1 Carbon 0.4 nozzle": { space: x1, process: "X1C", filaments: standard },
 	"Bambu Lab X1 0.4 nozzle": { space: x1, process: "X1C", filaments: { ...standard, PLA: "Bambu PLA Basic @BBL X1", TPU: "Bambu TPU 95A @BBL X1" } },
 	"Bambu Lab X1E 0.4 nozzle": { space: x1, process: "X1C", filaments: { ...standard, ABS: "Bambu ABS @BBL X1E" } },
@@ -133,7 +149,17 @@ export type SliceSettings = { profile: string; mode: Mode; filament: Filament; s
 const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';
 
 /** The names of the presets to slice with, and settings that differ from them. */
-export type Presets = { printer: string; model: string; nozzle: string; space: Space; process: string; filament: string; filamentType: string; plate: string; settings: Record<string, string> };
+export type Presets = {
+	printer: string;
+	model: string;
+	nozzle: string;
+	space: Space;
+	process: string;
+	filament: string;
+	filamentType: string;
+	plate: string;
+	settings: Record<string, string>;
+};
 
 export function pack(stl: Uint8Array, { printer, model, nozzle, space, process, filament, filamentType, plate, settings }: Presets): Uint8Array<ArrayBuffer> {
 	const config = {
@@ -167,7 +193,7 @@ export function project(stl: Uint8Array, { profile, mode, filament, supports }: 
 		model: profile.replace(/ [\d.]+ nozzle$/, ""),
 		nozzle: "0.4",
 		space: printer.space,
-		process: `${mode === "prototype" && printer.draft || process} @BBL ${printer.process}`,
+		process: `${(mode === "prototype" && printer.draft) || process} @BBL ${printer.process}`,
 		filament: material,
 		filamentType: filament,
 		plate: "Textured PEI Plate",

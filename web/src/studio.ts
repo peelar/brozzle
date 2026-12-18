@@ -3,7 +3,27 @@ import type { Voice } from "./dictation.ts";
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Project, Account, Board, Chat, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, DirectPrinter, Draft as OpenDesign, DraftRequest, Engines, Events, Health, MessageAnswer, Print, Slice, StopRequest } from "../../src/api.ts";
+import type {
+	Project,
+	Account,
+	Board,
+	Chat,
+	ChatEntry,
+	ChatUpdate,
+	Connection,
+	DecisionRequest,
+	Design,
+	DirectPrinter,
+	Draft as OpenDesign,
+	DraftRequest,
+	Engines,
+	Events,
+	Health,
+	MessageAnswer,
+	Print,
+	Slice,
+	StopRequest,
+} from "../../src/api.ts";
 import { copy } from "./insecure.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import type { SliceSettings } from "../../src/project.ts";
@@ -23,7 +43,10 @@ export const AppRoute = Route.union({
 	/** The design that is open in a chat. */
 	Draft: Route.make("/chats/:id/draft", { params: { id: Schema.String } }),
 	Projects: Route.make("/projects"),
-	Project: Route.make("/projects/:id", { params: { id: Schema.String }, search: { view: Schema.optional(Schema.String), pin: Schema.optional(Schema.String) } }),
+	Project: Route.make("/projects/:id", {
+		params: { id: Schema.String },
+		search: { view: Schema.optional(Schema.String), pin: Schema.optional(Schema.String) },
+	}),
 	Remix: Route.make("/remix", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int) } }),
 	Designs: Route.make("/designs"),
 	Design: Route.make("/designs/:id", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
@@ -36,7 +59,14 @@ export const AppRoute = Route.union({
 	/** A design from a link, in the part after the #, or from a file. */
 	Open: Route.make("/open"),
 	/** `design` and `v` choose what to slice, `job` what to look at. */
-	Slicing: Route.make("/slicing", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int), fit: Schema.optional(Schema.String), job: Schema.optional(Schema.String) } }),
+	Slicing: Route.make("/slicing", {
+		search: {
+			design: Schema.optional(Schema.String),
+			v: Schema.optional(Schema.Int),
+			fit: Schema.optional(Schema.String),
+			job: Schema.optional(Schema.String),
+		},
+	}),
 	Prints: Route.make("/prints"),
 	Account: Route.make("/account"),
 	/** The browsers and phones signed in, and the code that signs in another. */
@@ -58,7 +88,17 @@ export const Navigation = Router.navigable(AppRoute);
 
 export type Result = Extract<ChatEntry, { type: "result" }>;
 export type QueueAction =
-	| { kind: "prepare"; fit?: string; request: string; design: string; version: number; printer: number; mode: SliceSettings["mode"]; filament: string; supports: boolean }
+	| {
+			kind: "prepare";
+			fit?: string;
+			request: string;
+			design: string;
+			version: number;
+			printer: number;
+			mode: SliceSettings["mode"];
+			filament: string;
+			supports: boolean;
+	  }
 	| { kind: "add"; request: string; slice: string; tray?: number }
 	| { kind: "review"; queueItemId: number };
 
@@ -170,7 +210,14 @@ export const Message = UiSchema.TaggedEnum({
 	RequestedQueueAction: { action: wire<QueueAction>() },
 	SettledQueueAction: { error: Schema.NullOr(Schema.String) },
 	SelectedSliceDesign: { design: Schema.String },
-	ClickedSlice: { fit: Schema.optional(Schema.String), id: Schema.String, design: Schema.String, version: Schema.Number, name: Schema.String, stl: Schema.String },
+	ClickedSlice: {
+		fit: Schema.optional(Schema.String),
+		id: Schema.String,
+		design: Schema.String,
+		version: Schema.Number,
+		name: Schema.String,
+		stl: Schema.String,
+	},
 	ProgressedSlice: { id: Schema.String, change: wire<Partial<OwnSlice>>() },
 	SavedDesign: { design: Schema.String, version: Schema.Number },
 	ReceivedAccount: { account: wire<Account>() },
@@ -237,9 +284,11 @@ const request = <T = object>(path: string, body: FormData | object) =>
 export const QueueRequest = Command.make("QueueRequest", { args: { action: wire<QueueAction>() } }, ({ action }) => {
 	const { kind, ...body } = action;
 	return request<{ url?: string }>(`queue/${kind}`, body).pipe(
-		Effect.tap(({ url }) => Effect.sync(() => {
-			if (kind === "review" && url && /^\/prints\/[a-f0-9-]{36}$/.test(url) && location.pathname === "/prints") location.assign(url);
-		})),
+		Effect.tap(({ url }) =>
+			Effect.sync(() => {
+				if (kind === "review" && url && /^\/prints\/[a-f0-9-]{36}$/.test(url) && location.pathname === "/prints") location.assign(url);
+			}),
+		),
 		Effect.match({
 			onSuccess: () => Message.SettledQueueAction({ error: null }),
 			onFailure: (error) => Message.SettledQueueAction({ error }),
@@ -278,19 +327,26 @@ export const Disconnect = Command.make("Disconnect", {}, () => send("disconnect"
 export const SignIn = Command.make("SignIn", {}, () => send("sign-in", {}));
 
 export const Check = Command.make("Check", { args: {} }, () =>
-	request("connection", {}).pipe(Effect.match({ onSuccess: () => Message.SettledCheck({ error: null }), onFailure: (error) => Message.SettledCheck({ error }) })),
+	request("connection", {}).pipe(
+		Effect.match({ onSuccess: () => Message.SettledCheck({ error: null }), onFailure: (error) => Message.SettledCheck({ error }) }),
+	),
 );
 
 export const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ text }) =>
 	Effect.promise(async () => Message.Copied({ text: (await copy(text)) ? text : null })),
 );
 
-const LATER = "printer-later" + (typeof document === "undefined" ? "" : document.documentElement.dataset.workspace ?? "");
+const LATER = "printer-later" + (typeof document === "undefined" ? "" : (document.documentElement.dataset.workspace ?? ""));
 export const wasPrinterPutOff = () => typeof localStorage !== "undefined" && localStorage.getItem(LATER) !== null;
 export const PutPrinterOff = Command.make("PutPrinterOff", { args: {} }, () => Effect.sync(() => localStorage.setItem(LATER, "")));
 
 export const ChangeDraft = Command.make("ChangeDraft", { args: { request: wire<DraftRequest>() } }, ({ request: body }) =>
-	request("draft", body).pipe(Effect.match({ onSuccess: () => Message.SettledDraft({ chat: body.chat, error: null }), onFailure: (error) => Message.SettledDraft({ chat: body.chat, error }) })),
+	request("draft", body).pipe(
+		Effect.match({
+			onSuccess: () => Message.SettledDraft({ chat: body.chat, error: null }),
+			onFailure: (error) => Message.SettledDraft({ chat: body.chat, error }),
+		}),
+	),
 );
 
 /** What stands behind this page. Without a studio it keeps designs in the browser and leaves the agent and prints out. */
@@ -331,7 +387,9 @@ const load = <T>(path: string) =>
 	});
 
 export class Projects extends Query.Service<Projects>()("Projects", {
-	success: wire<readonly Project[]>(), error: Schema.String, staleTime: Duration.infinity,
+	success: wire<readonly Project[]>(),
+	error: Schema.String,
+	staleTime: Duration.infinity,
 }) {
 	static readonly layer = this.toLayer(() => load<readonly Project[]>("projects"));
 }
@@ -348,7 +406,9 @@ export class Designs extends Query.Service<Designs>()("Designs", {
 	static readonly layer = this.toLayer(() =>
 		Effect.promise(loadSetup).pipe(
 			Effect.flatMap(({ connected }) => (connected ? load<readonly Design[]>("designs") : Effect.succeed([]))),
-			Effect.zipWith(Effect.promise(localDesigns), (studio, local) => [...local, ...studio].sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt))),
+			Effect.zipWith(Effect.promise(localDesigns), (studio, local) =>
+				[...local, ...studio].sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt)),
+			),
 		),
 	);
 }
@@ -372,7 +432,7 @@ export class Prints extends Query.Service<Prints>()("Prints", {
 }) {
 	static readonly layer = this.toLayer(() =>
 		Effect.promise(loadSetup).pipe(
-			Effect.flatMap(({ connected }) => connected ? load<Board>("board") : Effect.succeed<Board>({ planned: [], printing: [], done: [] })),
+			Effect.flatMap(({ connected }) => (connected ? load<Board>("board") : Effect.succeed<Board>({ planned: [], printing: [], done: [] }))),
 		),
 	);
 }
@@ -385,61 +445,67 @@ export class ReloadPrints extends Command.Service<ReloadPrints>()("ReloadPrints"
 }
 
 /** The studio as it changes, with one of its chats. */
-export const events = (chat: string | null) => Subscription.make("events", chat, (chat) =>
-	Stream.callback<typeof Message.Type>((queue) =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				let source: EventSource;
-				let timer: ReturnType<typeof setTimeout>;
-				const send = (message: typeof Message.Type) => void Queue.offerUnsafe(queue, message);
-				const on = <K extends keyof Events>(name: K, message: (data: Events[K]) => typeof Message.Type) =>
-					source.addEventListener(name, ({ data }: MessageEvent<string>) => send(message(JSON.parse(data))));
-				const open = () => {
-					source = new EventSource(chat === null ? "/api/events" : `/api/events?${new URLSearchParams({ chat })}`);
-					source.onopen = () => send(Message.OpenedEvents());
-					source.onerror = () => {
-						send(Message.LostEvents());
-						if (document.documentElement.dataset.workspace) void fetch("/access").then(r => r.json()).then(access => {
-							// Signing out closes the event stream before the account form gets its response.
-							if (!access.workspace && [AppRoute.Account, AppRoute.Devices, AppRoute.Connect].some(route => location.pathname === route.href())) endSession();
-							else if (access.workspace !== document.documentElement.dataset.workspace) location.reload();
-						}).catch(() => {});
-						// After an error response, such as a 502 during a deploy, the browser doesn't try again.
-						if (source.readyState === EventSource.CLOSED) timer = setTimeout(open, 3000);
+export const events = (chat: string | null) =>
+	Subscription.make("events", chat, (chat) =>
+		Stream.callback<typeof Message.Type>((queue) =>
+			Effect.acquireRelease(
+				Effect.sync(() => {
+					let source: EventSource;
+					let timer: ReturnType<typeof setTimeout>;
+					const send = (message: typeof Message.Type) => void Queue.offerUnsafe(queue, message);
+					const on = <K extends keyof Events>(name: K, message: (data: Events[K]) => typeof Message.Type) =>
+						source.addEventListener(name, ({ data }: MessageEvent<string>) => send(message(JSON.parse(data))));
+					const open = () => {
+						source = new EventSource(chat === null ? "/api/events" : `/api/events?${new URLSearchParams({ chat })}`);
+						source.onopen = () => send(Message.OpenedEvents());
+						source.onerror = () => {
+							send(Message.LostEvents());
+							if (document.documentElement.dataset.workspace)
+								void fetch("/access")
+									.then((r) => r.json())
+									.then((access) => {
+										// Signing out closes the event stream before the account form gets its response.
+										if (!access.workspace && [AppRoute.Account, AppRoute.Devices, AppRoute.Connect].some((route) => location.pathname === route.href()))
+											endSession();
+										else if (access.workspace !== document.documentElement.dataset.workspace) location.reload();
+									})
+									.catch(() => {});
+							// After an error response, such as a 502 during a deploy, the browser doesn't try again.
+							if (source.readyState === EventSource.CLOSED) timer = setTimeout(open, 3000);
+						};
+						on("chat", (update) => Message.ReceivedChat({ chat, update }));
+						on("chats", (chats) => Message.ReceivedChats({ chats }));
+						on("prints", (prints) => Message.ReceivedPrints({ prints }));
+						on("projects", () => Message.ReceivedProjects());
+						on("designs", () => Message.ReceivedDesigns());
+						on("draft", (draft) => Message.ReceivedDraft({ chat, draft }));
+						on("slices", (slices) => Message.ReceivedSlices({ slices }));
+						on("connection", (connection) => Message.ReceivedConnection({ connection }));
+						on("account", (account) => Message.ReceivedAccount({ account }));
 					};
-					on("chat", (update) => Message.ReceivedChat({ chat, update }));
-					on("chats", (chats) => Message.ReceivedChats({ chats }));
-					on("prints", (prints) => Message.ReceivedPrints({ prints }));
-					on("projects", () => Message.ReceivedProjects());
-					on("designs", () => Message.ReceivedDesigns());
-					on("draft", (draft) => Message.ReceivedDraft({ chat, draft }));
-					on("slices", (slices) => Message.ReceivedSlices({ slices }));
-					on("connection", (connection) => Message.ReceivedConnection({ connection }));
-					on("account", (account) => Message.ReceivedAccount({ account }));
-				};
-				const reopen = () => {
-					clearTimeout(timer);
-					source.close();
+					const reopen = () => {
+						clearTimeout(timer);
+						source.close();
+						open();
+					};
+					// A phone cuts the connection of an app in the background, often without an error event.
+					let hiddenAt = 0;
+					const onVisibility = () => {
+						if (document.hidden) hiddenAt = Date.now();
+						else if (Date.now() - hiddenAt > 10_000) reopen();
+					};
 					open();
-				};
-				// A phone cuts the connection of an app in the background, often without an error event.
-				let hiddenAt = 0;
-				const onVisibility = () => {
-					if (document.hidden) hiddenAt = Date.now();
-					else if (Date.now() - hiddenAt > 10_000) reopen();
-				};
-				open();
-				document.addEventListener("visibilitychange", onVisibility);
-				return () => {
-					document.removeEventListener("visibilitychange", onVisibility);
-					clearTimeout(timer);
-					source.close();
-				};
-			}),
-			(close) => Effect.sync(close),
+					document.addEventListener("visibilitychange", onVisibility);
+					return () => {
+						document.removeEventListener("visibilitychange", onVisibility);
+						clearTimeout(timer);
+						source.close();
+					};
+				}),
+				(close) => Effect.sync(close),
+			),
 		),
-	),
-);
+	);
 
 /** Slices in this browser, one at a time. A tab change doesn't end it, since the studio holds it and not the page. */
 export const slicing = ({ id, stl, settings }: OwnSlice) =>
@@ -450,7 +516,12 @@ export const slicing = ({ id, stl, settings }: OwnSlice) =>
 					const tell = (change: Partial<OwnSlice>) => void Queue.offerUnsafe(queue, Message.ProgressedSlice({ id, change }));
 					const response = await fetch(stl, { signal });
 					if (!response.ok) throw new Error("The design couldn't be loaded.");
-					const { gcode, ...result } = await slice(new Uint8Array(await response.arrayBuffer()), settings, (progress, stage) => tell({ progress, stage }), signal);
+					const { gcode, ...result } = await slice(
+						new Uint8Array(await response.arrayBuffer()),
+						settings,
+						(progress, stage) => tell({ progress, stage }),
+						signal,
+					);
 					tell({ status: "done", progress: 100, result: { ...result, gcode: URL.createObjectURL(new Blob([gcode], { type: "text/plain" })) } });
 				},
 				catch: (error) => (error as Error).message,
@@ -469,11 +540,11 @@ export const StudioDef = Html.component({
 	restore: false,
 	queries: {
 		setup: { query: Surroundings, args: () => ({}), restore: false },
-		projects: { query: Projects, args: ({ model }) => model.route._tag === "Projects" || model.route._tag === "Project" ? {} : undefined, restore: false },
+		projects: { query: Projects, args: ({ model }) => (model.route._tag === "Projects" || model.route._tag === "Project" ? {} : undefined), restore: false },
 		designs: { query: Designs, args: () => ({}), restore: false },
 		targets: {
 			query: QueuePrinters,
-			args: ({ model }) => model.route._tag === "Slicing" && printerCapabilities(model.connection?.step).listTargets ? {} : undefined,
+			args: ({ model }) => (model.route._tag === "Slicing" && printerCapabilities(model.connection?.step).listTargets ? {} : undefined),
 			restore: false,
 		},
 		board: {

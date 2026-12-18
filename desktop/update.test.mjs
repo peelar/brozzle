@@ -21,78 +21,96 @@ test("only newer stable numeric releases from the fixed asset path qualify", () 
 	assert.throws(() => candidate({ ...release, assets: [{ ...asset, digest: null }] }, "0.1.0"));
 });
 
-test("stage, defer, restart, recover from a failed swap and install while closed", {
-	skip: process.platform !== "darwin" || process.arch !== "arm64",
-}, async (t) => {
-	const root = await mkdtemp(join(tmpdir(), "brozzle upgrade "));
-	t.after(() => rm(root, { force: true, recursive: true }));
-	const dir = join(root, "updates");
-	const app = join(root, "Brozzle.app");
-	const swap = join(root, "swap");
-	await mkdir(join(dir, "requests"), { recursive: true });
-	const run = (...args) => execFileSync(args[0], args.slice(1), { stdio: "pipe" });
-	run("xcrun", "clang", join(import.meta.dirname, "swap.c"), "-o", swap);
-	async function bundle(path, version) {
-		const mac = join(path, "Contents/MacOS");
-		await mkdir(mac, { recursive: true });
-		await writeFile(join(path, "Contents/Info.plist"), JSON.stringify({
-			CFBundleIdentifier: "io.github.peelar.brozzle", CFBundleExecutable: "Brozzle",
-			CFBundleShortVersionString: version, CFBundlePackageType: "APPL",
-		}));
-		run("plutil", "-convert", "xml1", join(path, "Contents/Info.plist"));
-		run("cp", swap, join(mac, "Brozzle"));
-		run("codesign", "--force", "--sign", "-", path);
-	}
-	await bundle(app, "0.9.0");
-	const archive = join(root, "app.zip");
-	let release;
-	async function publish(version) {
-		const bundlePath = join(root, version, "Brozzle.app");
-		await bundle(bundlePath, version);
-		await rm(archive, { force: true });
-		run("ditto", "-c", "-k", "--keepParent", bundlePath, archive);
-		const bytes = await readFile(archive);
-		release = { tag_name: "v" + version, assets: [{ name: assetName, size: bytes.length, state: "uploaded",
-			digest: "sha256:" + createHash("sha256").update(bytes).digest("hex") }] };
-	}
-	let busy = true;
-	let opened = 0;
-	let downloads = 0;
-	const opts = { app, dir, swap, busy: () => busy, reopen: () => opened++, get: async (url) => {
-		if (url.endsWith("/latest")) return { json: () => release };
-		downloads++;
-		return { body: createReadStream(archive) };
-	} };
-	await publish("0.10.0");
-	const digest = release.assets[0].digest;
-	release.assets[0].digest = "sha256:" + "0".repeat(64);
-	await assert.rejects(update(opts), /checksum/);
-	assert.equal(installedVersion(app), "0.9.0");
-	release.assets[0].digest = digest;
-	await update(opts);
-	await update(opts);
-	assert.equal(downloads, 2);
-	assert.equal(installedVersion(app), "0.9.0");
-	const ready = join(dir, "ready.json");
-	assert.equal((await readState(ready)).version, "0.10.0");
-	busy = false;
-	await assert.rejects(update({ ...opts, swap: "/usr/bin/false" }));
-	assert.equal(installedVersion(app), "0.9.0");
-	await writeState(join(dir, "requests/restart.json"), { version: "0.10.0", time: Date.now() });
-	await update(opts);
-	assert.equal(opened, 1);
-	assert.equal(installedVersion(app), "0.10.0");
-	assert.equal(await readState(ready), undefined);
-	await publish("0.11.0");
-	await update(opts);
-	assert.equal(installedVersion(app), "0.11.0");
-	assert.equal(opened, 1);
-	await publish("0.12.0");
-	busy = true;
-	await update(opts);
-	await writeFile(join(dir, "Brozzle.app/Contents/MacOS/Brozzle"), "corrupt");
-	busy = false;
-	await assert.rejects(update(opts));
-	assert.equal(installedVersion(app), "0.11.0");
-	assert.equal(await readState(ready), undefined);
-});
+test(
+	"stage, defer, restart, recover from a failed swap and install while closed",
+	{
+		skip: process.platform !== "darwin" || process.arch !== "arm64",
+	},
+	async (t) => {
+		const root = await mkdtemp(join(tmpdir(), "brozzle upgrade "));
+		t.after(() => rm(root, { force: true, recursive: true }));
+		const dir = join(root, "updates");
+		const app = join(root, "Brozzle.app");
+		const swap = join(root, "swap");
+		await mkdir(join(dir, "requests"), { recursive: true });
+		const run = (...args) => execFileSync(args[0], args.slice(1), { stdio: "pipe" });
+		run("xcrun", "clang", join(import.meta.dirname, "swap.c"), "-o", swap);
+		async function bundle(path, version) {
+			const mac = join(path, "Contents/MacOS");
+			await mkdir(mac, { recursive: true });
+			await writeFile(
+				join(path, "Contents/Info.plist"),
+				JSON.stringify({
+					CFBundleIdentifier: "io.github.peelar.brozzle",
+					CFBundleExecutable: "Brozzle",
+					CFBundleShortVersionString: version,
+					CFBundlePackageType: "APPL",
+				}),
+			);
+			run("plutil", "-convert", "xml1", join(path, "Contents/Info.plist"));
+			run("cp", swap, join(mac, "Brozzle"));
+			run("codesign", "--force", "--sign", "-", path);
+		}
+		await bundle(app, "0.9.0");
+		const archive = join(root, "app.zip");
+		let release;
+		async function publish(version) {
+			const bundlePath = join(root, version, "Brozzle.app");
+			await bundle(bundlePath, version);
+			await rm(archive, { force: true });
+			run("ditto", "-c", "-k", "--keepParent", bundlePath, archive);
+			const bytes = await readFile(archive);
+			release = {
+				tag_name: "v" + version,
+				assets: [{ name: assetName, size: bytes.length, state: "uploaded", digest: "sha256:" + createHash("sha256").update(bytes).digest("hex") }],
+			};
+		}
+		let busy = true;
+		let opened = 0;
+		let downloads = 0;
+		const opts = {
+			app,
+			dir,
+			swap,
+			busy: () => busy,
+			reopen: () => opened++,
+			get: async (url) => {
+				if (url.endsWith("/latest")) return { json: () => release };
+				downloads++;
+				return { body: createReadStream(archive) };
+			},
+		};
+		await publish("0.10.0");
+		const digest = release.assets[0].digest;
+		release.assets[0].digest = "sha256:" + "0".repeat(64);
+		await assert.rejects(update(opts), /checksum/);
+		assert.equal(installedVersion(app), "0.9.0");
+		release.assets[0].digest = digest;
+		await update(opts);
+		await update(opts);
+		assert.equal(downloads, 2);
+		assert.equal(installedVersion(app), "0.9.0");
+		const ready = join(dir, "ready.json");
+		assert.equal((await readState(ready)).version, "0.10.0");
+		busy = false;
+		await assert.rejects(update({ ...opts, swap: "/usr/bin/false" }));
+		assert.equal(installedVersion(app), "0.9.0");
+		await writeState(join(dir, "requests/restart.json"), { version: "0.10.0", time: Date.now() });
+		await update(opts);
+		assert.equal(opened, 1);
+		assert.equal(installedVersion(app), "0.10.0");
+		assert.equal(await readState(ready), undefined);
+		await publish("0.11.0");
+		await update(opts);
+		assert.equal(installedVersion(app), "0.11.0");
+		assert.equal(opened, 1);
+		await publish("0.12.0");
+		busy = true;
+		await update(opts);
+		await writeFile(join(dir, "Brozzle.app/Contents/MacOS/Brozzle"), "corrupt");
+		busy = false;
+		await assert.rejects(update(opts));
+		assert.equal(installedVersion(app), "0.11.0");
+		assert.equal(await readState(ready), undefined);
+	},
+);

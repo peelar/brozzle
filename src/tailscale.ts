@@ -7,8 +7,9 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 /** The Mac app has a short PATH, so the usual places are tried by name. */
-const command = () => process.env.TAILSCALE
-	?? ["/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/usr/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"].find(existsSync);
+const command = () =>
+	process.env.TAILSCALE ??
+	["/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/usr/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"].find(existsSync);
 
 /** The ones a phone's browser and Tailscale both allow for HTTPS. Another app may already have one. */
 const PORTS = [443, 8443, 10000];

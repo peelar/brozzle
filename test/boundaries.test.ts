@@ -7,7 +7,9 @@ import { it } from "node:test";
 import { init, parse } from "es-module-lexer";
 
 const files = ["src", "scripts"].flatMap((folder) =>
-	readdirSync(new URL(`../${folder}/`, import.meta.url), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts")).map((name) => ({ name: `${folder}/${name}`, text: readFileSync(new URL(`../${folder}/${name}`, import.meta.url), "utf8") })),
+	readdirSync(new URL(`../${folder}/`, import.meta.url), { recursive: true, encoding: "utf8" })
+		.filter((name) => name.endsWith(".ts"))
+		.map((name) => ({ name: `${folder}/${name}`, text: readFileSync(new URL(`../${folder}/${name}`, import.meta.url), "utf8") })),
 );
 /** The files whose code, comments aside, has this in it. */
 const having = (pattern: RegExp) => files.filter(({ text }) => pattern.test(text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ""))).map(({ name }) => name);
@@ -26,12 +28,23 @@ it("only printers.ts opens a printer and reads the access codes", () => {
 });
 it("only print-job.ts uses the approval key of Bambuddy", () => {
 	assert.deepEqual(having(/BAMBUDDY_APPROVER_KEY/), ["src/print-job.ts", "scripts/connect.ts"]);
-	assert.deepEqual(having(/\/start\b/).filter((name) => name !== "src/print-job.ts"), []);
+	assert.deepEqual(
+		having(/\/start\b/).filter((name) => name !== "src/print-job.ts"),
+		[],
+	);
 });
 
 it("browser modules only load shared code from the studio, and the server never loads the UI", async () => {
 	await init;
-	const shared = new Set(["src/assembly.ts", "src/capabilities.ts", "src/fit-geometry.ts", "src/portable.ts", "src/presets.ts", "src/project.ts", "src/portal.css"]);
+	const shared = new Set([
+		"src/assembly.ts",
+		"src/capabilities.ts",
+		"src/fit-geometry.ts",
+		"src/portable.ts",
+		"src/presets.ts",
+		"src/project.ts",
+		"src/portal.css",
+	]);
 	for (const folder of ["web/src", "web/public", "src"]) {
 		for (const file of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
 			if (!/\.[cm]?[jt]s$/.test(file) || file.endsWith(".d.ts")) continue;

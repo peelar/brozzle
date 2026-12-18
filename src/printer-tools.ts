@@ -2,10 +2,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Connection } from "./api.ts";
 import type { Tool } from "./mcp.ts";
 
-export type PrinterTools =
-	| { kind: "none"; tools: [] }
-	| { kind: "lan"; tools: Tool[] }
-	| { kind: "bambuddy"; tools: Tool[]; client: Client };
+export type PrinterTools = { kind: "none"; tools: [] } | { kind: "lan"; tools: Tool[] } | { kind: "bambuddy"; tools: Tool[]; client: Client };
 
 /** Only an unchanged, previously verified client can survive a temporary outage. */
 export function afterInspection(current: PrinterTools["kind"], step: Connection["step"], client?: Client) {

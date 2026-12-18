@@ -3,16 +3,20 @@ import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 
 export const Wordmark = <M>(h: Html.H<M>) =>
-	h.span.class("wordmark").attrs({ role: "img", "aria-label": "Brozzle" }).children(
-		h.span.attr("aria-hidden", "true").children(
-			"Brozz",
-			// Drawn in the page, so the logo never waits on another request.
-			h.svg.class("wordmark-l").attrs({ viewBox: "0 0 30 55" }).children(
-				h.path.attrs({ fill: "currentColor", d: "M7 3Q10 -1 15 1Q17 2 16 8L10 43L25 40Q30 39 29 44Q29 47 25 48L6 54Q0 55 1 48L6 9Z" }),
+	h.span
+		.class("wordmark")
+		.attrs({ role: "img", "aria-label": "Brozzle" })
+		.children(
+			h.span.attr("aria-hidden", "true").children(
+				"Brozz",
+				// Drawn in the page, so the logo never waits on another request.
+				h.svg
+					.class("wordmark-l")
+					.attrs({ viewBox: "0 0 30 55" })
+					.children(h.path.attrs({ fill: "currentColor", d: "M7 3Q10 -1 15 1Q17 2 16 8L10 43L25 40Q30 39 29 44Q29 47 25 48L6 54Q0 55 1 48L6 9Z" })),
+				"e",
 			),
-			"e",
-		),
-	);
+		);
 
 type Glyph = { readonly stroke: string; readonly tint?: string; readonly fill?: string };
 
@@ -63,20 +67,29 @@ export const ICONS = {
 	clock: { stroke: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3.2 2" },
 	undo: { stroke: "M8.5 5L4 9.5 8.5 14M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3" },
 	redo: { stroke: "M15.5 5L20 9.5 15.5 14M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3" },
-	save: { stroke: "M5.5 4h10.8L20 7.7v10.8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4zM8 4v5h7V4M8 20v-6h8v6", tint: "M8 20v-6h8v6z" },
+	save: {
+		stroke: "M5.5 4h10.8L20 7.7v10.8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4zM8 4v5h7V4M8 20v-6h8v6",
+		tint: "M8 20v-6h8v6z",
+	},
 	share: { stroke: "M12 14.5V4M7.5 8L12 3.5 16.5 8M6.5 11.5H5v9h14v-9h-1.5" },
 	adjust: { stroke: "M4 7h9M18.5 7H20M4 17h1.5M11 17h9M15.7 4.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM8.3 14.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z" },
 	open: { stroke: "M3.5 18.5v-13A1.5 1.5 0 0 1 5 4h4.5l2 2.5H18A1.5 1.5 0 0 1 19.5 8v2M3.5 18.5L6.5 10H22l-3 9a1 1 0 0 1-1 .7H4.7a1.2 1.2 0 0 1-1.2-1.2z" },
 	fit: { stroke: "M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" },
 	trash: { stroke: "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10 11v5M14 11v5" },
-	settings: { stroke: "M10 3h4l.6 2.4 1.8.8 2.2-1.1 2.1 3.6-1.9 1.7v3.2l1.9 1.7-2.1 3.6-2.2-1.1-1.8.8L14 21h-4l-.6-2.4-1.8-.8-2.2 1.1-2.1-3.6 1.9-1.7v-3.2L3.3 8.7l2.1-3.6 2.2 1.1 1.8-.8zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0" },
+	settings: {
+		stroke:
+			"M10 3h4l.6 2.4 1.8.8 2.2-1.1 2.1 3.6-1.9 1.7v3.2l1.9 1.7-2.1 3.6-2.2-1.1-1.8.8L14 21h-4l-.6-2.4-1.8-.8-2.2 1.1-2.1-3.6 1.9-1.7v-3.2L3.3 8.7l2.1-3.6 2.2 1.1 1.8-.8zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+	},
 	devices: {
-		stroke: "M10.5 16.5H4.5A1.5 1.5 0 0 1 3 15V6A1.5 1.5 0 0 1 4.5 4.5h12A1.5 1.5 0 0 1 18 6v1.5M6.5 20h4M15 10.5h4.5a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H15a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z",
+		stroke:
+			"M10.5 16.5H4.5A1.5 1.5 0 0 1 3 15V6A1.5 1.5 0 0 1 4.5 4.5h12A1.5 1.5 0 0 1 18 6v1.5M6.5 20h4M15 10.5h4.5a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H15a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z",
 		tint: "M15 10.5h4.5a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H15a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z",
 	},
 	plug: { stroke: "M9 3.5v4.5M15 3.5v4.5M5.5 8h13M7 8v3.5a5 5 0 0 0 10 0V8M12 16.5v4", tint: "M7 8h10v3.5a5 5 0 0 1-10 0z" },
 	unplug: { stroke: "M9 3.5v4.5M15 3.5v4.5M5.5 8h13M7 8v3.5a5 5 0 0 0 10 0V8M12 16.5v4M3.5 3.5l17 17" },
-	copy: { stroke: "M9 8.5h9.5a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1zM15.5 5.5v-.5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9.5a1 1 0 0 0 1 1h.5" },
+	copy: {
+		stroke: "M9 8.5h9.5a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1zM15.5 5.5v-.5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9.5a1 1 0 0 0 1 1h.5",
+	},
 	minus: { stroke: "M5 12h14" },
 	reload: { stroke: "M19.5 5.5v5h-5M19 10.5a7.5 7.5 0 1 0 1 4.5" },
 } satisfies Record<string, Glyph>;
@@ -94,24 +107,24 @@ export const Icon = <M>(h: Html.H<M>, name: IconName) => {
 		);
 };
 
-export const IconButton = <M>(
-	h: Html.H<M>,
-	{ icon, label, onPress, disabled }: { icon: IconName; label: string; onPress?: M; disabled?: boolean },
-) =>
-	Button(h, { onPress, props: { disabled } })
-		.class("icon-button")
-		.attrs({ "aria-label": label, title: label })
-		.children(Icon(h, icon));
+export const IconButton = <M>(h: Html.H<M>, { icon, label, onPress, disabled }: { icon: IconName; label: string; onPress?: M; disabled?: boolean }) =>
+	Button(h, { onPress, props: { disabled } }).class("icon-button").attrs({ "aria-label": label, title: label }).children(Icon(h, icon));
 
 export const IconLink = <M>(h: Html.H<M>, { icon, label, href }: { icon: IconName; label: string; href: string }) =>
-	h.a.class("icon-button", icon === "back" && "back").attrs({ href, "aria-label": label, title: label }).children(Icon(h, icon));
+	h.a
+		.class("icon-button", icon === "back" && "back")
+		.attrs({ href, "aria-label": label, title: label })
+		.children(Icon(h, icon));
 
 /** A quiet, centered note where a page has nothing to show. */
 export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, title: string, text: string, children?: C) =>
 	h.figure.class("empty-library").children(h.figcaption.children(h.strong(title), h.p(text), children));
 
 export const Failed = <M>(h: Html.H<M>, text: string, onRetry: M) =>
-	h.div.class("problem").attr("role", "alert").children(text, IconButton(h, { icon: "reload", label: "Try again", onPress: onRetry }));
+	h.div
+		.class("problem")
+		.attr("role", "alert")
+		.children(text, IconButton(h, { icon: "reload", label: "Try again", onPress: onRetry }));
 
 /** A design or print without a picture keeps its place. */
 export const Picture = <M>(h: Html.H<M>, src: string | null | undefined) =>

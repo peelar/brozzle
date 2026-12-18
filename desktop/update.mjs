@@ -38,10 +38,16 @@ export function candidate(release, current) {
 	const next = release.tag_name.slice(1);
 	if (!newer(next, current)) return;
 	const asset = release.assets.find((entry) => entry.name === assetName);
-	if (!asset || asset.state !== "uploaded" || !/^sha256:[a-f0-9]{64}$/.test(asset.digest) ||
-		!Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > 2 ** 31) throw new Error("Missing or incomplete Mac release");
-	return { version: next, size: asset.size, digest: asset.digest,
-		url: `https://github.com/${repo}/releases/download/v${next}/${assetName}` };
+	if (
+		!asset ||
+		asset.state !== "uploaded" ||
+		!/^sha256:[a-f0-9]{64}$/.test(asset.digest) ||
+		!Number.isSafeInteger(asset.size) ||
+		asset.size <= 0 ||
+		asset.size > 2 ** 31
+	)
+		throw new Error("Missing or incomplete Mac release");
+	return { version: next, size: asset.size, digest: asset.digest, url: `https://github.com/${repo}/releases/download/v${next}/${assetName}` };
 }
 
 async function download(url) {
@@ -53,14 +59,18 @@ async function download(url) {
 export async function saveZip(body, file, expected) {
 	const hash = createHash("sha256");
 	let size = 0;
-	await pipeline(body, async function* (chunks) {
-		for await (const chunk of chunks) {
-			size += chunk.length;
-			if (size > expected.size) throw new Error("Unexpected download size");
-			hash.update(chunk);
-			yield chunk;
-		}
-	}, createWriteStream(file, { flags: "wx" }));
+	await pipeline(
+		body,
+		async function* (chunks) {
+			for await (const chunk of chunks) {
+				size += chunk.length;
+				if (size > expected.size) throw new Error("Unexpected download size");
+				hash.update(chunk);
+				yield chunk;
+			}
+		},
+		createWriteStream(file, { flags: "wx" }),
+	);
 	if (size !== expected.size || "sha256:" + hash.digest("hex") !== expected.digest) throw new Error("Release checksum mismatch");
 }
 
@@ -81,7 +91,11 @@ async function verify(app, expected) {
 }
 
 export async function readState(path) {
-	try { return JSON.parse(await readFile(path, "utf8")); } catch { return undefined; }
+	try {
+		return JSON.parse(await readFile(path, "utf8"));
+	} catch {
+		return undefined;
+	}
 }
 
 export async function writeState(path, state) {
@@ -108,8 +122,13 @@ async function stage(dir, next, get) {
 }
 
 function running() {
-	try { run("/usr/bin/pgrep", "-x", "Brozzle"); return true; }
-	catch (error) { if (error.status === 1) return false; throw error; }
+	try {
+		run("/usr/bin/pgrep", "-x", "Brozzle");
+		return true;
+	} catch (error) {
+		if (error.status === 1) return false;
+		throw error;
+	}
 }
 
 export async function update({ app, dir, swap, get = download, busy = running, reopen = () => run("/usr/bin/open", app) }) {
@@ -138,7 +157,7 @@ export async function update({ app, dir, swap, get = download, busy = running, r
 	if (busy()) return;
 	try {
 		try {
-			if (await verify(staged, ready.version) !== ready.seal) throw new Error("Staged app changed");
+			if ((await verify(staged, ready.version)) !== ready.seal) throw new Error("Staged app changed");
 		} catch (error) {
 			await clear();
 			throw error;

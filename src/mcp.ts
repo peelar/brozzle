@@ -15,16 +15,13 @@ export const text = (value: unknown, isError = false): Output => ({
 });
 
 export async function callMcp(client: Client, name: string, args: unknown, signal?: AbortSignal): Promise<Output> {
-	const result = await client.callTool(
-		{ name, arguments: args as Record<string, unknown> },
-		undefined,
-		{ timeout: 10 * 60_000, ...(signal ? { signal } : {}) },
-	);
+	const result = await client.callTool({ name, arguments: args as Record<string, unknown> }, undefined, {
+		timeout: 10 * 60_000,
+		...(signal ? { signal } : {}),
+	});
 	const MAX_TEXT = programOutput.getStore() ? 1_000_000 : 30_000;
 	const output = (result.content as (TextContent | ImageContent)[]).map((part) =>
-		part.type === "text" && part.text.length > MAX_TEXT
-			? { ...part, text: `${part.text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters]` }
-			: part,
+		part.type === "text" && part.text.length > MAX_TEXT ? { ...part, text: `${part.text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters]` } : part,
 	);
 	return { output, isError: result.isError === true };
 }
@@ -33,7 +30,8 @@ export async function callMcp(client: Client, name: string, args: unknown, signa
 export async function mcpTools(
 	client: Client,
 	names: readonly string[],
-	call: (name: string, args: unknown, signal: AbortSignal | undefined, conversation: ConversationId) => Promise<Output> = (name, args, signal) => callMcp(client, name, args, signal),
+	call: (name: string, args: unknown, signal: AbortSignal | undefined, conversation: ConversationId) => Promise<Output> = (name, args, signal) =>
+		callMcp(client, name, args, signal),
 ): Promise<Tool[]> {
 	const { tools } = await client.listTools();
 	return names.map((name) => {

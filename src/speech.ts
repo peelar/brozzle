@@ -69,13 +69,7 @@ export const speechAvailable = () => ready && !busy;
 export async function dictate(req: IncomingMessage, res: ServerResponse) {
 	if (!helper || !speechAvailable()) return res.writeHead(503).end();
 	const bytes = Number(req.headers["content-length"]);
-	if (
-		req.headers["content-type"] !== "application/octet-stream" ||
-		!Number.isSafeInteger(bytes) ||
-		bytes <= 0 ||
-		bytes % 4 !== 0 ||
-		bytes > maxSamples * 4
-	)
+	if (req.headers["content-type"] !== "application/octet-stream" || !Number.isSafeInteger(bytes) || bytes <= 0 || bytes % 4 !== 0 || bytes > maxSamples * 4)
 		return res.writeHead(400).end();
 
 	// Bound simultaneous model memory across all workspaces. Busy clients keep their local fallback.

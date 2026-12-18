@@ -26,59 +26,83 @@ const isHere = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostn
 export const signIn = (h: H, { link, error, signedIn, api, usingToken }: Account, settings = false) => {
 	const finish = () => ConnectionForm(h, { props: { path: "sign-in/finish" } });
 	return link
-		? h.div.key("link").class("step").children(
-				h.p("Allow Brozzle in ChatGPT. Use an account on a paid plan."),
-				h.div.class("actions").children(
-					h.a.class("button primary").attrs({ href: link, target: "_blank", rel: "noopener noreferrer" }).children("Open ChatGPT"),
-					isHere() && h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), "Waiting for ChatGPT"),
-				),
-				isHere()
-					? h.details.children(h.summary.class("text-button").children("Stuck after allowing it?"), h.p("If ChatGPT’s last page didn’t load, copy its address from the browser and paste it here."), finish())
-					: h.div.children(h.p("ChatGPT then sends you to a page that can’t load, because Brozzle runs on another computer. Copy that page’s address and paste it here."), finish()),
-			)
-		: h.div.key("start").class("step").children(
-				error && h.p.class("note-error").attr("role", "alert").children(PROBLEM[error]),
-				h.div.class("actions").children(
-					Button(h, { onPress: Message.ClickedSignIn() })
-						.class("button", !signedIn && "primary")
-						.children(usingToken ? "Sign in with ChatGPT" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
-					settings && signedIn && Button(h, { onPress: Message.ClickedDisconnect() }).class("text-button").children(Icon(h, "unplug"), "Disconnect AI"),
-				),
-				api && h.details.class("api-token").children(
-					h.summary.class("text-button").children(usingToken ? "Update API token" : "Use an API token"),
-					h.p("The studio saves your token on the server. A short test request may incur a charge."),
-					h.p.class("meta").children(api.modelId, " · ", api.baseUrl),
-					ConnectionForm(h, { props: { path: "token" } }),
-				),
-			);
+		? h.div
+				.key("link")
+				.class("step")
+				.children(
+					h.p("Allow Brozzle in ChatGPT. Use an account on a paid plan."),
+					h.div
+						.class("actions")
+						.children(
+							h.a.class("button primary").attrs({ href: link, target: "_blank", rel: "noopener noreferrer" }).children("Open ChatGPT"),
+							isHere() && h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), "Waiting for ChatGPT"),
+						),
+					isHere()
+						? h.details.children(
+								h.summary.class("text-button").children("Stuck after allowing it?"),
+								h.p("If ChatGPT’s last page didn’t load, copy its address from the browser and paste it here."),
+								finish(),
+							)
+						: h.div.children(
+								h.p("ChatGPT then sends you to a page that can’t load, because Brozzle runs on another computer. Copy that page’s address and paste it here."),
+								finish(),
+							),
+				)
+		: h.div
+				.key("start")
+				.class("step")
+				.children(
+					error && h.p.class("note-error").attr("role", "alert").children(PROBLEM[error]),
+					h.div.class("actions").children(
+						Button(h, { onPress: Message.ClickedSignIn() })
+							.class("button", !signedIn && "primary")
+							.children(usingToken ? "Sign in with ChatGPT" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
+						settings && signedIn && Button(h, { onPress: Message.ClickedDisconnect() }).class("text-button").children(Icon(h, "unplug"), "Disconnect AI"),
+					),
+					api &&
+						h.details
+							.class("api-token")
+							.children(
+								h.summary.class("text-button").children(usingToken ? "Update API token" : "Use an API token"),
+								h.p("The studio saves your token on the server. A short test request may incur a charge."),
+								h.p.class("meta").children(api.modelId, " · ", api.baseUrl),
+								ConnectionForm(h, { props: { path: "token" } }),
+							),
+				);
 };
 
 const command = (h: H, text: string, copied: string | null) =>
-	h.div.class("copy-row").children(
-		h.pre.attr("tabindex", "0").children(text),
-		IconButton(h, { icon: copied === text ? "check" : "copy", label: copied === text ? "Copied" : `Copy ${text}`, onPress: Message.ClickedCopy({ text }) }),
-	);
+	h.div
+		.class("copy-row")
+		.children(
+			h.pre.attr("tabindex", "0").children(text),
+			IconButton(h, { icon: copied === text ? "check" : "copy", label: copied === text ? "Copied" : `Copy ${text}`, onPress: Message.ClickedCopy({ text }) }),
+		);
 
 const DIRECT = { npm: "npm run connect -- ACCOUNT_EMAIL", docker: "docker exec -it brozzle npm run connect -- ACCOUNT_EMAIL" };
 const THROUGH_BAMBUDDY = { npm: `${DIRECT.npm} bambuddy`, docker: `${DIRECT.docker} bambuddy` };
 /** Keys are entered where the studio runs. Anyone who can open this page could read or replace them here. */
 const enter = (h: H, copied: string | null, { npm, docker }: typeof DIRECT, what: string) =>
-	h.div.class("step").children(
-		h.p(`On the computer that runs Brozzle, ${what}. Bambuddy keys stay on the server.`),
-		command(h, npm, copied),
-		h.p("For Docker, use your container’s name in this command."),
-		command(h, docker, copied),
-	);
+	h.div
+		.class("step")
+		.children(
+			h.p(`On the computer that runs Brozzle, ${what}. Bambuddy keys stay on the server.`),
+			command(h, npm, copied),
+			h.p("For Docker, use your container’s name in this command."),
+			command(h, docker, copied),
+		);
 
 const WIKI = "https://wiki.bambuddy.cool";
 const BAMBUDDY = "https://github.com/peelar/brozzle/blob/main/docs/printers.md#print-through-bambuddy";
 const DEVELOPER_MODE = "https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode";
 
 const guide = (h: H) =>
-	h.ol.class("guide").children(
-		h.li("On the printer, turn on LAN Only Mode and ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". Bambu Cloud and the Handy app lose it."),
-		h.li("Note its IP address and access code."),
-	);
+	h.ol
+		.class("guide")
+		.children(
+			h.li("On the printer, turn on LAN Only Mode and ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". Bambu Cloud and the Handy app lose it."),
+			h.li("Note its IP address and access code."),
+		);
 
 const help = (h: H, { step, through }: Connection, copied: string | null) => {
 	switch (step) {
@@ -90,7 +114,10 @@ const help = (h: H, { step, through }: Connection, copied: string | null) => {
 			return [h.p("Check that Bambuddy is running."), enter(h, copied, THROUGH_BAMBUDDY, "you can also enter another address")];
 		case "agent-key":
 		case "approver-key":
-			return [h.p("Change the ", outside(h, BAMBUDDY, "permissions"), " in Bambuddy, or make a new ", outside(h, `${WIKI}/features/api-keys/`, "API key"), "."), enter(h, copied, THROUGH_BAMBUDDY, "enter the new key")];
+			return [
+				h.p("Change the ", outside(h, BAMBUDDY, "permissions"), " in Bambuddy, or make a new ", outside(h, `${WIKI}/features/api-keys/`, "API key"), "."),
+				enter(h, copied, THROUGH_BAMBUDDY, "enter the new key"),
+			];
 		case "mcp":
 			return h.p("In Bambuddy, turn on the ", outside(h, `${WIKI}/features/mcp/`, "MCP endpoint"), " under Settings > API Keys.");
 		default:
@@ -104,22 +131,39 @@ const STATE = { ready: "Ready", busy: "Busy", offline: "Offline" } as const;
 const printer = (h: H, connection: Connection, copied: string | null) => {
 	const { step, through, problem, printers, slicer } = connection;
 	return h.div.class("step").children(
-	printerCapabilities(step).setup && h.strong("Connect your printer directly"),
-	step === "checking" && h.p.class("waiting").children(h.span.class("spinner"), "Looking for the printer"),
-	problem !== undefined && !(through === "lan" && printers.length) && h.p.class("problem").attr("role", "status").children(problem),
-	step !== "unreachable" && help(h, connection, copied),
-	printers.length > 0 &&
-		h.ul.class("printers").attr("aria-label", "Printers").children(
-			printers.map(({ id, name, model, state, problem }) =>
-				h.li.key(`${id}`).children(h.strong(name), model && h.span.class("meta").children(model), h.span.class("sticker").attr("data-state", problem ? "offline" : state).children(problem && state === "ready" ? "Not ready" : STATE[state]), problem && h.p.class("printer-problem").children(problem)),
-			),
-		),
-	step === "unreachable" && help(h, connection, copied),
-	printers.length > 1 && h.p.class("meta").children("Name the printer in chat. Brozzle asks when it isn't clear."),
-	!printerCapabilities(step).setup && slicer === false &&
-		(through === "lan"
-			? h.div.class("step").children(h.p("The slicer isn't installed, so nothing can be sliced for a print. On the computer that runs Brozzle:"), command(h, "npm run engines", copied))
-			: h.p("Bambuddy's slicer is off, so nothing can be sliced for a print. Turn it on in Bambuddy under Settings > Workflow > Slicer & Pipelines.")),
+		printerCapabilities(step).setup && h.strong("Connect your printer directly"),
+		step === "checking" && h.p.class("waiting").children(h.span.class("spinner"), "Looking for the printer"),
+		problem !== undefined && !(through === "lan" && printers.length) && h.p.class("problem").attr("role", "status").children(problem),
+		step !== "unreachable" && help(h, connection, copied),
+		printers.length > 0 &&
+			h.ul
+				.class("printers")
+				.attr("aria-label", "Printers")
+				.children(
+					printers.map(({ id, name, model, state, problem }) =>
+						h.li.key(`${id}`).children(
+							h.strong(name),
+							model && h.span.class("meta").children(model),
+							h.span
+								.class("sticker")
+								.attr("data-state", problem ? "offline" : state)
+								.children(problem && state === "ready" ? "Not ready" : STATE[state]),
+							problem && h.p.class("printer-problem").children(problem),
+						),
+					),
+				),
+		step === "unreachable" && help(h, connection, copied),
+		printers.length > 1 && h.p.class("meta").children("Name the printer in chat. Brozzle asks when it isn't clear."),
+		!printerCapabilities(step).setup &&
+			slicer === false &&
+			(through === "lan"
+				? h.div
+						.class("step")
+						.children(
+							h.p("The slicer isn't installed, so nothing can be sliced for a print. On the computer that runs Brozzle:"),
+							command(h, "npm run engines", copied),
+						)
+				: h.p("Bambuddy's slicer is off, so nothing can be sliced for a print. Turn it on in Bambuddy under Settings > Workflow > Slicer & Pipelines.")),
 	);
 };
 
@@ -131,11 +175,18 @@ function accountHelp(account: Account | null) {
 export const agentsView = StudioDef.fragment((h, { account }: StudioModel) =>
 	h.div.class("connections").children(
 		h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
-			h.header(h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"), account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected")),
+			h.header(
+				h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"),
+				account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected"),
+			),
 			!account?.link && h.p(accountHelp(account)),
 			account && signIn(h, account, workspace()),
-			account && workspace() && h.div.key(account.usingToken ? "api" : "chatgpt").class("account-panel", "model-panel")
-				.onMount(AccountPanel({ path: AppRoute.Agents.href() })),
+			account &&
+				workspace() &&
+				h.div
+					.key(account.usingToken ? "api" : "chatgpt")
+					.class("account-panel", "model-panel")
+					.onMount(AccountPanel({ path: AppRoute.Agents.href() })),
 		),
 	),
 );
@@ -148,36 +199,46 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 					onEmit: { Selected: ({ defaults }) => Message.SelectedPrinter({ defaults }) },
 				})
 			: h.div.children(
-					Blank(h, "Nothing to connect", "This page works by itself. Designs stay in this browser.", [h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Designs")]),
+					Blank(h, "Nothing to connect", "This page works by itself. Designs stay in this browser.", [
+						h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Designs"),
+					]),
 				)
-		: h.div.class("connections").children(
-				h.section.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" }).children(
-					h.header(
-						h.h2.attr("id", "printer").children("Printer"),
-						h.span.class("gap"),
-						checkingConnection
-							? h.span.class("icon-button").attrs({ role: "status", "aria-label": "Checking" }).children(h.span.class("spinner"))
-							: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
-					),
-					connection && printer(h, connection, copied),
-					connection && ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
-					connection && printerCapabilities(connection.step).setup && h.details.children(
-						h.summary.class("text-button").children("Advanced settings"),
-						connection.step === "no-printer"
-							? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
-							: h.p(outside(h, BAMBUDDY, "Print through Bambuddy")),
-					),
+		: h.div
+				.class("connections")
+				.children(
+					h.section
+						.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" })
+						.children(
+							h.header(
+								h.h2.attr("id", "printer").children("Printer"),
+								h.span.class("gap"),
+								checkingConnection
+									? h.span.class("icon-button").attrs({ role: "status", "aria-label": "Checking" }).children(h.span.class("spinner"))
+									: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
+							),
+							connection && printer(h, connection, copied),
+							connection && ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
+							connection &&
+								printerCapabilities(connection.step).setup &&
+								h.details.children(
+									h.summary.class("text-button").children("Advanced settings"),
+									connection.step === "no-printer"
+										? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
+										: h.p(outside(h, BAMBUDDY, "Print through Bambuddy")),
+								),
+						),
 				),
-			),
 );
 
 /** Connecting closes the step: the server checks the printer again and the studio opens. */
 export const printerStep = (h: H) =>
-	h.div.class("step first-step printer-step").children(
-		h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
-		h.h3("Connect a printer?"),
-		h.p("Queue and approve prints from Brozzle. Without one, you can still design and download files."),
-		guide(h),
-		ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
-		Button(h, { onPress: Message.ClickedPrinterLater() }).class("text-button").children("Skip for now"),
-	);
+	h.div
+		.class("step first-step printer-step")
+		.children(
+			h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
+			h.h3("Connect a printer?"),
+			h.p("Queue and approve prints from Brozzle. Without one, you can still design and download files."),
+			guide(h),
+			ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
+			Button(h, { onPress: Message.ClickedPrinterLater() }).class("text-button").children("Skip for now"),
+		);

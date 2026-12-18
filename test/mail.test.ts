@@ -104,7 +104,10 @@ test("only verified studio accounts can recover by email, and reset codes work o
 	const email = "rejected@example.org";
 	const signup = await access(origin, "/access/signup", { email, password: crypto.randomUUID() });
 	assert.equal(signup.status, 200);
-	const cookie = signup.headers.getSetCookie().map((entry) => entry.split(";")[0]).join("; ");
+	const cookie = signup.headers
+		.getSetCookie()
+		.map((entry) => entry.split(";")[0])
+		.join("; ");
 	await codeFor(email);
 	const rejected = await access(origin, "/access/send-verification", {}, cookie);
 	assert.equal(rejected.status, 502);
@@ -125,7 +128,7 @@ test("emailed invitations are cancelled if Cloudflare rejects them", { timeout: 
 			env: { ...transport.env, ORIGIN: origin, DATA_DIR: data },
 		});
 		let output = "";
-		for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (chunk) => output += chunk);
+		for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (chunk) => (output += chunk));
 		const calls: Message[] = [];
 		child.on("message", (mail) => calls.push(mail as Message));
 		const [status] = await once(child, "close");
@@ -142,5 +145,11 @@ test("emailed invitations are cancelled if Cloudflare rejects them", { timeout: 
 	await invite("rejected@example.org", false);
 	const db = new DatabaseSync(join(data, "accounts.sqlite"), { readOnly: true });
 	t.after(() => db.close());
-	assert.deepEqual(db.prepare("SELECT digest FROM invitations").all().map((row) => row.digest), [accepted]);
+	assert.deepEqual(
+		db
+			.prepare("SELECT digest FROM invitations")
+			.all()
+			.map((row) => row.digest),
+		[accepted],
+	);
 });

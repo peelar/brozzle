@@ -37,31 +37,53 @@ const quarters = opt(int({ minimum: -3, maximum: 3 }));
 const parameters = obj({
 	...target,
 	title: str({ pattern: "\\S", maxLength: 80, description: "What is assembled, e.g. Cable box" }),
-	steps: arr(obj({
-		title: str({ pattern: "\\S", maxLength: 80, description: "Short imperative, e.g. Slide in the lid" }),
-		text: str({ maxLength: 600, description: "One to three sentences: what to hold, which way, what to feel or hear" }),
-		parts: arr(obj({
-			body: str({ minLength: 1, maxLength: 200, description: "Exact body name from design_bodies" }),
-			turn: opt(obj({ x: quarters, y: quarters, z: quarters }, {
-				description: "Quarter turns about lines through the body's centre along X, then Y, then Z, before `at`. Positive turns counterclockwise looking from the + end of the axis.",
-			})),
-			at: opt(arr(num({ minimum: -10000, maximum: 10000 }), {
-				minItems: 3, maxItems: 3,
-				description: "Where the minimum corner of the body's box goes once turned, in mm. Default: where it is. Work it out from design_bodies.",
-			})),
-		}), { minItems: 1, maxItems: 50 }),
-		from: opt(oneOf([...SIDES], { description: "The side the parts come from as they are put on. Leave out for parts that are set down where they are, such as the first." })),
-	}), { minItems: 1, maxItems: 40 }),
+	steps: arr(
+		obj({
+			title: str({ pattern: "\\S", maxLength: 80, description: "Short imperative, e.g. Slide in the lid" }),
+			text: str({ maxLength: 600, description: "One to three sentences: what to hold, which way, what to feel or hear" }),
+			parts: arr(
+				obj({
+					body: str({ minLength: 1, maxLength: 200, description: "Exact body name from design_bodies" }),
+					turn: opt(
+						obj(
+							{ x: quarters, y: quarters, z: quarters },
+							{
+								description:
+									"Quarter turns about lines through the body's centre along X, then Y, then Z, before `at`. Positive turns counterclockwise looking from the + end of the axis.",
+							},
+						),
+					),
+					at: opt(
+						arr(num({ minimum: -10000, maximum: 10000 }), {
+							minItems: 3,
+							maxItems: 3,
+							description: "Where the minimum corner of the body's box goes once turned, in mm. Default: where it is. Work it out from design_bodies.",
+						}),
+					),
+				}),
+				{ minItems: 1, maxItems: 50 },
+			),
+			from: opt(
+				oneOf([...SIDES], {
+					description: "The side the parts come from as they are put on. Leave out for parts that are set down where they are, such as the first.",
+				}),
+			),
+		}),
+		{ minItems: 1, maxItems: 40 },
+	),
 });
 const schema = compile(parameters);
 type Request = Static<typeof parameters>;
 type Box = { min: number[]; max: number[] };
 
 const round = (n: number) => Number(n.toFixed(2));
-const join3 = (boxes: Box[]): Box | undefined => boxes.length ? {
-	min: [0, 1, 2].map(axis => Math.min(...boxes.map(box => box.min[axis]!))),
-	max: [0, 1, 2].map(axis => Math.max(...boxes.map(box => box.max[axis]!))),
-} : undefined;
+const join3 = (boxes: Box[]): Box | undefined =>
+	boxes.length
+		? {
+				min: [0, 1, 2].map((axis) => Math.min(...boxes.map((box) => box.min[axis]!))),
+				max: [0, 1, 2].map((axis) => Math.max(...boxes.map((box) => box.max[axis]!))),
+			}
+		: undefined;
 
 /** How far out along `side` the parts start: past all that is placed, with room to see them move. */
 export function approach(moving: Box, placed: Box | undefined, side: Side): number {
@@ -71,7 +93,7 @@ export function approach(moving: Box, placed: Box | undefined, side: Side): numb
 }
 
 const move = (client: Client, bodies: string[], axis: number, by: number) =>
-	command(client, "solid.move", { bodies, translate: [0, 1, 2].map(i => (i === axis ? by : 0)) });
+	command(client, "solid.move", { bodies, translate: [0, 1, 2].map((i) => (i === axis ? by : 0)) });
 
 type Interference = { interferences: { a: string; b: string; volume_mm3: number }[]; budget_exceeded: boolean; unchecked: unknown[] };
 const overlaps = async (client: Client, params: object) => {
@@ -110,23 +132,31 @@ async function wayIn(client: Client, bodies: string[], placed: string[], side: S
 
 /** Turns and moves one body to where it sits when assembled. */
 async function place(client: Client, body: string, { turn, at }: Request["steps"][number]["parts"][number]) {
-	const box = async () => (await measureBodies(client)).find(b => b.name === body)!.bbox;
+	const box = async () => (await measureBodies(client)).find((b) => b.name === body)!.bbox;
 	for (const [axis, count] of (["x", "y", "z"] as const).map((key, i) => [i, turn?.[key] ?? 0] as const)) {
 		if (!count) continue;
 		const { min, max } = await box();
 		await command(client, "solid.move", {
-			bodies: [body], axis: [0, 1, 2].map(i => (i === axis ? 1 : 0)), angle: `${count * 90} deg`, origin: [0, 1, 2].map(i => (min[i]! + max[i]!) / 2),
+			bodies: [body],
+			axis: [0, 1, 2].map((i) => (i === axis ? 1 : 0)),
+			angle: `${count * 90} deg`,
+			origin: [0, 1, 2].map((i) => (min[i]! + max[i]!) / 2),
 		});
 	}
 	if (!at) return;
 	const { min } = await box();
 	const by = at.map((value, i) => value - min[i]!);
-	if (by.some(value => Math.abs(value) > 1e-6)) await command(client, "solid.move", { bodies: [body], translate: by });
+	if (by.some((value) => Math.abs(value) > 1e-6)) await command(client, "solid.move", { bodies: [body], translate: by });
 }
 
 const sourceOf = (design: string, version: number) => join(DESIGNS, design, `v${version}`, "model.sc");
 async function savedVersion(design: unknown, version: unknown) {
-	if (typeof design !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(design) || !Number.isSafeInteger(version) || !(await versionNumbers(design)).includes(version as number))
+	if (
+		typeof design !== "string" ||
+		!/^[a-z0-9][a-z0-9-]*$/.test(design) ||
+		!Number.isSafeInteger(version) ||
+		!(await versionNumbers(design)).includes(version as number)
+	)
 		throw new Refused("Choose a saved design version.");
 	return sourceOf(design, version as number);
 }
@@ -134,10 +164,13 @@ async function savedVersion(design: unknown, version: unknown) {
 /** The bodies of a saved version as they were saved, that is laid out for printing. */
 export async function designBodies(design: unknown, version: unknown) {
 	const source = await savedVersion(design, version);
-	return withCad(async client => {
+	return withCad(async (client) => {
 		await run(client, "open", { path: source });
 		return (await measureBodies(client)).map(({ name, bbox: { min, max } }) => ({
-			name, min: min.map(round), max: max.map(round), size: max.map((value, i) => round(value - min[i]!)),
+			name,
+			min: min.map(round),
+			max: max.map(round),
+			size: max.map((value, i) => round(value - min[i]!)),
 		}));
 	});
 }
@@ -150,19 +183,19 @@ export function onInstructionsChanged(listener: () => void): () => void {
 
 async function find(id: string): Promise<Instructions | undefined> {
 	if (!isId(id)) throw new Refused("Invalid instructions.");
-	return readJson<Instructions>(join(folder, id + ".json")).catch(error => {
+	return readJson<Instructions>(join(folder, id + ".json")).catch((error) => {
 		if (!missing(error)) throw error;
 		return undefined;
 	});
 }
 
 export async function listInstructions(): Promise<Instructions[]> {
-	const files = await readdir(folder).catch(error => {
+	const files = await readdir(folder).catch((error) => {
 		if (!missing(error)) throw error;
 		return [];
 	});
-	const all = await Promise.all(files.filter(name => name.endsWith(".json")).map(name => find(name.slice(0, -5))));
-	return all.filter(item => item !== undefined).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+	const all = await Promise.all(files.filter((name) => name.endsWith(".json")).map((name) => find(name.slice(0, -5))));
+	return all.filter((item) => item !== undefined).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function instructionPart(id: string, index: number): Promise<Buffer> {
@@ -179,63 +212,79 @@ export async function makeInstructions(input: unknown, taskId?: string): Promise
 	const request = input;
 	const source = await savedVersion(request.design, request.version);
 	// Tool ids are local to a workspace, so the request goes into the id too.
-	const id = createHash("sha256").update(JSON.stringify([taskId ?? randomUUID(), request])).digest("hex").slice(0, 32);
+	const id = createHash("sha256")
+		.update(JSON.stringify([taskId ?? randomUUID(), request]))
+		.digest("hex")
+		.slice(0, 32);
 	return oneAtATime(async () => {
 		const existing = await find(id);
 		if (existing) return existing;
-		const order = request.steps.flatMap(step => step.parts.map(part => part.body));
+		const order = request.steps.flatMap((step) => step.parts.map((part) => part.body));
 		const work = join(folder, `.${id}`);
 		await rm(work, { recursive: true, force: true });
 		await mkdir(work, { recursive: true });
 		try {
 			const { steps, stls } = await withCad(async (client, scratch) => {
 				await run(client, "open", { path: source });
-				const names = (await measureBodies(client)).map(body => body.name);
-				const unknown = order.filter(name => !names.includes(name));
+				const names = (await measureBodies(client)).map((body) => body.name);
+				const unknown = order.filter((name) => !names.includes(name));
 				const twice = order.filter((name, i) => order.indexOf(name) !== i);
-				const left = names.filter(name => !order.includes(name));
+				const left = names.filter((name) => !order.includes(name));
 				if (unknown.length || twice.length || left.length) {
-					throw new Refused([
-						unknown.length && `No such bodies: ${unknown.join(", ")}.`,
-						twice.length && `Put each body in one step only: ${[...new Set(twice)].join(", ")}.`,
-						left.length && `Every body needs a step: ${left.join(", ")}.`,
-						`The bodies are ${names.join(", ")}.`,
-					].filter(Boolean).join(" "));
+					throw new Refused(
+						[
+							unknown.length && `No such bodies: ${unknown.join(", ")}.`,
+							twice.length && `Put each body in one step only: ${[...new Set(twice)].join(", ")}.`,
+							left.length && `Every body needs a step: ${left.join(", ")}.`,
+							`The bodies are ${names.join(", ")}.`,
+						]
+							.filter(Boolean)
+							.join(" "),
+					);
 				}
 				for (const step of request.steps) for (const part of step.parts) await place(client, part.body, part);
 
 				const together = await overlaps(client, {});
 				const [overlap] = together.found;
-				if (overlap) throw new Refused(`Placed like this, ${overlap.a} and ${overlap.b} overlap by ${round(overlap.volume_mm3)} mm³. Check their turns and positions against design_bodies.`);
+				if (overlap)
+					throw new Refused(
+						`Placed like this, ${overlap.a} and ${overlap.b} overlap by ${round(overlap.volume_mm3)} mm³. Check their turns and positions against design_bodies.`,
+					);
 
 				const boxes = new Map((await measureBodies(client)).map(({ name, bbox }) => [name, bbox]));
 				const placed: string[] = [];
 				const result: Instructions["steps"] = [];
 				for (const [index, step] of request.steps.entries()) {
-					const bodies = step.parts.map(part => part.body);
+					const bodies = step.parts.map((part) => part.body);
 					const warnings: string[] = [];
 					const toPlaced = await nearest(client, bodies, placed);
 					for (const body of bodies) {
-						const others = bodies.filter(other => other !== body);
+						const others = bodies.filter((other) => other !== body);
 						const gap = Math.min(toPlaced.get(body) ?? Infinity, ...(others.length ? [(await nearest(client, [body], others)).get(body) ?? Infinity] : []));
 						if (index > 0 || others.length) {
 							if (gap === Infinity) warnings.push(`How ${body} meets the other parts couldn't be measured.`);
-							else if (gap > GAP) throw new Refused(`In step ${index + 1}, ${body} would float ${round(gap)} mm away from the parts placed before it. Check its position.`);
+							else if (gap > GAP)
+								throw new Refused(`In step ${index + 1}, ${body} would float ${round(gap)} mm away from the parts placed before it. Check its position.`);
 						}
 					}
-					const attached = Math.min(...bodies.map(body => toPlaced.get(body) ?? Infinity));
+					const attached = Math.min(...bodies.map((body) => toPlaced.get(body) ?? Infinity));
 					if (placed.length && Number.isFinite(attached) && attached > GAP)
-						throw new Refused(`The parts of step ${index + 1} don't touch anything placed before them: they are ${round(attached)} mm away. Check their positions.`);
+						throw new Refused(
+							`The parts of step ${index + 1} don't touch anything placed before them: they are ${round(attached)} mm away. Check their positions.`,
+						);
 					let distance: number | undefined;
 					if (step.from) {
-						distance = approach(join3(bodies.map(body => boxes.get(body)!))!, join3(placed.map(body => boxes.get(body)!)), step.from);
+						distance = approach(join3(bodies.map((body) => boxes.get(body)!))!, join3(placed.map((body) => boxes.get(body)!)), step.from);
 						const blocked = await wayIn(client, bodies, placed, step.from, distance);
 						if (blocked) warnings.push(blocked);
 					}
 					placed.push(...bodies);
 					result.push({
-						title: cleanText(step.title, 80), text: cleanText(step.text, 600), parts: bodies.map(body => order.indexOf(body)),
-						...(step.from && { from: step.from, distance }), ...(warnings.length && { warning: warnings.join(" ") }),
+						title: cleanText(step.title, 80),
+						text: cleanText(step.text, 600),
+						parts: bodies.map((body) => order.indexOf(body)),
+						...(step.from && { from: step.from, distance }),
+						...(warnings.length && { warning: warnings.join(" ") }),
 					});
 				}
 				if (!together.complete) result[0]!.warning = [result[0]!.warning, "Not every pair of parts could be checked for overlaps."].filter(Boolean).join(" ");
@@ -249,8 +298,13 @@ export async function makeInstructions(input: unknown, taskId?: string): Promise
 			});
 			for (const [index, stl] of stls.entries()) await writeFile(join(work, `${index}.stl`), stl);
 			const saved: Instructions = {
-				id, design: request.design, version: request.version, title: cleanText(request.title, 80), createdAt: new Date().toISOString(),
-				parts: order.map(name => ({ name })), steps,
+				id,
+				design: request.design,
+				version: request.version,
+				title: cleanText(request.title, 80),
+				createdAt: new Date().toISOString(),
+				parts: order.map((name) => ({ name })),
+				steps,
 			};
 			await rename(work, join(folder, id));
 			await writeFile(join(folder, id + ".json.tmp"), JSON.stringify(saved));
@@ -280,7 +334,8 @@ export const designBodiesTool = defineTool({
 
 export const makeInstructionsTool = defineTool({
 	name: "make_instructions",
-	description: "Make step-by-step assembly instructions with an animation from the bodies of a saved version. Place every body where it sits when assembled; CAD refuses overlaps and parts that float, and warns when a part runs into another on its way in. Shows the instructions to the person.",
+	description:
+		"Make step-by-step assembly instructions with an animation from the bodies of a saved version. Place every body where it sits when assembled; CAD refuses overlaps and parts that float, and warns when a part runs into another on its way in. Shows the instructions to the person.",
 	parameters,
 	replay: "safe",
 	executionMode: "sequential",
@@ -288,8 +343,10 @@ export const makeInstructionsTool = defineTool({
 		try {
 			const made = await makeInstructions(request, String(tool.taskId));
 			const warnings = made.steps.flatMap((step, i) => (step.warning ? [`Step ${i + 1}: ${step.warning}`] : []));
-			return show({ kind: "instructions", design: made.design, version: made.version, id: made.id },
-				{ id: made.id, steps: made.steps.length, url: `/designs/${made.design}/instructions/${made.id}`, ...(warnings.length && { warnings }) });
+			return show(
+				{ kind: "instructions", design: made.design, version: made.version, id: made.id },
+				{ id: made.id, steps: made.steps.length, url: `/designs/${made.design}/instructions/${made.id}`, ...(warnings.length && { warnings }) },
+			);
 		} catch (error) {
 			if (error instanceof Refused) return text(error.message, true);
 			throw error;

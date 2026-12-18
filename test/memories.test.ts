@@ -17,13 +17,14 @@ test("memories are short, bounded and deduplicated", () => {
 });
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
-test("studio and designer see current preferences across chats and restarts, unless paused", { timeout: 30000, skip: !hasCad }, async t => {
+test("studio and designer see current preferences across chats and restarts, unless paused", { timeout: 30000, skip: !hasCad }, async (t) => {
 	const { ask, open, kill, data } = createStudio();
 	t.after(async () => {
 		await kill();
 		rmSync(data, { recursive: true, force: true });
 	});
-	const use = (preference: string, userText = preference) => ask<{ isError: boolean; text: string }>("use", { tool: "remember_preference", userText, args: { preference } });
+	const use = (preference: string, userText = preference) =>
+		ask<{ isError: boolean; text: string }>("use", { tool: "remember_preference", userText, args: { preference } });
 	const prompts = () => ask<{ agent: string; designer: string }>("prompts");
 	const preference = "I prefer matte PETG";
 	await open({ BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" });
@@ -34,7 +35,10 @@ test("studio and designer see current preferences across chats and restarts, unl
 	await kill();
 	await open({ BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" });
 	const { memories } = await ask<{ memories: { id: string; text: string }[] }>("memories");
-	assert.deepEqual(memories.map(item => item.text), [preference]);
+	assert.deepEqual(
+		memories.map((item) => item.text),
+		[preference],
+	);
 	await ask("say", { chat: "second", text: "design a hook" });
 	assert.match((await prompts()).agent, /matte PETG/);
 	assert.match((await prompts()).designer, /matte PETG/);

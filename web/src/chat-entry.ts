@@ -65,7 +65,7 @@ const Start = Html.component({
 		return { studios, chosen: studios[0] ?? "", text: "", isWrong: false, isCopied: false };
 	},
 	update: {
-		Copy: ($) => $.props.command ? $.run(CopyCommand.make({ text: $.props.command })) : $.model,
+		Copy: ($) => ($.props.command ? $.run(CopyCommand.make({ text: $.props.command })) : $.model),
 		CopiedCommand: ($, { isCopied }) => $.evolve({ isCopied }),
 		Chose: ($, { origin }) => $.evolve({ chosen: origin, isWrong: false }),
 		Typed: ($, { text }) => $.evolve({ text, isWrong: false }),
@@ -86,17 +86,29 @@ const Start = Html.component({
 				"Studio address",
 				h.input
 					.attrs({
-						type: "text", inputmode: "url", autocapitalize: "none", autocomplete: "off", spellcheck: "false", placeholder: "https://studio.example.com",
-						"aria-describedby": "studio-address-help", "aria-invalid": isWrong ? "true" : undefined,
+						type: "text",
+						inputmode: "url",
+						autocapitalize: "none",
+						autocomplete: "off",
+						spellcheck: "false",
+						placeholder: "https://studio.example.com",
+						"aria-describedby": "studio-address-help",
+						"aria-invalid": isWrong ? "true" : undefined,
 					})
 					.value(text)
 					.on("input", ({ value }) => Change.Typed({ text: value })),
 			),
-			h.p.class(isWrong ? "note-error" : "meta").attrs({ role: isWrong ? "alert" : undefined, id: "studio-address-help" })
+			h.p
+				.class(isWrong ? "note-error" : "meta")
+				.attrs({ role: isWrong ? "alert" : undefined, id: "studio-address-help" })
 				.children(isWrong ? "Enter an address such as https://studio.example.com." : "Or paste the link from Connect a device, in the studio."),
 		];
 		const open = h.button.class("button primary").attr("type", "submit").children("Open studio");
-		const form = () => h.form.class("fields").attrs({ novalidate: "" }).on("submit", () => Change.Submitted());
+		const form = () =>
+			h.form
+				.class("fields")
+				.attrs({ novalidate: "" })
+				.on("submit", () => Change.Submitted());
 		const { download, command } = h.props;
 		const app = download && h.a.attrs({ href: download, target: "_blank", rel: "noopener noreferrer" });
 		if (!studios.length) {
@@ -107,21 +119,24 @@ const Start = Html.component({
 					h.span.class("only-wide").children(" Then open it here from any browser."),
 				),
 				// A phone can't install it, only open the studio on a Mac, and the Mac shows a code that does that.
-				h.p.class("from-phone only-narrow").children("Installed Brozzle on your Mac? There, choose ", h.strong("Connect a device"), " in the sidebar and scan the code with this phone."),
+				h.p
+					.class("from-phone only-narrow")
+					.children("Installed Brozzle on your Mac? There, choose ", h.strong("Connect a device"), " in the sidebar and scan the code with this phone."),
 				command
-					? h.div.class("install only-wide").children(
-							h.p.class("meta").children("To install it, paste this into Terminal on your Mac:"),
-							h.div.class("copy-row").children(
-								h.pre.attr("tabindex", "0").children(command),
-								IconButton(h, { icon: isCopied ? "check" : "copy", label: isCopied ? "Copied" : "Copy the install command", onPress: Change.Copy() }),
-							),
-						)
+					? h.div
+							.class("install only-wide")
+							.children(
+								h.p.class("meta").children("To install it, paste this into Terminal on your Mac:"),
+								h.div
+									.class("copy-row")
+									.children(
+										h.pre.attr("tabindex", "0").children(command),
+										IconButton(h, { icon: isCopied ? "check" : "copy", label: isCopied ? "Copied" : "Copy the install command", onPress: Change.Copy() }),
+									),
+							)
 					: app && app.class("button primary only-wide").children(Icon(h, "download"), "Download for Mac", Icon(h, "next")),
 				// A phone opens a studio from the Mac's code, never by its address.
-				h.details.class("only-wide").children(
-					h.summary.class("text-button").children("Connect to your studio"),
-					form().children(address, open),
-				),
+				h.details.class("only-wide").children(h.summary.class("text-button").children("Connect to your studio"), form().children(address, open)),
 			);
 		}
 		return h.section.key("some").children(
@@ -130,10 +145,13 @@ const Start = Html.component({
 				h.div.class("studio-picker").children(
 					h.label.class("field").children(
 						"Studio",
-						h.select.value(chosen).on("change", ({ value }) => Change.Chose({ origin: value })).children(
-							studios.map((origin) => h.option.key(origin).attr("value", origin).children(new URL(origin).host)),
-							h.option.key("").attr("value", "").children("Another studio…"),
-						),
+						h.select
+							.value(chosen)
+							.on("change", ({ value }) => Change.Chose({ origin: value }))
+							.children(
+								studios.map((origin) => h.option.key(origin).attr("value", origin).children(new URL(origin).host)),
+								h.option.key("").attr("value", "").children("Another studio…"),
+							),
 					),
 					chosen && IconButton(h, { icon: "trash", label: `Forget ${new URL(chosen).host}`, onPress: Change.Forgot() }).attr("type", "button"),
 				),

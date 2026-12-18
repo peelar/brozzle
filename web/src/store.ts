@@ -4,7 +4,11 @@ import { type DesignSource, portable } from "../../src/portable.ts";
 import { newId } from "./insecure.ts";
 
 /** Bytes, because a private window in Safari stores no `Blob`. */
-type StoredVersion = Pick<DesignVersion, "number" | "note" | "createdAt" | "size"> & { source: DesignSource; stl: Uint8Array<ArrayBuffer>; picture: Uint8Array<ArrayBuffer> | null };
+type StoredVersion = Pick<DesignVersion, "number" | "note" | "createdAt" | "size"> & {
+	source: DesignSource;
+	stl: Uint8Array<ArrayBuffer>;
+	picture: Uint8Array<ArrayBuffer> | null;
+};
 type Stored = Pick<Design, "id" | "name" | "kind"> & { versions: StoredVersion[] };
 
 export const isLocal = (id: string) => id.startsWith("local-");
@@ -20,7 +24,7 @@ const done = <T>(request: IDBRequest<T>) =>
  * Their designs move into the one library, keeping their IDs, and each old library goes once its designs are in.
  */
 async function mergeAccountLibraries(into: IDBDatabase) {
-	const names = (await indexedDB.databases?.() ?? []).flatMap(({ name }) => name && /^brozzle-[a-f0-9]{64}$/.test(name) ? [name] : []);
+	const names = ((await indexedDB.databases?.()) ?? []).flatMap(({ name }) => (name && /^brozzle-[a-f0-9]{64}$/.test(name) ? [name] : []));
 	for (const name of names) {
 		const from = await done(indexedDB.open(name));
 		const designs = from.objectStoreNames.contains("designs") ? await done<Stored[]>(from.transaction("designs").objectStore("designs").getAll()) : [];
@@ -43,9 +47,15 @@ function database(): Promise<IDBDatabase> {
 		const request = indexedDB.open(workspace ? "brozzle-" + workspace : "brozzle", 1);
 		request.onupgradeneeded = () => void request.result.createObjectStore("designs", { keyPath: "id" });
 		// A failed merge leaves the old library in place for the next visit.
-		request.onsuccess = () => resolve(document.documentElement.dataset.library
-			? mergeAccountLibraries(request.result).then(() => request.result, () => request.result)
-			: request.result);
+		request.onsuccess = () =>
+			resolve(
+				document.documentElement.dataset.library
+					? mergeAccountLibraries(request.result).then(
+							() => request.result,
+							() => request.result,
+						)
+					: request.result,
+			);
 		request.onerror = () => reject(new Error("This browser keeps no designs, maybe because the window is private."));
 	});
 	return opening;
@@ -96,7 +106,18 @@ export async function localDesigns(): Promise<Design[]> {
 		.sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt));
 }
 
-export type NewLocal = { design: string | null; base: number | null; anyway: boolean; name: string; kind: Design["kind"]; note: string; source: DesignSource; stl: Uint8Array<ArrayBuffer>; size: DesignVersion["size"]; picture: Blob | null };
+export type NewLocal = {
+	design: string | null;
+	base: number | null;
+	anyway: boolean;
+	name: string;
+	kind: Design["kind"];
+	note: string;
+	source: DesignSource;
+	stl: Uint8Array<ArrayBuffer>;
+	size: DesignVersion["size"];
+	picture: Blob | null;
+};
 export class StaleLocal extends Error {}
 
 export async function saveLocal({ design, base, anyway, name, kind, ...version }: NewLocal): Promise<{ design: string; version: number }> {
@@ -111,7 +132,10 @@ export async function saveLocal({ design, base, anyway, name, kind, ...version }
 			id,
 			name,
 			kind,
-			versions: [...(known?.versions ?? []), { ...version, picture, source: portable(version.source), number: newest + 1, createdAt: new Date().toISOString() }],
+			versions: [
+				...(known?.versions ?? []),
+				{ ...version, picture, source: portable(version.source), number: newest + 1, createdAt: new Date().toISOString() },
+			],
 		};
 		await done(store.put(stored));
 		return { design: id, version: newest + 1 };

@@ -1,73 +1,73 @@
 {
-  "solidcraft": {
-    "name": "SolidCraft",
-    "version": "0.63.0",
-    "license": "MIT OR Apache-2.0",
-    "source": "https://github.com/tangency-labs/solidcraft/tree/v0.63.0",
-    "entry": "index.html",
-    "archive": {
-      "url": "https://github.com/tangency-labs/solidcraft/releases/download/v0.63.0/solidcraft-web-0.63.0.zip",
-      "sha256": "a66307ed4687834b788e620e698b1ce790a7418a269994ec01c6a05293ce89e6",
-      "folder": "solidcraft-web-0.63.0/"
-    }
-  },
-  "slicer": {
-    "name": "Bambu Studio 2.8.2.61 slicing engine",
-    "version": "0.2.0",
-    "license": "AGPL-3.0-only",
-    "source": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/source.tar.gz",
-    "entry": "bambu-engine-worker.mjs",
-    "files": {
-      "LICENSE": {
-        "url": "https://raw.githubusercontent.com/gantry3d/slicer-engine-wasm/da1efa50dee7bb4c594ef0646335c56fc4411723/LICENSE",
-        "sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"
-      },
-      "bambu-engine-core.mjs": {
-        "url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/bambu-engine-core.mjs",
-        "sha256": "fd2083e4f2399aa0b6db7ddaf85d718c4145000b817c73bcca80f13c891da440"
-      },
-      "bambu-engine-worker.mjs": {
-        "url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/bambu-engine-worker.mjs",
-        "sha256": "8f13195e77212b09a5801ab175de03f53ceef6f9f404269974c636ca5cfcb5ec"
-      },
-      "engine-st.mjs": {
-        "url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/engine-st.mjs",
-        "sha256": "79181bedbeb3d758bf2a7fb1fa34cde7741aa5efd6eb321f8ec02c842bd42baa"
-      },
-      "engine-st.wasm": {
-        "url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/engine-st.wasm",
-        "sha256": "323d1df0cd29cd824668b86e451d661602ecf1d6119922e089288f274b08f014"
-      },
-      "profiles.tar": {
-        "url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/profiles.tar",
-        "sha256": "b40423ab040863fd7dbe59994cffa147e3e00e468e0431f35e59da7a9c5d31ae"
-      }
-    }
-  },
-  "cad": {
-    "name": "SolidCraft engine",
-    "version": "0.63.0",
-    "license": "MIT OR Apache-2.0",
-    "source": "https://github.com/tangency-labs/solidcraft/tree/v0.63.0",
-    "entry": "brozzle_cad.js",
-    "build": {
-      "repository": "https://github.com/tangency-labs/solidcraft.git",
-      "commit": "a8963a17ddf41e81559a14cb9f3a0e886ea1b79e",
-      "rust": "1.99.1",
-      "wasmBindgen": "0.2.129"
-    }
-  },
-  "speech": {
-    "name": "Whisper Base multilingual",
-    "version": "q5_1",
-    "license": "MIT",
-    "source": "https://github.com/openai/whisper",
-    "entry": "base-q5_1.bin",
-    "files": {
-      "base-q5_1.bin": {
-        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin",
-        "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
-      }
-    }
-  }
+	"solidcraft": {
+		"name": "SolidCraft",
+		"version": "0.63.0",
+		"license": "MIT OR Apache-2.0",
+		"source": "https://github.com/tangency-labs/solidcraft/tree/v0.63.0",
+		"entry": "index.html",
+		"archive": {
+			"url": "https://github.com/tangency-labs/solidcraft/releases/download/v0.63.0/solidcraft-web-0.63.0.zip",
+			"sha256": "a66307ed4687834b788e620e698b1ce790a7418a269994ec01c6a05293ce89e6",
+			"folder": "solidcraft-web-0.63.0/"
+		}
+	},
+	"slicer": {
+		"name": "Bambu Studio 2.8.2.61 slicing engine",
+		"version": "0.2.0",
+		"license": "AGPL-3.0-only",
+		"source": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/source.tar.gz",
+		"entry": "bambu-engine-worker.mjs",
+		"files": {
+			"LICENSE": {
+				"url": "https://raw.githubusercontent.com/gantry3d/slicer-engine-wasm/da1efa50dee7bb4c594ef0646335c56fc4411723/LICENSE",
+				"sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"
+			},
+			"bambu-engine-core.mjs": {
+				"url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/bambu-engine-core.mjs",
+				"sha256": "fd2083e4f2399aa0b6db7ddaf85d718c4145000b817c73bcca80f13c891da440"
+			},
+			"bambu-engine-worker.mjs": {
+				"url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/bambu-engine-worker.mjs",
+				"sha256": "8f13195e77212b09a5801ab175de03f53ceef6f9f404269974c636ca5cfcb5ec"
+			},
+			"engine-st.mjs": {
+				"url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/engine-st.mjs",
+				"sha256": "79181bedbeb3d758bf2a7fb1fa34cde7741aa5efd6eb321f8ec02c842bd42baa"
+			},
+			"engine-st.wasm": {
+				"url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/engine-st.wasm",
+				"sha256": "323d1df0cd29cd824668b86e451d661602ecf1d6119922e089288f274b08f014"
+			},
+			"profiles.tar": {
+				"url": "https://github.com/gantry3d/slicer-engine-wasm/releases/download/v0.2.0/profiles.tar",
+				"sha256": "b40423ab040863fd7dbe59994cffa147e3e00e468e0431f35e59da7a9c5d31ae"
+			}
+		}
+	},
+	"cad": {
+		"name": "SolidCraft engine",
+		"version": "0.63.0",
+		"license": "MIT OR Apache-2.0",
+		"source": "https://github.com/tangency-labs/solidcraft/tree/v0.63.0",
+		"entry": "brozzle_cad.js",
+		"build": {
+			"repository": "https://github.com/tangency-labs/solidcraft.git",
+			"commit": "a8963a17ddf41e81559a14cb9f3a0e886ea1b79e",
+			"rust": "1.99.1",
+			"wasmBindgen": "0.2.129"
+		}
+	},
+	"speech": {
+		"name": "Whisper Base multilingual",
+		"version": "q5_1",
+		"license": "MIT",
+		"source": "https://github.com/openai/whisper",
+		"entry": "base-q5_1.bin",
+		"files": {
+			"base-q5_1.bin": {
+				"url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin",
+				"sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+			}
+		}
+	}
 }

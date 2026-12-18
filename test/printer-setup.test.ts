@@ -19,11 +19,21 @@ test("workspace sessions can configure a printer without an AI account", async (
 	const { host, ports, ca } = printer.address;
 	const token = crypto.randomUUID();
 	let refreshed = 0;
-	const setup = printerSetup(async () => refreshed++, input => connectFromBrowser(input, () => ({ host, ports, ca })));
-	assert.ok("error" in await setup("", async () => assert.fail()));
+	const setup = printerSetup(
+		async () => refreshed++,
+		(input) => connectFromBrowser(input, () => ({ host, ports, ca })),
+	);
+	assert.ok("error" in (await setup("", async () => assert.fail())));
 	const connect = (code: string) => setup(token, async () => ({ host: "192.168.1.25", code, name: "Desk" }));
-	assert.doesNotMatch(JSON.stringify(await setup(token, async () => { throw Error("secret"); })), /secret/);
-	assert.ok("problem" in await connect("rejected"));
+	assert.doesNotMatch(
+		JSON.stringify(
+			await setup(token, async () => {
+				throw Error("secret");
+			}),
+		),
+		/secret/,
+	);
+	assert.ok("problem" in (await connect("rejected")));
 	assert.deepEqual(savedPrinters(), []);
 	assert.deepEqual(await connect(printer.address.code), { name: "Desk" });
 	assert.equal(refreshed, 1);

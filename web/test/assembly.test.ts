@@ -9,7 +9,14 @@ import { pack, stlCorners, type Presets } from "../../src/project.ts";
 const block = await readFile(new URL("../verify/fixtures/block.stl", import.meta.url));
 const box = (change: Partial<Reference> = {}): Reference => ({ x: 2, y: 3, z: 10, width: 7, depth: 8, height: 2, holes: [], ...change });
 const part = (id: string, reference: Reference): PurchasedPart => ({
-	id, reference, name: id, quantity: 1, owned: false, variant: "", source: "", url: "",
+	id,
+	reference,
+	name: id,
+	quantity: 1,
+	owned: false,
+	variant: "",
+	source: "",
+	url: "",
 });
 const checks = (change: Partial<Reference>, mesh: Uint8Array = block) => checkAssembly(mesh, [part("board", box(change))]);
 
@@ -25,22 +32,35 @@ test("an enclosure wall can touch, cut through, surround or be surrounded by the
 
 test("insertion uses the model axes and flags a wall encountered only along the path", () => {
 	const expected = {
-		left: { x: -5, width: 7 }, right: { x: 9, width: 7 }, front: { y: -4, depth: 7 }, back: { y: 11, depth: 7 },
-		top: { z: 12, height: 7 }, bottom: { z: 3, height: 7 },
+		left: { x: -5, width: 7 },
+		right: { x: 9, width: 7 },
+		front: { y: -4, depth: 7 },
+		back: { y: 11, depth: 7 },
+		top: { z: 12, height: 7 },
+		bottom: { z: 3, height: 7 },
 	};
 	for (const face of Object.keys(expected) as (keyof typeof expected)[]) {
 		assert.deepEqual(accessBox(box({ access: { face, distance: 7 } })), box(expected[face]));
 	}
 	const plug = { y: 22, z: 5 };
-	assert.deepEqual(checks({ ...plug, access: { face: "front", distance: 2 } }).map(c => c.status), ["pass", "pass"]);
-	assert.deepEqual(checks({ ...plug, access: { face: "front", distance: 3 } }).map(c => c.status), ["pass", "warning"]);
+	assert.deepEqual(
+		checks({ ...plug, access: { face: "front", distance: 2 } }).map((c) => c.status),
+		["pass", "pass"],
+	);
+	assert.deepEqual(
+		checks({ ...plug, access: { face: "front", distance: 3 } }).map((c) => c.status),
+		["pass", "warning"],
+	);
 });
 
 test("a second component can block insertion without intersecting the print or the seated component", () => {
 	const plug = part("plug", box({ access: { face: "front", distance: 4 } }));
 	const cable = part("cable", box({ y: 1, depth: 2 }));
 	const results = checkAssembly(block, [plug, cable]);
-	assert.deepEqual(results.map(r => r.status), ["pass", "warning", "pass"]);
+	assert.deepEqual(
+		results.map((r) => r.status),
+		["pass", "warning", "pass"],
+	);
 	assert.match(results[1].detail, /cable/);
 	cable.reference!.depth = 3;
 	assert.equal(checkAssembly(block, [plug, cable])[0].status, "warning");
@@ -55,9 +75,9 @@ function solid(...boxes: Reference[]) {
 		const vertices = stlCorners(block);
 		for (let i = 0; i < vertices.length; i += 9) {
 			for (let j = 0; j < 9; j += 3) {
-				mesh.writeFloatLE(ref.x + vertices[i + j] * ref.width / 30, at + 12 + j * 4);
-				mesh.writeFloatLE(ref.y + vertices[i + j + 1] * ref.depth / 20, at + 16 + j * 4);
-				mesh.writeFloatLE(ref.z + vertices[i + j + 2] * ref.height / 10, at + 20 + j * 4);
+				mesh.writeFloatLE(ref.x + (vertices[i + j] * ref.width) / 30, at + 12 + j * 4);
+				mesh.writeFloatLE(ref.y + (vertices[i + j + 1] * ref.depth) / 20, at + 16 + j * 4);
+				mesh.writeFloatLE(ref.z + (vertices[i + j + 2] * ref.height) / 10, at + 20 + j * 4);
 			}
 			at += 50;
 		}
@@ -67,10 +87,17 @@ function solid(...boxes: Reference[]) {
 
 test("vertical bores distinguish clear, obstructed off-centre and unconfirmed paths", () => {
 	const floor = { x: 0, y: 0, z: 0, width: 10, depth: 10 };
-	const plate = solid(box({ ...floor, width: 4 }), box({ ...floor, x: 6, width: 4 }),
-		box({ ...floor, x: 4, width: 2, depth: 4 }), box({ ...floor, x: 4, y: 6, width: 2, depth: 4 }));
+	const plate = solid(
+		box({ ...floor, width: 4 }),
+		box({ ...floor, x: 6, width: 4 }),
+		box({ ...floor, x: 4, width: 2, depth: 4 }),
+		box({ ...floor, x: 4, y: 6, width: 2, depth: 4 }),
+	);
 	const board = { ...floor, z: 2, holes: [{ x: 5, y: 5, diameter: 2 }] };
-	assert.deepEqual(checks(board, plate).map(c => c.status), ["pass", "pass"]);
+	assert.deepEqual(
+		checks(board, plate).map((c) => c.status),
+		["pass", "pass"],
+	);
 	assert.equal(checks({ ...board, x: 0.1 }, plate)[1].status, "warning");
 	assert.equal(checks({ ...board, x: 20 }, plate)[1].status, "unknown");
 	assert.equal(checks({ ...board, z: 10 })[1].status, "warning");
@@ -93,7 +120,17 @@ test("damaged mesh data never gives a clean bill of health", () => {
 
 test("assembly inspection leaves the original triangles and the slicer project byte-for-byte unchanged", () => {
 	const input = Buffer.from(block);
-	const presets: Presets = { printer: "P1S", model: "P1S", nozzle: "0.4", process: "Standard", plate: "PEI", filament: "PLA", filamentType: "PLA", space: [256, 256, 256], settings: {} };
+	const presets: Presets = {
+		printer: "P1S",
+		model: "P1S",
+		nozzle: "0.4",
+		process: "Standard",
+		plate: "PEI",
+		filament: "PLA",
+		filamentType: "PLA",
+		space: [256, 256, 256],
+		settings: {},
+	};
 	const before = pack(input, presets);
 	checks({ access: { face: "left", distance: 50 }, holes: [{ x: 3, y: 3, diameter: 1 }] }, input);
 	assert.deepEqual(input, block);

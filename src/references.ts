@@ -12,7 +12,7 @@ const directory = join(DATA_DIR, "references");
 export const MAX_STEP = 16 * 1024 * 1024;
 const convert = createQueue();
 const dimensions = ["width", "depth", "height"] as const;
-type Imported = Pick<Reference, typeof dimensions[number]> & { mesh: string };
+type Imported = Pick<Reference, (typeof dimensions)[number]> & { mesh: string };
 
 // Discard the STEP origin and all file metadata. The part position in the project is its minimum XYZ corner.
 function normalize(stl: Buffer): Imported {
@@ -25,7 +25,7 @@ function normalize(stl: Buffer): Imported {
 		high[axis] = Math.max(high[axis], corners[i]);
 	}
 	const [width, depth, height] = high.map((value, i) => Number((value - low[i]).toFixed(4)));
-	if (![width, depth, height].every(mm => mm > 0 && mm <= 10000)) throw new Error("Invalid reference dimensions");
+	if (![width, depth, height].every((mm) => mm > 0 && mm <= 10000)) throw new Error("Invalid reference dimensions");
 	stl.fill(0, 0, 80);
 	for (let i = 0; i < corners.length; i += 9) {
 		const start = 84 + 50 * (i / 9) + 12;
@@ -36,8 +36,7 @@ function normalize(stl: Buffer): Imported {
 
 /** A temporary CAD process sees just this upload. Only the normalized mesh and its dimensions survive. */
 export async function importReference(file: FormDataEntryValue | null): Promise<Imported> {
-	if (!(file instanceof File) || !/\.st(?:e)?p$/i.test(file.name) || !file.size || file.size > MAX_STEP)
-		throw new Refused("Choose a STEP file up to 16 MB.");
+	if (!(file instanceof File) || !/\.st(?:e)?p$/i.test(file.name) || !file.size || file.size > MAX_STEP) throw new Refused("Choose a STEP file up to 16 MB.");
 	if (!/^\s*ISO-10303-21\s*;/i.test(await file.slice(0, 256).text())) throw new Refused("Choose a valid STEP file.");
 	return convert(async () => {
 		await mkdir(directory, { recursive: true });
@@ -77,7 +76,7 @@ export async function importReference(file: FormDataEntryValue | null): Promise<
 
 export function referenceMesh(mesh: string) {
 	if (!/^[a-f0-9]{64}$/.test(mesh)) throw new Refused("Invalid reference.");
-	return readFile(join(directory, mesh, "model.stl")).catch(error => {
+	return readFile(join(directory, mesh, "model.stl")).catch((error) => {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		return undefined;
 	});
@@ -86,7 +85,9 @@ export function referenceMesh(mesh: string) {
 export async function verifyReference(reference: Reference) {
 	if (!reference.mesh) return;
 	const path = join(directory, reference.mesh);
-	const info = await readFile(join(path, "size.json"), "utf8").then(text => JSON.parse(text) as Imported).catch(() => undefined);
+	const info = await readFile(join(path, "size.json"), "utf8")
+		.then((text) => JSON.parse(text) as Imported)
+		.catch(() => undefined);
 	if (!info || info.mesh !== reference.mesh) throw new Refused("Upload this STEP reference in this studio first.");
-	if (dimensions.some(axis => reference[axis] !== info[axis])) throw new Refused("Keep the dimensions of the imported STEP reference.");
+	if (dimensions.some((axis) => reference[axis] !== info[axis])) throw new Refused("Keep the dimensions of the imported STEP reference.");
 }

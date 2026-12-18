@@ -11,11 +11,25 @@ const parse = (...lines: string[]) => parseGcode(new TextEncoder().encode(lines.
 
 test("layers hold printed lines only, with their kind and height", () => {
 	const layers = parse(
-		"M83", "; FEATURE: Outer wall", "G1 X5 Y5 E9", // Priming, before the first layer.
-		"; CHANGE_LAYER", "; Z_HEIGHT: 0.2", "G1 X0 Y0", "; FEATURE: Outer wall", "G1 X10 Y0 E1", "G1 X10 Y10 E-1", "; FEATURE: Sparse infill", "G1 X0 Y0 E1",
-		"; CHANGE_LAYER", "; Z_HEIGHT: 0.4", "G1 X1 Y1 E1",
+		"M83",
+		"; FEATURE: Outer wall",
+		"G1 X5 Y5 E9", // Priming, before the first layer.
+		"; CHANGE_LAYER",
+		"; Z_HEIGHT: 0.2",
+		"G1 X0 Y0",
+		"; FEATURE: Outer wall",
+		"G1 X10 Y0 E1",
+		"G1 X10 Y10 E-1",
+		"; FEATURE: Sparse infill",
+		"G1 X0 Y0 E1",
+		"; CHANGE_LAYER",
+		"; Z_HEIGHT: 0.4",
+		"G1 X1 Y1 E1",
 	);
-	assert.deepEqual(layers.map(({ z }) => z), [0.2, 0.4]);
+	assert.deepEqual(
+		layers.map(({ z }) => z),
+		[0.2, 0.4],
+	);
 	assert.deepEqual([...layers[0]!.lines], [0, 0, 10, 0, 10, 10, 0, 0]);
 	assert.deepEqual([...layers[0]!.kinds], [0, 2]);
 });

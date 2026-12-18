@@ -1,10 +1,10 @@
 // The isolated preload owns the button. The page gets no Node or update API.
 const { contextBridge, ipcRenderer } = require("electron");
-const version = process.argv.find(arg => arg.startsWith("--brozzle-version="))?.slice("--brozzle-version=".length);
+const version = process.argv.find((arg) => arg.startsWith("--brozzle-version="))?.slice("--brozzle-version=".length);
 if (process.isMainFrame && version) contextBridge.exposeInMainWorld("brozzleDesktop", { version });
 if (process.isMainFrame && process.platform === "darwin" && process.arch === "arm64") {
 	contextBridge.exposeInMainWorld("brozzleSpeech", {
-		transcribe: pcm => ipcRenderer.invoke("speech:transcribe", pcm),
+		transcribe: (pcm) => ipcRenderer.invoke("speech:transcribe", pcm),
 		cancel: () => ipcRenderer.send("speech:cancel"),
 	});
 }

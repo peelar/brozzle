@@ -42,29 +42,57 @@ const PageEvents = UiSchema.TaggedEnum({ Target: { printer: Schema.Number }, Dis
 
 /** A design in this browser goes from here, one in the studio from the studio. */
 const Remove = Command.make("RemoveDesign", { args: { design: Schema.String } }, ({ design }) =>
-	Effect.tryPromise({ try: () => (isLocal(design) ? deleteLocal(design) : post("designs/delete", { design })), catch: (error) => (error as Error).message }).pipe(
-		Effect.match({ onSuccess: () => PageMessage.Removed(), onFailure: (reason) => PageMessage.DeleteFailed({ reason }) }),
-	),
+	Effect.tryPromise({
+		try: () => (isLocal(design) ? deleteLocal(design) : post("designs/delete", { design })),
+		catch: (error) => (error as Error).message,
+	}).pipe(Effect.match({ onSuccess: () => PageMessage.Removed(), onFailure: (reason) => PageMessage.DeleteFailed({ reason }) })),
 );
 
 // Only skip the chooser when the printer is the only option.
 const FindDestinations = Command.make("FindDestinations", { args: { version: Schema.Number } }, ({ version }) =>
-	availablePrinters().pipe(Effect.orElseSucceed(() => []), Effect.map(targets => PageMessage.Destinations({ version, targets }))),
+	availablePrinters().pipe(
+		Effect.orElseSucceed(() => []),
+		Effect.map((targets) => PageMessage.Destinations({ version, targets })),
+	),
 );
 
 const DesignPage = Html.component({
 	name: "DesignPage",
 	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
-	model: Schema.Struct({ picture: Schema.Number, menu: Schema.NullOr(Menu), zoomed: Schema.Boolean, sending: Schema.Boolean, finding: Schema.Boolean, targets: destinations, deleting: Schema.Boolean, removing: Schema.Boolean, deleteError: Schema.NullOr(Schema.String), sharing: Schema.Boolean }),
+	model: Schema.Struct({
+		picture: Schema.Number,
+		menu: Schema.NullOr(Menu),
+		zoomed: Schema.Boolean,
+		sending: Schema.Boolean,
+		finding: Schema.Boolean,
+		targets: destinations,
+		deleting: Schema.Boolean,
+		removing: Schema.Boolean,
+		deleteError: Schema.NullOr(Schema.String),
+		sharing: Schema.Boolean,
+	}),
 	message: PageMessage,
 	events: PageEvents,
 	restore: false,
 }).make({
-	init: () => ({ picture: 0, menu: null, zoomed: false, sending: false, finding: false, targets: [], deleting: false, removing: false, deleteError: null, sharing: false }),
+	init: () => ({
+		picture: 0,
+		menu: null,
+		zoomed: false,
+		sending: false,
+		finding: false,
+		targets: [],
+		deleting: false,
+		removing: false,
+		deleteError: null,
+		sharing: false,
+	}),
 	update: {
 		SelectedVersion: ($, { number }) =>
-			$.evolve({ menu: null }).run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop)),
+			$.evolve({ menu: null }).run(
+				Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop),
+			),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
 		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
 		// The dialogs stand outside the menu, so the menu can close behind them.
@@ -75,7 +103,8 @@ const DesignPage = Html.component({
 			const { design, version: selected } = $.props;
 			if ((selected ?? design.versions[0]!.number) !== version) return next;
 			if (targets.length !== 1) return next.evolve({ sending: true });
-			return next.run(Navigation.Slicing.push({ search: { design: design.id, v: version } }).pipe(Command.asNoop))
+			return next
+				.run(Navigation.Slicing.push({ search: { design: design.id, v: version } }).pipe(Command.asNoop))
 				.emit(PageEvents.Target({ printer: targets[0]!.id }));
 		},
 		SelectTarget: ($, { printer }) => $.evolve({ sending: false }).emit(PageEvents.Target({ printer })),
@@ -98,62 +127,97 @@ const DesignPage = Html.component({
 		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number } });
 		const index = Math.min(model.picture, version.pictures.length - 1);
 		const picture = version.pictures[index];
-		const share = { version: version.number, origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note }, source: async () => portable(await readVersion(design, version.number)) };
-		const fit = !isOwn && at === 0 && (version.parameters === undefined || version.parameters.some(p => p.value >= 2 && p.value <= 60))
-			? { design: design.id, version, tests: design.fits ?? [] } : undefined;
+		const share = {
+			version: version.number,
+			origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
+			source: async () => portable(await readVersion(design, version.number)),
+		};
+		const fit =
+			!isOwn && at === 0 && (version.parameters === undefined || version.parameters.some((p) => p.value >= 2 && p.value <= 60))
+				? { design: design.id, version, tests: design.fits ?? [] }
+				: undefined;
 		const canLink = !isOwn && !!document.documentElement.dataset.workspace;
 		const actions = () => [
-			!isOwn && Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
-				.class("design-action").children(Icon(h, "chat"), "Discuss in chat"),
-			Button(h, { onPress: PageMessage.RequestedShare({ open: true }) }).class("design-action").children(Icon(h, "share"), "Share"),
-			Button(h, { onPress: PageMessage.RequestedDelete({ open: true }) }).class("design-action danger").children(Icon(h, "trash"), "Delete"),
+			!isOwn &&
+				Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
+					.class("design-action")
+					.children(Icon(h, "chat"), "Discuss in chat"),
+			Button(h, { onPress: PageMessage.RequestedShare({ open: true }) })
+				.class("design-action")
+				.children(Icon(h, "share"), "Share"),
+			Button(h, { onPress: PageMessage.RequestedDelete({ open: true }) })
+				.class("design-action danger")
+				.children(Icon(h, "trash"), "Delete"),
 		];
 		const versions = () =>
-			h.ol.class("versions").attrs({ "aria-label": "Versions", reversed: "" }).children(
-				design.versions.map((other) =>
-					h.li.key(`${other.number}`).children(
-						h.button
-							.attrs({ type: "button", "aria-current": other === version ? "true" : undefined })
-							.on("click", PageMessage.SelectedVersion({ number: other.number }))
-							.children(h.span.class("stencil").children(`v${other.number}`), h.span(other.note), h.span.class("meta").children(date(other.createdAt))),
-					),
-				),
-			);
-		const menu = (name: typeof Menu.Type) => Popover(h, {
-			key: name,
-			props: { open: model.menu === name, align: "end", sideOffset: 4 },
-			onEmit: {
-				RequestedOpen: () => PageMessage.RequestedMenu({ menu: name }),
-				RequestedClose: () => PageMessage.RequestedMenu({ menu: null }),
-				Settled: () => undefined,
-			},
-			view: (popup) => h.div.children(
-				name === "versions"
-					? popup.trigger({ element: h.button.class("design-version").attr("aria-label", `Design version v${version.number}`) })
-						.children(`v${version.number}`, Icon(h, "next"))
-					: popup.trigger({ element: h.button.class("icon-button").attr("aria-label", "Design actions") }).children(Icon(h, "more")),
-				popup.portal(h.div)?.children(
-					popup.positioner(h.div).children(
-						popup.popup(h.div.class("design-actions", name === "versions" && "history")).children(
-							popup.title(h.h2.class("hidden")).children(name === "versions" ? "Version history" : design.name),
-							name === "versions" ? versions() : actions(),
+			h.ol
+				.class("versions")
+				.attrs({ "aria-label": "Versions", reversed: "" })
+				.children(
+					design.versions.map((other) =>
+						h.li.key(`${other.number}`).children(
+							h.button
+								.attrs({ type: "button", "aria-current": other === version ? "true" : undefined })
+								.on("click", PageMessage.SelectedVersion({ number: other.number }))
+								.children(h.span.class("stencil").children(`v${other.number}`), h.span(other.note), h.span.class("meta").children(date(other.createdAt))),
 						),
 					),
-				),
-			),
-		});
+				);
+		const menu = (name: typeof Menu.Type) =>
+			Popover(h, {
+				key: name,
+				props: { open: model.menu === name, align: "end", sideOffset: 4 },
+				onEmit: {
+					RequestedOpen: () => PageMessage.RequestedMenu({ menu: name }),
+					RequestedClose: () => PageMessage.RequestedMenu({ menu: null }),
+					Settled: () => undefined,
+				},
+				view: (popup) =>
+					h.div.children(
+						name === "versions"
+							? popup
+									.trigger({ element: h.button.class("design-version").attr("aria-label", `Design version v${version.number}`) })
+									.children(`v${version.number}`, Icon(h, "next"))
+							: popup.trigger({ element: h.button.class("icon-button").attr("aria-label", "Design actions") }).children(Icon(h, "more")),
+						popup
+							.portal(h.div)
+							?.children(
+								popup
+									.positioner(h.div)
+									.children(
+										popup
+											.popup(h.div.class("design-actions", name === "versions" && "history"))
+											.children(
+												popup.title(h.h2.class("hidden")).children(name === "versions" ? "Version history" : design.name),
+												name === "versions" ? versions() : actions(),
+											),
+									),
+							),
+					),
+			});
 		return h.main.class("page design").children(
-			h.header.class("bar").children(
-				setup?.connected === false
-					? IconLink(h, { icon: "back", label: "Open another design", href: AppRoute.Open.href() })
-					: IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
-				h.h1.attr("title", design.name).children(design.name),
-				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
-				menu("actions"),
-			),
-			model.sharing && (canLink
-				? LinksDialog(h, { key: "links", props: { kind: "design", id: design.id, name: design.name, opened: true, copy: share }, onEmit: { Closed: () => PageMessage.RequestedShare({ open: false }) } })
-				: ShareDialog(h, { key: `copy-${version.number}`, props: { opened: true, origin: share.origin, source: share.source }, onEmit: { Closed: () => PageMessage.RequestedShare({ open: false }) } })),
+			h.header
+				.class("bar")
+				.children(
+					setup?.connected === false
+						? IconLink(h, { icon: "back", label: "Open another design", href: AppRoute.Open.href() })
+						: IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
+					h.h1.attr("title", design.name).children(design.name),
+					design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
+					menu("actions"),
+				),
+			model.sharing &&
+				(canLink
+					? LinksDialog(h, {
+							key: "links",
+							props: { kind: "design", id: design.id, name: design.name, opened: true, copy: share },
+							onEmit: { Closed: () => PageMessage.RequestedShare({ open: false }) },
+						})
+					: ShareDialog(h, {
+							key: `copy-${version.number}`,
+							props: { opened: true, origin: share.origin, source: share.source },
+							onEmit: { Closed: () => PageMessage.RequestedShare({ open: false }) },
+						})),
 			AlertDialog(h, {
 				key: "delete",
 				props: { open: model.deleting },
@@ -162,22 +226,29 @@ const DesignPage = Html.component({
 					RequestedClose: () => PageMessage.RequestedDelete({ open: false }),
 					Settled: () => undefined,
 				},
-				view: (dialog) => dialog.portal(h.div)?.children(
-					dialog.backdrop(h.div.class("backdrop")),
-					dialog.viewport(h.div.class("viewport")).children(
-						dialog.popup(h.div.class("popup")).children(
-							dialog.title(h.h2.class("tag")).children(`Delete ${design.name}?`),
-							dialog.description(h.p).children(isOwn
-								? "This browser has the only copy."
-								: `${design.versions.length === 1 ? "Its one version goes" : `All ${design.versions.length} versions go`}, and links to it stop working. Prints already queued keep their own file.`),
-							model.deleteError && h.p.class("note-error").attr("role", "alert").children(model.deleteError),
-							h.div.class("actions").children(
-								dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep it"),
-								Button(h, { onPress: PageMessage.ConfirmedDelete(), props: { disabled: model.removing } }).class("button primary").children(model.removing && h.span.class("spinner"), "Delete"),
+				view: (dialog) =>
+					dialog.portal(h.div)?.children(
+						dialog.backdrop(h.div.class("backdrop")),
+						dialog.viewport(h.div.class("viewport")).children(
+							dialog.popup(h.div.class("popup")).children(
+								dialog.title(h.h2.class("tag")).children(`Delete ${design.name}?`),
+								dialog
+									.description(h.p)
+									.children(
+										isOwn
+											? "This browser has the only copy."
+											: `${design.versions.length === 1 ? "Its one version goes" : `All ${design.versions.length} versions go`}, and links to it stop working. Prints already queued keep their own file.`,
+									),
+								model.deleteError && h.p.class("note-error").attr("role", "alert").children(model.deleteError),
+								h.div.class("actions").children(
+									dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep it"),
+									Button(h, { onPress: PageMessage.ConfirmedDelete(), props: { disabled: model.removing } })
+										.class("button primary")
+										.children(model.removing && h.span.class("spinner"), "Delete"),
+								),
 							),
 						),
-					),
-				) ?? h.div.class("hidden"),
+					) ?? h.div.class("hidden"),
 			}),
 			Dialog(h, {
 				key: "send",
@@ -187,26 +258,39 @@ const DesignPage = Html.component({
 					RequestedClose: () => PageMessage.RequestedSend({ open: false }),
 					Settled: () => undefined,
 				},
-				view: dialog => dialog.portal(h.div)?.children(
-					dialog.backdrop(h.div.class("backdrop")),
-					dialog.viewport(h.div.class("viewport")).children(
-						dialog.popup(h.div.class("popup", "send-popup")).children(
-							dialog.title(h.h2.class("tag")).children("Send to printer"),
-							dialog.description(h.p.class("meta")).children(design.name, " · v" + version.number),
-							targets.map(target => h.a.key(String(target.id)).class("button", "printer-target", targets.length === 1 && "primary").attr("href", prepare)
-								.on("click", PageMessage.SelectTarget({ printer: target.id }))
-								.children(Icon(h, "prints"), target.name, Icon(h, "next"))),
-							targets.length > 0
-								? h.p.class("meta").children("Choose print settings next. Printing requires your approval.")
-								: h.a.class("button").attr("href", AppRoute.Printer.href()).children(Icon(h, "prints"), printer ? "Check printer" : "Connect a printer"),
-							setup?.engines.slicer && h.div.class("preview-only").children(
-								h.a.attr("href", prepare).on("click", PageMessage.SelectTarget({ printer: 0 })).children("Preview only"),
-								h.p.class("meta").children("Slice it here, then download the file and print it yourself."),
+				view: (dialog) =>
+					dialog.portal(h.div)?.children(
+						dialog.backdrop(h.div.class("backdrop")),
+						dialog.viewport(h.div.class("viewport")).children(
+							dialog.popup(h.div.class("popup", "send-popup")).children(
+								dialog.title(h.h2.class("tag")).children("Send to printer"),
+								dialog.description(h.p.class("meta")).children(design.name, " · v" + version.number),
+								targets.map((target) =>
+									h.a
+										.key(String(target.id))
+										.class("button", "printer-target", targets.length === 1 && "primary")
+										.attr("href", prepare)
+										.on("click", PageMessage.SelectTarget({ printer: target.id }))
+										.children(Icon(h, "prints"), target.name, Icon(h, "next")),
+								),
+								targets.length > 0
+									? h.p.class("meta").children("Choose print settings next. Printing requires your approval.")
+									: h.a
+											.class("button")
+											.attr("href", AppRoute.Printer.href())
+											.children(Icon(h, "prints"), printer ? "Check printer" : "Connect a printer"),
+								setup?.engines.slicer &&
+									h.div.class("preview-only").children(
+										h.a
+											.attr("href", prepare)
+											.on("click", PageMessage.SelectTarget({ printer: 0 }))
+											.children("Preview only"),
+										h.p.class("meta").children("Slice it here, then download the file and print it yourself."),
+									),
+								dialog.close(h.button.class("icon-button popup-close").attr("aria-label", "Close")).children(Icon(h, "close")),
 							),
-							dialog.close(h.button.class("icon-button popup-close").attr("aria-label", "Close")).children(Icon(h, "close")),
 						),
-					),
-				) ?? h.div.class("hidden"),
+					) ?? h.div.class("hidden"),
 			}),
 			h.div.class("stage").children(
 				Dialog(h, {
@@ -219,16 +303,22 @@ const DesignPage = Html.component({
 					view: (dialog) =>
 						h.div.children(
 							dialog.trigger(h.button.class("stage-picture").attr("aria-label", "Enlarge the picture")).children(Picture(h, picture)),
-							dialog.portal(h.div)?.children(
-								dialog.backdrop(h.div.class("backdrop dark")),
-								dialog.viewport(h.div.class("viewport")).children(
-									dialog.popup(h.div.class("zoom")).children(
-										dialog.title(h.h2.class("hidden")).children(`${design.name} v${version.number}`),
-										Picture(h, picture),
-										dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
-									),
+							dialog
+								.portal(h.div)
+								?.children(
+									dialog.backdrop(h.div.class("backdrop dark")),
+									dialog
+										.viewport(h.div.class("viewport"))
+										.children(
+											dialog
+												.popup(h.div.class("zoom"))
+												.children(
+													dialog.title(h.h2.class("hidden")).children(`${design.name} v${version.number}`),
+													Picture(h, picture),
+													dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
+												),
+										),
 								),
-							),
 						),
 				}),
 				h.div.class("thumbs").children(
@@ -242,30 +332,64 @@ const DesignPage = Html.component({
 					),
 				),
 			),
-			h.section.class("version").attr("aria-label", "Selected version").children(
-				h.div.class("next-steps").children(
-					setup && cadFor(setup) && h.a.class("button").attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } })).children(Icon(h, "adjust"), "Adjust"),
-					!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Prepare"),
-					h.a.class("button", !canSend && "primary").attrs({ href: version.stl, download: "", "aria-label": "Download STL" }).children(Icon(h, "download"), "STL"),
-					canSend && Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } }).class("button primary send-print").children(Icon(h, "prints"), "Send to printer"),
+			h.section
+				.class("version")
+				.attr("aria-label", "Selected version")
+				.children(
+					h.div.class("next-steps").children(
+						setup &&
+							cadFor(setup) &&
+							h.a
+								.class("button")
+								.attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } }))
+								.children(Icon(h, "adjust"), "Adjust"),
+						!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Prepare"),
+						h.a
+							.class("button", !canSend && "primary")
+							.attrs({ href: version.stl, download: "", "aria-label": "Download STL" })
+							.children(Icon(h, "download"), "STL"),
+						canSend &&
+							Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } })
+								.class("button primary send-print")
+								.children(Icon(h, "prints"), "Send to printer"),
+					),
+					h.p.class("version-note").children(version.note),
+					h.p
+						.class("meta")
+						.children(
+							h.span(size(version.size)),
+							h.span(date(version.createdAt)),
+							h.span(KIND[design.kind]),
+							h.a
+								.class("text-button source-download")
+								.attrs({ href: version.source, download: "", "aria-label": "Download source" })
+								.children(Icon(h, "code"), "Source"),
+						),
+					design.instructions
+						?.filter((guide) => guide.version === version.number)
+						.map((guide) =>
+							h.a
+								.key(guide.id)
+								.class("job-link")
+								.attr("href", instructionsLink(design.id, guide.id))
+								.children(
+									Icon(h, "designs"),
+									h.span
+										.class("job-link-text")
+										.children(
+											h.strong(guide.title),
+											h.span.class("meta").children(`Assembly instructions · ${guide.steps.length} ${guide.steps.length === 1 ? "step" : "steps"}`),
+										),
+									Icon(h, "next"),
+								),
+						),
+					design.fits
+						?.filter((f) => f.version === version.number || f.result?.version === version.number)
+						.map((test) => Fit(h, { key: test.id, props: { test, latest: design.versions[0]!.number } })),
+					version.verification
+						? Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number, fit } })
+						: fit && NewFit(h, { key: version.stl + "/fit", props: fit }),
 				),
-				h.p.class("version-note").children(version.note),
-				h.p.class("meta").children(
-					h.span(size(version.size)), h.span(date(version.createdAt)), h.span(KIND[design.kind]),
-					h.a.class("text-button source-download").attrs({ href: version.source, download: "", "aria-label": "Download source" }).children(Icon(h, "code"), "Source"),
-				),
-				design.instructions?.filter(guide => guide.version === version.number).map(guide =>
-					h.a.key(guide.id).class("job-link").attr("href", instructionsLink(design.id, guide.id)).children(
-						Icon(h, "designs"),
-						h.span.class("job-link-text").children(h.strong(guide.title), h.span.class("meta").children(`Assembly instructions · ${guide.steps.length} ${guide.steps.length === 1 ? "step" : "steps"}`)),
-						Icon(h, "next"),
-					)),
-				design.fits?.filter(f => f.version === version.number || f.result?.version === version.number).map(test =>
-					Fit(h, { key: test.id, props: { test, latest: design.versions[0]!.number } })),
-				version.verification
-					? Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number, fit } })
-					: fit && NewFit(h, { key: version.stl + "/fit", props: fit }),
-			),
 		);
 	},
 });
@@ -275,17 +399,34 @@ const openCard = (h: Html.H<typeof Message.Type>, { chat, openDesign: design, li
 	chat !== null &&
 	design !== null &&
 	design.bodies > 0 &&
-	h.a.class("job-link").attr("href", AppRoute.Draft.href({ params: { id: chat } })).children(
-		live.busy ? h.span.class("rattle").attr("aria-hidden", "true") : Icon(h, "designs"),
-		h.span.class("job-link-text").children(h.strong(design.name || "New design"), h.span.class("meta").children(design.base ? `Open, from v${design.base.version}` : "Open, not saved yet")),
-		Icon(h, "next"),
-	);
+	h.a
+		.class("job-link")
+		.attr("href", AppRoute.Draft.href({ params: { id: chat } }))
+		.children(
+			live.busy ? h.span.class("rattle").attr("aria-hidden", "true") : Icon(h, "designs"),
+			h.span
+				.class("job-link-text")
+				.children(
+					h.strong(design.name || "New design"),
+					h.span.class("meta").children(design.base ? `Open, from v${design.base.version}` : "Open, not saved yet"),
+				),
+			Icon(h, "next"),
+		);
 
 /** One design: the versions saved of it, the newest in front. */
 const emptyDesigns = (h: Html.H<typeof Message.Type>, local: boolean) =>
 	h.figure.class("empty-library").children(
-		h.div.class("sketch-versions").attr("aria-hidden", "true").children(["v1", "v2", "v3"].map((v, i) =>
-			h.span.key(v).class("sketch-card").children(i === 2 && Icon(h, "designs"), h.span.class("stencil").children(v)))),
+		h.div
+			.class("sketch-versions")
+			.attr("aria-hidden", "true")
+			.children(
+				["v1", "v2", "v3"].map((v, i) =>
+					h.span
+						.key(v)
+						.class("sketch-card")
+						.children(i === 2 && Icon(h, "designs"), h.span.class("stencil").children(v)),
+				),
+			),
 		h.figcaption.children(
 			h.p("A design is one thing you print, with every version you save of it."),
 			local && h.p("Open a file or a shared link. Designs stay in this browser."),
@@ -295,12 +436,14 @@ const emptyDesigns = (h: Html.H<typeof Message.Type>, local: boolean) =>
 
 export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined) =>
 	h.main.class("page").children(
-		h.header.class("bar").children(
-			h.h1.class("tag").children("Designs"),
-			h.span.class("gap"),
-			setup && cadFor(setup) && IconLink(h, { icon: "open", label: "Open a file", href: AppRoute.Open.href() }),
-			setup?.connected !== false && Button(h, { onPress: Message.ClickedNewDesign() }).class("button primary").children(Icon(h, "plus"), "New design"),
-		),
+		h.header
+			.class("bar")
+			.children(
+				h.h1.class("tag").children("Designs"),
+				h.span.class("gap"),
+				setup && cadFor(setup) && IconLink(h, { icon: "open", label: "Open a file", href: AppRoute.Open.href() }),
+				setup?.connected !== false && Button(h, { onPress: Message.ClickedNewDesign() }).class("button primary").children(Icon(h, "plus"), "New design"),
+			),
 		openCard(h, model),
 		AsyncResult.match(h.queries.designs, {
 			onInitial: () => h.ul.class("gallery").attrs({ "aria-busy": "true", "aria-label": "Loading designs" }),
@@ -310,42 +453,55 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 					? setup?.connected === false && !cadFor(setup)
 						? Blank(h, "No designs yet", "This page has no CAD engine, so it can't open designs.")
 						: emptyDesigns(h, setup?.connected === false)
-					: h.ul.class("gallery").children(
-							value.map((design) =>
-								h.li.key(design.id).children(
-									h.a.attr("href", AppRoute.Design.href({ params: { id: design.id } })).children(
-										Picture(h, design.versions[0]!.pictures[0]),
-										h.span.class("gallery-name").children(design.name),
-										h.span.class("stencil").children(`v${design.versions[0]!.number}`),
-									),
+					: h.ul
+							.class("gallery")
+							.children(
+								value.map((design) =>
+									h.li
+										.key(design.id)
+										.children(
+											h.a
+												.attr("href", AppRoute.Design.href({ params: { id: design.id } }))
+												.children(
+													Picture(h, design.versions[0]!.pictures[0]),
+													h.span.class("gallery-name").children(design.name),
+													h.span.class("stencil").children(`v${design.versions[0]!.number}`),
+												),
+										),
 								),
 							),
-						),
 		}),
 	),
 );
 
-export const designView = StudioDef.fragment((h, view: "show" | "adjust" | "editor", id: string, version: number | undefined, setup: Setup | undefined, printer: boolean) =>
-	AsyncResult.match(h.queries.designs, {
-		onInitial: () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }),
-		onFailure: () => h.main.class("page").children(Failed(h, "The design couldn't be loaded.", Message.ClickedReload())),
-		onSuccess: ({ value, waiting }) => {
-			const design = value.find((design) => design.id === id);
-			const number = design?.versions.find((other) => other.number === version)?.number ?? design?.versions[0]!.number;
-			// One that was just saved is on its way.
-			if ((!design && waiting) || (view !== "show" && !setup)) return h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" });
-			const onEmit = { Saved: (saved: { design: string; version: number }) => Message.SavedDesign(saved) };
-			if (design && view === "adjust") return Bench(h, { key: `${id}/${number}`, props: { from: { design, version: number! }, setup: setup! }, onEmit });
-			if (design && view === "editor") return Editor(h, { key: `${id}/${number}`, props: { design, version: number!, setup: setup! }, onEmit });
-			return design
-				? DesignPage(h, {
-						key: id,
-						props: { design, setup, printer, ...(version !== undefined && { version }) },
-						onEmit: { Target: ({ printer }) => Message.SelectedTarget({ printer }), Discussed: ({ text }) => Message.ClickedDiscuss({ text }), Deleted: () => Message.DeletedDesign() },
-					})
-				: h.main.class("page").children(
-						Blank(h, "Design missing", "This design is gone.", [h.a.class("button").attr("href", AppRoute.Designs.href()).children("All designs")]),
-					);
-		},
-	}),
+export const designView = StudioDef.fragment(
+	(h, view: "show" | "adjust" | "editor", id: string, version: number | undefined, setup: Setup | undefined, printer: boolean) =>
+		AsyncResult.match(h.queries.designs, {
+			onInitial: () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }),
+			onFailure: () => h.main.class("page").children(Failed(h, "The design couldn't be loaded.", Message.ClickedReload())),
+			onSuccess: ({ value, waiting }) => {
+				const design = value.find((design) => design.id === id);
+				const number = design?.versions.find((other) => other.number === version)?.number ?? design?.versions[0]!.number;
+				// One that was just saved is on its way.
+				if ((!design && waiting) || (view !== "show" && !setup)) return h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" });
+				const onEmit = { Saved: (saved: { design: string; version: number }) => Message.SavedDesign(saved) };
+				if (design && view === "adjust") return Bench(h, { key: `${id}/${number}`, props: { from: { design, version: number! }, setup: setup! }, onEmit });
+				if (design && view === "editor") return Editor(h, { key: `${id}/${number}`, props: { design, version: number!, setup: setup! }, onEmit });
+				return design
+					? DesignPage(h, {
+							key: id,
+							props: { design, setup, printer, ...(version !== undefined && { version }) },
+							onEmit: {
+								Target: ({ printer }) => Message.SelectedTarget({ printer }),
+								Discussed: ({ text }) => Message.ClickedDiscuss({ text }),
+								Deleted: () => Message.DeletedDesign(),
+							},
+						})
+					: h.main
+							.class("page")
+							.children(
+								Blank(h, "Design missing", "This design is gone.", [h.a.class("button").attr("href", AppRoute.Designs.href()).children("All designs")]),
+							);
+			},
+		}),
 );

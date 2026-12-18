@@ -52,12 +52,15 @@ async function source(input: RemixTarget) {
 const queue = createQueue();
 async function mesh(stl: Uint8Array, scale?: number) {
 	const worker = new Worker(new URL("./remix-worker.ts", import.meta.url), {
-		workerData: { stl, scale }, env: {}, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 320 },
+		workerData: { stl, scale },
+		env: {},
+		execArgv: [],
+		resourceLimits: { maxOldGenerationSizeMb: 320 },
 	});
 	const timer = setTimeout(() => void worker.terminate(), 20_000);
 	try {
 		return await new Promise<ReturnType<typeof analyse>>((resolve, reject) => {
-			worker.once("message", result => result.error ? reject(new Refused(result.error)) : resolve(result));
+			worker.once("message", (result) => (result.error ? reject(new Refused(result.error)) : resolve(result)));
 			worker.once("error", reject);
 			worker.once("exit", () => reject(new Refused("Mesh inspection stopped. Try a smaller file.")));
 		});
@@ -78,20 +81,18 @@ function holesFor(input: RemixRequest, report: MeshReport): Hole[] {
 	if (report.canRepair || !plate || hole === undefined || !holes[hole]) throw new Refused("Choose a detected through-hole on a clean rectangular plate.");
 	const previous = holes[hole];
 	const next = { x: x ?? previous.x, y: y ?? previous.y, diameter: diameter ?? previous.diameter };
-	if (next.x === previous.x && next.y === previous.y && next.diameter === previous.diameter)
-		throw new Refused("Change the hole centre or diameter.");
+	if (next.x === previous.x && next.y === previous.y && next.diameter === previous.diameter) throw new Refused("Change the hole centre or diameter.");
 	const radius = next.diameter / 2;
-	const left = next.x - plate.x, front = next.y - plate.y;
-	if (Math.min(left, front, plate.width - left, plate.depth - front) <= radius)
-		throw new Refused("Keep the hole inside the plate.");
-	if (holes.some((h, i) => i !== hole && Math.hypot(next.x - h.x, next.y - h.y) <= radius + h.diameter / 2))
-		throw new Refused("Keep the holes separate.");
-	return holes.map((h, i) => i === hole ? next : h);
+	const left = next.x - plate.x,
+		front = next.y - plate.y;
+	if (Math.min(left, front, plate.width - left, plate.depth - front) <= radius) throw new Refused("Keep the hole inside the plate.");
+	if (holes.some((h, i) => i !== hole && Math.hypot(next.x - h.x, next.y - h.y) <= radius + h.diameter / 2)) throw new Refused("Keep the holes separate.");
+	return holes.map((h, i) => (i === hole ? next : h));
 }
 
 async function build(input: RemixRequest, save?: RemixSave): Promise<RemixPreview | SavedVersion> {
 	const { operation, percent } = input;
-	if (operation !== "hole" && [input.hole, input.x, input.y, input.diameter].some(v => v !== undefined))
+	if (operation !== "hole" && [input.hole, input.x, input.y, input.diameter].some((v) => v !== undefined))
 		throw new Refused("Only hole edits take hole measurements.");
 	if (operation === "scale" ? percent === undefined || percent === 100 : percent !== undefined)
 		throw new Refused("Only scaling takes a percentage. Choose a scale other than 100%.");
@@ -101,10 +102,21 @@ async function build(input: RemixRequest, save?: RemixSave): Promise<RemixPrevie
 	const holes = operation === "hole" ? holesFor(input, report) : undefined;
 	const origin = "design" in input ? input.design + " v" + input.version : "imported STL";
 	const old = holes && report.holes[input.hole!];
-	const note = (old ? "Hole " + (input.hole! + 1) + " · " + (["x", "y", "diameter"] as const)
-		.filter(field => input[field] !== undefined && old[field] !== input[field])
-		.map(field => (field === "diameter" ? "Ø" : field.toUpperCase()) + " " + old[field] + " → " + input[field] + " mm").join(" · ") :
-		operation === "repair" ? "Repaired mesh" : "Scaled to " + percent + "%") + " from " + origin + ".";
+	const note =
+		(old
+			? "Hole " +
+				(input.hole! + 1) +
+				" · " +
+				(["x", "y", "diameter"] as const)
+					.filter((field) => input[field] !== undefined && old[field] !== input[field])
+					.map((field) => (field === "diameter" ? "Ø" : field.toUpperCase()) + " " + old[field] + " → " + input[field] + " mm")
+					.join(" · ")
+			: operation === "repair"
+				? "Repaired mesh"
+				: "Scaled to " + percent + "%") +
+		" from " +
+		origin +
+		".";
 	return withCad(async (client, folder) => {
 		const path = join(folder, "preview.stl");
 		if (holes) {
@@ -115,7 +127,10 @@ async function build(input: RemixRequest, save?: RemixSave): Promise<RemixPrevie
 				const changes = { [parameter + "X"]: h.x + " mm", [parameter + "Y"]: h.y + " mm", [parameter + "Diameter"]: h.diameter + " mm" };
 				for (const [name, expression] of Object.entries(changes)) await command(client, "parameters.add", { name, expression });
 				await command(client, "solid.cylinder", {
-					base: [parameter + "X", parameter + "Y", z], radius: parameter + "Diameter / 2", height: thickness, operation: "cut",
+					base: [parameter + "X", parameter + "Y", z],
+					radius: parameter + "Diameter / 2",
+					height: thickness,
+					operation: "cut",
 				});
 			}
 		} else {
@@ -128,8 +143,12 @@ async function build(input: RemixRequest, save?: RemixSave): Promise<RemixPrevie
 		const stl = await readFile(path);
 		const after = (await mesh(stl)).report;
 		if (!after.closed || after.canRepair) throw new Refused("Could not verify a clean, closed result.");
-		if (holes && (!after.plate || holes.length !== after.holes.length || holes.some(h =>
-			!after.holes.some(a => Math.hypot(h.x - a.x, h.y - a.y, h.diameter - a.diameter) < 0.001))))
+		if (
+			holes &&
+			(!after.plate ||
+				holes.length !== after.holes.length ||
+				holes.some((h) => !after.holes.some((a) => Math.hypot(h.x - a.x, h.y - a.y, h.diameter - a.diameter) < 0.001)))
+		)
 			throw new Refused("The rebuilt plate did not match all requested holes.");
 		const hash = createHash("sha256").update(original).update(note).update(stl).digest("hex");
 		if (!save) return { report: after, stl: stl.toString("base64"), hash, note };
@@ -153,17 +172,18 @@ async function build(input: RemixRequest, save?: RemixSave): Promise<RemixPrevie
 
 export async function previewRemix(input: unknown): Promise<RemixPreview> {
 	if (!preview[0].check(input) && !preview[1].check(input)) throw new Refused("Check the source, operation and measurements.");
-	return queue(async () => await build(input) as RemixPreview);
+	return queue(async () => (await build(input)) as RemixPreview);
 }
 
 export async function saveRemix(input: unknown): Promise<SavedVersion> {
 	if (!save[0].check(input) && !save[1].check(input)) throw new Refused("Preview first and supply the hash, name and a unique request id.");
-	return queue(async () => await build(input, input) as SavedVersion);
+	return queue(async () => (await build(input, input)) as SavedVersion);
 }
 
 async function response(action: () => Promise<unknown>) {
-	try { return text(await action()); }
-	catch (error) {
+	try {
+		return text(await action());
+	} catch (error) {
 		if (error instanceof Refused) return text(error.message, true);
 		throw error;
 	}
@@ -171,22 +191,30 @@ async function response(action: () => Promise<unknown>) {
 
 export const inspectMesh = defineTool({
 	name: "inspect_mesh",
-	description: "Inspect one saved STL for defects and through-holes on a rectangular plate. Hole coordinates are absolute mm. Closed describes one connected shell, not physical fit.",
-	parameters: obj(saved), replay: "safe",
-	execute: input => response(() => inspectRemix(input)),
+	description:
+		"Inspect one saved STL for defects and through-holes on a rectangular plate. Hole coordinates are absolute mm. Closed describes one connected shell, not physical fit.",
+	parameters: obj(saved),
+	replay: "safe",
+	execute: (input) => response(() => inspectRemix(input)),
 });
 export const previewMesh = defineTool({
 	name: "preview_remix",
-	description: "After inspect_mesh, preview a repair, uniform scale, or change one plate hole. Rectangular plates are rebuilt with editable hole dimensions. No save. Use the returned hash with save_remix.",
-	parameters: obj({ ...saved, ...edit }), replay: "safe",
-	execute: input => response(async () => {
-		const { report, hash, note } = await previewRemix(input);
-		return { report, hash, note };
-	}),
+	description:
+		"After inspect_mesh, preview a repair, uniform scale, or change one plate hole. Rectangular plates are rebuilt with editable hole dimensions. No save. Use the returned hash with save_remix.",
+	parameters: obj({ ...saved, ...edit }),
+	replay: "safe",
+	execute: (input) =>
+		response(async () => {
+			const { report, hash, note } = await previewRemix(input);
+			return { report, hash, note };
+		}),
 });
 export const saveMesh = defineTool({
 	name: "save_remix",
-	description: "Save a reviewed preview as a separate design. Supply the same operation and values, its preview hash, a name and a unique request id. Original versions are unchanged.",
-	parameters: obj({ ...saved, ...edit, ...copy }), replay: "unsafe", executionMode: "sequential",
-	execute: input => response(() => saveRemix(input)),
+	description:
+		"Save a reviewed preview as a separate design. Supply the same operation and values, its preview hash, a name and a unique request id. Original versions are unchanged.",
+	parameters: obj({ ...saved, ...edit, ...copy }),
+	replay: "unsafe",
+	executionMode: "sequential",
+	execute: (input) => response(() => saveRemix(input)),
 });

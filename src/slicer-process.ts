@@ -25,7 +25,10 @@ export type SliceInfo = {
 	bbox?: { x: number; y: number; width: number; depth: number };
 };
 
-type Run = (create: unknown, job: object) => Promise<{
+type Run = (
+	create: unknown,
+	job: object,
+) => Promise<{
 	plates: { gcode: Uint8Array; info: { slice_info: SliceInfo; objects?: { bbox: NonNullable<SliceInfo["bbox"]> }[] } }[];
 	result: { return_code: number; error_string?: string };
 }>;

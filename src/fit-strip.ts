@@ -9,20 +9,35 @@ import { Refused } from "./portable.ts";
 // Rectangular strokes, in mm. Cutting into the face keeps the letters on the same
 // side as the plug, with no font or external asset required on the studio host.
 const labels = [
-	[[0, 0, 1, 5], [3, 0, 1, 5], [1, 4, 2, 1], [1, 2, 2, 1]],
-	[[0, 0, 1, 5], [1, 4, 2.5, 1], [1, 2, 2.5, 1], [1, 0, 2.5, 1], [3, 3, 1, 1], [3, 1, 1, 1]],
-	[[0, 0, 1, 5], [1, 4, 3, 1], [1, 0, 3, 1]],
+	[
+		[0, 0, 1, 5],
+		[3, 0, 1, 5],
+		[1, 4, 2, 1],
+		[1, 2, 2, 1],
+	],
+	[
+		[0, 0, 1, 5],
+		[1, 4, 2.5, 1],
+		[1, 2, 2.5, 1],
+		[1, 0, 2.5, 1],
+		[3, 3, 1, 1],
+		[3, 1, 1, 1],
+	],
+	[
+		[0, 0, 1, 5],
+		[1, 4, 3, 1],
+		[1, 0, 3, 1],
+	],
 ] as const;
 
 /** Build an upright wall with three through openings and a rear foot on the bed. */
 export async function makeStrip(client: Client, folder: string, { widths, height, wall }: FitRequest): Promise<Buffer> {
 	const { pitch, length, top, foot } = stripGeometry({ widths, height, wall });
-	const box = (corner: number[], length: number, width: number, height: number, operation: "new" | "join" | "cut") =>
-		({ command: "solid.box", params: { corner, length, width, height, operation } });
-	const commands = [
-		box([0, 0, 0], length, wall, top, "new"),
-		box([0, wall, 0], length, foot, 1.6, "join"),
-	];
+	const box = (corner: number[], length: number, width: number, height: number, operation: "new" | "join" | "cut") => ({
+		command: "solid.box",
+		params: { corner, length, width, height, operation },
+	});
+	const commands = [box([0, 0, 0], length, wall, top, "new"), box([0, wall, 0], length, foot, 1.6, "join")];
 	let volume = length * (wall * top + foot * 1.6);
 	for (const [i, width] of widths.entries()) {
 		const x = (i + 0.5) * pitch;

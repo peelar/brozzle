@@ -7,7 +7,14 @@ export type Sliced = { minutes: number; grams: number; layers: number; gcode: Ui
 
 type Answer =
 	| { kind: "progress"; percent: number; stage: string }
-	| { kind: "done"; plates: { gcode: Uint8Array<ArrayBuffer>; info: { slice_info?: { prediction?: string; weight?: string; outside?: boolean; warnings?: { msg?: string }[] } } }[]; result: { return_code: number; error_string?: string } }
+	| {
+			kind: "done";
+			plates: {
+				gcode: Uint8Array<ArrayBuffer>;
+				info: { slice_info?: { prediction?: string; weight?: string; outside?: boolean; warnings?: { msg?: string }[] } };
+			}[];
+			result: { return_code: number; error_string?: string };
+	  }
 	| { kind: "error"; message: string };
 
 const ENGINE = () => new URL("/engines/slicer/", location.href).href;
@@ -25,7 +32,12 @@ function load(): Promise<[WebAssembly.Module, ArrayBuffer]> {
 	return loading;
 }
 
-export async function slice(stl: Uint8Array, settings: SliceSettings, onProgress: (percent: number, stage: string) => void, signal: AbortSignal): Promise<Sliced> {
+export async function slice(
+	stl: Uint8Array,
+	settings: SliceSettings,
+	onProgress: (percent: number, stage: string) => void,
+	signal: AbortSignal,
+): Promise<Sliced> {
 	onProgress(0, "Loading the slicer");
 	const input = project(stl, settings);
 	const [compiled, profiles] = await load();

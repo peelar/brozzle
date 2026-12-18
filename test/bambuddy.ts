@@ -26,8 +26,9 @@ async function call<T>(method: string, path: string, body?: object, { token, key
 }
 
 const password = () => `${randomBytes(18).toString("base64url")}aA1!`;
-const login = async (username: string, secret: string): Promise<Auth> =>
-	({ token: (await call<{ access_token: string }>("POST", "/auth/login", { username, password: secret })).access_token });
+const login = async (username: string, secret: string): Promise<Auth> => ({
+	token: (await call<{ access_token: string }>("POST", "/auth/login", { username, password: secret })).access_token,
+});
 
 const secret = password();
 await call("POST", "/auth/setup", { auth_enabled: true, admin_username: "admin", admin_password: secret });
@@ -81,11 +82,11 @@ const agent = await makeKey(
 	],
 	{ can_queue: true, can_control_printer: true, can_read_status: true, can_manage_library: true },
 );
-const approver = await makeKey(
-	"Print approver",
-	["printers:read", "printers:clear_plate", "queue:read_all", "queue:update_all"],
-	{ can_queue: true, can_control_printer: true, can_read_status: true },
-);
+const approver = await makeKey("Print approver", ["printers:read", "printers:clear_plate", "queue:read_all", "queue:update_all"], {
+	can_queue: true,
+	can_control_printer: true,
+	can_read_status: true,
+});
 
 // Bambuddy only adds a printer that answers, so this one goes straight into its database.
 const ADD_PRINTER = `

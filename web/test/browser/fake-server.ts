@@ -4,7 +4,24 @@ import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import type { Account, Board, Chat, ChatEntry, ChatUpdate, Connection, Design, DesignVersion, Draft, Events, Parameter, Print, Progress, RebuildRequest, SaveRequest, Slice } from "../../../src/api.ts";
+import type {
+	Account,
+	Board,
+	Chat,
+	ChatEntry,
+	ChatUpdate,
+	Connection,
+	Design,
+	DesignVersion,
+	Draft,
+	Events,
+	Parameter,
+	Print,
+	Progress,
+	RebuildRequest,
+	SaveRequest,
+	Slice,
+} from "../../../src/api.ts";
 import { serveWeb } from "../../../src/web.ts";
 import { analyse } from "../../../src/remix-geometry.ts";
 
@@ -34,8 +51,18 @@ type State = {
 /** Stands in for the CAD program: a box as wide as the parameter `span`. */
 function box([x, y, z]: readonly number[], [ox, oy, oz] = [0, 0, 0]): Buffer {
 	const corner = (n: number) => [ox + (n & 1 ? x! : 0), oy + (n & 2 ? y! : 0), oz + (n & 4 ? z! : 0)];
-	const faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
-	const triangles = faces.flatMap(([a, b, c, d]) => [[a!, b!, c!], [a!, c!, d!]]);
+	const faces = [
+		[0, 2, 3, 1],
+		[4, 5, 7, 6],
+		[0, 1, 5, 4],
+		[2, 6, 7, 3],
+		[0, 4, 6, 2],
+		[1, 3, 7, 5],
+	];
+	const triangles = faces.flatMap(([a, b, c, d]) => [
+		[a!, b!, c!],
+		[a!, c!, d!],
+	]);
 	const stl = Buffer.alloc(84 + triangles.length * 50);
 	stl.writeUInt32LE(triangles.length, 80);
 	triangles.forEach((triangle, index) => triangle.flatMap(corner).forEach((value, n) => stl.writeFloatLE(value, 84 + index * 50 + 12 + n * 4)));
@@ -43,11 +70,21 @@ function box([x, y, z]: readonly number[], [ox, oy, oz] = [0, 0, 0]): Buffer {
 }
 const parameter = (name: string, expression: string): Parameter => ({ name, expression, value: parseFloat(expression), unit: "mm", comment: "" });
 const width = (parameters: readonly Parameter[]) => parameters.find(({ name }) => name === "span")?.value ?? 30;
-const plate = () => readFile(join(import.meta.dirname, "../../verify/fixtures/plate.json"), "utf8").then((text) => JSON.parse(text) as { params: { name: string; expr: string }[] });
+const plate = () =>
+	readFile(join(import.meta.dirname, "../../verify/fixtures/plate.json"), "utf8").then(
+		(text) => JSON.parse(text) as { params: { name: string; expr: string }[] },
+	);
 const layers = () =>
 	Array.from({ length: 20 }, (_, n) => {
 		const edge = 10 - n / 4;
-		const square = [[edge, edge], [-edge, edge], [-edge, -edge], [edge, -edge]].map(([x, y]) => `G1 X${128 + x!} Y${128 + y!} E1`).join("\n");
+		const square = [
+			[edge, edge],
+			[-edge, edge],
+			[-edge, -edge],
+			[edge, -edge],
+		]
+			.map(([x, y]) => `G1 X${128 + x!} Y${128 + y!} E1`)
+			.join("\n");
 		return `; CHANGE_LAYER\n; Z_HEIGHT: ${((n + 1) * 0.2).toFixed(1)}\nG1 X${128 + edge} Y${128 - edge} F9000\n; FEATURE: Outer wall\n${square}\n; FEATURE: Sparse infill\nG1 X${128 - edge} Y${128 + edge} E1`;
 	}).join("\n");
 
@@ -189,15 +226,28 @@ const designs = (): Design[] => [
 		name: "Cable box",
 		kind: "one-off",
 		versions: [version(1, "Box, lid and knob.", 4, [130, 40, 20], [A, B], "cb")],
-		instructions: [{
-			id: "c".repeat(32), design: "cable-box", version: 1, title: "Cable box", createdAt: at(4),
-			parts: [{ name: "Box" }, { name: "Lid" }, { name: "Knob" }],
-			steps: [
-				{ title: "Set down the box", text: "Open side up, the cable slot facing you.", parts: [0] },
-				{ title: "Put on the lid", text: "Lip down. Press until it clicks on both long sides.", parts: [1], from: "top", distance: 20 },
-				{ title: "Push in the knob", text: "Square peg into the square hole in the middle of the lid.", parts: [2], from: "top", distance: 15, warning: "Knob runs into Lid on the way in from the top, 4 mm out. Check the side and the order." },
-			],
-		}],
+		instructions: [
+			{
+				id: "c".repeat(32),
+				design: "cable-box",
+				version: 1,
+				title: "Cable box",
+				createdAt: at(4),
+				parts: [{ name: "Box" }, { name: "Lid" }, { name: "Knob" }],
+				steps: [
+					{ title: "Set down the box", text: "Open side up, the cable slot facing you.", parts: [0] },
+					{ title: "Put on the lid", text: "Lip down. Press until it clicks on both long sides.", parts: [1], from: "top", distance: 20 },
+					{
+						title: "Push in the knob",
+						text: "Square peg into the square hole in the middle of the lid.",
+						parts: [2],
+						from: "top",
+						distance: 15,
+						warning: "Knob runs into Lid on the way in from the top, 4 mm out. Check the side and the order.",
+					},
+				],
+			},
+		],
 	},
 	// Opened from an STL file, so a plain shape without dimensions.
 	{ id: "drill-guide", name: "Drill guide", kind: "one-off", versions: [version(1, "From drill-guide.stl.", 11, [30, 20, 4], [A], "dg")] },
@@ -365,10 +415,9 @@ function disconnect() {
 }
 reset();
 
-const emit = <K extends keyof Events>({ response }: Client, type: K, data: Events[K]) =>
-	response.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+const emit = <K extends keyof Events>({ response }: Client, type: K, data: Events[K]) => response.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 export function askDimensions(id: string, dimensions: NonNullable<ChatUpdate["dimensions"]>) {
-	const chat = s.chats.find(chat => chat.id === id)!;
+	const chat = s.chats.find((chat) => chat.id === id)!;
 	chat.dimensions = dimensions;
 	chat.busy = true;
 	all();
@@ -452,7 +501,8 @@ function job(chat: Talk) {
 	const soon = (ms: number, f: () => void) => later(ms, f, chat.timers);
 	chat.busy = true;
 	const call = (name: string, args: object) => ({ type: "call" as const, id: id(), name, args });
-	const result = (part: ReturnType<typeof call>, text: string, rest: object = {}) => chat.entries.push({ id: id(), type: "result", callId: part.id, text, isError: false, pictures: [], ...rest });
+	const result = (part: ReturnType<typeof call>, text: string, rest: object = {}) =>
+		chat.entries.push({ id: id(), type: "result", callId: part.id, text, isError: false, pictures: [], ...rest });
 	const finish = (part: ReturnType<typeof call>, made: object) => {
 		chat.entries.push({ id: id(), type: "assistant", parts: [part] });
 		result(part, JSON.stringify(made));
@@ -473,12 +523,33 @@ function job(chat: Talk) {
 	soon(1200, () => openDesign(chat, { parameters: [parameter("span", "40 mm"), parameter("wall", "2.4 mm")], undo: 2 }));
 	soon(2200, () => {
 		openDesign(chat, { base: { id: "cable-hook", version: 1 } });
-		s.designs = [{ id: "cable-hook", name: "Cable hook", kind: "one-off", versions: [{ ...version(1, "First shape.", 0, [40, 20, 4], [A], "cable-hook"), libraryFileId: 90 }] }, ...s.designs];
+		s.designs = [
+			{
+				id: "cable-hook",
+				name: "Cable hook",
+				kind: "one-off",
+				versions: [{ ...version(1, "First shape.", 0, [40, 20, 4], [A], "cable-hook"), libraryFileId: 90 }],
+			},
+			...s.designs,
+		];
 		clients.forEach((client) => emit(client, "designs", null));
 		chat.progress = undefined;
 		result(make, "The hook is 40 x 20 x 4 mm and prints flat.", { pictures: [A], saved: { design: "cable-hook", version: 1, size: [40, 20, 4] } });
 		chat.draft = [cut];
-		s.slices = [sliced({ id: cut.id, chat: chat.id, file: "cable-hook_v1.stl", design: { id: "cable-hook", version: 1 }, status: "slicing", progress: null, minutes: null, grams: null, libraryFileId: null }), ...s.slices];
+		s.slices = [
+			sliced({
+				id: cut.id,
+				chat: chat.id,
+				file: "cable-hook_v1.stl",
+				design: { id: "cable-hook", version: 1 },
+				status: "slicing",
+				progress: null,
+				minutes: null,
+				grams: null,
+				libraryFileId: null,
+			}),
+			...s.slices,
+		];
 		all();
 		slice({});
 	});
@@ -486,9 +557,20 @@ function job(chat: Talk) {
 	soon(6800, () => {
 		slice({ status: "done", progress: 100, minutes: 24, grams: 6.2, libraryFileId: 91 });
 		finish(cut, { library_file_id: 91, print_time_minutes: 24, filament_grams: 6.2 });
-		s.prints[42] = { chat: chat.id, queueItemId: 22, facts: { ...facts, file: "cable-hook_v1.gcode.3mf", minutes: 24, grams: 6.2 }, status: "awaiting_approval", note: "Waiting for your approval", progress: null };
+		s.prints[42] = {
+			chat: chat.id,
+			queueItemId: 22,
+			facts: { ...facts, file: "cable-hook_v1.gcode.3mf", minutes: 24, grams: 6.2 },
+			status: "awaiting_approval",
+			note: "Waiting for your approval",
+			progress: null,
+		};
 		prints();
-		chat.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: "It takes 24 minutes and 6.2 g. Press the button when the plate is clear." }] });
+		chat.entries.push({
+			id: id(),
+			type: "assistant",
+			parts: [{ type: "text", text: "It takes 24 minutes and 6.2 g. Press the button when the plate is clear." }],
+		});
 		chat.busy = false;
 		all();
 	});
@@ -544,7 +626,12 @@ const server = createServer(async (request, response) => {
 			return json(200, {});
 		}
 		case "/fake/open":
-			openDesign(chat!, { name: "Wall plate", bodies: 1, base: { id: "headphone-hook", version: 3 }, parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")] });
+			openDesign(chat!, {
+				name: "Wall plate",
+				bodies: 1,
+				base: { id: "headphone-hook", version: 3 },
+				parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")],
+			});
 			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
@@ -580,14 +667,26 @@ const server = createServer(async (request, response) => {
 				chat!.progress = undefined;
 				chat!.busy = false;
 				chat!.entries.push({
-					id: id(), type: "result", callId: "d1", text: "Created and saved **Headphone hook – Version 3**, 62 × 40 × 48 mm. It prints on its side.", isError: false, pictures: [B],
+					id: id(),
+					type: "result",
+					callId: "d1",
+					text: "Created and saved **Headphone hook – Version 3**, 62 × 40 × 48 mm. It prints on its side.",
+					isError: false,
+					pictures: [B],
 					saved: { design: "headphone-hook", version: 3, size: [62, 40, 48] },
 				});
 			}
 			if (searchParams.has("aborted")) {
 				chat!.progress = undefined;
 				chat!.busy = false;
-				chat!.entries.push({ id: id(), type: "result", callId: "d1", text: "<harness>\n[error] Tool design was aborted\n</harness>", isError: true, pictures: [] });
+				chat!.entries.push({
+					id: id(),
+					type: "result",
+					callId: "d1",
+					text: "<harness>\n[error] Tool design was aborted\n</harness>",
+					isError: true,
+					pictures: [],
+				});
 			}
 			all();
 			return json(200, {});
@@ -633,7 +732,8 @@ const server = createServer(async (request, response) => {
 	if (part) return binary("part.stl", [box([60, 40, 20]), box([60, 40, 3], [0, 0, 20]), box([10, 10, 6], [25, 15, 23])][Number(part)]!);
 	if (pathname.startsWith("/api/gcode/")) return binary("headphone-hook_v3.gcode", layers());
 	if (/^\/api\/designs\/.*\.stl$/.test(pathname)) return binary("model.stl", box([30, 20, 4]));
-	if (/^\/api\/designs\/.*\.json$/.test(pathname)) return binary("model.json", JSON.stringify(saved.get(pathname) ?? { ...(await plate()), ...(pathname.startsWith("/api/designs/dg/") && { params: [] }) }));
+	if (/^\/api\/designs\/.*\.json$/.test(pathname))
+		return binary("model.json", JSON.stringify(saved.get(pathname) ?? { ...(await plate()), ...(pathname.startsWith("/api/designs/dg/") && { params: [] }) }));
 	if (pathname.startsWith("/api/designs/") && request.method === "GET")
 		return void response
 			.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${pathname.split("/").pop()}"` })
@@ -669,10 +769,16 @@ const server = createServer(async (request, response) => {
 		// A saved version's STL is the same box as its download.
 		const mesh = () => (data.stl ? Buffer.from(data.stl, "base64") : box([30, 20, 4]));
 		if (name === "remix/inspect") return json(200, analyse(mesh()).report);
-		if (name === "remix/preview") return later(120, () => json(200, { stl: mesh().toString("base64"), hash: "a".repeat(64), report: analyse(mesh()).report, note: "Repaired mesh from imported STL." }));
+		if (name === "remix/preview")
+			return later(120, () =>
+				json(200, { stl: mesh().toString("base64"), hash: "a".repeat(64), report: analyse(mesh()).report, note: "Repaired mesh from imported STL." }),
+			);
 		if (name === "remix/save") {
 			const slug = data.name.toLowerCase().replaceAll(" ", "-");
-			s.designs = [{ id: slug, name: data.name, kind: "one-off", versions: [version(1, "Repaired mesh from imported STL.", 0, [30, 20, 10], [A], slug)] }, ...s.designs];
+			s.designs = [
+				{ id: slug, name: data.name, kind: "one-off", versions: [version(1, "Repaired mesh from imported STL.", 0, [30, 20, 10], [A], slug)] },
+				...s.designs,
+			];
 			clients.forEach((client) => emit(client, "designs", null));
 			return json(200, { design: slug, version: 1 });
 		}

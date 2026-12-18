@@ -47,7 +47,7 @@ export const BrowserPrinter = Html.component({
 	update: {
 		Printer: ($, { value }) => {
 			const filament = $.model.filament;
-			const defaults = { profile: value, filament: PROFILES[value].filaments[filament] ? filament : "PLA" as const };
+			const defaults = { profile: value, filament: PROFILES[value].filaments[filament] ? filament : ("PLA" as const) };
 			return $.set(defaults).emit(Events.Selected({ defaults }));
 		},
 		Material: ($, { value }) => {
@@ -63,16 +63,20 @@ export const BrowserPrinter = Html.component({
 				h.p("Set the defaults for slicing in this browser. To connect a printer, use Brozzle for Mac or your own server."),
 				h.label.class("field").children(
 					"Printer model",
-					h.select.value(profile).on("change", ({ value }) => Change.Printer({ value })).children(
-						Object.keys(PROFILES).map((name) => h.option.key(name).attr("value", name).children(name.replace(" 0.4 nozzle", ""))),
-					),
+					h.select
+						.value(profile)
+						.on("change", ({ value }) => Change.Printer({ value }))
+						.children(Object.keys(PROFILES).map((name) => h.option.key(name).attr("value", name).children(name.replace(" 0.4 nozzle", "")))),
 				),
 				h.p.class("meta").children(`${space.join(" × ")} mm · 0.4 mm nozzle · Textured PEI`),
 				h.label.class("field").children(
 					"Filament",
-					h.select.value(filament).on("change", ({ value }) => Change.Material({ value })).children(
-						FILAMENT_NAMES.filter((name) => filaments[name]).map((name) => h.option.key(name).attr("value", name).children(filaments[name]!.split(" @")[0])),
-					),
+					h.select
+						.value(filament)
+						.on("change", ({ value }) => Change.Material({ value }))
+						.children(
+							FILAMENT_NAMES.filter((name) => filaments[name]).map((name) => h.option.key(name).attr("value", name).children(filaments[name]!.split(" @")[0])),
+						),
 				),
 			),
 		);

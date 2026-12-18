@@ -25,8 +25,11 @@ function dimensions(input: unknown): FitRequest {
 	const mm = (value: number, min: number, max: number) =>
 		Number.isFinite(value) && value >= min && value <= max && Math.abs(Math.round(value * 100) - value * 100) < 1e-8;
 	if (!mm(height, 2, 60) || !mm(wall, 1.2, 10)) throw new Refused("Use a height of 2–60 mm and a wall of 1.2–10 mm, with at most two decimal places.");
-	if (!Array.isArray(widths) || widths.length !== 3 || !widths.every((w, i) =>
-		mm(w, 2, 60) && (!i || Math.round(w * 100) - Math.round(widths[i - 1] * 100) >= 10)))
+	if (
+		!Array.isArray(widths) ||
+		widths.length !== 3 ||
+		!widths.every((w, i) => mm(w, 2, 60) && (!i || Math.round(w * 100) - Math.round(widths[i - 1] * 100) >= 10))
+	)
 		throw new Refused("Choose three increasing widths from 2 to 60 mm, at least 0.1 mm apart, with at most two decimal places.");
 	return { design, version, parameter, widths, height, wall };
 }
@@ -36,10 +39,12 @@ export async function fitParameters(design: string, version: number) {
 	if (!isDesign(design) || !Number.isSafeInteger(version) || version < 1 || !(await versionNumbers(design)).includes(version))
 		throw new Refused("Choose a saved version.");
 	const stored = (await versionFile(design, version)).parameters;
-	const parameters = stored ?? await withCad(async client => {
-		await run(client, "open", { path: source({ design, version }) });
-		return (await inspect(client)).parameters.flatMap(fitParameter);
-	});
+	const parameters =
+		stored ??
+		(await withCad(async (client) => {
+			await run(client, "open", { path: source({ design, version }) });
+			return (await inspect(client)).parameters.flatMap(fitParameter);
+		}));
 	return parameters.filter(({ value }) => value >= 2 && value <= 60);
 }
 
@@ -65,14 +70,14 @@ async function save(test: FitTest) {
 
 async function find(id: string): Promise<FitTest | undefined> {
 	if (!isId(id)) throw new Refused("Invalid fit test.");
-	const test = await readJson<FitTest>(join(folder, id + ".json")).catch(error => {
+	const test = await readJson<FitTest>(join(folder, id + ".json")).catch((error) => {
 		if (!missing(error)) throw error;
 	});
 	if (!test) return;
 	if (!test.result) {
 		// A successful change and its result are committed in the same version directory.
 		// That remains authoritative even if the studio stops before the index is updated.
-		const next = await versionFile(test.design, test.version + 1).catch(error => {
+		const next = await versionFile(test.design, test.version + 1).catch((error) => {
 			if (!missing(error)) throw error;
 		});
 		if (next?.fit?.id === id) test.result = next.fit.result;
@@ -88,12 +93,12 @@ export async function getFit(id: string): Promise<FitTest> {
 
 export async function listFits(design?: string): Promise<FitTest[]> {
 	if (design !== undefined && !isDesign(design)) throw new Refused("Choose a design.");
-	const files = await readdir(folder).catch(error => {
+	const files = await readdir(folder).catch((error) => {
 		if (!missing(error)) throw error;
 		return [];
 	});
-	const tests = await Promise.all(files.filter(name => name.endsWith(".json")).map(name => getFit(name.slice(0, -5))));
-	return tests.filter(test => !design || test.design === design).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+	const tests = await Promise.all(files.filter((name) => name.endsWith(".json")).map((name) => getFit(name.slice(0, -5))));
+	return tests.filter((test) => !design || test.design === design).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function fitStl(id: string): Promise<Buffer> {
@@ -104,13 +109,16 @@ export async function fitStl(id: string): Promise<Buffer> {
 export async function createFit(input: unknown, taskId?: string): Promise<FitTest> {
 	const request = dimensions(input);
 	// Tool ids are local to a workspace. Include the geometry so cached STL URLs never alias different strips.
-	const id = createHash("sha256").update(JSON.stringify([taskId ?? randomUUID(), request])).digest("hex").slice(0, 32);
+	const id = createHash("sha256")
+		.update(JSON.stringify([taskId ?? randomUUID(), request]))
+		.digest("hex")
+		.slice(0, 32);
 	return oneAtATime(async () => {
 		const existing = await find(id);
 		if (existing) return existing;
 		await current(request);
 		const params = await fitParameters(request.design, request.version);
-		const parameter = params.find(p => p.name === request.parameter);
+		const parameter = params.find((p) => p.name === request.parameter);
 		if (!parameter) throw new Refused("Choose a named length in millimetres on this version.");
 		const strip = await withCad((client, folder) => makeStrip(client, folder, request));
 		await mkdir(folder, { recursive: true });
@@ -123,11 +131,10 @@ async function applyWidth(client: Client, test: FitTest, width: number) {
 	const { parameter } = test;
 	await run(client, "open", { path: source(test) });
 	const lengths = (await inspect(client)).parameters.flatMap(fitParameter);
-	if (!lengths.some(p => p.name === parameter && p.value === test.original))
-		throw new Stale("The original length has changed. Make a new fit test.");
+	if (!lengths.some((p) => p.name === parameter && p.value === test.original)) throw new Stale("The original length has changed. Make a new fit test.");
 	await command(client, "parameters.change", { name: parameter, value: `${width} mm` });
 	const { parameters, problems } = await inspect(client);
-	const edited = parameters.find(p => p.name === parameter);
+	const edited = parameters.find((p) => p.name === parameter);
 	if (problems.length || !edited || edited.error || edited.unit !== "mm" || edited.value === null || Math.abs(edited.value - width) > 1e-6)
 		throw new Refused("That width didn’t rebuild correctly. The design is unchanged.");
 }
@@ -165,11 +172,14 @@ export async function answerFit(input: unknown): Promise<FitTest> {
 			await current(test);
 			const { design, parameter, version } = test;
 			const { name, kind } = await readJson<Pick<Design, "name" | "kind">>(join(DESIGNS, design, "design.json"));
-			await withCad(async client => {
+			await withCad(async (client) => {
 				await applyWidth(client, test, width);
 				result.version = version + 1;
 				await writeVersion(client, {
-					design, name, kind, fit: { id, result },
+					design,
+					name,
+					kind,
+					fit: { id, result },
 					note: `Fit test ${choice} on v${version}: ${parameter} = ${width} mm.`,
 				});
 			});

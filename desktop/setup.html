@@ -1,25 +1,34 @@
 <!doctype html>
 <html lang="en">
-<head>
-	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-	<title>Set up Brozzle</title>
-	<link rel="stylesheet" href="setup.css">
-	<script defer src="setup.js"></script>
-</head>
-<body>
-	<main>
-		<h1>Where should Brozzle run?</h1>
-		<p>Keep your designs, chats and print history on this Mac. Brozzle starts the studio for you.</p>
-		<button id="local" type="button">Use this Mac</button>
-		<p id="error" role="alert" hidden></p>
-		<h2>Connect to an existing studio</h2>
-		<form>
-			<label for="address">Studio address</label>
-			<input id="address" type="url" required maxlength="2048" placeholder="https://studio.example.com" autocomplete="url" spellcheck="false" aria-describedby="error">
-			<button type="submit">Connect</button>
-		</form>
-	</main>
-</body>
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" />
+		<title>Set up Brozzle</title>
+		<link rel="stylesheet" href="setup.css" />
+		<script defer src="setup.js"></script>
+	</head>
+	<body>
+		<main>
+			<h1>Where should Brozzle run?</h1>
+			<p>Keep your designs, chats and print history on this Mac. Brozzle starts the studio for you.</p>
+			<button id="local" type="button">Use this Mac</button>
+			<p id="error" role="alert" hidden></p>
+			<h2>Connect to an existing studio</h2>
+			<form>
+				<label for="address">Studio address</label>
+				<input
+					id="address"
+					type="url"
+					required
+					maxlength="2048"
+					placeholder="https://studio.example.com"
+					autocomplete="url"
+					spellcheck="false"
+					aria-describedby="error"
+				/>
+				<button type="submit">Connect</button>
+			</form>
+		</main>
+	</body>
 </html>

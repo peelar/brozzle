@@ -7,7 +7,7 @@ import { after, it } from "node:test";
 import { Refused } from "../src/portable.ts";
 import { analyse } from "../src/remix-geometry.ts";
 
-const data = process.env.DATA_DIR = await mkdtemp(join(tmpdir(), "brozzle-remix-"));
+const data = (process.env.DATA_DIR = await mkdtemp(join(tmpdir(), "brozzle-remix-")));
 process.env.BAMBUDDY_KEY = "";
 after(() => rm(data, { force: true, recursive: true }));
 const { inspectRemix, previewRemix, saveRemix } = await import("../src/remix.ts");
@@ -31,11 +31,17 @@ function dirtyBlock() {
 it("validates binary STL input, workspace paths and operation bounds", async () => {
 	const invalid = Buffer.from(block);
 	invalid.writeFloatLE(NaN, 96);
-	for (const source of [null, { design: "../workspace", version: 1 }, { design: "missing", version: 1 },
-		{ ...raw(block), design: "other", version: 1 }, raw(block.subarray(0, 100)), raw(invalid), raw(Buffer.from("solid broken"))])
+	for (const source of [
+		null,
+		{ design: "../workspace", version: 1 },
+		{ design: "missing", version: 1 },
+		{ ...raw(block), design: "other", version: 1 },
+		raw(block.subarray(0, 100)),
+		raw(invalid),
+		raw(Buffer.from("solid broken")),
+	])
 		await assert.rejects(inspectRemix(source), Refused);
-	for (const percent of [0, -50, 100, 1001, "110"])
-		await assert.rejects(previewRemix({ ...raw(block), operation: "scale", percent }), Refused);
+	for (const percent of [0, -50, 100, 1001, "110"]) await assert.rejects(previewRemix({ ...raw(block), operation: "scale", percent }), Refused);
 	await assert.rejects(previewRemix({ ...raw(block), operation: "repair", x: 2 }), Refused);
 	await assert.rejects(previewRemix({ ...raw(block), operation: "repair" }), /No duplicate/);
 	await assert.rejects(previewRemix({ ...raw(dirtyBlock()), operation: "scale", percent: 90 }), /Repair/);
@@ -86,26 +92,31 @@ it("cleans reversed, duplicate and degenerate facets, then scales a saved copy",
 });
 
 it("recognises an imported two-hole plate, preserves the other hole and refuses lossy rebuilds", cad, async () => {
-	const original = await oneAtATime(() => withCad(async (client, folder) => {
-		await command(client, "solid.box", { corner: [-10, 5, 1], length: 40, width: 20, height: 3 });
-		for (const x of [-2, 22]) await command(client, "solid.cylinder", { base: [x, 15, 1], height: 3, radius: 2, operation: "cut" });
-		const path = join(folder, "plate.stl");
-		await run(client, "export", { path });
-		const plate = await readFile(path);
-		await command(client, "solid.box", { corner: [12, 12, 3], length: 2, width: 4, height: 2, operation: "cut" });
-		await run(client, "export", { path });
-		const pocket = analyse(await readFile(path)).report;
-		assert.equal(pocket.closed, true);
-		assert.equal(pocket.plate, undefined);
-		assert.deepEqual(pocket.holes, []);
-		await writeFile(path, plate);
-		await run(client, "open", { path });
-		const { design, version } = await writeVersion(client, { design: null, kind: "product", name: "Imported plate", note: "Original" });
-		return { design, version };
-	}));
+	const original = await oneAtATime(() =>
+		withCad(async (client, folder) => {
+			await command(client, "solid.box", { corner: [-10, 5, 1], length: 40, width: 20, height: 3 });
+			for (const x of [-2, 22]) await command(client, "solid.cylinder", { base: [x, 15, 1], height: 3, radius: 2, operation: "cut" });
+			const path = join(folder, "plate.stl");
+			await run(client, "export", { path });
+			const plate = await readFile(path);
+			await command(client, "solid.box", { corner: [12, 12, 3], length: 2, width: 4, height: 2, operation: "cut" });
+			await run(client, "export", { path });
+			const pocket = analyse(await readFile(path)).report;
+			assert.equal(pocket.closed, true);
+			assert.equal(pocket.plate, undefined);
+			assert.deepEqual(pocket.holes, []);
+			await writeFile(path, plate);
+			await run(client, "open", { path });
+			const { design, version } = await writeVersion(client, { design: null, kind: "product", name: "Imported plate", note: "Original" });
+			return { design, version };
+		}),
+	);
 	const source = join(data, "designs", original.design, "v1", "model.stl");
 	const before = await readFile(source);
-	const originalHoles = [{ x: -2, y: 15, diameter: 4 }, { x: 22, y: 15, diameter: 4 }];
+	const originalHoles = [
+		{ x: -2, y: 15, diameter: 4 },
+		{ x: 22, y: 15, diameter: 4 },
+	];
 	const report = await inspectRemix(original);
 	assert.deepEqual(report.holes, originalHoles);
 	const change = { ...original, operation: "hole", hole: 1, x: 24, y: 16, diameter: 5 };
@@ -118,8 +129,8 @@ it("recognises an imported two-hole plate, preserves the other hole and refuses 
 	await assert.rejects(saveRemix({ ...copy, x: 23 }), /differs from the preview/);
 	const output = await saveRemix(copy);
 	const all = await listDesigns();
-	assert.equal(all.find(d => d.id === original.design)?.versions.length, 1);
-	assert.equal(all.find(d => d.id === output.design)?.versions[0].parameters?.find(p => p.name === "hole2X")?.value, 24);
+	assert.equal(all.find((d) => d.id === original.design)?.versions.length, 1);
+	assert.equal(all.find((d) => d.id === output.design)?.versions[0].parameters?.find((p) => p.name === "hole2X")?.value, 24);
 	assert.deepEqual(await readFile(source), before);
 	assert.deepEqual(await inspectRemix(output), preview.report);
 });

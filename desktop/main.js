@@ -5,7 +5,6 @@ import { startLocal } from "./local.js";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-
 const sandbox = { sandbox: true, contextIsolation: true, nodeIntegration: false };
 let updates;
 let setupWindow;
@@ -29,7 +28,11 @@ async function localAddress() {
 async function stopLocal() {
 	const running = local;
 	local = undefined;
-	if (running) await running.then((host) => host.stop(), () => {});
+	if (running)
+		await running.then(
+			(host) => host.stop(),
+			() => {},
+		);
 }
 
 app.on("before-quit", (event) => {
@@ -84,7 +87,9 @@ function showSetup(address = "", error = "") {
 		},
 	});
 	setupWindow = win;
-	win.on("closed", () => { setupWindow = undefined; });
+	win.on("closed", () => {
+		setupWindow = undefined;
+	});
 	win.webContents.on("will-frame-navigate", (event) => event.preventDefault());
 	win.webContents.on("will-redirect", (event) => event.preventDefault());
 	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -106,7 +111,9 @@ function openStudio(studio, checked = false, embedded = false) {
 	const previous = studioWindow;
 	studioWindow = win;
 	previous?.close();
-	win.on("closed", () => { if (studioWindow === win) studioWindow = undefined; });
+	win.on("closed", () => {
+		if (studioWindow === win) studioWindow = undefined;
+	});
 	const { webContents: contents } = win;
 	const onStudio = (address) => {
 		const url = URL.parse(address);
@@ -122,8 +129,7 @@ function openStudio(studio, checked = false, embedded = false) {
 		const address = await host.login(path);
 		if (!win.isDestroyed()) await win.loadURL(address);
 	};
-	const needsLogin = ({ url, isMainFrame }) =>
-		embedded && isMainFrame && new URL(url).pathname === "/login" && performance.now() - loggedInAt > 10_000;
+	const needsLogin = ({ url, isMainFrame }) => embedded && isMainFrame && new URL(url).pathname === "/login" && performance.now() - loggedInAt > 10_000;
 	const restrictNavigation = (event) => {
 		if (onStudio(event.url) && needsLogin(event)) {
 			event.preventDefault();
@@ -200,103 +206,112 @@ function openStudio(studio, checked = false, embedded = false) {
 		}
 	};
 
-	Menu.setApplicationMenu(Menu.buildFromTemplate([
-		...(process.platform === "darwin" ? [updates.menu()] : []),
-		{
-			label: "Studio",
-			submenu: [
-				{ label: "New Chat", accelerator: "CmdOrCtrl+N", click: () => void show("/") },
-				{ label: "Open a Design…", accelerator: "CmdOrCtrl+O", click: () => void show("/open") },
-				{ label: "Design Library", click: () => void show("/designs") },
-				{ label: "Prints", click: () => void show("/prints") },
-				{ type: "separator" },
-				...desktopSpeech(win, onStudio),
-				{ label: "Change Studio…", click: () => showSetup(embedded ? "" : studio.origin) },
-				{
-					label: "Copy Studio Page Link",
-					click: () => {
-						if (win.isDestroyed()) return;
-						const url = contents.getURL();
-						if (onStudio(url)) void clipboard.writeText(url).catch(error => console.error("Couldn’t copy the studio link:", error));
+	Menu.setApplicationMenu(
+		Menu.buildFromTemplate([
+			...(process.platform === "darwin" ? [updates.menu()] : []),
+			{
+				label: "Studio",
+				submenu: [
+					{ label: "New Chat", accelerator: "CmdOrCtrl+N", click: () => void show("/") },
+					{ label: "Open a Design…", accelerator: "CmdOrCtrl+O", click: () => void show("/open") },
+					{ label: "Design Library", click: () => void show("/designs") },
+					{ label: "Prints", click: () => void show("/prints") },
+					{ type: "separator" },
+					...desktopSpeech(win, onStudio),
+					{ label: "Change Studio…", click: () => showSetup(embedded ? "" : studio.origin) },
+					{
+						label: "Copy Studio Page Link",
+						click: () => {
+							if (win.isDestroyed()) return;
+							const url = contents.getURL();
+							if (onStudio(url)) void clipboard.writeText(url).catch((error) => console.error("Couldn’t copy the studio link:", error));
+						},
 					},
-				},
-				// The page with the code that signs in a phone or another computer.
-				{ label: "Connect a Device", click: () => void show("/connect") },
-				{
-					label: "Open Page in Browser",
-					click: () => {
-						if (win.isDestroyed()) return;
-						const url = contents.getURL();
-						if (onStudio(url)) void forBrowser(url).then((address) => shell.openExternal(address)).catch((error) => console.error(error.message));
+					// The page with the code that signs in a phone or another computer.
+					{ label: "Connect a Device", click: () => void show("/connect") },
+					{
+						label: "Open Page in Browser",
+						click: () => {
+							if (win.isDestroyed()) return;
+							const url = contents.getURL();
+							if (onStudio(url))
+								void forBrowser(url)
+									.then((address) => shell.openExternal(address))
+									.catch((error) => console.error(error.message));
+						},
 					},
-				},
-			],
-		},
-		{ role: "editMenu" },
-		{ label: "View", submenu: [{ role: "reload" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
-		{ role: "windowMenu" },
-	]));
+				],
+			},
+			{ role: "editMenu" },
+			{ label: "View", submenu: [{ role: "reload" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+			{ role: "windowMenu" },
+		]),
+	);
 	void show("/");
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
-else app.whenReady().then(async () => {
-	updates = desktopUpdates();
-	let connecting = false;
-	ipcMain.handle("setup:connect", async (event, address) => {
-		const win = setupWindow;
-		if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || (address !== null && typeof address !== "string"))
-			return "Open Brozzle’s setup window to change studios.";
-		if (connecting) return "Brozzle is already checking a studio.";
-		connecting = true;
-		const embedded = address === null;
-		try {
-			let studio;
-			try {
-				studio = embedded ? await localAddress() : studioAddress(address.trim());
-			} catch (error) {
-				return error.message;
-			}
-			if (!embedded) {
+else
+	app
+		.whenReady()
+		.then(async () => {
+			updates = desktopUpdates();
+			let connecting = false;
+			ipcMain.handle("setup:connect", async (event, address) => {
+				const win = setupWindow;
+				if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || (address !== null && typeof address !== "string"))
+					return "Open Brozzle’s setup window to change studios.";
+				if (connecting) return "Brozzle is already checking a studio.";
+				connecting = true;
+				const embedded = address === null;
 				try {
-					await checkStudio(studio);
-				} catch {
-					return "Brozzle couldn’t reach a self-hosted studio at this address. Check the address and try again.";
+					let studio;
+					try {
+						studio = embedded ? await localAddress() : studioAddress(address.trim());
+					} catch (error) {
+						return error.message;
+					}
+					if (!embedded) {
+						try {
+							await checkStudio(studio);
+						} catch {
+							return "Brozzle couldn’t reach a self-hosted studio at this address. Check the address and try again.";
+						}
+					}
+					if (win.isDestroyed()) return;
+					const file = preferenceFile();
+					try {
+						if (embedded) await rm(file, { force: true });
+						else {
+							const pending = `${file}.${process.pid}.tmp`;
+							await writeFile(pending, studio.origin, { mode: 0o600 });
+							await rename(pending, file);
+						}
+					} catch {
+						return "Brozzle couldn’t save the studio address on this Mac.";
+					}
+					if (win.isDestroyed()) return;
+					openStudio(studio, true, embedded);
+					win.close();
+					if (!embedded) await stopLocal();
+				} finally {
+					connecting = false;
 				}
-			}
-			if (win.isDestroyed()) return;
-			const file = preferenceFile();
-			try {
-				if (embedded) await rm(file, { force: true });
-				else {
-					const pending = `${file}.${process.pid}.tmp`;
-					await writeFile(pending, studio.origin, { mode: 0o600 });
-					await rename(pending, file);
-				}
-			} catch {
-				return "Brozzle couldn’t save the studio address on this Mac.";
-			}
-			if (win.isDestroyed()) return;
-			openStudio(studio, true, embedded);
-			win.close();
-			if (!embedded) await stopLocal();
-		} finally {
-			connecting = false;
-		}
-	});
+			});
 
-	const override = app.commandLine.getSwitchValue("studio") || process.env.BROZZLE_STUDIO_URL;
-	const studio = override ? studioAddress(override) : await savedStudio();
-	if (studio) openStudio(studio);
-	else {
-		try {
-			const address = await localAddress();
-			if (!quitting) openStudio(address, true, true);
-		} catch (error) {
-			if (!quitting) showSetup("", error.message);
-		}
-	}
-}).catch((error) => {
-	dialog.showErrorBox("Brozzle couldn’t start", error.message);
-	app.exit(1);
-});
+			const override = app.commandLine.getSwitchValue("studio") || process.env.BROZZLE_STUDIO_URL;
+			const studio = override ? studioAddress(override) : await savedStudio();
+			if (studio) openStudio(studio);
+			else {
+				try {
+					const address = await localAddress();
+					if (!quitting) openStudio(address, true, true);
+				} catch (error) {
+					if (!quitting) showSetup("", error.message);
+				}
+			}
+		})
+		.catch((error) => {
+			dialog.showErrorBox("Brozzle couldn’t start", error.message);
+			app.exit(1);
+		});

@@ -110,15 +110,22 @@ export type ChatEntry =
 	| { id: string; type: "user"; text: string; files: string[]; pictures: string[] }
 	| { id: string; type: "assistant"; parts: AssistantPart[]; error?: string }
 	/** The result of the `call` part with this id. `saved` is the newest version a design call made. */
-	| { id: string; type: "result"; callId: string; text: string; isError: boolean; pictures: string[]; visual?: Visual; saved?: SavedVersion & { size: number[] } }
+	| {
+			id: string;
+			type: "result";
+			callId: string;
+			text: string;
+			isError: boolean;
+			pictures: string[];
+			visual?: Visual;
+			saved?: SavedVersion & { size: number[] };
+	  }
 	/** Something that happened without a message, such as a finished print. */
 	| { id: string; type: "event"; text: string }
 	/** The agent started with a clean memory from here. Only in chats from before there could be several. */
 	| { id: string; type: "topic" };
 
-export type AssistantPart =
-	| { type: "text"; text: string }
-	| { type: "call"; id: string; name: string; args: unknown };
+export type AssistantPart = { type: "text"; text: string } | { type: "call"; id: string; name: string; args: unknown };
 
 export type Print = {
 	review?: string;

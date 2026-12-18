@@ -35,11 +35,7 @@ const parametric = step("solid.box", { length: "span", width: 10, height: 5 });
 const cases = [
 	["Plate", [width(20), parametric], 1000],
 	["Pattern", [width(20), parametric, step("solid.pattern.rectangular", { bodies: ["Body1"], dir1: [1, 0, 0], count1: 3, spacing1: 25 })], 3000],
-	[
-		"Drilled plate",
-		[plate, ...[8, 32].map((x) => step("solid.cylinder", { radius: 2, base: [x, 10, 0], height: 12, operation: "cut" }))],
-		9600 - 96 * Math.PI,
-	],
+	["Drilled plate", [plate, ...[8, 32].map((x) => step("solid.cylinder", { radius: 2, base: [x, 10, 0], height: 12, operation: "cut" }))], 9600 - 96 * Math.PI],
 	["Enclosure", [plate, step("solid.shell", { faces: [[20, 10, 12]], thickness: 2 })], 3840],
 	["Edit", [width(20), parametric, width(30)], 1500],
 ];

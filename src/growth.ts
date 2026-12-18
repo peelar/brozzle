@@ -39,7 +39,10 @@ export async function growth(folder: string, file: string, from: number, to: num
 				await run(client, "call_command", { id: "timeline.roll_to", params: { position } });
 				await rm(path, { force: true });
 				// A sketch before the first body leaves nothing to export.
-				const isShape = await run(client, "export", { path }).then(() => true, () => false);
+				const isShape = await run(client, "export", { path }).then(
+					() => true,
+					() => false,
+				);
 				const shape = isShape && (await readFile(path));
 				// A sketch or a plane changes nothing that can be seen.
 				if (!shape || shapes.at(-1)?.equals(shape)) continue;

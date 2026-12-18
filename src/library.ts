@@ -81,7 +81,9 @@ export function addFile(name: string, data: Uint8Array, facts: PrintFacts | null
 	if (known) return readFile(known);
 	db.exec("BEGIN IMMEDIATE");
 	try {
-		const { lastInsertRowid } = db.prepare("INSERT INTO files (name, sha256, facts, createdAt) VALUES (?, ?, ?, ?)").run(name, sha256, facts && JSON.stringify(facts), now());
+		const { lastInsertRowid } = db
+			.prepare("INSERT INTO files (name, sha256, facts, createdAt) VALUES (?, ?, ?, ?)")
+			.run(name, sha256, facts && JSON.stringify(facts), now());
 		const path = pathOf({ id: Number(lastInsertRowid), name });
 		writeFileSync(`${path}.tmp`, data);
 		renameSync(`${path}.tmp`, path);
@@ -143,7 +145,9 @@ export const claimJob = (id: number, dispatch: string) =>
 
 /** Keep the refused dispatch until a new approval claims the job. The task may replay before it records the refusal. */
 export const releaseJob = (id: number, dispatch: string, note: string) =>
-	void database().prepare("UPDATE jobs SET state = 'held', sentAt = NULL, note = ? WHERE id = ? AND dispatch = ? AND state = 'sending'").run(note, id, dispatch);
+	void database()
+		.prepare("UPDATE jobs SET state = 'held', sentAt = NULL, note = ? WHERE id = ? AND dispatch = ? AND state = 'sending'")
+		.run(note, id, dispatch);
 
 export function setJob(id: number, dispatch: string, state: Exclude<JobState, "held" | "sending">, note: string | null = null): void {
 	database()

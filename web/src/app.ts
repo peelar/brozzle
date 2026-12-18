@@ -37,7 +37,8 @@ import {
 	QueuePrinters,
 	QueueRequest,
 	PutPrinterOff,
-	Projects, ReloadProjects,
+	Projects,
+	ReloadProjects,
 	ReloadDesigns,
 	ReloadPrints,
 	type Result,
@@ -69,7 +70,8 @@ export const complain = (title: string, description: string) =>
 	({ _tag: "RequestedAdd", toast: { id: title, title, description, type: "error", priority: "high", timeout: 10_000 } }) as const;
 
 /** How far one job is, or how many run at the same time. */
-const share = (jobs: readonly { progress: number | null }[]) => (jobs.length > 1 ? String(jobs.length) : jobs[0] !== undefined && `${Math.round(jobs[0].progress ?? 0)}%`);
+const share = (jobs: readonly { progress: number | null }[]) =>
+	jobs.length > 1 ? String(jobs.length) : jobs[0] !== undefined && `${Math.round(jobs[0].progress ?? 0)}%`;
 /** A chat before anything of it has come in. A new one has nothing to wait for. */
 const openChat = (chat: string | null) => ({
 	chat,
@@ -113,9 +115,10 @@ const buildVersion = <M>(h: Html.H<M>) => {
 	const label = buildLabel();
 	return label && h.small.class("build-version").attr("title", label.title).children(label.text);
 };
-const downloadUrl = () => inDesktop() ? undefined : desktopDownload;
+const downloadUrl = () => (inDesktop() ? undefined : desktopDownload);
 /** The install script fetches the official release, so a build pointed at another one offers only its download. */
-const installCommand = () => downloadUrl() === officialDesktopDownload ? "curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/desktop/install.sh | sh" : undefined;
+const installCommand = () =>
+	downloadUrl() === officialDesktopDownload ? "curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/desktop/install.sh | sh" : undefined;
 
 /** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
 const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "menu") => {
@@ -123,15 +126,27 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 	const download = downloadUrl();
 	const { isDesigning, sliced, printing } = jobsOf(model);
 	const isDesigns = ["Open", "Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here);
-	type View = { href: string; icon: IconName; label: string; active: boolean; badge?: string | false; about?: string; status?: ReturnType<typeof printerStatus> };
+	type View = {
+		href: string;
+		icon: IconName;
+		label: string;
+		active: boolean;
+		badge?: string | false;
+		about?: string;
+		status?: ReturnType<typeof printerStatus>;
+	};
 	const views: (View | false)[] = [
 		// The menu has a button for it.
 		place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
 		{ href: AppRoute.Projects.href(), icon: "open", label: "Projects", active: here === "Projects" || here === "Project" },
 		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
 		{
-			href: AppRoute.Prints.href(), icon: "prints", label: "Printing", active: here === "Slicing" || here === "Prints",
-			badge: share(printing) || share(sliced), about: printing.length ? "printed" : "prepared",
+			href: AppRoute.Prints.href(),
+			icon: "prints",
+			label: "Printing",
+			active: here === "Slicing" || here === "Prints",
+			badge: share(printing) || share(sliced),
+			about: printing.length ? "printed" : "prepared",
 			status: printerStatus(model.connection),
 		},
 	];
@@ -141,30 +156,47 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 			view: (links) =>
 				links.root(h.nav.attr("aria-label", "Views")).children(
 					links.list(h.ul).children(
-						views.filter((view) => view !== false).map(({ href, icon, label, active, badge, about, status }) =>
-							links.item(h.li.key(label)).children(
-								links.link({ element: h.a.attrs({ href, "aria-description": status && statusLabel[status] }).on("click", () => Message.ToggledMenu({ open: false })), active }).children(
-									Icon(h, icon),
-									h.span.class("label").children(label),
-									status && h.span.class("printer-status").attrs({
-										"data-state": status, "aria-hidden": "true", title: statusLabel[status],
-									}).children(status === "attention" && "!"),
-									badge && h.span.class("badge").children(badge, h.span.class("hidden").children(` ${about}`)),
+						views
+							.filter((view) => view !== false)
+							.map(({ href, icon, label, active, badge, about, status }) =>
+								links.item(h.li.key(label)).children(
+									links
+										.link({
+											element: h.a.attrs({ href, "aria-description": status && statusLabel[status] }).on("click", () => Message.ToggledMenu({ open: false })),
+											active,
+										})
+										.children(
+											Icon(h, icon),
+											h.span.class("label").children(label),
+											status &&
+												h.span
+													.class("printer-status")
+													.attrs({
+														"data-state": status,
+														"aria-hidden": "true",
+														title: statusLabel[status],
+													})
+													.children(status === "attention" && "!"),
+											badge && h.span.class("badge").children(badge, h.span.class("hidden").children(` ${about}`)),
+										),
 								),
 							),
-						),
 					),
 				),
 		}),
 		(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
 		// Its code signs in a phone or another computer, so it is one click away and not under the settings.
-		place === "rail" && workspace() && h.a.key("connect").class("connect-device").attr("href", AppRoute.Connect.href()).children(Icon(h, "devices"), "Connect a device"),
-		place === "rail" && h.footer.children(
-			download && h.a.class("mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
-			buildVersion(h),
-			settingsLink(h, model),
-		),
+		place === "rail" &&
+			workspace() &&
+			h.a.key("connect").class("connect-device").attr("href", AppRoute.Connect.href()).children(Icon(h, "devices"), "Connect a device"),
+		place === "rail" &&
+			h.footer.children(
+				download &&
+					h.a.class("mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
+				buildVersion(h),
+				settingsLink(h, model),
+			),
 	];
 });
 
@@ -182,30 +214,37 @@ const menu = StudioDef.fragment((h, model: StudioModel) => {
 			Snapped: () => undefined,
 		},
 		view: (drawer) =>
-			h.div.class("menu-place").children(
-				drawer.trigger(h.button.class("icon-button menu-button").attrs({ "aria-label": isBusy ? "Menu, a job is running" : "Menu", title: "Menu" })).children(
-					Icon(h, "menu"),
-					isBusy && h.span.class("menu-dot"),
-				),
-				drawer.portal(h.div)?.children(
-					drawer.backdrop(h.div.class("backdrop")),
-					drawer.viewport(h.div.class("menu-viewport")).children(
-						drawer.popup(h.div.class("side menu")).children(
-							h.header.children(
-								drawer.title(h.h2.class("hidden")).children("Menu"),
-								Wordmark(h),
-								drawer.close(h.button.class("icon-button").attrs({ "aria-label": "Close the menu", title: "Close" })).children(Icon(h, "close")),
-							),
-							h.div.class("menu-scroll").children(navigation(h, model, "menu")),
-							h.footer.children(
-								h.a.class("button primary").attr("href", AppRoute.NewChat.href()).on("click", close).children(Icon(h, "compose"), "New chat"),
-								buildVersion(h),
-								settingsLink(h, model).on("click", close),
-							),
+			h.div
+				.class("menu-place")
+				.children(
+					drawer
+						.trigger(h.button.class("icon-button menu-button").attrs({ "aria-label": isBusy ? "Menu, a job is running" : "Menu", title: "Menu" }))
+						.children(Icon(h, "menu"), isBusy && h.span.class("menu-dot")),
+					drawer
+						.portal(h.div)
+						?.children(
+							drawer.backdrop(h.div.class("backdrop")),
+							drawer
+								.viewport(h.div.class("menu-viewport"))
+								.children(
+									drawer
+										.popup(h.div.class("side menu"))
+										.children(
+											h.header.children(
+												drawer.title(h.h2.class("hidden")).children("Menu"),
+												Wordmark(h),
+												drawer.close(h.button.class("icon-button").attrs({ "aria-label": "Close the menu", title: "Close" })).children(Icon(h, "close")),
+											),
+											h.div.class("menu-scroll").children(navigation(h, model, "menu")),
+											h.footer.children(
+												h.a.class("button primary").attr("href", AppRoute.NewChat.href()).on("click", close).children(Icon(h, "compose"), "New chat"),
+												buildVersion(h),
+												settingsLink(h, model).on("click", close),
+											),
+										),
+								),
 						),
-					),
 				),
-			),
 	});
 });
 
@@ -216,7 +255,8 @@ const StudioNoDeps = StudioDef.make({
 			route: $.props.route,
 			...openChat(chatOf($.props.route) ?? null),
 			chats: null,
-			menu: false, settingsMenu: false,
+			menu: false,
+			settingsMenu: false,
 			lost: false,
 			account: null,
 			connection: null,
@@ -230,14 +270,25 @@ const StudioNoDeps = StudioDef.make({
 			column: null,
 			slices: [],
 			ownSlices: [],
-			targetPrinter: null, selectedTray: null, queueAction: null, queueError: null,
+			targetPrinter: null,
+			selectedTray: null,
+			queueAction: null,
+			queueError: null,
 			sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false, ...defaults },
 		};
 	},
 	update: {
 		ChangedRoute: ($, { route }) => {
 			const chat = chatOf(route);
-			return $.evolve({ route, menu: false, settingsMenu: false, voice: null, queueError: null, selectedTray: null, ...(chat !== undefined && chat !== $.model.chat && openChat(chat)) });
+			return $.evolve({
+				route,
+				menu: false,
+				settingsMenu: false,
+				voice: null,
+				queueError: null,
+				selectedTray: null,
+				...(chat !== undefined && chat !== $.model.chat && openChat(chat)),
+			});
 		},
 		ToggledMenu: ($, { open }) => $.evolve({ menu: open, settingsMenu: false }),
 		ToggledSettingsMenu: ($, { open }) => $.evolve({ settingsMenu: open }),
@@ -301,7 +352,20 @@ const StudioNoDeps = StudioDef.make({
 		ClickedSlice: ($, { id, design, version, name, stl, fit }) =>
 			$.evolve({
 				targetPrinter: null,
-				ownSlices: (slices) => [{ id, ...(fit && { fit }), design: { id: design, version }, name, stl, settings: $.model.sliceSettings, status: "slicing", stage: "Waiting", progress: 0 }, ...slices],
+				ownSlices: (slices) => [
+					{
+						id,
+						...(fit && { fit }),
+						design: { id: design, version },
+						name,
+						stl,
+						settings: $.model.sliceSettings,
+						status: "slicing",
+						stage: "Waiting",
+						progress: 0,
+					},
+					...slices,
+				],
 			}).run(Navigation.Slicing.push({ search: { job: id } }).pipe(Command.asNoop)),
 		ProgressedSlice: ($, { id, change }) => $.evolve({ ownSlices: (slices) => slices.map((slice) => (slice.id === id ? { ...slice, ...change } : slice)) }),
 
@@ -325,8 +389,7 @@ const StudioNoDeps = StudioDef.make({
 			return $.evolve({ voice, ...withDraft($.model, chat, change) });
 		},
 		UpdatedText: ($, { text }) => $.evolve(withDraft($.model, $.model.chat, { ...CHANGED, text })),
-		AddedFiles: ($, { files }) =>
-			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: [...draftOf($.model, $.model.chat).files, ...files] })),
+		AddedFiles: ($, { files }) => $.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: [...draftOf($.model, $.model.chat).files, ...files] })),
 		RejectedFiles: ($) => $.evolve(withDraft($.model, $.model.chat, { error: "Attach STL, STEP, 3MF, JPEG, PNG, WebP, TXT, MD, CSV or JSON." })),
 		RemovedFile: ($, { index }) =>
 			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: draftOf($.model, $.model.chat).files.filter((_, i) => i !== index) })),
@@ -392,53 +455,80 @@ const StudioNoDeps = StudioDef.make({
 		const printer = model.connection !== null && !printerCapabilities(model.connection.step).setup;
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
-		if (here === "NewChat" && (inDesktop() || (typeof document !== "undefined" && document.documentElement.dataset.workspace)) && !isAlone && !model.lost && !waiting.length) {
+		if (
+			here === "NewChat" &&
+			(inDesktop() || (typeof document !== "undefined" && document.documentElement.dataset.workspace)) &&
+			!isAlone &&
+			!model.lost &&
+			!waiting.length
+		) {
 			const { account, connection } = model;
 			if (!account) return h.main.attr("aria-busy", "true");
 			if (!account.signedIn || (connection && printerCapabilities(connection.step).setup && !model.printerLater)) {
-				return h.main.class("onboarding").children(
-					h.div.class("studio-choice").children(
-						h.header.children(Wordmark(h)),
-						h.section.children(
-							!account.signedIn
-								? [h.p.class("eyebrow").children("Step 1 of 2"), h.h1("Welcome to Brozzle"),
-									h.p("Connect AI to design parts in chat. Choose a paid ChatGPT plan or an OpenAI-compatible API token."),
-									signIn(h, account)]
-								: printerStep(h),
-						),
-						!account.signedIn && h.footer.children(
-							h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead"),
-							h.a.attr("href", AppRoute.Prints.href()).children(Icon(h, "prints"), "Printing"),
-							document.documentElement.dataset.workspace && h.a.attrs({ href: "/account", rel: "external" }).children("Settings"),
-						),
-					),
-				);
+				return h.main
+					.class("onboarding")
+					.children(
+						h.div
+							.class("studio-choice")
+							.children(
+								h.header.children(Wordmark(h)),
+								h.section.children(
+									!account.signedIn
+										? [
+												h.p.class("eyebrow").children("Step 1 of 2"),
+												h.h1("Welcome to Brozzle"),
+												h.p("Connect AI to design parts in chat. Choose a paid ChatGPT plan or an OpenAI-compatible API token."),
+												signIn(h, account),
+											]
+										: printerStep(h),
+								),
+								!account.signedIn &&
+									h.footer.children(
+										h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead"),
+										h.a.attr("href", AppRoute.Prints.href()).children(Icon(h, "prints"), "Printing"),
+										document.documentElement.dataset.workspace && h.a.attrs({ href: "/account", rel: "external" }).children("Settings"),
+									),
+							),
+					);
 			}
 		}
 		if (here === "ChatStart" && !setup?.connected) {
 			return setup || inCloud() ? chatEntry(h, downloadUrl(), installCommand(), AppRoute.Open.href()) : h.main.attr("aria-busy", "true");
 		}
-		const open = () => setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true");
-		const slicingPage = (search: Parameters<typeof slicingView>[3]) => (setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true"));
+		const open = () =>
+			setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true");
+		const slicingPage = (search: Parameters<typeof slicingView>[3]) =>
+			setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true");
 		if (isAlone) {
 			// Without a studio, the page only opens a design from a file or a link, to look at, adjust, slice and download.
 			return h.div.class("shell viewer").children(
-				h.header.class("side viewer-bar").children(
-					h.a.attrs({ href: AppRoute.Open.href(), "aria-label": "Brozzle, open a design" }).children(Wordmark(h)),
-					h.span.class("gap"),
-					inCloud() && settingsLink(h, model),
-					h.a.class("get-app").attr("href", AppRoute.ChatStart.href()).children(Icon(h, "download"), "Get Brozzle"),
-				),
+				h.header
+					.class("side viewer-bar")
+					.children(
+						h.a.attrs({ href: AppRoute.Open.href(), "aria-label": "Brozzle, open a design" }).children(Wordmark(h)),
+						h.span.class("gap"),
+						inCloud() && settingsLink(h, model),
+						h.a.class("get-app").attr("href", AppRoute.ChatStart.href()).children(Icon(h, "download"), "Get Brozzle"),
+					),
 				(() => {
 					const { route } = model;
 					switch (route._tag) {
-						case "Design": return designView(h, "show", route.params.id, route.search.v, setup, false);
-						case "Adjust": return designView(h, "adjust", route.params.id, route.search.v, setup, false);
-						case "Editor": return designView(h, "editor", route.params.id, route.search.v, setup, false);
-						case "Slicing": return slicingPage(route.search);
-						case "BrowserPrinter": case "Printer": case "Connections": return settingsView(h, model, setup, "Printer");
-						case "NotFound": return h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist."));
-						default: return open();
+						case "Design":
+							return designView(h, "show", route.params.id, route.search.v, setup, false);
+						case "Adjust":
+							return designView(h, "adjust", route.params.id, route.search.v, setup, false);
+						case "Editor":
+							return designView(h, "editor", route.params.id, route.search.v, setup, false);
+						case "Slicing":
+							return slicingPage(route.search);
+						case "BrowserPrinter":
+						case "Printer":
+						case "Connections":
+							return settingsView(h, model, setup, "Printer");
+						case "NotFound":
+							return h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist."));
+						default:
+							return open();
 					}
 				})(),
 			);
@@ -449,11 +539,11 @@ const StudioNoDeps = StudioDef.make({
 		return h.div.class("shell").children(
 			h.div.class("side rail").children(Wordmark(h), navigation(h, model, "rail")),
 			next &&
-				h.a.class("notice").attr("rel", next.agent ? "external" : "").attr("href", next.agent ? `/prints/${next.review}` : AppRoute.Chat.href({ params: { id: next.chat } })).children(
-					Icon(h, "prints"),
-					elsewhere.length === 1 ? "A print needs your OK" : `${elsewhere.length} prints need your OK`,
-					Icon(h, "next"),
-				),
+				h.a
+					.class("notice")
+					.attr("rel", next.agent ? "external" : "")
+					.attr("href", next.agent ? `/prints/${next.review}` : AppRoute.Chat.href({ params: { id: next.chat } }))
+					.children(Icon(h, "prints"), elsewhere.length === 1 ? "A print needs your OK" : `${elsewhere.length} prints need your OK`, Icon(h, "next")),
 			menu(h, model),
 			AppRoute.match(model.route, {
 				NewChat: () => chatView(h, model),
@@ -472,8 +562,8 @@ const StudioNoDeps = StudioDef.make({
 				Draft: () => draftView(h, model),
 				Open: open,
 				Slicing: ({ search }) => slicingPage(search),
-				Prints: () => setup ? printsView(h, model) : h.main.class("page").attr("aria-busy", "true"),
-				Account: () => hasAccount() ? settingsView(h, model, setup, "Account") : settingsView(h, model, setup, "Devices", AppRoute.Devices.href()),
+				Prints: () => (setup ? printsView(h, model) : h.main.class("page").attr("aria-busy", "true")),
+				Account: () => (hasAccount() ? settingsView(h, model, setup, "Account") : settingsView(h, model, setup, "Devices", AppRoute.Devices.href())),
 				Devices: () => settingsView(h, model, setup, "Devices"),
 				Connect: () => settingsView(h, model, setup, "Devices", AppRoute.Connect.href()),
 				Agents: () => settingsView(h, model, setup, "Agents"),
@@ -488,7 +578,18 @@ const StudioNoDeps = StudioDef.make({
 });
 
 export const Studio = StudioNoDeps.pipe(
-	Component.provide(Layer.mergeAll(Projects.layer, ReloadProjects.layer, Surroundings.layer, Designs.layer, QueuePrinters.layer, Prints.layer, ReloadDesigns.layer, ReloadPrints.layer)),
+	Component.provide(
+		Layer.mergeAll(
+			Projects.layer,
+			ReloadProjects.layer,
+			Surroundings.layer,
+			Designs.layer,
+			QueuePrinters.layer,
+			Prints.layer,
+			ReloadDesigns.layer,
+			ReloadPrints.layer,
+		),
+	),
 );
 
 /** The toasts wrap the studio because a component can only send to a provider above it. */
@@ -504,19 +605,25 @@ export const App = Html.component({
 		ToastProvider(h, {
 			props: { swipeDirections: ["up", "right"] },
 			view: (toasts) =>
-				h.div.class("contents").children(
-					Studio(h, { props: { route: h.props.route } }),
-					toasts.viewport(h.div.class("toasts")).children(
-						toasts.toasts.map((toast) =>
-							toasts.root({ element: h.div.class("toast"), toast }).children(
-								h.div(
-									toasts.title({ element: h.strong, toast }).children(toast.title),
-									toasts.description({ element: h.p, toast }).children(toast.description),
+				h.div
+					.class("contents")
+					.children(
+						Studio(h, { props: { route: h.props.route } }),
+						toasts
+							.viewport(h.div.class("toasts"))
+							.children(
+								toasts.toasts.map((toast) =>
+									toasts
+										.root({ element: h.div.class("toast"), toast })
+										.children(
+											h.div(
+												toasts.title({ element: h.strong, toast }).children(toast.title),
+												toasts.description({ element: h.p, toast }).children(toast.description),
+											),
+											toasts.close({ element: h.button.class("icon-button").attr("aria-label", "Dismiss"), toast }).children(Icon(h, "close")),
+										),
 								),
-								toasts.close({ element: h.button.class("icon-button").attr("aria-label", "Dismiss"), toast }).children(Icon(h, "close")),
 							),
-						),
 					),
-				),
 		}),
 });

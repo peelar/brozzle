@@ -21,7 +21,9 @@ function pickPrinter(id: number | undefined): Known {
 	const printers = ownPrinters();
 	const found = id === undefined ? (printers.length === 1 ? printers[0] : undefined) : ownPrinter(id);
 	if (found) return found;
-	throw new Error(`${id === undefined ? "Say which printer" : `There is no printer ${id}`}: ${printers.map((printer) => `${printer.id} is ${printer.name} (${printer.model})`).join(", ")}`);
+	throw new Error(
+		`${id === undefined ? "Say which printer" : `There is no printer ${id}`}: ${printers.map((printer) => `${printer.id} is ${printer.name} (${printer.model})`).join(", ")}`,
+	);
 }
 
 function pickProfile(profile: string | undefined): string {
@@ -61,7 +63,11 @@ const sliceModel = defineTool({
 		mode: oneOf(["prototype", "standard", "production"]),
 		filament_presets: arr(str(), { description: "The exact name of one filament preset", minItems: 1, maxItems: 1 }),
 		process_preset: opt(str({ description: "Exact process preset name, instead of the mode's" })),
-		settings: opt(map(union([str(), num(), bool()]), { description: 'Process settings to change, for example {"enable_support": true}. Names as in Bambu Studio\'s process presets.' })),
+		settings: opt(
+			map(union([str(), num(), bool()]), {
+				description: 'Process settings to change, for example {"enable_support": true}. Names as in Bambu Studio\'s process presets.',
+			}),
+		),
 		build_plate: opt(oneOf(PLATES, { description: "Build plate on the printer. Default: Textured PEI Plate" })),
 		printer: printerProfile,
 	}),
@@ -93,7 +99,9 @@ const sliceModel = defineTool({
 		let isStarted = false;
 		try {
 			const base = file.name.replace(/\.[^.]+$/, "");
-			const settings = Object.fromEntries(Object.entries(args.settings ?? {}).map(([name, value]) => [name, typeof value === "boolean" ? (value ? "1" : "0") : String(value)]));
+			const settings = Object.fromEntries(
+				Object.entries(args.settings ?? {}).map(([name, value]) => [name, typeof value === "boolean" ? (value ? "1" : "0") : String(value)]),
+			);
 			const model = await toStl(readChecked(file), pathOf(file));
 			const sliced = await runSlicer(
 				model,
@@ -143,8 +151,16 @@ const printerStatus = defineTool({
 				...(status
 					? {
 							says: status.state,
-							...(state === "busy" ? { printing: status.job.name, progress: status.progress, minutes_left: status.minutesLeft, layer: status.layer, layers: status.layers } : {}),
-							trays: status.trays.map((tray) => ({ tray_id: tray.id, name: tray.name, filament: tray.type ?? "not known", color: tray.color, preset: presetOf(tray, profile) ?? null })),
+							...(state === "busy"
+								? { printing: status.job.name, progress: status.progress, minutes_left: status.minutesLeft, layer: status.layer, layers: status.layers }
+								: {}),
+							trays: status.trays.map((tray) => ({
+								tray_id: tray.id,
+								name: tray.name,
+								filament: tray.type ?? "not known",
+								color: tray.color,
+								preset: presetOf(tray, profile) ?? null,
+							})),
 						}
 					: {}),
 				camera: hasPhotos,
@@ -155,7 +171,9 @@ const printerStatus = defineTool({
 const describeFile = ({ id, name, facts, createdAt }: LibraryFile) => ({
 	library_file_id: id,
 	name,
-	...(facts ? { print_ready_for: `${facts.model} ${facts.nozzle} nozzle`, filament: facts.filament, print_time_minutes: facts.minutes, filament_grams: facts.grams } : {}),
+	...(facts
+		? { print_ready_for: `${facts.model} ${facts.nozzle} nozzle`, filament: facts.filament, print_time_minutes: facts.minutes, filament_grams: facts.grams }
+		: {}),
 	added: createdAt,
 });
 const listLibrary = defineTool({
@@ -165,7 +183,12 @@ const listLibrary = defineTool({
 	replay: "safe",
 	execute: async ({ query = "" }) => {
 		const words = query.toLowerCase().split(/\s+/);
-		return text(listFiles().filter(({ name }) => words.every((word) => name.toLowerCase().includes(word))).slice(0, 50).map(describeFile));
+		return text(
+			listFiles()
+				.filter(({ name }) => words.every((word) => name.toLowerCase().includes(word)))
+				.slice(0, 50)
+				.map(describeFile),
+		);
 	},
 });
 
@@ -178,17 +201,19 @@ const queueOverview = defineTool({
 		const jobs = listJobs();
 		const isOpen = ({ state }: (typeof jobs)[number]) => ["held", "sending", "printing"].includes(state);
 		return text(
-			[...jobs.filter(isOpen), ...jobs.filter((job) => !isOpen(job)).slice(0, 15)].map(({ id, fileId, printerId, printerName, trayName, state, note, endedAt }) => ({
-				queue_item_id: id,
-				file: getFile(fileId)?.name,
-				library_file_id: fileId,
-				printer_id: printerId,
-				printer: printerName,
-				tray: trayName,
-				state: state === "held" ? "waits for request_print" : state === "unknown" ? "nobody knows how it ended" : state,
-				...(note ? { note } : {}),
-				...(endedAt ? { ended: endedAt } : {}),
-			})),
+			[...jobs.filter(isOpen), ...jobs.filter((job) => !isOpen(job)).slice(0, 15)].map(
+				({ id, fileId, printerId, printerName, trayName, state, note, endedAt }) => ({
+					queue_item_id: id,
+					file: getFile(fileId)?.name,
+					library_file_id: fileId,
+					printer_id: printerId,
+					printer: printerName,
+					tray: trayName,
+					state: state === "held" ? "waits for request_print" : state === "unknown" ? "nobody knows how it ended" : state,
+					...(note ? { note } : {}),
+					...(endedAt ? { ended: endedAt } : {}),
+				}),
+			),
 		);
 	},
 });
@@ -209,7 +234,8 @@ const addToQueue = defineTool({
 		if (wrong) return text(wrong, true);
 		if (!printer.status) return text(`${printer.name} can't be reached, so it isn't known which filament it holds. ${printer.problem ?? ""}`, true);
 		const { trays } = printer.status;
-		const list = (some: Tray[]) => some.map(({ id, name, type, color }) => `tray ${id} (${name}): ${type ?? "filament not known"}${color ? ` ${color}` : ""}`).join(", ") || "nothing";
+		const list = (some: Tray[]) =>
+			some.map(({ id, name, type, color }) => `tray ${id} (${name}): ${type ?? "filament not known"}${color ? ` ${color}` : ""}`).join(", ") || "nothing";
 		let tray: Tray;
 		if (tray_id !== undefined) {
 			const found = trays.find(({ id }) => id === tray_id);
@@ -219,12 +245,24 @@ const addToQueue = defineTool({
 			const fitting = trays.filter((tray) => !filamentProblem(file, tray));
 			const same = fitting.filter(({ filamentId }) => filamentId === file.facts!.filamentId);
 			const choice = same.length ? same : fitting;
-			if (!choice.length) return text(`No spool on ${printer.name} holds ${file.facts!.filamentType}. It holds ${list(trays)}. Slice for one of these, or name a tray_id anyway.`, true);
+			if (!choice.length)
+				return text(
+					`No spool on ${printer.name} holds ${file.facts!.filamentType}. It holds ${list(trays)}. Slice for one of these, or name a tray_id anyway.`,
+					true,
+				);
 			if (choice.length > 1) return text(`More than one spool fits. Name the tray_id, and ask the user when the color matters: ${list(choice)}.`, true);
 			tray = choice[0]!;
 		}
 		const { id } = addJob({ fileId: file.id, printerId: printer.id, printerName: printer.name, tray: tray.id, trayName: tray.name });
-		return text({ queue_item_id: id, file: file.name, printer: printer.name, tray: tray.name, filament_there: tray.type, color: tray.color, state: "waits for request_print" });
+		return text({
+			queue_item_id: id,
+			file: file.name,
+			printer: printer.name,
+			tray: tray.name,
+			filament_there: tray.type,
+			color: tray.color,
+			state: "waits for request_print",
+		});
 	},
 });
 
@@ -232,7 +270,10 @@ const deleteQueueItem = defineTool({
 	name: "delete_queue_item",
 	description: "Remove a job that waits in the queue. One that is printing is stopped with stop_print.",
 	parameters: obj({ queue_item_id: int() }),
-	execute: async ({ queue_item_id: id }) => (deleteJob(id) ? text("Removed.") : text(getJob(id) ? `Queue item ${id} doesn't wait any more: it is ${getJob(id)!.state}.` : `There is no queue item ${id}.`, true)),
+	execute: async ({ queue_item_id: id }) =>
+		deleteJob(id)
+			? text("Removed.")
+			: text(getJob(id) ? `Queue item ${id} doesn't wait any more: it is ${getJob(id)!.state}.` : `There is no queue item ${id}.`, true),
 });
 
 async function order(id: number | undefined, command: Command) {
@@ -242,10 +283,30 @@ async function order(id: number | undefined, command: Command) {
 	return answer.ok ? text(`${printer.name} took it.`) : text(`${printer.name} refused: ${answer.reason}`, true);
 }
 const orders = [
-	defineTool({ name: "pause_print", description: "Pause the running print.", parameters: obj({ printer_id: printerId }), execute: async ({ printer_id }) => order(printer_id, "pause") }),
-	defineTool({ name: "resume_print", description: "Go on with a paused print.", parameters: obj({ printer_id: printerId }), execute: async ({ printer_id }) => order(printer_id, "resume") }),
-	defineTool({ name: "stop_print", description: "Stop the running print for good. Only when the user asks.", parameters: obj({ printer_id: printerId }), execute: async ({ printer_id }) => order(printer_id, "stop") }),
-	defineTool({ name: "set_chamber_light", description: "Turn the printer's light on or off.", parameters: obj({ printer_id: printerId, on: bool() }), execute: async ({ printer_id, on }) => order(printer_id, on ? "light on" : "light off") }),
+	defineTool({
+		name: "pause_print",
+		description: "Pause the running print.",
+		parameters: obj({ printer_id: printerId }),
+		execute: async ({ printer_id }) => order(printer_id, "pause"),
+	}),
+	defineTool({
+		name: "resume_print",
+		description: "Go on with a paused print.",
+		parameters: obj({ printer_id: printerId }),
+		execute: async ({ printer_id }) => order(printer_id, "resume"),
+	}),
+	defineTool({
+		name: "stop_print",
+		description: "Stop the running print for good. Only when the user asks.",
+		parameters: obj({ printer_id: printerId }),
+		execute: async ({ printer_id }) => order(printer_id, "stop"),
+	}),
+	defineTool({
+		name: "set_chamber_light",
+		description: "Turn the printer's light on or off.",
+		parameters: obj({ printer_id: printerId, on: bool() }),
+		execute: async ({ printer_id, on }) => order(printer_id, on ? "light on" : "light off"),
+	}),
 	defineTool({
 		name: "set_print_speed",
 		description: "Change the speed of the running print.",
@@ -271,4 +332,15 @@ const cameraSnapshot = defineTool({
 	},
 });
 
-export const lanTools: Tool[] = [designFile, findPresets, sliceModel, printerStatus, listLibrary, queueOverview, addToQueue, deleteQueueItem, ...orders, cameraSnapshot];
+export const lanTools: Tool[] = [
+	designFile,
+	findPresets,
+	sliceModel,
+	printerStatus,
+	listLibrary,
+	queueOverview,
+	addToQueue,
+	deleteQueueItem,
+	...orders,
+	cameraSnapshot,
+];

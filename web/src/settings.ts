@@ -18,48 +18,76 @@ const keys = Object.keys(tabs) as Tab[];
 /** Without a workspace there are no accounts, and a browser on its own has no agent. */
 const local: Tab[] = ["Agents", "Printer"];
 export const settingsLink = (h: Html.H<typeof Message.Type>, model: StudioModel) =>
-	IconLink(h, { icon: "settings", label: "Settings", href: workspace() ? (hasAccount() ? AppRoute.Account : AppRoute.Devices).href() : document.documentElement.dataset.library ? AppRoute.Printer.href() : AppRoute.Agents.href() })
-		.attr("aria-current", Object.hasOwn(tabs, model.route._tag) || model.route._tag === "Connections" || model.route._tag === "Connect" ? "page" : undefined);
+	IconLink(h, {
+		icon: "settings",
+		label: "Settings",
+		href: workspace()
+			? (hasAccount() ? AppRoute.Account : AppRoute.Devices).href()
+			: document.documentElement.dataset.library
+				? AppRoute.Printer.href()
+				: AppRoute.Agents.href(),
+	}).attr("aria-current", Object.hasOwn(tabs, model.route._tag) || model.route._tag === "Connections" || model.route._tag === "Connect" ? "page" : undefined);
 
 const overflow = keys.slice(4);
 const tabLink = (h: Html.H<typeof Message.Type>, key: Tab, selected: Tab, menu = false) =>
-	h.a.key(key).class(menu ? "design-action" : "settings-tab", !menu && overflow.includes(key) && "secondary-tab")
+	h.a
+		.key(key)
+		.class(menu ? "design-action" : "settings-tab", !menu && overflow.includes(key) && "secondary-tab")
 		.attrs({ href: AppRoute[key].href(), "aria-current": key === selected ? "page" : undefined })
-		.on("click", Message.ToggledSettingsMenu({ open: false })).children(tabs[key]);
+		.on("click", Message.ToggledSettingsMenu({ open: false }))
+		.children(tabs[key]);
 
-const more = (h: Html.H<typeof Message.Type>, model: StudioModel, tab: Tab) => Popover(h, {
-	props: { open: model.settingsMenu, align: "end", sideOffset: 4 },
-	onEmit: {
-		RequestedOpen: () => Message.ToggledSettingsMenu({ open: true }),
-		RequestedClose: () => Message.ToggledSettingsMenu({ open: false }),
-		Settled: () => undefined,
-	},
-	view: (popup) => h.div.class("settings-more").children(
-		popup.trigger({ element: h.button.class("icon-button").attrs({
-			"aria-label": "More settings", "data-active": overflow.includes(tab) ? "" : undefined,
-		}) }).children(Icon(h, "more")),
-		popup.portal(h.div)?.children(popup.positioner(h.div).children(
-			popup.popup(h.div.class("design-actions", "settings-options")).children(
-				popup.title(h.h2.class("hidden")).children("More settings"),
-				overflow.map(key => tabLink(h, key, tab, true)),
+const more = (h: Html.H<typeof Message.Type>, model: StudioModel, tab: Tab) =>
+	Popover(h, {
+		props: { open: model.settingsMenu, align: "end", sideOffset: 4 },
+		onEmit: {
+			RequestedOpen: () => Message.ToggledSettingsMenu({ open: true }),
+			RequestedClose: () => Message.ToggledSettingsMenu({ open: false }),
+			Settled: () => undefined,
+		},
+		view: (popup) =>
+			h.div.class("settings-more").children(
+				popup
+					.trigger({
+						element: h.button.class("icon-button").attrs({
+							"aria-label": "More settings",
+							"data-active": overflow.includes(tab) ? "" : undefined,
+						}),
+					})
+					.children(Icon(h, "more")),
+				popup.portal(h.div)?.children(
+					popup.positioner(h.div).children(
+						popup.popup(h.div.class("design-actions", "settings-options")).children(
+							popup.title(h.h2.class("hidden")).children("More settings"),
+							overflow.map((key) => tabLink(h, key, tab, true)),
+						),
+					),
+				),
 			),
-		)),
-	),
-});
+	});
 
 /** `path` is the address the account's panel is shown for, when it isn't the tab's own. */
 export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined, tab: Tab, path: string = AppRoute[tab].href()) =>
 	h.main.class("page settings").children(
 		h.header.class("bar").children(h.h1.class("tag").children("Settings")),
 		workspace()
-			? h.nav.class("settings-tabs").attr("aria-label", "Settings tabs").children(
-					keys.filter(key => key !== "Account" || hasAccount()).map(key => tabLink(h, key, tab)),
-					more(h, model, tab),
-				)
-			: setup?.connected !== false && h.nav.class("settings-tabs").attr("aria-label", "Settings tabs").children(local.map(key => tabLink(h, key, tab))),
+			? h.nav
+					.class("settings-tabs")
+					.attr("aria-label", "Settings tabs")
+					.children(
+						keys.filter((key) => key !== "Account" || hasAccount()).map((key) => tabLink(h, key, tab)),
+						more(h, model, tab),
+					)
+			: setup?.connected !== false &&
+					h.nav
+						.class("settings-tabs")
+						.attr("aria-label", "Settings tabs")
+						.children(local.map((key) => tabLink(h, key, tab))),
 		workspace() && overflow.includes(tab) && h.h2.class("settings-subtitle").children(tabs[tab]),
-		tab === "Agents" ? agentsView(h, model)
-			: tab === "Printer" || !workspace() ? printerView(h, model, setup)
-			: h.div.key(path).class("account-panel").onMount(AccountPanel({ path })),
+		tab === "Agents"
+			? agentsView(h, model)
+			: tab === "Printer" || !workspace()
+				? printerView(h, model, setup)
+				: h.div.key(path).class("account-panel").onMount(AccountPanel({ path })),
 	),
 );

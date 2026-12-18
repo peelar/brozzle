@@ -12,7 +12,8 @@ const SOURCE = join(CRATE, ".solidcraft");
 const TARGET = process.env.CARGO_TARGET_DIR ?? join(CRATE, "target");
 const { repository, commit, rust, wasmBindgen } = pins.cad.build;
 
-const run = (command: string, args: string[], cwd = CRATE) => void execFileSync(command, args, { cwd, stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: TARGET } });
+const run = (command: string, args: string[], cwd = CRATE) =>
+	void execFileSync(command, args, { cwd, stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: TARGET } });
 
 async function fetchSource(): Promise<void> {
 	if (!existsSync(SOURCE)) {

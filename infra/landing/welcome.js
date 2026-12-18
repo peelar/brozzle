@@ -1,23 +1,25 @@
 import { draw, stl } from "./cup.js";
-const $ = selector => document.querySelector(selector);
-const canvas = $("canvas"), slider = $("#twist");
-let angle = 0, drag;
+const $ = (selector) => document.querySelector(selector);
+const canvas = $("canvas"),
+	slider = $("#twist");
+let angle = 0,
+	drag;
 function redraw() {
 	$("output").value = slider.value + "°";
 	draw(canvas, +slider.value, angle);
 }
 slider.oninput = redraw;
-canvas.onpointerdown = event => {
+canvas.onpointerdown = (event) => {
 	canvas.setPointerCapture(event.pointerId);
 	drag = event.clientX;
 };
-canvas.onpointermove = event => {
+canvas.onpointermove = (event) => {
 	if (drag === undefined) return;
 	angle += (event.clientX - drag) / 110;
 	drag = event.clientX;
 	redraw();
 };
-canvas.onlostpointercapture = () => drag = undefined;
+canvas.onlostpointercapture = () => (drag = undefined);
 $("#stl").onclick = () => {
 	const a = document.createElement("a");
 	a.href = URL.createObjectURL(new Blob([stl(+slider.value)], { type: "model/stl" }));

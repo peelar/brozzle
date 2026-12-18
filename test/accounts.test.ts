@@ -37,7 +37,10 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.equal((await post("/api/memories", { action: "delete", id: memory }, b.cookie)).status, 400);
 	assert.deepEqual(await (await get("/api/memories", a.cookie)).json(), saved);
 	assert.equal((await change({ action: "edit", id: memory, text: "" })).status, 400);
-	assert.deepEqual(await (await change({ action: "edit", id: memory, text: "Prefer PETG" })).json(), { enabled: true, memories: [{ id: memory, text: "Prefer PETG" }] });
+	assert.deepEqual(await (await change({ action: "edit", id: memory, text: "Prefer PETG" })).json(), {
+		enabled: true,
+		memories: [{ id: memory, text: "Prefer PETG" }],
+	});
 	assert.deepEqual(await (await change({ action: "toggle", enabled: false })).json(), { enabled: false, memories: [{ id: memory, text: "Prefer PETG" }] });
 	assert.deepEqual(await (await change({ action: "delete", id: memory })).json(), { enabled: false, memories: [] });
 	assert.equal((await get("/api/chat-model")).status, 401);
@@ -61,7 +64,10 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.equal((await chatSettings(b.cookie)).designerModel, defaults.designerModel);
 	assert.equal((await select("gpt-6.1-terra")).ok, true);
 	assert.equal((await chatSettings(a.cookie)).designerModel, "gpt-6.2-sol");
-	assert.deepEqual(await (await post("/api/chat-model", { model: "gpt-6.1-terra", designerModel: "" }, a.cookie)).json(), { ...defaults, model: "gpt-6.1-terra" });
+	assert.deepEqual(await (await post("/api/chat-model", { model: "gpt-6.1-terra", designerModel: "" }, a.cookie)).json(), {
+		...defaults,
+		model: "gpt-6.1-terra",
+	});
 	assert.deepEqual(await chatSettings(b.cookie), defaults);
 	assert.deepEqual(await (await select("")).json(), defaults);
 	const source = JSON.parse(readFileSync(new URL("../web/verify/fixtures/plate.json", import.meta.url), "utf8"));
@@ -99,20 +105,31 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.equal((await get(`/shared/${whole}/source.json`)).status, 404);
 	// A project link shows its pinned versions and parts, and no chats, requirements or costs.
 	const part = { id: "screws", name: "M3 screws", variant: "8 mm", quantity: 4, owned: true, source: "", url: "https://example.com/screws", cost: "3 EUR" };
-	const pinned = { id: "", revision: 0, name: "Desk set", chats: [], designs: [{ design: version.design, version: 1, requirement: "secret requirement" }], parts: [part] };
+	const pinned = {
+		id: "",
+		revision: 0,
+		name: "Desk set",
+		chats: [],
+		designs: [{ design: version.design, version: 1, requirement: "secret requirement" }],
+		parts: [part],
+	};
 	const project = await (await post("/api/projects", pinned, a.cookie)).json();
 	assert.equal((await post("/links", { project: project.id }, b.cookie)).status, 404);
 	const shown = (await (await post("/links", { project: project.id }, a.cookie)).json()).id;
 	const view = await (await get("/shared/" + shown)).json();
 	assert.deepEqual(view, {
-		kind: "project", name: "Desk set",
+		kind: "project",
+		name: "Desk set",
 		designs: [{ design: version.design, version: 1, name: save.name, size: page.versions[1].size }],
 		parts: [{ name: "M3 screws", variant: "8 mm", quantity: 4, url: "https://example.com/screws" }],
 	});
 	assert.ok((await get(`/shared/${shown}/${version.design}/1/iso.png`)).ok);
 	assert.equal((await get(`/shared/${shown}/${version.design}/${second.version}/iso.png`)).status, 404);
 	const links = await (await get("/links", a.cookie)).json();
-	assert.deepEqual(links.map((l: { kind: string }) => l.kind), ["project", "design"]);
+	assert.deepEqual(
+		links.map((l: { kind: string }) => l.kind),
+		["project", "design"],
+	);
 	await post("/links", { revoke: whole }, a.cookie);
 	await post("/links", { revoke: shown }, a.cookie);
 	assert.equal((await get("/shared/" + whole)).status, 404);

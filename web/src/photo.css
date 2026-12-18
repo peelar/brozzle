@@ -10,12 +10,34 @@
 	background: var(--slab);
 	box-shadow: 3px 3px var(--ink);
 }
-.photo-measure[open], .photo-work:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.photo-measure::backdrop { background: rgb(20 18 15 / .6); }
-.photo-measure .photo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.photo-measure h3.tag { font-size: 18px; }
-.photo-row label { display: grid; min-width: 0; gap: 5px; font-size: 14px; font-weight: 650; flex: 1; }
-.photo-row input, .photo-row select {
+.photo-measure[open],
+.photo-work:not([hidden]) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+}
+.photo-measure::backdrop {
+	background: rgb(20 18 15 / 0.6);
+}
+.photo-measure .photo-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+.photo-measure h3.tag {
+	font-size: 18px;
+}
+.photo-row label {
+	display: grid;
+	min-width: 0;
+	gap: 5px;
+	font-size: 14px;
+	font-weight: 650;
+	flex: 1;
+}
+.photo-row input,
+.photo-row select {
 	border: 1.5px solid var(--line);
 	background: var(--paper);
 	border-radius: 6px;
@@ -33,12 +55,36 @@
 	touch-action: none;
 	cursor: crosshair;
 }
-.photo-step { font-size: 15px; font-weight: 600; }
-.photo-row.photo-files { justify-content: start; flex-wrap: wrap; }
-.photo-work:not([hidden]) ~ .photo-files .button { padding: 4px; box-shadow: none; background: none; border: 0; font-size: 14px; text-decoration: underline; }
-.photo-result { font-variant-numeric: tabular-nums; }
-@media (pointer: fine) { .photo-files .photo-camera { display: none; } }
-@media (max-width: 480px) { .photo-measure .button { padding-inline: 8px; font-size: 14px; } }
+.photo-step {
+	font-size: 15px;
+	font-weight: 600;
+}
+.photo-row.photo-files {
+	justify-content: start;
+	flex-wrap: wrap;
+}
+.photo-work:not([hidden]) ~ .photo-files .button {
+	padding: 4px;
+	box-shadow: none;
+	background: none;
+	border: 0;
+	font-size: 14px;
+	text-decoration: underline;
+}
+.photo-result {
+	font-variant-numeric: tabular-nums;
+}
+@media (pointer: fine) {
+	.photo-files .photo-camera {
+		display: none;
+	}
+}
+@media (max-width: 480px) {
+	.photo-measure .button {
+		padding-inline: 8px;
+		font-size: 14px;
+	}
+}
 .photo-row select {
 	appearance: none;
 	padding-right: 26px;

@@ -1,14 +1,7 @@
 import { createHash } from "node:crypto";
 import { bool, num, obj, opt } from "@earendil-works/pi-schema";
 import { type Context } from "@earendil-works/chord/context";
-import {
-	defineDoc,
-	defineSignal,
-	defineTask,
-	defineTool,
-	type SubmissionDraft,
-	type TaskRuntime,
-} from "@earendil-works/pi-durable";
+import { defineDoc, defineSignal, defineTask, defineTool, type SubmissionDraft, type TaskRuntime } from "@earendil-works/pi-durable";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR } from "./auth.ts";
@@ -80,7 +73,18 @@ type Runtime = TaskRuntime<Input, State, null, object>;
 /** What the person sees on the card. A job that no longer matches needs a new approval. */
 function approves(item: QueueItem): string {
 	const { printer_id, target_model, library_file_id, archive_id, plate_id, ams_mapping, filament_overrides, scheduled_time } = item;
-	return JSON.stringify([item.created_at, item.skip_filament_check, printer_id, target_model, library_file_id, archive_id, plate_id, ams_mapping, filament_overrides, scheduled_time]);
+	return JSON.stringify([
+		item.created_at,
+		item.skip_filament_check,
+		printer_id,
+		target_model,
+		library_file_id,
+		archive_id,
+		plate_id,
+		ams_mapping,
+		filament_overrides,
+		scheduled_time,
+	]);
 }
 
 function changedServer(runtime: Runtime, context: Context) {
@@ -122,7 +126,12 @@ export async function finish<Input, State>(runtime: TaskRuntime<Input, State, nu
 	}, context);
 }
 
-export async function tell<Input, State>(runtime: TaskRuntime<Input, State, null, object>, message: string, requestId: string, context: Context): Promise<void> {
+export async function tell<Input, State>(
+	runtime: TaskRuntime<Input, State, null, object>,
+	message: string,
+	requestId: string,
+	context: Context,
+): Promise<void> {
 	if ((await runtime.snapshot(ChatsDoc, context))?.chats[String(runtime.conversationId)]?.external) return;
 	await (await runtime.conversation(runtime.conversationId, context))!.submit(event(message, requestId), context);
 }
@@ -139,10 +148,7 @@ export const PrintJob = defineTask<Input, State, null>({
 	initial: () => ({ phase: "ask" }),
 	phases: {
 		ask: (_task, runtime, context) =>
-			runtime.commit(
-				() => ({ status: "sleeping", signals: [Decision.key(DECISION_KEY)], checkpoint: { phase: "start" } }),
-				context,
-			),
+			runtime.commit(() => ({ status: "sleeping", signals: [Decision.key(DECISION_KEY)], checkpoint: { phase: "start" } }), context),
 
 		start: async (task, runtime, context) => {
 			const { queueItemId, printerId, name, ignoresFilamentCheck } = task.input;
@@ -156,14 +162,29 @@ export const PrintJob = defineTask<Input, State, null>({
 				const item = await getItem(queueItemId, runtime.signal);
 				if (item.status === "pending" && item.manual_start) {
 					if (approves(item) !== task.input.approves) {
-						return finish(runtime, "Changed after approval", `Queue item ${queueItemId} was changed after the user saw it, so it was not started. Ask for approval again.`, context);
+						return finish(
+							runtime,
+							"Changed after approval",
+							`Queue item ${queueItemId} was changed after the user saw it, so it was not started. Ask for approval again.`,
+							context,
+						);
 					}
 					if (runtime.now() > decision.value.at + APPROVAL_VALID) {
-						return finish(runtime, "Approval expired", `${name} could not be started in time after the approval, so it was not started. Ask for approval again.`, context);
+						return finish(
+							runtime,
+							"Approval expired",
+							`${name} could not be started in time after the approval, so it was not started. Ask for approval again.`,
+							context,
+						);
 					}
 					const printer = await api<PrinterStatus>(`/printers/${printerId}/status`, { signal: runtime.signal });
 					if (printer.state !== null && BUSY.has(printer.state)) {
-						return finish(runtime, "Printer is busy", `${name} was not started because the printer is busy with another print. Ask for approval again once that print is done.`, context);
+						return finish(
+							runtime,
+							"Printer is busy",
+							`${name} was not started because the printer is busy with another print. Ask for approval again once that print is done.`,
+							context,
+						);
 					}
 					if (serverId() !== task.input.server) return changedServer(runtime, context);
 					await confirmPlateIsClear(printerId, runtime.signal);
@@ -173,17 +194,19 @@ export const PrintJob = defineTask<Input, State, null>({
 				}
 			} catch (error) {
 				if (error instanceof BambuddyError && error.status < 500) {
-					return finish(runtime, "Not started", `Bambuddy refused to start ${name} (queue item ${queueItemId}): ${error.message}. Explain it to the user, fix it, then ask for approval again.`, context);
+					return finish(
+						runtime,
+						"Not started",
+						`Bambuddy refused to start ${name} (queue item ${queueItemId}): ${error.message}. Explain it to the user, fix it, then ask for approval again.`,
+						context,
+					);
 				}
 				if (runtime.signal.aborted) throw error;
 				// Bambuddy is unreachable. This phase runs again; the approval's expiry ends it.
 				await update(runtime, { note: "Waiting for Bambuddy" }, context);
 				return runtime.sleepUntil(runtime.now() + POLL, { phase: "start" }, context);
 			}
-			await runtime.commit(
-				() => ({ status: "running", checkpoint: { phase: "watch", approvedAt: decision.value.at, pauses: 0, paused: false } }),
-				context,
-			);
+			await runtime.commit(() => ({ status: "running", checkpoint: { phase: "watch", approvedAt: decision.value.at, pauses: 0, paused: false } }), context);
 		},
 
 		watch: async (task, runtime, context) => {
@@ -207,11 +230,15 @@ export const PrintJob = defineTask<Input, State, null>({
 			}
 
 			if (item.status === "printing") {
-				await update(runtime, {
-					status: "printing",
-					progress: printer?.progress ?? null,
-					note: printer?.remaining_time ? `${printer.remaining_time} min left` : "Printing",
-				}, context);
+				await update(
+					runtime,
+					{
+						status: "printing",
+						progress: printer?.progress ?? null,
+						note: printer?.remaining_time ? `${printer.remaining_time} min left` : "Printing",
+					},
+					context,
+				);
 				if (printer?.state === "PAUSE" && !next.paused) {
 					next = { ...next, paused: true, pauses: next.pauses + 1 };
 					await tell(runtime, `${name} is paused on the printer. Find out why and tell the user.`, `print-${runtime.taskId}-pause-${next.pauses}`, context);
@@ -222,7 +249,12 @@ export const PrintJob = defineTask<Input, State, null>({
 			}
 			if (item.status === "pending") {
 				if (item.manual_start) {
-					return finish(runtime, "Held", `${name} (queue item ${queueItemId}) did not start and is held: ${item.waiting_reason ?? "no reason given"}. Once that is fixed, ask for approval again.`, context);
+					return finish(
+						runtime,
+						"Held",
+						`${name} (queue item ${queueItemId}) did not start and is held: ${item.waiting_reason ?? "no reason given"}. Once that is fixed, ask for approval again.`,
+						context,
+					);
 				}
 				await update(runtime, { status: "waiting", note: item.waiting_reason ?? "Sending to the printer" }, context);
 				if (runtime.now() > next.approvedAt + APPROVAL_VALID) {
@@ -237,7 +269,12 @@ export const PrintJob = defineTask<Input, State, null>({
 				return again();
 			}
 			const result = { completed: "finished printing", failed: "failed", skipped: "was skipped", cancelled: "was cancelled" }[item.status];
-			return finish(runtime, result[0]!.toUpperCase() + result.slice(1), `${name} ${result}${item.error_message ? `: ${item.error_message}` : ""}. Tell the user${item.status === "completed" ? ", with a camera snapshot if you can" : ""}.`, context);
+			return finish(
+				runtime,
+				result[0]!.toUpperCase() + result.slice(1),
+				`${name} ${result}${item.error_message ? `: ${item.error_message}` : ""}. Tell the user${item.status === "completed" ? ", with a camera snapshot if you can" : ""}.`,
+				context,
+			);
 		},
 	},
 	abort: (_task, runtime, context) =>
@@ -299,6 +336,10 @@ export const requestPrint = defineTool({
 			doc.prints[String(id)] = owner?.external ? { ...print, agent: owner.title, review: crypto.randomUUID() } : print;
 			return undefined;
 		}, context);
-		return say(asked ? `There is already an approval card or a running print for this queue item, ${asked}.` : "The approval card is showing. Nothing prints until the user approves.");
+		return say(
+			asked
+				? `There is already an approval card or a running print for this queue item, ${asked}.`
+				: "The approval card is showing. Nothing prints until the user approves.",
+		);
 	},
 });

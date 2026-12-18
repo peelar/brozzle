@@ -106,7 +106,23 @@ const studio = (printerTools: Tool[] = []) =>
 			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : undefined)),
 			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
 		],
-		tools: [listDesignsTool, design, askDimensions, rememberPreference, showChecks, proposeFit, designBodiesTool, makeInstructionsTool, listProjects, saveProjectTool, checkAssemblyTool, inspectMesh, previewMesh, saveMesh, ...printerTools],
+		tools: [
+			listDesignsTool,
+			design,
+			askDimensions,
+			rememberPreference,
+			showChecks,
+			proposeFit,
+			designBodiesTool,
+			makeInstructionsTool,
+			listProjects,
+			saveProjectTool,
+			checkAssemblyTool,
+			inspectMesh,
+			previewMesh,
+			saveMesh,
+			...printerTools,
+		],
 		tasks: [PrintJob, LanPrint],
 	});
 
@@ -185,7 +201,15 @@ export const checkConnection = () =>
 			console.error("The printer connection couldn't be checked:", error);
 			await client?.close().catch(() => undefined);
 			usePrinter({ kind: "none", tools: [] });
-			next = isOwn ? { through: "lan", step: "unreachable", problem: "The saved printers can't be read. Delete printers.json where the studio keeps its data, and connect them again.", printers: [], slicer: null } : { step: "mcp", problem: "This Bambuddy doesn't offer what the studio needs. Version 1.4.0 does.", printers: [], slicer: null };
+			next = isOwn
+				? {
+						through: "lan",
+						step: "unreachable",
+						problem: "The saved printers can't be read. Delete printers.json where the studio keeps its data, and connect them again.",
+						printers: [],
+						slicer: null,
+					}
+				: { step: "mcp", problem: "This Bambuddy doesn't offer what the studio needs. Version 1.4.0 does.", printers: [], slicer: null };
 		}
 		setConnection(next);
 	})().finally(() => {
@@ -208,7 +232,11 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 	if (!models.getProvider(CODEX)) models.setProvider(codex);
 	// OpenAI's API has many more models. These are the ones for a ChatGPT plan.
 	const plan = new Set(codex.getModels().map(({ id }) => id));
-	const chatModels = () => models.getModels(CHATGPT).filter(({ id }) => plan.has(id)).map(({ id, name }) => ({ id, name }));
+	const chatModels = () =>
+		models
+			.getModels(CHATGPT)
+			.filter(({ id }) => plan.has(id))
+			.map(({ id, name }) => ({ id, name }));
 	const harness = await Harness.open(
 		await openNodeSqliteStorage(join(DATA_DIR, "studio.sqlite")),
 		// ChatGPT sometimes goes silent in the middle of an answer. Without a limit the agent waits for ever; with it, it asks again.

@@ -18,7 +18,7 @@ export async function reference(page) {
 		const open = performance.now() - start;
 		const samples = [];
 		for (let i = 0; i < 21; i++) {
-			const span = 31 + i % 5;
+			const span = 31 + (i % 5);
 			const begin = performance.now();
 			await a.execute("parameters.change", { name: "span", expression: span + " mm" });
 			const changed = performance.now();

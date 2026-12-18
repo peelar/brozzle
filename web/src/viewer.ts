@@ -55,9 +55,15 @@ function referenceMesh({ shape, color, access }: Overlay, stl?: Uint8Array) {
 	const geometry = stl ? stlGeometry(stl) : referenceBox(shape);
 	const min = geometry.boundingBox?.min ?? new Vector3();
 	geometry.translate(shape.x - min.x, shape.y - min.y, shape.z - min.z);
-	const mesh = new Mesh(geometry, new MeshStandardMaterial({
-		color, transparent: access, depthWrite: !access, opacity: access ? 0.25 : 1,
-	}));
+	const mesh = new Mesh(
+		geometry,
+		new MeshStandardMaterial({
+			color,
+			transparent: access,
+			depthWrite: !access,
+			opacity: access ? 0.25 : 1,
+		}),
+	);
 	const outline = new LineSegments(new EdgesGeometry(geometry, 25), new LineBasicMaterial({ color: access ? color : 0x182a28 }));
 	return { mesh, outline };
 }
@@ -89,13 +95,16 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 	grid.material.transparent = true;
 	grid.material.opacity = 0.16;
 	const body = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ color: colors.getPropertyValue("--accent").trim(), roughness: 0.72, metalness: 0 }));
-	const edges = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: colors.getPropertyValue("--ink").trim(), transparent: true, opacity: 0.5 }));
+	const edges = new LineSegments(
+		new BufferGeometry(),
+		new LineBasicMaterial({ color: colors.getPropertyValue("--ink").trim(), transparent: true, opacity: 0.5 }),
+	);
 	// The marked point may be inside the solid, e.g. the centre of an overlap.
 	const pin = new Mesh(new SphereGeometry(1, 24, 16), new MeshBasicMaterial({ color: 0xc41d49, depthTest: false, transparent: true }));
 	pin.renderOrder = 2;
 	pin.visible = false;
 	scene.add(pin, new AmbientLight(0xffffff, 1.5), camera, grid, body, edges);
-	const layers = [{ mesh: body, outline: edges }, ...overlays.map(layer => referenceMesh(layer, layer.shape.mesh ? files.get(layer.shape.mesh) : undefined))];
+	const layers = [{ mesh: body, outline: edges }, ...overlays.map((layer) => referenceMesh(layer, layer.shape.mesh ? files.get(layer.shape.mesh) : undefined))];
 	if (overlays.length) {
 		// See through the shell even when the case is closed.
 		body.material.transparent = true;
@@ -158,7 +167,10 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 				pin.position.fromArray(point);
 				pin.scale.setScalar(geometry.boundingSphere!.radius * 0.045);
 			}
-			for (const [object, next] of [[body, geometry], [edges, new EdgesGeometry(geometry, 25)]] as const) {
+			for (const [object, next] of [
+				[body, geometry],
+				[edges, new EdgesGeometry(geometry, 25)],
+			] as const) {
 				object.geometry.dispose();
 				object.geometry = next;
 			}

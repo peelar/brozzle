@@ -7,10 +7,14 @@ import { chromium } from "playwright";
 import { build } from "rolldown";
 
 const { output } = await build({ input: "worker.ts", write: false, output: { format: "esm" } });
-const mf = new Miniflare(convertV4MiniflareOptions({
-	modules: true, script: output[0].code, compatibilityDate: "2026-11-17",
-	assets: { directory: "./public", binding: "ASSETS", run_worker_first: true, routerConfig: { has_user_worker: true } },
-}));
+const mf = new Miniflare(
+	convertV4MiniflareOptions({
+		modules: true,
+		script: output[0].code,
+		compatibilityDate: "2026-11-17",
+		assets: { directory: "./public", binding: "ASSETS", run_worker_first: true, routerConfig: { has_user_worker: true } },
+	}),
+);
 try {
 	const origin = (await mf.ready).origin;
 	for (const name of await readdir("public")) assert.ok((await stat("public/" + name)).size <= 25 * 1024 ** 2);
@@ -24,7 +28,7 @@ try {
 	assert.equal((await get("/designs/example", { headers: { Accept: "text/html" } })).status, 200);
 	for (const id of ["cad", "solidcraft", "slicer"]) {
 		const dir = "../engines/" + id;
-		const wasm = (await readdir(dir)).find(name => name.endsWith(".wasm.gz"));
+		const wasm = (await readdir(dir)).find((name) => name.endsWith(".wasm.gz"));
 		const path = "/engines/" + id + "/" + wasm.slice(0, -3);
 		const response = await get(path);
 		assert.equal(response.headers.get("content-type"), "application/wasm");
@@ -39,8 +43,8 @@ try {
 		const page = await browser.newPage();
 		page.setDefaultTimeout(30000);
 		const errors = [];
-		page.on("pageerror", error => errors.push(error.message));
-		page.on("response", response => {
+		page.on("pageerror", (error) => errors.push(error.message));
+		page.on("response", (response) => {
 			if (response.status() >= 400 && new URL(response.url()).pathname !== "/api/health") errors.push(response.url());
 		});
 		await page.goto(origin + "/chat");
@@ -81,29 +85,34 @@ try {
 		await page.getByText("Bambu Lab A1 mini 0.4 nozzle", { exact: true }).waitFor();
 		await page.getByText("AGPL-3.0-only").waitFor();
 		assert.equal(await page.getByRole("button", { name: "Ask to print" }).count(), 0);
-		const gcode = await page.getByRole("link", { name: "G-code" }).evaluate(async link => (await fetch(link.href)).text());
+		const gcode = await page.getByRole("link", { name: "G-code" }).evaluate(async (link) => (await fetch(link.href)).text());
 		assert.ok(/^; printer_model = Bambu Lab A1 mini$/m.test(gcode));
 		assert.ok(/^; filament_type = PETG$/m.test(gcode));
 		// The site once had accounts, each with its own library. Their designs move into the one library.
 		const account = "brozzle-" + "ab".repeat(32);
-		await page.evaluate(async account => {
-			const open = name => new Promise(resolve => {
-				const request = indexedDB.open(name, 1);
-				request.onupgradeneeded = () => request.result.createObjectStore("designs", { keyPath: "id" });
-				request.onsuccess = () => resolve(request.result.transaction("designs", "readwrite").objectStore("designs"));
-			});
+		await page.evaluate(async (account) => {
+			const open = (name) =>
+				new Promise((resolve) => {
+					const request = indexedDB.open(name, 1);
+					request.onupgradeneeded = () => request.result.createObjectStore("designs", { keyPath: "id" });
+					request.onsuccess = () => resolve(request.result.transaction("designs", "readwrite").objectStore("designs"));
+				});
 			const guest = await open("brozzle");
-			const designs = await new Promise(resolve => guest.getAll().onsuccess = event => resolve(event.target.result));
+			const designs = await new Promise((resolve) => (guest.getAll().onsuccess = (event) => resolve(event.target.result)));
 			guest.clear();
-			await new Promise(resolve => guest.transaction.oncomplete = resolve);
+			await new Promise((resolve) => (guest.transaction.oncomplete = resolve));
 			const library = await open(account);
 			for (const design of designs) library.put(design);
-			await new Promise(resolve => library.transaction.oncomplete = resolve);
+			await new Promise((resolve) => (library.transaction.oncomplete = resolve));
 		}, account);
 		await page.goto(saved);
 		await page.getByText("31 ×").waitFor();
-		await page.waitForFunction(async account => !(await indexedDB.databases()).some(({ name }) => name === account), account);
+		await page.waitForFunction(async (account) => !(await indexedDB.databases()).some(({ name }) => name === account), account);
 		assert.deepEqual(errors, []);
 		console.log("Browser CAD, save, reload and slicing passed in workerd");
-	} finally { await browser.close(); }
-} finally { await mf.dispose(); }
+	} finally {
+		await browser.close();
+	}
+} finally {
+	await mf.dispose();
+}

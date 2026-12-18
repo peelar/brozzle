@@ -91,9 +91,7 @@ const markdown = (h: H, text: string) =>
 			Link: (h, { url }, content) => h.a.attrs({ href: url, target: "_blank", rel: "noopener noreferrer" }).children(content),
 			// The CSP allows only our own pictures.
 			Image: (h, { url, alt }) =>
-				isLocal(url)
-					? h.img.attrs({ src: url, alt })
-					: h.a.attrs({ href: url, target: "_blank", rel: "noopener noreferrer" }).children(alt || url),
+				isLocal(url) ? h.img.attrs({ src: url, alt }) : h.a.attrs({ href: url, target: "_blank", rel: "noopener noreferrer" }).children(alt || url),
 			Table: (h, node, header, rows) => h.div.class("table").children(Markdown.defaultViews.Table(h, node, header, rows)),
 		},
 	}).class("prose");
@@ -159,19 +157,21 @@ const CallFailed = Html.component({
 			props: { open },
 			onEmit: { Toggled: ({ open }) => CallFailedMessage.Toggled({ open }), Settled: () => undefined },
 			view: (collapsible) =>
-				collapsible.root(h.div.class("call-failed").attr("role", "alert")).children(
-					h.div.class("call-failed-line").children(
-						Icon(h, "alert"),
-						h.p(text),
-						collapsible.trigger(h.button.class("call-details")).children("Details", Icon(h, "next")),
+				collapsible
+					.root(h.div.class("call-failed").attr("role", "alert"))
+					.children(
+						h.div
+							.class("call-failed-line")
+							.children(Icon(h, "alert"), h.p(text), collapsible.trigger(h.button.class("call-details")).children("Details", Icon(h, "next"))),
+						collapsible
+							.panel(h.div.class("call-panel"))
+							?.children(
+								h.h4(call.name),
+								h.pre.attr("tabindex", "0").children(JSON.stringify(call.args, null, 2)),
+								h.h4("Failed with"),
+								h.pre.attr("tabindex", "0").children(pretty(result.text)),
+							),
 					),
-					collapsible.panel(h.div.class("call-panel"))?.children(
-						h.h4(call.name),
-						h.pre.attr("tabindex", "0").children(JSON.stringify(call.args, null, 2)),
-						h.h4("Failed with"),
-						h.pre.attr("tabindex", "0").children(pretty(result.text)),
-					),
-				),
 		});
 	},
 });
@@ -184,17 +184,21 @@ const doing = (parts: readonly AssistantPart[], results: StudioModel["results"])
 
 /** Leads from the conversation to the same thing on its own tab. */
 const jobLink = (h: H, { icon, title, meta, href, progress }: { icon: IconName; title: string; meta: string; href: string; progress?: number | null }) =>
-	h.a.class("job-link").attr("href", href).children(
-		Icon(h, icon),
-		h.span.class("job-link-text").children(h.strong(title), h.span.class("meta").children(meta)),
-		Icon(h, "next"),
-		progress !== undefined &&
-			Progress(h, {
-				key: href,
-				props: { value: progress },
-				view: (bar) => bar.root(h.div.class("progress").attr("aria-label", title)).children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill")))),
-			}),
-	);
+	h.a
+		.class("job-link")
+		.attr("href", href)
+		.children(
+			Icon(h, icon),
+			h.span.class("job-link-text").children(h.strong(title), h.span.class("meta").children(meta)),
+			Icon(h, "next"),
+			progress !== undefined &&
+				Progress(h, {
+					key: href,
+					props: { value: progress },
+					view: (bar) =>
+						bar.root(h.div.class("progress").attr("aria-label", title)).children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill")))),
+				}),
+		);
 
 const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["saved"]>) =>
 	jobLink(h, { icon: "designs", title: `Saved v${v}`, meta: size(mm), href: AppRoute.Design.href({ params: { id: design }, search: { v } }) });
@@ -226,13 +230,27 @@ const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
 	if (running.length > 0) return running.map((slice) => sliceLink(h, slice));
 	if (chat === null || !live.progress || !openDesign?.bodies) return false;
 	const { name, parameters } = openDesign;
-	return h.div.key(`live-${chat}`).class("live-model").children(
-		ModelView(h, { ...liveModel(chat, openDesign), isStill: true }, []),
-		jobLink(h, { icon: "designs", title: name || "New design", meta: parameters.length ? `Live, ${parameters.length} ${parameters.length === 1 ? "dimension" : "dimensions"}` : "Live", href: AppRoute.Draft.href({ params: { id: chat } }) }),
-	);
+	return h.div
+		.key(`live-${chat}`)
+		.class("live-model")
+		.children(
+			ModelView(h, { ...liveModel(chat, openDesign), isStill: true }, []),
+			jobLink(h, {
+				icon: "designs",
+				title: name || "New design",
+				meta: parameters.length ? `Live, ${parameters.length} ${parameters.length === 1 ? "dimension" : "dimensions"}` : "Live",
+				href: AppRoute.Draft.href({ params: { id: chat } }),
+			}),
+		);
 };
 const sliceLink = (h: H, { id, file, stage, progress }: Slice) =>
-	jobLink(h, { icon: "slicing", title: `Slicing ${file}`, meta: [stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting", href: AppRoute.Slicing.href({ search: { job: id } }), progress }).key(id);
+	jobLink(h, {
+		icon: "slicing",
+		title: `Slicing ${file}`,
+		meta: [stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting",
+		href: AppRoute.Slicing.href({ search: { job: id } }),
+		progress,
+	}).key(id);
 
 const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioModel["results"], designs: readonly Design[], progress?: Step) =>
 	parts.map((part, index) => {
@@ -241,62 +259,85 @@ const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioMo
 		const visual = result?.visual;
 		if (visual?.kind === "project") {
 			const { assembly } = visual;
-			const result = assembly && [
-				"Assembly checks · v" + assembly.version,
-				assembly.review && assembly.review + " to review",
-				assembly.unknown && assembly.unknown + " incomplete",
-				!assembly.review && !assembly.unknown && "Passed",
-			].filter(Boolean).join(" · ");
+			const result =
+				assembly &&
+				[
+					"Assembly checks · v" + assembly.version,
+					assembly.review && assembly.review + " to review",
+					assembly.unknown && assembly.unknown + " incomplete",
+					!assembly.review && !assembly.unknown && "Passed",
+				]
+					.filter(Boolean)
+					.join(" · ");
 			return jobLink(h, {
-				icon: assembly ? "designs" : "open", title: visual.name,
+				icon: assembly ? "designs" : "open",
+				title: visual.name,
 				meta: result ?? "Project saved · Revision " + visual.revision,
 				href: projectLink(visual.id, assembly ? "assembly" : undefined, assembly?.pin),
 			}).key(part.id);
 		}
 		if (visual) {
-			const design = designs.find(d => d.id === visual.design);
-			const version = design?.versions.find(v => v.number === visual.version);
+			const design = designs.find((d) => d.id === visual.design);
+			const version = design?.versions.find((v) => v.number === visual.version);
 			if (!design || !version) return h.p.key(part.id).class("meta").children("Waiting for the saved version…");
 			if (visual.kind === "instructions") {
-				const guide = design.instructions?.find(g => g.id === visual.id);
-				return guide ? jobLink(h, {
-					icon: "designs", title: guide.title,
-					meta: `Assembly · ${guide.steps.length} ${guide.steps.length === 1 ? "step" : "steps"} · v${guide.version}`,
-					href: instructionsLink(design.id, guide.id),
-				}).key(part.id) : h.p.key(part.id).class("meta").children("Waiting for the instructions…");
+				const guide = design.instructions?.find((g) => g.id === visual.id);
+				return guide
+					? jobLink(h, {
+							icon: "designs",
+							title: guide.title,
+							meta: `Assembly · ${guide.steps.length} ${guide.steps.length === 1 ? "step" : "steps"} · v${guide.version}`,
+							href: instructionsLink(design.id, guide.id),
+						}).key(part.id)
+					: h.p.key(part.id).class("meta").children("Waiting for the instructions…");
 			}
 			if (visual.kind === "checks") {
 				return version.verification
 					? Checks(h, { key: part.id, props: { report: version.verification, stl: version.stl, version: version.number } })
 					: h.p.key(part.id).class("meta").children("This version has no saved checks.");
 			}
-			const test = design.fits?.find(f => f.id === visual.id);
-			return test ? Fit(h, { key: part.id, props: { test, latest: design.versions[0]!.number } }) : savedLink(h, { design: design.id, version: version.number, size: version.size });
+			const test = design.fits?.find((f) => f.id === visual.id);
+			return test
+				? Fit(h, { key: part.id, props: { test, latest: design.versions[0]!.number } })
+				: savedLink(h, { design: design.id, version: version.number, size: version.size });
 		}
 		if (part.name === "remember_preference" && !result?.isError) {
-			return result && h.p.key(part.id).class("meta").children(result.text, " ", h.a.attrs({ href: "/memories", rel: "external" }).children("Manage memories"));
+			return (
+				result &&
+				h.p
+					.key(part.id)
+					.class("meta")
+					.children(result.text, " ", h.a.attrs({ href: "/memories", rel: "external" }).children("Manage memories"))
+			);
 		}
 		if (part.name === "ask_dimensions" && !result?.isError) {
 			if (!result) return false;
-			return h.p.key(part.id).class("meta").children(result.text.startsWith("The user skipped measurements.") ? "Measurements skipped" : result.text);
+			return h.p
+				.key(part.id)
+				.class("meta")
+				.children(result.text.startsWith("The user skipped measurements.") ? "Measurements skipped" : result.text);
 		}
 		const now = !result && progress?.callId === part.id ? progress : undefined;
 		const stopped = result && failure(part, result);
 		const made = outcome(h, part, result);
 		const shown = result ? pictures(h, result.pictures) : now?.picture && pictures(h, [now.picture]);
-		return (stopped || made || shown) && h.div.key(part.id).class("call").children(
-			stopped && CallFailed(h, { key: part.id, props: { call: part, result, text: stopped } }),
-			made,
-			shown,
+		return (
+			(stopped || made || shown) &&
+			h.div
+				.key(part.id)
+				.class("call")
+				.children(stopped && CallFailed(h, { key: part.id, props: { call: part, result, text: stopped } }), made, shown)
 		);
 	});
 
 const userMessage = (h: H, text: string, files: readonly string[], urls: readonly string[]) =>
-	h.div.class("bubble").children(
-		text !== "" && h.p(text),
-		files.length > 0 && h.ul.class("files").children(files.map((name, index) => h.li.key(`${index}`).children(Icon(h, "file"), name))),
-		pictures(h, urls),
-	);
+	h.div
+		.class("bubble")
+		.children(
+			text !== "" && h.p(text),
+			files.length > 0 && h.ul.class("files").children(files.map((name, index) => h.li.key(`${index}`).children(Icon(h, "file"), name))),
+			pictures(h, urls),
+		);
 
 const entryView = (h: H, entry: ChatEntry, results: StudioModel["results"], designs: readonly Design[], progress?: Step) => {
 	const row = h.li.key(entry.id).class(`entry ${entry.type}`);
@@ -332,7 +373,10 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
 		.class("approval")
 		.attrs({ "aria-label": `Print ${facts.file}`, "data-status": status })
 		.children(
-			h.header(h.h3.class("tag").children(isAsking ? "Print this?" : "Print job"), h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status])),
+			h.header(
+				h.h3.class("tag").children(isAsking ? "Print this?" : "Print job"),
+				h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]),
+			),
 			h.p.class("approval-file").children(facts.file),
 			h.dl(
 				fact("Time", facts.minutes === null ? "Unknown" : duration(facts.minutes)),
@@ -408,38 +452,46 @@ const Greeting = Html.component({
 }).make({
 	init: () => Math.floor(Math.random() * greetings.length),
 	update: ($) => $.model,
-	view: (h, index) => h.h2.class("tag").children(
-		"What are we ",
-		h.span.class("lettering").children(h.img.attrs(greetings[index]!)),
-	),
+	view: (h, index) => h.h2.class("tag").children("What are we ", h.span.class("lettering").children(h.img.attrs(greetings[index]!))),
 });
 
 /** The empty chat: what this is, and the one thing to do next. */
 const welcome = (h: H, { account, connection, printerLater }: StudioModel) => {
 	const isReady = connection?.step === "ready";
 	if (account?.signedIn === false || (printerCapabilities(connection?.step).setup && !printerLater)) {
-		return h.div.class("welcome setup").children(
-			account?.signedIn === false
-				? h.div.class("first-step").children(
-					h.p.class("eyebrow").children("Step 1 of 2"),
-					h.h3("Connect AI"),
-					!account.link && h.p("Design in chat with a paid ChatGPT plan or an OpenAI-compatible API token."),
-					signIn(h, account),
-				)
-				: printerStep(h),
-		);
+		return h.div
+			.class("welcome setup")
+			.children(
+				account?.signedIn === false
+					? h.div
+							.class("first-step")
+							.children(
+								h.p.class("eyebrow").children("Step 1 of 2"),
+								h.h3("Connect AI"),
+								!account.link && h.p("Design in chat with a paid ChatGPT plan or an OpenAI-compatible API token."),
+								signIn(h, account),
+							)
+					: printerStep(h),
+			);
 	}
 	return h.div.class("welcome").children(
-		h.div.class("intro").children(
-			Greeting(h, { props: {} }),
-			h.p(isReady
-				? "Describe a part or attach a model. Brozzle designs it, slices it and queues it. Only you start a print."
-				: "Describe a part or attach a model. Save your design, slice it and download the files to print yourself."),
-		),
+		h.div
+			.class("intro")
+			.children(
+				Greeting(h, { props: {} }),
+				h.p(
+					isReady
+						? "Describe a part or attach a model. Brozzle designs it, slices it and queues it. Only you start a print."
+						: "Describe a part or attach a model. Save your design, slice it and download the files to print yourself.",
+				),
+			),
 		h.lazy(Specimen),
 		h.div.class("starters").children(
 			(isReady ? STARTERS : PRINTERLESS_STARTERS).map(({ text, icon }) =>
-				Button(h, { onPress: Message.UpdatedText({ text }) }).key(text).class("button").children(Icon(h, icon), h.span(text), Icon(h, "next")),
+				Button(h, { onPress: Message.UpdatedText({ text }) })
+					.key(text)
+					.class("button")
+					.children(Icon(h, icon), h.span(text), Icon(h, "next")),
 			),
 		),
 	);
@@ -460,41 +512,52 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	const cards = openPrints(model);
 	const isSignedOut = model.account?.signedIn === false;
 	const isBlank = model.account !== null && model.entries?.length === 0 && !busy && cards.length === 0 && queued.length === 0;
-	return h.div
-		// Each chat begins at its end.
-		.key(model.chat ?? "new")
-		.class("log")
-		.attrs({ role: "log", "aria-label": "Conversation", tabindex: "0" })
-		.onMount(FollowEnd({}).pipe(Mount.map((atBottom) => Message.ScrolledLog({ atBottom }))))
-		.children(
-			h.div.class("log-content").children(
-				isBlank && welcome(h, model),
-				h.ol.class("entries").children(
-					// Only the last answer can have a call that runs, so the others needn't be drawn again.
-					entries.map((entry, index) => h.lazy(entryView, entry, model.results, designs, index === lastAnswer ? progress : undefined)),
-				),
-				model.live.dimensions && model.chat && dimensionForm(h, model.chat, model.live.dimensions),
-				busy && !model.live.dimensions &&
-					h.div.class("entry assistant").attr("aria-live", "off").children(
-						assistantParts(h, draft, model.results, designs),
-						h.p.class("working").children(
-							h.span.class("rattle").attr("aria-hidden", "true"),
-							doing([...(answer?.type === "assistant" ? answer.parts : []), ...draft], model.results),
-						),
+	return (
+		h.div
+			// Each chat begins at its end.
+			.key(model.chat ?? "new")
+			.class("log")
+			.attrs({ role: "log", "aria-label": "Conversation", tabindex: "0" })
+			.onMount(FollowEnd({}).pipe(Mount.map((atBottom) => Message.ScrolledLog({ atBottom }))))
+			.children(
+				h.div.class("log-content").children(
+					isBlank && welcome(h, model),
+					h.ol.class("entries").children(
+						// Only the last answer can have a call that runs, so the others needn't be drawn again.
+						entries.map((entry, index) => h.lazy(entryView, entry, model.results, designs, index === lastAnswer ? progress : undefined)),
 					),
-				working(h, model),
-				queued.map((message, index) =>
-					h.div.key(`queued-${index}`).class("entry user queued").children(
-						userMessage(h, message.text, message.files, []),
-						h.span.class("queued-note").children(Icon(h, "clock"), "Next up"),
+					model.live.dimensions && model.chat && dimensionForm(h, model.chat, model.live.dimensions),
+					busy &&
+						!model.live.dimensions &&
+						h.div
+							.class("entry assistant")
+							.attr("aria-live", "off")
+							.children(
+								assistantParts(h, draft, model.results, designs),
+								h.p
+									.class("working")
+									.children(
+										h.span.class("rattle").attr("aria-hidden", "true"),
+										doing([...(answer?.type === "assistant" ? answer.parts : []), ...draft], model.results),
+									),
+							),
+					working(h, model),
+					queued.map((message, index) =>
+						h.div
+							.key(`queued-${index}`)
+							.class("entry user queued")
+							.children(userMessage(h, message.text, message.files, []), h.span.class("queued-note").children(Icon(h, "clock"), "Next up")),
 					),
+					failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
+					cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
+					isSignedOut &&
+						!isBlank &&
+						model.account &&
+						h.section.class("first-step").attr("aria-label", "Sign in").children(h.h3("Sign in to go on"), signIn(h, model.account)),
+					h.div.ref(LogEnd),
 				),
-				failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
-				cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
-				isSignedOut && !isBlank && model.account && h.section.class("first-step").attr("aria-label", "Sign in").children(h.h3("Sign in to go on"), signIn(h, model.account)),
-				h.div.ref(LogEnd),
-			),
-		);
+			)
+	);
 });
 
 /** Touch keyboards have no Shift+Enter, so there Enter stays a new line. */
@@ -511,75 +574,104 @@ const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<
 		.children(
 			draft.error && h.p.class("note-error").attr("role", "alert").children(draft.error),
 			draft.files.length > 0 &&
-				h.ul.class("attachments").children(
-					draft.files.map((file, index) =>
-						h.li.key(`${file.name}-${file.lastModified}-${index}`).children(
-							file.type.startsWith("image/") ? h.img.attr("alt", "").onMount(ShowFile({ file })) : Icon(h, "file"),
-							h.span(file.name),
-							IconButton(h, { icon: "close", label: `Remove ${file.name}`, onPress: Message.RemovedFile({ index }), disabled: draft.sending }),
+				h.ul
+					.class("attachments")
+					.children(
+						draft.files.map((file, index) =>
+							h.li
+								.key(`${file.name}-${file.lastModified}-${index}`)
+								.children(
+									file.type.startsWith("image/") ? h.img.attr("alt", "").onMount(ShowFile({ file })) : Icon(h, "file"),
+									h.span(file.name),
+									IconButton(h, { icon: "close", label: `Remove ${file.name}`, onPress: Message.RemovedFile({ index }), disabled: draft.sending }),
+								),
 						),
 					),
-				),
-			voice ? h.div.key("voice").class("prompt voice-bar").onMount(Dictate({}).pipe(Mount.map(update => Message.Dictation({ chat, ...update })))).children(
-				IconButton(h, { icon: "close", label: "Cancel dictation", onPress: Message.Dictation({ chat, voice: null }) }),
-				voice.phase === "transcribing" && h.span.class("speech-pulse").attr("aria-hidden", "true").children(
-					[8, 14, 22, 12, 24, 32, 18, 10, 23, 16, 8].map((height, i) =>
-						h.span.key(String(i)).attr("style", `height:${height}px;animation-delay:${i * 65 - 1100}ms`).children(),
+			voice
+				? h.div
+						.key("voice")
+						.class("prompt voice-bar")
+						.onMount(Dictate({}).pipe(Mount.map((update) => Message.Dictation({ chat, ...update }))))
+						.children(
+							IconButton(h, { icon: "close", label: "Cancel dictation", onPress: Message.Dictation({ chat, voice: null }) }),
+							voice.phase === "transcribing" &&
+								h.span
+									.class("speech-pulse")
+									.attr("aria-hidden", "true")
+									.children(
+										[8, 14, 22, 12, 24, 32, 18, 10, 23, 16, 8].map((height, i) =>
+											h.span
+												.key(String(i))
+												.attr("style", `height:${height}px;animation-delay:${i * 65 - 1100}ms`)
+												.children(),
+										),
+									),
+							h.span
+								.class(voice.phase === "recording" ? "hidden" : "")
+								.attr("role", "status")
+								.children(voice.phase === "requesting" ? "Opening microphone…" : voice.phase === "transcribing" ? "Transcribing…" : "Recording"),
+							voice.phase === "recording" && h.canvas.class("waveform").attr("aria-hidden", "true"),
+							voice.phase === "recording" &&
+								h.span.class("voice-time").children(`${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`),
+							voice.phase === "recording" && h.button.class("button primary finish-dictation").attr("type", "button").children(Icon(h, "check"), "Done"),
+						)
+				: h.div.class("prompt").children(
+						attach.class("icon-button").attrs({ "aria-label": "Attach files", title: "Attach a CAD model, picture or text file" }).children(Icon(h, "attach")),
+						FileDrop(h, {
+							props: { accept: PHOTOS, multiple: true, disabled: draft.sending },
+							onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
+							view: (photo) =>
+								photo
+									.root(h.div.class("photo-picker"))
+									.children(photo.trigger(h.button).class("icon-button").attrs({ "aria-label": "Add photos", title: "Add photos" }).children(Icon(h, "photo"))),
+						}),
+						h.div
+							.class("grow")
+							.attr("data-text", draft.text)
+							.children(
+								h.textarea
+									.attrs({
+										"aria-label": "Message",
+										placeholder: "What are we printing?",
+										rows: "1",
+										readonly: draft.sending ? "" : undefined,
+										// The router focuses it in a new chat, and when a view hands over a text to finish.
+										autofocus: draft.text !== "" || (model.chat === null && hasKeyboard()) ? "" : undefined,
+									})
+									.value(draft.text)
+									.on("input", ({ value }) => Message.UpdatedText({ text: value }))
+									.on("paste", ({ files }) => (files.length > 0 && !draft.sending ? Message.AddedFiles({ files }) : undefined), { preventDefault: true })
+									.on("keydown", ({ key, shift, composing }) => (key === "Enter" && !shift && !composing && hasKeyboard() ? submit() : undefined), {
+										preventDefault: true,
+									}),
+							),
+						IconButton(h, {
+							icon: "mic",
+							label: "Dictate",
+							disabled: draft.sending,
+							onPress: Message.Dictation({ chat, voice: { phase: "requesting", seconds: 0 } }),
+						}),
+						// While the agent works, Stop stands in for Send until there is something to send.
+						model.live.busy && isEmpty && !draft.sending
+							? IconButton(h, { icon: "stop", label: "Stop the answer", onPress: Message.ClickedStop() }).key("stop").class("stop")
+							: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty } })
+									.key("send")
+									.class("icon-button send")
+									.attrs({ "aria-label": draft.sending ? "Sending" : "Send", title: "Send" })
+									.children(draft.sending ? h.span.class("spinner") : Icon(h, "send")),
 					),
-				),
-				h.span.class(voice.phase === "recording" ? "hidden" : "").attr("role", "status").children(voice.phase === "requesting" ? "Opening microphone…" : voice.phase === "transcribing" ? "Transcribing…" : "Recording"),
-				voice.phase === "recording" && h.canvas.class("waveform").attr("aria-hidden", "true"),
-				voice.phase === "recording" && h.span.class("voice-time").children(`${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`),
-				voice.phase === "recording" && h.button.class("button primary finish-dictation").attr("type", "button").children(Icon(h, "check"), "Done"),
-			) : h.div.class("prompt").children(
-				attach.class("icon-button").attrs({ "aria-label": "Attach files", title: "Attach a CAD model, picture or text file" }).children(Icon(h, "attach")),
-				FileDrop(h, {
-					props: { accept: PHOTOS, multiple: true, disabled: draft.sending },
-					onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
-					view: photo => photo.root(h.div.class("photo-picker")).children(
-						photo.trigger(h.button).class("icon-button").attrs({ "aria-label": "Add photos", title: "Add photos" }).children(Icon(h, "photo")),
-					),
-				}),
-				h.div.class("grow").attr("data-text", draft.text).children(
-					h.textarea
-						.attrs({
-							"aria-label": "Message",
-							placeholder: "What are we printing?",
-							rows: "1",
-							readonly: draft.sending ? "" : undefined,
-							// The router focuses it in a new chat, and when a view hands over a text to finish.
-							autofocus: draft.text !== "" || (model.chat === null && hasKeyboard()) ? "" : undefined,
-						})
-						.value(draft.text)
-						.on("input", ({ value }) => Message.UpdatedText({ text: value }))
-						.on("paste", ({ files }) => (files.length > 0 && !draft.sending ? Message.AddedFiles({ files }) : undefined), { preventDefault: true })
-						.on(
-							"keydown",
-							({ key, shift, composing }) => (key === "Enter" && !shift && !composing && hasKeyboard() ? submit() : undefined),
-							{ preventDefault: true },
-						),
-				),
-				IconButton(h, { icon: "mic", label: "Dictate", disabled: draft.sending,
-					onPress: Message.Dictation({ chat, voice: { phase: "requesting", seconds: 0 } }) }),
-				// While the agent works, Stop stands in for Send until there is something to send.
-				model.live.busy && isEmpty && !draft.sending
-					? IconButton(h, { icon: "stop", label: "Stop the answer", onPress: Message.ClickedStop() }).key("stop").class("stop")
-					: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty } })
-							.key("send")
-							.class("icon-button send")
-							.attrs({ "aria-label": draft.sending ? "Sending" : "Send", title: "Send" })
-							.children(draft.sending ? h.span.class("spinner") : Icon(h, "send")),
-			),
 		);
 };
 
 /** Nothing when the open chat is there. */
 export const missingChat = (h: H, { missing }: StudioModel) =>
 	missing &&
-	h.main.class("page").children(
-		h.header.class("bar").children(h.h1.class("tag").children("Chat")),
-		Blank(h, "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.NewChat.href()).children("New chat")]),
-	);
+	h.main
+		.class("page")
+		.children(
+			h.header.class("bar").children(h.h1.class("tag").children("Chat")),
+			Blank(h, "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.NewChat.href()).children("New chat")]),
+		);
 
 /** A page with the message box of the open chat under it. The text and files are the same on each. */
 export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H, model: StudioModel, content: C) => {
@@ -588,11 +680,13 @@ export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H,
 		props: { accept: [".stl", ".step", ".stp", ".3mf", ".txt", ".md", ".csv", ".json", ...PHOTOS], multiple: true, disabled: draft.sending },
 		onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
 		view: (drop) =>
-			drop.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop)))).children(
-				content,
-				composer(h, model, draft, drop.trigger(h.button)),
-				drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
-			),
+			drop
+				.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop))))
+				.children(
+					content,
+					composer(h, model, draft, drop.trigger(h.button)),
+					drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
+				),
 	});
 };
 
@@ -603,21 +697,28 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 	return (
 		missingChat(h, model) ||
 		withComposer(h, model, [
-			h.header.key("bar").class("bar").children(
-				h.h1.class("chat-title").attr("title", title).children(
-					isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title,
+			h.header
+				.key("bar")
+				.class("bar")
+				.children(
+					h.h1
+						.class("chat-title")
+						.attr("title", title)
+						.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title),
+					h.span.class("gap"),
+					!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
 				),
-				h.span.class("gap"),
-				!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
-			),
-			h.div.key("log").class("log-frame").children(
-				log(h, model),
-				model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
-				!model.atBottom &&
-					Button(h, { onPress: Message.ClickedLatest() })
-						.class("button latest", isAsking && "primary")
-						.children(Icon(h, "down"), isAsking ? "A print needs your OK" : "Latest"),
-			),
+			h.div
+				.key("log")
+				.class("log-frame")
+				.children(
+					log(h, model),
+					model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
+					!model.atBottom &&
+						Button(h, { onPress: Message.ClickedLatest() })
+							.class("button latest", isAsking && "primary")
+							.children(Icon(h, "down"), isAsking ? "A print needs your OK" : "Latest"),
+				),
 		])
 	);
 });

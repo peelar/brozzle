@@ -22,7 +22,14 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Instructions, Side } from "../../src/api.ts";
 import { stlCorners } from "../../src/project.ts";
 
-const AXES: Record<Side, [number, number, number]> = { right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], front: [0, -1, 0], top: [0, 0, 1], bottom: [0, 0, -1] };
+const AXES: Record<Side, [number, number, number]> = {
+	right: [1, 0, 0],
+	left: [-1, 0, 0],
+	back: [0, 1, 0],
+	front: [0, -1, 0],
+	top: [0, 0, 1],
+	bottom: [0, 0, -1],
+};
 /** How long parts take to come in. */
 const MOVE_MS = 1400;
 const ease = (t: number) => 1 - (1 - t) ** 3;

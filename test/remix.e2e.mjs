@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { launch } from "../web/test/browser/launch.ts";
 import { signInOwner } from "./access.ts";
 
-test("repair an upload, move a hole and save the copy", { timeout: 120000 }, async t => {
+test("repair an upload, move a hole and save the copy", { timeout: 120000 }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-remix-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
 		env: { PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1" },
@@ -26,17 +26,19 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 	const client = await openCad([data]);
 	const path = join(data, "Plate.stl");
 	try {
-		await command(client, "solid.box", { corner: [0,0,0], length: 40, width: 20, height: 3 });
+		await command(client, "solid.box", { corner: [0, 0, 0], length: 40, width: 20, height: 3 });
 		for (const x of [8, 32]) await command(client, "solid.cylinder", { base: [x, 10, 0], radius: 2, height: 3, operation: "cut" });
 		await run(client, "export", { path });
-	} finally { await client.close(); }
+	} finally {
+		await client.close();
+	}
 	const browser = await launch();
 	t.after(() => browser.close());
 	const page = await browser.newPage({ viewport: { width: 1190, height: 900 }, reducedMotion: "reduce" });
 	page.setDefaultTimeout(15000);
-	await page.context().addCookies(cookie.split("; ").map(s => ({ name: s.slice(0, s.indexOf("=")), value: s.slice(s.indexOf("=") + 1), url: origin })));
-	const click = name => page.getByRole("button", { name, exact: true }).click();
-	const proof = async name => {
+	await page.context().addCookies(cookie.split("; ").map((s) => ({ name: s.slice(0, s.indexOf("=")), value: s.slice(s.indexOf("=") + 1), url: origin })));
+	const click = (name) => page.getByRole("button", { name, exact: true }).click();
+	const proof = async (name) => {
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 		if (process.env.PROOF) {
 			await page.evaluate(() => document.fonts.ready);
@@ -97,6 +99,12 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 	await proof("design-phone");
 	await click("Design actions");
 	await page.getByRole("button", { name: "Share", exact: true }).waitFor();
-	assert.equal(await page.locator(".design-actions").getByText(/repair|remix/i).count(), 0);
+	assert.equal(
+		await page
+			.locator(".design-actions")
+			.getByText(/repair|remix/i)
+			.count(),
+		0,
+	);
 	await proof("design-actions");
 });

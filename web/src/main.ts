@@ -16,5 +16,7 @@ if (location.hostname.endsWith(".ts.net")) void navigator.serviceWorker?.registe
 
 if (sessions) {
 	sessions.onmessage = () => location.reload();
-	window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+	window.addEventListener("pageshow", (event) => {
+		if (event.persisted) location.reload();
+	});
 }

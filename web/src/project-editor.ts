@@ -18,21 +18,29 @@ export function fitLabel(test: FitTest) {
 	return test.parameter + " · " + result + " · v" + test.version;
 }
 
-const library = ({ projects }: Context) => projects.flatMap(p => p.parts.map(item => ({ item, project: p.name })));
-const versions = ({ context: { designs, project }, index }: Edit) => designs.flatMap(d => d.versions.map(v => ({ d, v }))).filter(({ d, v }) =>
-	!project.designs.some((other, i) => i !== index && other.design === d.id && other.version === v.number));
+const library = ({ projects }: Context) => projects.flatMap((p) => p.parts.map((item) => ({ item, project: p.name })));
+const versions = ({ context: { designs, project }, index }: Edit) =>
+	designs
+		.flatMap((d) => d.versions.map((v) => ({ d, v })))
+		.filter(({ d, v }) => !project.designs.some((other, i) => i !== index && other.design === d.id && other.version === v.number));
 
 const LastLink = Html.ref("LastSupplierLink", "input");
 const Problem = Html.ref("ProjectError", "p");
 const Message = UiSchema.TaggedEnum({
-	Cancel: {}, Remove: {}, AddLink: {}, Template: { template: Schema.String }, Version: { version: Schema.Number },
-	Uploading: { busy: Schema.Boolean }, Submit: { fields: wire<Html.SubmitPayload["fields"]>() },
-	Failed: { error: Schema.String }, Saved: { destination: Schema.NullOr(Schema.String) },
+	Cancel: {},
+	Remove: {},
+	AddLink: {},
+	Template: { template: Schema.String },
+	Version: { version: Schema.Number },
+	Uploading: { busy: Schema.Boolean },
+	Submit: { fields: wire<Html.SubmitPayload["fields"]>() },
+	Failed: { error: Schema.String },
+	Saved: { destination: Schema.NullOr(Schema.String) },
 });
 const Events = UiSchema.TaggedEnum({ Closed: { destination: Schema.NullOr(Schema.String) } });
 const Save = Command.make("SaveProject", { args: { draft: wire<Project>(), deleting: Schema.Boolean } }, ({ draft, deleting }) =>
 	Effect.tryPromise({
-		try: async signal => {
+		try: async (signal) => {
 			if (deleting) {
 				await post("projects/delete", { id: draft.id, revision: draft.revision }, signal);
 				return "";
@@ -40,31 +48,51 @@ const Save = Command.make("SaveProject", { args: { draft: wire<Project>(), delet
 			const saved = await post<Project>("projects", draft, signal);
 			return draft.id ? null : saved.id;
 		},
-		catch: error => (error as Error).message,
-	}).pipe(Effect.match({ onSuccess: destination => Message.Saved({ destination }), onFailure: error => Message.Failed({ error }) })),
+		catch: (error) => (error as Error).message,
+	}).pipe(Effect.match({ onSuccess: (destination) => Message.Saved({ destination }), onFailure: (error) => Message.Failed({ error }) })),
 );
 
 export const ProjectEditor = Html.component({
-	name: "ProjectEditor", props: Schema.Struct({ edit: wire<Edit>() }),
+	name: "ProjectEditor",
+	props: Schema.Struct({ edit: wire<Edit>() }),
 	model: Schema.Struct({
-		template: Schema.String, links: Schema.Number, version: Schema.Number, removing: Schema.Boolean,
-		saving: Schema.Boolean, uploading: Schema.Boolean, error: Schema.String,
+		template: Schema.String,
+		links: Schema.Number,
+		version: Schema.Number,
+		removing: Schema.Boolean,
+		saving: Schema.Boolean,
+		uploading: Schema.Boolean,
+		error: Schema.String,
 	}),
-	message: Message, events: Events, restore: false,
+	message: Message,
+	events: Events,
+	restore: false,
 }).make({
 	init: ({ props: { edit } }) => {
-		const { context: { project }, index, action } = edit;
+		const {
+			context: { project },
+			index,
+			action,
+		} = edit;
 		const pin = project.designs[index];
 		const version = action === "design" && pin ? versions(edit).findIndex(({ d, v }) => d.id === pin.design && v.number === pin.version) : 0;
-		return { template: "", links: project.parts[index]?.links?.length ?? 0, version: Math.max(0, version), removing: false, saving: false, uploading: false, error: "" };
+		return {
+			template: "",
+			links: project.parts[index]?.links?.length ?? 0,
+			version: Math.max(0, version),
+			removing: false,
+			saving: false,
+			uploading: false,
+			error: "",
+		};
 	},
 	update: {
-		Cancel: $ => $.model.saving ? $.model : $.emit(Events.Closed({ destination: null })),
-		Remove: $ => $.evolve({ removing: true, uploading: false, error: "" }),
-		AddLink: $ => $.evolve({ links: $.model.links + 1 }).run(HtmlCommand.Focus.make({ ref: LastLink }).pipe(Command.asNoop)),
+		Cancel: ($) => ($.model.saving ? $.model : $.emit(Events.Closed({ destination: null }))),
+		Remove: ($) => $.evolve({ removing: true, uploading: false, error: "" }),
+		AddLink: ($) => $.evolve({ links: $.model.links + 1 }).run(HtmlCommand.Focus.make({ ref: LastLink }).pipe(Command.asNoop)),
 		Template: ($, { template }) => {
 			const part = template && library($.props.edit.context)[Number(template)]?.item;
-			return $.evolve({ template, links: part ? part.links?.length ?? 0 : 0, uploading: false, error: "" });
+			return $.evolve({ template, links: part ? (part.links?.length ?? 0) : 0, uploading: false, error: "" });
 		},
 		Version: ($, { version }) => $.evolve({ version }),
 		Uploading: ($, { busy }) => $.evolve({ uploading: busy }),
@@ -83,7 +111,10 @@ export const ProjectEditor = Html.component({
 				const choice = versions($.props.edit)[$.model.version];
 				if (!choice) return $.model;
 				draft.designs[index >= 0 ? index : draft.designs.length] = {
-					design: choice.d.id, version: choice.v.number, requirement: fields.requirement.trim(), ...(fields.fit && { fit: fields.fit }),
+					design: choice.d.id,
+					version: choice.v.number,
+					requirement: fields.requirement.trim(),
+					...(fields.fit && { fit: fields.fit }),
 				};
 			} else if (action === "part") {
 				const reference = readReference(fields);
@@ -92,8 +123,16 @@ export const ProjectEditor = Html.component({
 				const [url = "", ...links] = Array.from({ length: $.model.links + 1 }, (_, i) => fields[`url${i}`].trim()).filter(Boolean);
 				const cost = fields.cost.trim();
 				draft.parts[index >= 0 ? index : draft.parts.length] = {
-					id: draft.parts[index]?.id ?? newId(), name: fields.name.trim(), variant: fields.variant.trim(), source: fields.source.trim(),
-					url, ...(links.length && { links }), ...(cost && { cost }), quantity: Number(fields.quantity), owned: fields.status === "owned", ...(reference && { reference }),
+					id: draft.parts[index]?.id ?? newId(),
+					name: fields.name.trim(),
+					variant: fields.variant.trim(),
+					source: fields.source.trim(),
+					url,
+					...(links.length && { links }),
+					...(cost && { cost }),
+					quantity: Number(fields.quantity),
+					owned: fields.status === "owned",
+					...(reference && { reference }),
 				};
 			}
 			return $.evolve({ saving: true, error: "" }).run(Save.make({ draft, deleting: action === "delete" }));
@@ -106,63 +145,160 @@ export const ProjectEditor = Html.component({
 		const { project, chats } = context;
 		const editing = index >= 0;
 		const title = {
-			name: project.id ? "Edit project" : "New project", delete: "Delete project?", part: editing ? "Edit part" : "Add part",
-			design: editing ? "Edit design link" : "Add design", chat: editing ? "Unlink chat?" : "Link chat",
+			name: project.id ? "Edit project" : "New project",
+			delete: "Delete project?",
+			part: editing ? "Edit part" : "Add part",
+			design: editing ? "Edit design link" : "Add design",
+			chat: editing ? "Unlink chat?" : "Link chat",
 		}[action];
-		const submit = removing ? "Remove" : action === "delete" ? "Delete project" : !project.id ? "Create project" : action === "chat" && editing ? "Unlink" : "Save";
+		const submit = removing
+			? "Remove"
+			: action === "delete"
+				? "Delete project"
+				: !project.id
+					? "Create project"
+					: action === "chat" && editing
+						? "Unlink"
+						: "Save";
 		const options = action === "design" ? versions(h.props.edit) : [];
-		const available = action === "chat" ? chats.filter(c => !project.chats.includes(c.id)) : [];
-		const empty = !removing && (action === "design" && !options.length || action === "chat" && !editing && !available.length);
+		const available = action === "chat" ? chats.filter((c) => !project.chats.includes(c.id)) : [];
+		const empty = !removing && ((action === "design" && !options.length) || (action === "chat" && !editing && !available.length));
 		const input = (name: string, value = "", maxlength = 120) => h.input.attrs({ name, value, maxlength: String(maxlength) });
-		const option = (value: string, text: string) => h.option.key("option-" + value).attr("value", value).children(text);
+		const option = (value: string, text: string) =>
+			h.option
+				.key("option-" + value)
+				.attr("value", value)
+				.children(text);
 		const fields = () => {
 			if (removing) return h.p("Remove this item from the project?");
 			if (action === "name") return h.label.children("Project name", input("name", project.name).attr("required", ""));
 			if (action === "delete") return h.p(project.name + " will be removed. Its designs and chats will stay in the studio.");
-			if (action === "chat") return editing ? h.p("The conversation will stay in Chats.") : empty ? h.p("There are no other chats to link.") :
-				h.label.children("Chat", h.select.attr("name", "chat").children(available.map(c => option(c.id, c.title))));
+			if (action === "chat")
+				return editing
+					? h.p("The conversation will stay in Chats.")
+					: empty
+						? h.p("There are no other chats to link.")
+						: h.label.children("Chat", h.select.attr("name", "chat").children(available.map((c) => option(c.id, c.title))));
 			if (action === "design") {
 				const choice = options[version];
 				if (!choice) return h.p("Save a new version in the studio to add it here.");
 				const pin = project.designs[index];
-				const fits = choice.d.fits?.filter(t => t.version === choice.v.number || t.result?.version === choice.v.number) ?? [];
+				const fits = choice.d.fits?.filter((t) => t.version === choice.v.number || t.result?.version === choice.v.number) ?? [];
 				return [
-					h.label.children("Saved version", h.select.value(String(version)).on("change", ({ value }) => Message.Version({ version: Number(value) }))
-						.children(options.map(({ d, v }, i) => option(String(i), d.name + " · v" + v.number)))),
+					h.label.children(
+						"Saved version",
+						h.select
+							.value(String(version))
+							.on("change", ({ value }) => Message.Version({ version: Number(value) }))
+							.children(options.map(({ d, v }, i) => option(String(i), d.name + " · v" + v.number))),
+					),
 					h.label.children("Requirement", input("requirement", pin?.requirement, 500).attr("placeholder", "What needs to fit?")),
-					h.label.children("Fit test", h.select.key(String(version)).attr("name", "fit").disabled(!fits.length).children(option("", "No test linked"),
-						fits.map(test => h.option.key(test.id).attrs({ value: test.id, selected: test.id === pin?.fit ? "" : undefined }).children(fitLabel(test))))),
+					h.label.children(
+						"Fit test",
+						h.select
+							.key(String(version))
+							.attr("name", "fit")
+							.disabled(!fits.length)
+							.children(
+								option("", "No test linked"),
+								fits.map((test) =>
+									h.option
+										.key(test.id)
+										.attrs({ value: test.id, selected: test.id === pin?.fit ? "" : undefined })
+										.children(fitLabel(test)),
+								),
+							),
+					),
 				];
 			}
 			const items = editing ? [] : library(context);
 			const part = editing ? project.parts[index] : template ? items[Number(template)]?.item : undefined;
 			return [
-				!!items.length && h.label.children("Start from", h.select.value(template).on("change", ({ value }) => Message.Template({ template: value }))
-					.children(option("", "New part"), items.map(({ item, project }, i) => option(String(i), [item.name, item.variant, project].filter(Boolean).join(" · "))))),
-				h.label.children("Part name", input("name", part?.name).attr("required", "")), h.label.children("Exact variant", input("variant", part?.variant)),
-				h.label.class("short-field").children("Quantity", input("quantity", String(project.parts[index]?.quantity ?? 1), 4).attrs({ type: "number", required: "", min: "1", max: "9999" })),
-				h.label.class("short-field").children("Status", h.select.attr("name", "status").children(option("needed", "Needed"),
-					h.option.attrs({ value: "owned", selected: project.parts[index]?.owned ? "" : undefined }).children("Owned"))),
+				!!items.length &&
+					h.label.children(
+						"Start from",
+						h.select
+							.value(template)
+							.on("change", ({ value }) => Message.Template({ template: value }))
+							.children(
+								option("", "New part"),
+								items.map(({ item, project }, i) => option(String(i), [item.name, item.variant, project].filter(Boolean).join(" · "))),
+							),
+					),
+				h.label.children("Part name", input("name", part?.name).attr("required", "")),
+				h.label.children("Exact variant", input("variant", part?.variant)),
+				h.label
+					.class("short-field")
+					.children(
+						"Quantity",
+						input("quantity", String(project.parts[index]?.quantity ?? 1), 4).attrs({ type: "number", required: "", min: "1", max: "9999" }),
+					),
+				h.label
+					.class("short-field")
+					.children(
+						"Status",
+						h.select
+							.attr("name", "status")
+							.children(
+								option("needed", "Needed"),
+								h.option.attrs({ value: "owned", selected: project.parts[index]?.owned ? "" : undefined }).children("Owned"),
+							),
+					),
 				h.label.class("short-field").children("Estimated unit cost", input("cost", part?.cost, 60).attr("placeholder", "e.g. 2.50 EUR")),
 				h.label.class("short-field").children("Dimension source", input("source", part?.source, 500).attr("placeholder", "Datasheet, calipers…")),
 				...Array.from({ length: links + 1 }, (_, i) => {
 					const link = input(`url${i}`, i ? part?.links?.[i - 1] : part?.url, 2048).attrs({ type: "url", placeholder: "https://…" });
 					return h.label.key(`url${i}`).children(i ? `Supplier link ${i + 1}` : "Supplier link", i === links ? link.ref(LastLink) : link);
 				}),
-				links < 5 && h.button.class("pin-toggle").attr("type", "button").on("click", () => Message.AddLink()).children("Add supplier link"),
-				ReferenceEditor(h, { key: `reference-${template}`, props: { initial: part?.reference }, onEmit: { Uploading: e => Message.Uploading(e) } }),
+				links < 5 &&
+					h.button
+						.class("pin-toggle")
+						.attr("type", "button")
+						.on("click", () => Message.AddLink())
+						.children("Add supplier link"),
+				ReferenceEditor(h, { key: `reference-${template}`, props: { initial: part?.reference }, onEmit: { Uploading: (e) => Message.Uploading(e) } }),
 			];
 		};
-		return h.dialog.class("project-editor").attr("aria-label", title).modal(true).on("cancel", () => Message.Cancel()).on("close", () => Message.Cancel()).children(
-			h.form.on("submit", ({ fields }) => Message.Submit({ fields })).children(
-				h.h2.class("tag").children(title), h.div.key(`fields-${template}`).class("project-fields", action === "part" && "part-fields").children(fields()),
-				h.p.ref(Problem).class("note-error").attr("role", "alert").children(error),
-				h.footer.children(
-					!removing && editing && (action === "design" || action === "part") && h.button.class("project-remove").attr("type", "button").disabled(saving).on("click", () => Message.Remove()).children("Remove"),
-					h.button.class("button").attr("type", "button").disabled(saving).on("click", () => Message.Cancel()).children("Cancel"),
-					!empty && h.button.class("button primary").attr("type", "submit").disabled(saving || uploading).children(submit),
-				),
-			),
-		);
+		return h.dialog
+			.class("project-editor")
+			.attr("aria-label", title)
+			.modal(true)
+			.on("cancel", () => Message.Cancel())
+			.on("close", () => Message.Cancel())
+			.children(
+				h.form
+					.on("submit", ({ fields }) => Message.Submit({ fields }))
+					.children(
+						h.h2.class("tag").children(title),
+						h.div
+							.key(`fields-${template}`)
+							.class("project-fields", action === "part" && "part-fields")
+							.children(fields()),
+						h.p.ref(Problem).class("note-error").attr("role", "alert").children(error),
+						h.footer.children(
+							!removing &&
+								editing &&
+								(action === "design" || action === "part") &&
+								h.button
+									.class("project-remove")
+									.attr("type", "button")
+									.disabled(saving)
+									.on("click", () => Message.Remove())
+									.children("Remove"),
+							h.button
+								.class("button")
+								.attr("type", "button")
+								.disabled(saving)
+								.on("click", () => Message.Cancel())
+								.children("Cancel"),
+							!empty &&
+								h.button
+									.class("button primary")
+									.attr("type", "submit")
+									.disabled(saving || uploading)
+									.children(submit),
+						),
+					),
+			);
 	},
 });

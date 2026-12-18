@@ -36,7 +36,12 @@ function fail(message: string): never {
 	console.error(message);
 	process.exit(1);
 }
-const sayWhatsNext = () => console.log(existsSync(`${DATA_DIR}/studio.sqlite`) ? "A running studio notices by itself, at once with Check again on its Connections page." : "Start the studio with npm start.");
+const sayWhatsNext = () =>
+	console.log(
+		existsSync(`${DATA_DIR}/studio.sqlite`)
+			? "A running studio notices by itself, at once with Check again on its Connections page."
+			: "Start the studio with npm start.",
+	);
 
 async function connectPrinter() {
 	console.log(`On the printer's screen, under its network settings:
@@ -46,7 +51,9 @@ async function connectPrinter() {
 `);
 	const host = await ask("IP address: ");
 	if (!/^[\w.:-]+$/.test(host)) fail("That is no address.");
-	const found = await findPrinter({ host }).catch((error: Error & { code?: string }) => fail(`\nNot saved. ${error.code ? "No Bambu Lab printer answers there." : `${error.message}.`}`));
+	const found = await findPrinter({ host }).catch((error: Error & { code?: string }) =>
+		fail(`\nNot saved. ${error.code ? "No Bambu Lab printer answers there." : `${error.message}.`}`),
+	);
 	console.log(`Found a ${found.model}.`);
 	const known = savedPrinters().find(({ serial }) => serial === found.serial);
 	const code = await ask("Access code (not shown): ", true);
@@ -62,10 +69,13 @@ async function connectPrinter() {
 }
 
 async function connectBambuddy() {
-	if (savedPrinters().length) fail("The studio has printers of its own, and doesn't use Bambuddy while it has. Remove them first: npm run connect -- <email> list");
+	if (savedPrinters().length)
+		fail("The studio has printers of its own, and doesn't use Bambuddy while it has. Remove them first: npm run connect -- <email> list");
 	const set = ["BAMBUDDY_URL", "BAMBUDDY_KEY", "BAMBUDDY_APPROVER_KEY"].filter((name) => process.env[name]);
 	if (set.length) {
-		console.error(`${set.join(" and ")} ${set.length === 1 ? "is" : "are"} set in the environment, which goes before what is entered here. Change ${set.length === 1 ? "it" : "them"} there, or remove ${set.length === 1 ? "it" : "them"} first.`);
+		console.error(
+			`${set.join(" and ")} ${set.length === 1 ? "is" : "are"} set in the environment, which goes before what is entered here. Change ${set.length === 1 ? "it" : "them"} there, or remove ${set.length === 1 ? "it" : "them"} first.`,
+		);
 		process.exit(1);
 	}
 
@@ -100,7 +110,8 @@ async function connectBambuddy() {
 	renameSync(`${ACCESS_FILE}.tmp`, ACCESS_FILE);
 	const names = connection.printers.map(({ name, model, state }) => `${name}${model ? ` (${model})` : ""}, ${state}`);
 	console.log(`\nConnected. ${names.length ? `Printers: ${names.join("; ")}.` : "Bambuddy has no printer yet."}`);
-	if (connection.slicer === false) console.log("Bambuddy's slicer is off, so the studio can't slice for printing. Turn it on under Settings > Workflow > Slicer & Pipelines.");
+	if (connection.slicer === false)
+		console.log("Bambuddy's slicer is off, so the studio can't slice for printing. Turn it on under Settings > Workflow > Slicer & Pipelines.");
 	sayWhatsNext();
 }
 

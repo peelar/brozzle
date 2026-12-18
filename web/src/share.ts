@@ -8,7 +8,7 @@ const MAX_TEXT = 4 * 1024 * 1024;
 const through = async (data: Uint8Array<ArrayBuffer>, stream: CompressionStream | DecompressionStream, limit = Infinity) => {
 	const chunks: Uint8Array<ArrayBuffer>[] = [];
 	let size = 0;
-	for (const reader = new Blob([data]).stream().pipeThrough(stream).getReader(); ; ) {
+	for (const reader = new Blob([data]).stream().pipeThrough(stream).getReader(); ;) {
 		const { done, value } = await reader.read();
 		if (done) return new Uint8Array(await new Blob(chunks).arrayBuffer());
 		chunks.push(value as Uint8Array<ArrayBuffer>);
@@ -37,4 +37,7 @@ export async function readLink(hash: string): Promise<Share> {
 	return readShare(text);
 }
 
-export const shareFile = (share: Share) => new File([JSON.stringify(share, null, "\t")], `${share.name.replace(/[^\p{L}\p{N} ._-]+/gu, "").trim() || "design"}.brozzle.json`, { type: "application/json" });
+export const shareFile = (share: Share) =>
+	new File([JSON.stringify(share, null, "\t")], `${share.name.replace(/[^\p{L}\p{N} ._-]+/gu, "").trim() || "design"}.brozzle.json`, {
+		type: "application/json",
+	});

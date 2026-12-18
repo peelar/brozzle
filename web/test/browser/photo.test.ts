@@ -43,15 +43,16 @@ test("a local photo estimate fills one editable dimension and is never attached"
 			ctx.fillStyle = "#215447";
 			ctx.fillRect(400, 120, 320, 216);
 			ctx.shadowBlur = ctx.shadowOffsetY = 0;
-			for (const x of [421, 699]) for (const y of [142, 314]) {
-				ctx.beginPath();
-				ctx.arc(x, y, 10, 0, Math.PI * 2);
-				ctx.fillStyle = "#b5a790";
-				ctx.fill();
-				ctx.strokeStyle = "#deb753";
-				ctx.lineWidth = 6;
-				ctx.stroke();
-			}
+			for (const x of [421, 699])
+				for (const y of [142, 314]) {
+					ctx.beginPath();
+					ctx.arc(x, y, 10, 0, Math.PI * 2);
+					ctx.fillStyle = "#b5a790";
+					ctx.fill();
+					ctx.strokeStyle = "#deb753";
+					ctx.lineWidth = 6;
+					ctx.stroke();
+				}
 			ctx.fillStyle = "#181c22";
 			ctx.fillRect(452, 152, 216, 152);
 			ctx.fillStyle = "#e9e9df";
@@ -59,7 +60,9 @@ test("a local photo estimate fills one editable dimension and is never attached"
 			return image.toDataURL().split(",")[1]!;
 		});
 		const uploads: string[] = [];
-		page.on("request", (req) => { if (req.method() === "POST") uploads.push(req.url()); });
+		page.on("request", (req) => {
+			if (req.method() === "POST") uploads.push(req.url());
+		});
 		if (mobile) {
 			const capture = dialog.locator("input[capture=environment]");
 			await capture.setInputFiles({ name: "board.png", mimeType: "image/png", buffer: Buffer.from(data, "base64") });
@@ -80,10 +83,15 @@ test("a local photo estimate fills one editable dimension and is never attached"
 		const use = dialog.getByRole("button", { name: "Use estimate" });
 		assert.ok(await use.isDisabled());
 		await dialog.getByText(/Check the square/).waitFor();
-		const manual = [[80, 120], [320, 120], [320, 360], [80, 360]];
+		const manual = [
+			[80, 120],
+			[320, 120],
+			[320, 360],
+			[80, 360],
+		];
 		if (!mobile) await dialog.getByText("Reset", { exact: true }).click();
 		for (const [x, y] of [...(mobile ? [] : manual), [400, 120], [400, 336]]) {
-			const position = { x: x * box.width / 800, y: y * box.height / 500 };
+			const position = { x: (x * box.width) / 800, y: (y * box.height) / 500 };
 			if (mobile) await canvas.tap({ position });
 			else await canvas.click({ position });
 		}
@@ -92,7 +100,7 @@ test("a local photo estimate fills one editable dimension and is never attached"
 		if (!mobile) {
 			await dialog.getByRole("button", { name: "Undo point" }).click();
 			await dialog.getByRole("button", { name: "Use estimate", disabled: true }).waitFor();
-			await canvas.click({ position: { x: 400 * box.width / 800, y: 336 * box.height / 500 } });
+			await canvas.click({ position: { x: (400 * box.width) / 800, y: (336 * box.height) / 500 } });
 		}
 		assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
 		await use.click();

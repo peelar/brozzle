@@ -7,14 +7,17 @@ export function checkMesh(bytes, span = 30, hole = false) {
 	const max = [-Infinity, -Infinity, -Infinity];
 	let sixVolume = 0;
 	for (let i = 0; i < triangles; i++) {
-		const vertex = (offset) => min.map((_, axis) => {
-			const n = mesh.getFloat32(96 + i * 50 + offset + axis * 4, true);
-			if (!Number.isFinite(n)) throw Error("Non-finite STL coordinate");
-			min[axis] = Math.min(min[axis], n);
-			max[axis] = Math.max(max[axis], n);
-			return n;
-		});
-		const [a, b, c] = vertex(0), [d, e, f] = vertex(12), [g, h, j] = vertex(24);
+		const vertex = (offset) =>
+			min.map((_, axis) => {
+				const n = mesh.getFloat32(96 + i * 50 + offset + axis * 4, true);
+				if (!Number.isFinite(n)) throw Error("Non-finite STL coordinate");
+				min[axis] = Math.min(min[axis], n);
+				max[axis] = Math.max(max[axis], n);
+				return n;
+			});
+		const [a, b, c] = vertex(0),
+			[d, e, f] = vertex(12),
+			[g, h, j] = vertex(24);
 		sixVolume += a * (e * j - f * h) + b * (f * g - d * j) + c * (d * h - e * g);
 	}
 	const size = max.map((n, i) => n - min[i]);

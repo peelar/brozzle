@@ -63,10 +63,14 @@ async function open(from: From, setup: Setup): Promise<{ model: Model; origin: O
 		const opened: ModelFile = { name, data: new Uint8Array(await from.file.arrayBuffer()) };
 		const source = await readSource(opened);
 		const title = name.replace(/(?:\.brozzle)?\.\w+$/, "");
-		if (source === undefined) return { model: await cad.open(opened), origin: { id: null, version: null, name: title, kind: "one-off", note: `From ${name}.` } };
+		if (source === undefined)
+			return { model: await cad.open(opened), origin: { id: null, version: null, name: title, kind: "one-off", note: `From ${name}.` } };
 		const { design, ...share } = readShare(JSON.stringify(source));
 		const isShare = Object.hasOwn(source as object, "brozzle");
-		return { model: await cad.rebuild(design, {}), origin: { id: null, version: null, name: isShare ? share.name : title, kind: share.kind, note: share.note } };
+		return {
+			model: await cad.rebuild(design, {}),
+			origin: { id: null, version: null, name: isShare ? share.name : title, kind: share.kind, note: share.note },
+		};
 	}
 	const { id, name, kind, versions } = from.design;
 	const version = versions.find(({ number }) => number === from.version)!;
@@ -117,7 +121,11 @@ const Repair = Command.make("Repair", { args: { stl: Schema.String, name: Schema
 );
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const listed = (parts: (string | false)[]) => parts.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
+const listed = (parts: (string | false)[]) =>
+	parts
+		.filter(Boolean)
+		.join(", ")
+		.replace(/, ([^,]*)$/, " and $1");
 
 /** What is wrong with the mesh, in words. A repair can mend faces, but not fill a gap. */
 const faults = ({ closed, duplicates, degenerate, flipped, openEdges, nonManifold }: MeshReport) =>
@@ -145,7 +153,10 @@ export const Bench = Html.component({
 	events: BenchEvents,
 	restore: false,
 }).make({
-	init: ($) => $.set({ shown: null, origin: null, steps: { list: [{}], at: 0 }, busy: true, error: null, mesh: null, repairing: false }).run(Open.make({ from: $.props.from, setup: $.props.setup })),
+	init: ($) =>
+		$.set({ shown: null, origin: null, steps: { list: [{}], at: 0 }, busy: true, error: null, mesh: null, repairing: false }).run(
+			Open.make({ from: $.props.from, setup: $.props.setup }),
+		),
 	update: {
 		Opened: ($, { shown, origin, steps: kept, mesh }) => {
 			const steps = kept ?? { list: [expressions(shown.parameters)], at: 0 };
@@ -176,7 +187,9 @@ export const Bench = Html.component({
 			const target = steps.list[steps.at]!;
 			const isSame = Object.keys(difference(expressions(shown.parameters), target)).length === 0;
 			const next = $.evolve({ shown, busy: !isSame });
-			return isSame ? next.run(Keep.make({ key: keyOf($.props.from), steps: steps.list.length > 1 ? steps : null }).pipe(Command.asNoop)) : next.run(Rebuild.make({ shown, target, setup: $.props.setup }));
+			return isSame
+				? next.run(Keep.make({ key: keyOf($.props.from), steps: steps.list.length > 1 ? steps : null }).pipe(Command.asNoop))
+				: next.run(Rebuild.make({ shown, target, setup: $.props.setup }));
 		},
 		// The shape on screen still stands, so the steps go back to it.
 		FailedRebuild: ($, { reason }) => {
@@ -223,12 +236,17 @@ export const Bench = Html.component({
 							IconButton(h, { icon: "redo", label: "Redo", disabled: steps.at === steps.list.length - 1, onPress: BenchMessage.Moved({ by: 1 }) }),
 						]),
 						h.div.class("bench-side").children(
-							mesh && h.div.class("problem", "mesh-faults").children(
-								Icon(h, "alert"),
-								h.p(faults(mesh.report)),
-								mesh.report.canRepair && h.button.class("text-button").attrs({ type: "button", disabled: repairing ? "" : undefined }).on("click", BenchMessage.Repair())
-									.children(repairing ? h.span.class("spinner") : Icon(h, "tool"), "Repair"),
-							),
+							mesh &&
+								h.div.class("problem", "mesh-faults").children(
+									Icon(h, "alert"),
+									h.p(faults(mesh.report)),
+									mesh.report.canRepair &&
+										h.button
+											.class("text-button")
+											.attrs({ type: "button", disabled: repairing ? "" : undefined })
+											.on("click", BenchMessage.Repair())
+											.children(repairing ? h.span.class("spinner") : Icon(h, "tool"), "Repair"),
+								),
 							error && h.p.class("problem").attr("role", "alert").children(error),
 							shown && Problems(h, shown.problems),
 							// The dimensions asked for, not the ones last built, so that quick taps add up.
@@ -240,8 +258,13 @@ export const Bench = Html.component({
 								),
 							shown && shown.parameters.length === 0 && h.p("This design has no named dimensions."),
 							// A plain shape has no dimensions to change, but still scales as a whole, and a plate's holes still move.
-							design && shown?.parameters.length === 0 && setup.connected &&
-								h.a.class("text-button").attr("href", AppRoute.Remix.href({ search: { design: design.design.id, v: design.version } })).children(Icon(h, "adjust"), "Scale or move a hole"),
+							design &&
+								shown?.parameters.length === 0 &&
+								setup.connected &&
+								h.a
+									.class("text-button")
+									.attr("href", AppRoute.Remix.href({ search: { design: design.design.id, v: design.version } }))
+									.children(Icon(h, "adjust"), "Scale or move a hole"),
 							design &&
 								setup.engines.solidcraft &&
 								h.a

@@ -1,8 +1,16 @@
 import { relative, resolve } from "node:path";
 import { isBuiltin } from "node:module";
 
-const projectPath = file => relative(process.cwd(), file).replaceAll("\\", "/");
-const shared = new Set(["src/assembly.ts", "src/capabilities.ts", "src/fit-geometry.ts", "src/portable.ts", "src/presets.ts", "src/project.ts", "src/portal.css"]);
+const projectPath = (file) => relative(process.cwd(), file).replaceAll("\\", "/");
+const shared = new Set([
+	"src/assembly.ts",
+	"src/capabilities.ts",
+	"src/fit-geometry.ts",
+	"src/portable.ts",
+	"src/presets.ts",
+	"src/project.ts",
+	"src/portal.css",
+]);
 
 function boundaries(context) {
 	const file = projectPath(context.filename);
@@ -10,7 +18,7 @@ function boundaries(context) {
 	function check(node) {
 		const source = node.type === "CallExpression" ? node.arguments[0]?.value : node.source?.value;
 		if (typeof source !== "string" || node.importKind === "type" || node.exportKind === "type") return;
-		if (node.specifiers?.length && node.specifiers.every(s => s.importKind === "type" || s.exportKind === "type")) return;
+		if (node.specifiers?.length && node.specifiers.every((s) => s.importKind === "type" || s.exportKind === "type")) return;
 		const target = source.startsWith(".") ? projectPath(resolve(context.filename, "..", source.split("?")[0])) : "";
 		if (browser && (isBuiltin(source) || (target.startsWith("src/") && !shared.has(target)))) {
 			context.report({ node, message: "Keep server code out of the browser. Import types only or use a shared, browser-safe module." });
@@ -18,7 +26,10 @@ function boundaries(context) {
 		if (file.startsWith("src/") && target.startsWith("web/src/")) context.report({ node, message: "Server modules cannot depend on the UI." });
 	}
 	return {
-		ImportDeclaration: check, ExportNamedDeclaration: check, ExportAllDeclaration: check, ImportExpression: check,
+		ImportDeclaration: check,
+		ExportNamedDeclaration: check,
+		ExportAllDeclaration: check,
+		ImportExpression: check,
 		CallExpression(node) {
 			if (node.callee.name === "require") check(node);
 			if (node.callee.type === "MemberExpression" && property(node.callee) === "only" && /\.(test|e2e)\./.test(file)) {
@@ -28,8 +39,22 @@ function boundaries(context) {
 	};
 }
 
-const markup = new Set(["innerHTML", "outerHTML", "insertAdjacentHTML", "insertAdjacentElement", "insertAdjacentText", "createElementNS", "createTextNode", "appendChild", "insertBefore", "replaceChild", "removeChild", "prepend", "innerText"]);
-const property = node => node.computed ? node.property.value : node.property.name;
+const markup = new Set([
+	"innerHTML",
+	"outerHTML",
+	"insertAdjacentHTML",
+	"insertAdjacentElement",
+	"insertAdjacentText",
+	"createElementNS",
+	"createTextNode",
+	"appendChild",
+	"insertBefore",
+	"replaceChild",
+	"removeChild",
+	"prepend",
+	"innerText",
+]);
+const property = (node) => (node.computed ? node.property.value : node.property.name);
 
 // Mount is for browser resources. Effect UI owns the nodes, their text and event dispatch.
 function create(context) {
@@ -47,7 +72,8 @@ function create(context) {
 		MemberExpression(node) {
 			const key = property(node);
 			checkRuntime(node, key);
-			if (key === "append" && !["model-view.ts", "insecure.ts"].includes(file) && !(file === "studio.ts" && node.object.name === "form")) report(node, "Render children from the component model.");
+			if (key === "append" && !["model-view.ts", "insecure.ts"].includes(file) && !(file === "studio.ts" && node.object.name === "form"))
+				report(node, "Render children from the component model.");
 			if (markup.has(key)) report(node, "Render markup with Effect UI children, not DOM mutations.");
 			if (key === "createElement") {
 				const tag = node.parent.type === "CallExpression" && node.parent.arguments[0]?.value;

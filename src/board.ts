@@ -23,7 +23,13 @@ type Archive = {
 };
 
 const minutes = (seconds: number | null | undefined) => (seconds ? Math.round(seconds / 60) : null);
-const ENDED: Record<string, BoardItem["state"]> = { completed: "completed", failed: "failed", cancelled: "cancelled", stopped: "cancelled", aborted: "cancelled" };
+const ENDED: Record<string, BoardItem["state"]> = {
+	completed: "completed",
+	failed: "failed",
+	cancelled: "cancelled",
+	stopped: "cancelled",
+	aborted: "cancelled",
+};
 
 /** The board of printers the studio works by itself. */
 function ownBoard(designs: Design[]): Board {
@@ -50,7 +56,10 @@ function ownBoard(designs: Design[]): Board {
 	return {
 		planned: jobs.filter(({ state }) => state === "held").map(item),
 		printing: jobs.filter(isPrinting).map(item),
-		done: jobs.filter((job) => job.state !== "held" && !isPrinting(job)).map(item).sort((a, b) => b.at.localeCompare(a.at)),
+		done: jobs
+			.filter((job) => job.state !== "held" && !isPrinting(job))
+			.map(item)
+			.sort((a, b) => b.at.localeCompare(a.at)),
 	};
 }
 
@@ -66,9 +75,10 @@ export async function board(designs: Design[]): Promise<Board> {
 
 	const queued = async (item: QueueItem): Promise<BoardItem> => {
 		const title = item.library_file_name ?? item.archive_name ?? `Queue item ${item.id}`;
-		const status = item.status === "printing" && item.printer_id !== null
-			? await api<PrinterStatus>(`/printers/${item.printer_id}/status`).catch(() => undefined)
-			: undefined;
+		const status =
+			item.status === "printing" && item.printer_id !== null
+				? await api<PrinterStatus>(`/printers/${item.printer_id}/status`).catch(() => undefined)
+				: undefined;
 		return {
 			id: `queue-${item.id}`,
 			title,
@@ -87,20 +97,22 @@ export async function board(designs: Design[]): Promise<Board> {
 	const ended = archives.flatMap((archive): BoardItem[] => {
 		const state = ENDED[archive.status];
 		if (!state) return [];
-		return [{
-			id: `archive-${archive.id}`,
-			title: archive.print_name ?? archive.filename,
-			printer: nameOf(archive.printer_id),
-			state,
-			note: archive.failure_reason,
-			minutes: minutes(archive.actual_time_seconds ?? archive.print_time_seconds),
-			grams: archive.filament_used_grams,
-			filament: archive.filament_type,
-			progress: null,
-			picture: archive.thumbnail_path ? `api/thumbnails/archive/${archive.id}` : null,
-			at: archive.completed_at ?? archive.started_at ?? archive.created_at,
-			design: designOf(archive.filename, designs),
-		}];
+		return [
+			{
+				id: `archive-${archive.id}`,
+				title: archive.print_name ?? archive.filename,
+				printer: nameOf(archive.printer_id),
+				state,
+				note: archive.failure_reason,
+				minutes: minutes(archive.actual_time_seconds ?? archive.print_time_seconds),
+				grams: archive.filament_used_grams,
+				filament: archive.filament_type,
+				progress: null,
+				picture: archive.thumbnail_path ? `api/thumbnails/archive/${archive.id}` : null,
+				at: archive.completed_at ?? archive.started_at ?? archive.created_at,
+				design: designOf(archive.filename, designs),
+			},
+		];
 	});
 	return {
 		planned: await Promise.all(queue.filter(({ status }) => status === "pending").map(queued)),

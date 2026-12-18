@@ -15,8 +15,27 @@ function certificates(serial: string) {
 	const folder = mkdtempSync(join(tmpdir(), "printer-"));
 	const openssl = (...args: string[]) => execFileSync("openssl", args, { cwd: folder, stdio: "ignore" });
 	try {
-		writeFileSync(join(folder, "ca.cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n");
-		openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "2", "-subj", "/CN=Simulated printers", "-config", "ca.cnf");
+		writeFileSync(
+			join(folder, "ca.cnf"),
+			"[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n",
+		);
+		openssl(
+			"req",
+			"-x509",
+			"-newkey",
+			"rsa:2048",
+			"-nodes",
+			"-keyout",
+			"ca.key",
+			"-out",
+			"ca.pem",
+			"-days",
+			"2",
+			"-subj",
+			"/CN=Simulated printers",
+			"-config",
+			"ca.cnf",
+		);
 		openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "request.pem", "-subj", `/CN=${serial}`, "-config", "ca.cnf");
 		openssl("x509", "-req", "-in", "request.pem", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2", "-out", "cert.pem");
 		const read = (name: string) => readFileSync(join(folder, name), "utf8");
@@ -107,7 +126,12 @@ export async function createPrinter(serial: string) {
 
 	const broker = await Aedes.createBroker();
 	const send = (message: object) =>
-		new Promise<void>((resolve) => broker.publish({ cmd: "publish", topic: `device/${serial}/report`, payload: Buffer.from(JSON.stringify(message)), qos: 0, retain: false, dup: false }, () => resolve()));
+		new Promise<void>((resolve) =>
+			broker.publish(
+				{ cmd: "publish", topic: `device/${serial}/report`, payload: Buffer.from(JSON.stringify(message)), qos: 0, retain: false, dup: false },
+				() => resolve(),
+			),
+		);
 	broker.authenticate = (_client, user, password, done) => {
 		if (user === "bblp" && String(password) === printer.address.code) done(null, true);
 		else done(Object.assign(new Error("Refused"), { returnCode: 5 }) as never, false);
@@ -194,6 +218,12 @@ export async function createPrinter(serial: string) {
 
 	const listen = (server: Server, port: number) => new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
 	await Promise.all([listen(mqtt, 0), listen(ftp, 0)]);
-	printer.address = { host: "127.0.0.1", serial, code: CODE, ca, ports: { mqtt: (mqtt.address() as AddressInfo).port, ftp: (ftp.address() as AddressInfo).port } };
+	printer.address = {
+		host: "127.0.0.1",
+		serial,
+		code: CODE,
+		ca,
+		ports: { mqtt: (mqtt.address() as AddressInfo).port, ftp: (ftp.address() as AddressInfo).port },
+	};
 	return printer;
 }

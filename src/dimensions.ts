@@ -34,7 +34,10 @@ export const askDimensions = defineTool({
 		}
 		if (answer.value.skip) return text("The user skipped measurements. Use editable estimates.");
 		// A form asked before fields named their object has none.
-		const sizes = args.fields.map(({ object, label }, i) => `${object ? `${object} ${label.toLowerCase()}` : label} ${answer.value.values[i]} mm${answer.value.photoEstimates?.[i] ? " (photo estimate)" : ""}`);
+		const sizes = args.fields.map(
+			({ object, label }, i) =>
+				`${object ? `${object} ${label.toLowerCase()}` : label} ${answer.value.values[i]} mm${answer.value.photoEstimates?.[i] ? " (photo estimate)" : ""}`,
+		);
 		return text(sizes.join(" · "));
 	},
 });

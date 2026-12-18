@@ -14,7 +14,9 @@ export function desktopUpdates() {
 	const disabled = join(dir, "disabled");
 	const domain = "gui/" + process.getuid?.();
 	const job = domain + "/" + label;
-	const supported = app.isPackaged && app.getPath("userData") === join(app.getPath("appData"), "Brozzle") &&
+	const supported =
+		app.isPackaged &&
+		app.getPath("userData") === join(app.getPath("appData"), "Brozzle") &&
 		["/Applications/Brozzle.app", join(home, "Applications/Brozzle.app")].includes(bundle);
 	let win;
 	let ready = "";
@@ -28,11 +30,20 @@ export function desktopUpdates() {
 		const config = JSON.stringify(agentConfig(bundle, dir));
 		const xml = execFileSync("/usr/bin/plutil", ["-convert", "xml1", "-o", "-", "--", "-"], { input: config, encoding: "utf8" });
 		if (existsSync(plist) && readFileSync(plist, "utf8") === xml) {
-			try { launchctl("print", job); return; } catch { /* Load it again after a logout or failed registration. */ }
+			try {
+				launchctl("print", job);
+				return;
+			} catch {
+				/* Load it again after a logout or failed registration. */
+			}
 		}
 		mkdirSync(join(home, "Library/LaunchAgents"), { recursive: true });
 		writeFileSync(plist, xml, { mode: 0o600 });
-		try { launchctl("bootout", job); } catch { /* First install. */ }
+		try {
+			launchctl("bootout", job);
+		} catch {
+			/* First install. */
+		}
 		launchctl("bootstrap", domain, plist);
 	}
 
@@ -56,7 +67,9 @@ export function desktopUpdates() {
 		const { response } = await dialog.showMessageBox({
 			message: `Restart for Brozzle v${ready}?`,
 			detail: "Save your edits first. The local studio will stop briefly and reopen with your data.",
-			buttons: ["Restart and Update", "Later"], defaultId: 1, cancelId: 1,
+			buttons: ["Restart and Update", "Later"],
+			defaultId: 1,
+			cancelId: 1,
 		});
 		prompting = false;
 		if (response !== 0 || !ready) return;
@@ -67,7 +80,11 @@ export function desktopUpdates() {
 	if (supported) {
 		mkdirSync(join(dir, "requests"), { recursive: true, mode: 0o700 });
 		if (!existsSync(disabled)) {
-			try { register(); } catch { console.warn("Automatic updates unavailable. Use Check for Updates to retry."); }
+			try {
+				register();
+			} catch {
+				console.warn("Automatic updates unavailable. Use Check for Updates to retry.");
+			}
 		}
 		watch(dir, { persistent: false }, (_, file) => {
 			if (file === "ready.json" || file === "result.json") void refresh();
@@ -79,7 +96,11 @@ export function desktopUpdates() {
 				const pending = join(dir, "restart.tmp");
 				writeFileSync(pending, JSON.stringify({ version: ready, time: Date.now() }), { mode: 0o600 });
 				renameSync(pending, join(dir, "requests/restart.json"));
-				try { launchctl("kickstart", job); } catch { /* launchd also watches the queue. */ }
+				try {
+					launchctl("kickstart", job);
+				} catch {
+					/* launchd also watches the queue. */
+				}
 			} catch {
 				dialog.showErrorBox("Couldn’t request a restart", "Reopen Brozzle manually to continue.");
 			}
@@ -113,10 +134,15 @@ export function desktopUpdates() {
 		},
 		menu() {
 			return {
-				label: app.name, submenu: [
+				label: app.name,
+				submenu: [
 					{ role: "about" },
 					{ label: "Check for Updates…", click: check },
-					{ label: "Automatically Check for Updates", type: "checkbox", enabled: supported, checked: supported && !existsSync(disabled),
+					{
+						label: "Automatically Check for Updates",
+						type: "checkbox",
+						enabled: supported,
+						checked: supported && !existsSync(disabled),
 						click: (item) => {
 							try {
 								if (item.checked) {
@@ -125,16 +151,27 @@ export function desktopUpdates() {
 								} else {
 									writeFileSync(disabled, "");
 									rmSync(plist, { force: true });
-									try { launchctl("bootout", job); } catch { /* Already stopped. */ }
+									try {
+										launchctl("bootout", job);
+									} catch {
+										/* Already stopped. */
+									}
 								}
 								void refresh();
 							} catch {
 								item.checked = !existsSync(disabled);
 								void notify("Couldn’t change the automatic update setting.");
 							}
-						} },
-					{ type: "separator" }, { role: "services" }, { type: "separator" },
-					{ role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" },
+						},
+					},
+					{ type: "separator" },
+					{ role: "services" },
+					{ type: "separator" },
+					{ role: "hide" },
+					{ role: "hideOthers" },
+					{ role: "unhide" },
+					{ type: "separator" },
+					{ role: "quit" },
 				],
 			};
 		},

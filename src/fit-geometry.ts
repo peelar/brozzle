@@ -9,6 +9,5 @@ export function stripGeometry({ widths, height }: Pick<FitRequest, "widths" | "h
 
 /** A numeric edit would erase an expression such as "2 * wall". Offer only literal lengths. */
 export function fitParameter({ name, expression, value, unit, error }: Parameter) {
-	return unit === "mm" && value !== null && !error && /^\s*(?:\d+\.?\d*|\.\d+)\s*(?:mm)?\s*$/.test(expression)
-		? [{ name, value }] : [];
+	return unit === "mm" && value !== null && !error && /^\s*(?:\d+\.?\d*|\.\d+)\s*(?:mm)?\s*$/.test(expression) ? [{ name, value }] : [];
 }

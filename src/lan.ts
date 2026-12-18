@@ -135,8 +135,12 @@ const COMMANDS = {
 	pause: { print: { command: "pause", param: "" } },
 	resume: { print: { command: "resume", param: "" } },
 	stop: { print: { command: "stop", param: "" } },
-	"light on": { system: { command: "ledctrl", led_node: "chamber_light", led_mode: "on", led_on_time: 500, led_off_time: 500, loop_times: 1, interval_time: 1000 } },
-	"light off": { system: { command: "ledctrl", led_node: "chamber_light", led_mode: "off", led_on_time: 500, led_off_time: 500, loop_times: 1, interval_time: 1000 } },
+	"light on": {
+		system: { command: "ledctrl", led_node: "chamber_light", led_mode: "on", led_on_time: 500, led_off_time: 500, loop_times: 1, interval_time: 1000 },
+	},
+	"light off": {
+		system: { command: "ledctrl", led_node: "chamber_light", led_mode: "off", led_on_time: 500, led_off_time: 500, loop_times: 1, interval_time: 1000 },
+	},
 	"speed silent": { print: { command: "print_speed", param: "1" } },
 	"speed standard": { print: { command: "print_speed", param: "2" } },
 	"speed sport": { print: { command: "print_speed", param: "3" } },
@@ -184,7 +188,13 @@ export class PrinterLink {
 		this.#mqtt.on("message", (_topic, payload) => this.#read(payload));
 		this.#mqtt.on("error", (error) => {
 			const code = (error as { code?: unknown }).code;
-			this.#lose(error instanceof WrongPrinter || /certificate|self.signed/i.test(error.message) ? "wrong-printer" : code === 4 || code === 5 ? "access-code" : "offline");
+			this.#lose(
+				error instanceof WrongPrinter || /certificate|self.signed/i.test(error.message)
+					? "wrong-printer"
+					: code === 4 || code === 5
+						? "access-code"
+						: "offline",
+			);
 		});
 		// Keeps the reason an error gave before the socket closed.
 		this.#mqtt.on("close", () => {
@@ -228,7 +238,11 @@ export class PrinterLink {
 		else if (!this.#report) return;
 		else {
 			const { ams, ...rest } = print;
-			this.#report = { ...this.#report, ...rest, ...(ams ? { ams: { ...this.#report.ams, ...ams, ams: mergeList(this.#report.ams?.ams, ams.ams ?? []) } } : {}) };
+			this.#report = {
+				...this.#report,
+				...rest,
+				...(ams ? { ams: { ...this.#report.ams, ...ams, ams: mergeList(this.#report.ams?.ams, ams.ams ?? []) } } : {}),
+			};
 		}
 		this.#onChange();
 	}
@@ -268,7 +282,7 @@ export class PrinterLink {
 
 	/** Waits for the first full report, or for why there is none. */
 	async ready(milliseconds: number): Promise<Status | undefined> {
-		for (const end = Date.now() + milliseconds; Date.now() < end; ) {
+		for (const end = Date.now() + milliseconds; Date.now() < end;) {
 			if (this.#report || this.#trouble !== "offline") break;
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
@@ -335,7 +349,14 @@ export class PrinterLink {
 		signal?.addEventListener("abort", stop);
 		try {
 			// The printers resume the session on the data connection, which needs TLS 1.2.
-			await ftp.access({ host: this.#address.host, port: this.#address.ports?.ftp ?? 990, user: USER, password: this.#address.code, secure: "implicit", secureOptions: { ...identity(this.#address), maxVersion: "TLSv1.2" } });
+			await ftp.access({
+				host: this.#address.host,
+				port: this.#address.ports?.ftp ?? 990,
+				user: USER,
+				password: this.#address.code,
+				secure: "implicit",
+				secureOptions: { ...identity(this.#address), maxVersion: "TLSv1.2" },
+			});
 			await ftp.uploadFrom(Readable.from(data), name);
 			const arrived = await ftp.size(name).catch((error) => {
 				if (error instanceof FTPError) return size; // It doesn't tell.

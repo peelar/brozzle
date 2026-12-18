@@ -101,15 +101,7 @@ export function desktopSpeech(win, onStudio) {
 		if (trusted(event)) cancel();
 	});
 	contents.ipc.handle("speech:transcribe", async (event, pcm) => {
-		if (
-			!trusted(event) ||
-			active ||
-			downloading ||
-			!(pcm instanceof ArrayBuffer) ||
-			!pcm.byteLength ||
-			pcm.byteLength % 4 ||
-			pcm.byteLength > 121 * 16000 * 4
-		)
+		if (!trusted(event) || active || downloading || !(pcm instanceof ArrayBuffer) || !pcm.byteLength || pcm.byteLength % 4 || pcm.byteLength > 121 * 16000 * 4)
 			return null;
 		if (existsSync(disabled) || invalid) return null;
 		if (!existsSync(model)) {

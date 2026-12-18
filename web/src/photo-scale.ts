@@ -6,8 +6,10 @@ export type Point = { x: number; y: number };
  * while preserving straight lines. Distances in this plane are in square sides.
  */
 export function squarePlane([a, b, c, d]: Point[]) {
-	const x = b.x - a.x, y = b.y - a.y;
-	const i = d.x - a.x, j = d.y - a.y;
+	const x = b.x - a.x,
+		y = b.y - a.y;
+	const i = d.x - a.x,
+		j = d.y - a.y;
 	const det = x * j - y * i;
 	if (Math.abs(det) <= 0.25 * Math.hypot(x, y) * Math.hypot(i, j)) return;
 	const coordinates = (p: Point) => ({
@@ -23,6 +25,6 @@ export function squarePlane([a, b, c, d]: Point[]) {
 		const { u, v } = coordinates(p);
 		const depth = 1 + (m - 1) * u + (n - 1) * v;
 		if (depth < 0.2) return;
-		return { x: u * m / depth, y: v * n / depth };
+		return { x: (u * m) / depth, y: (v * n) / depth };
 	};
 }

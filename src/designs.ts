@@ -73,7 +73,8 @@ export function designOf(filename: string | null | undefined, designs: Design[])
 
 export const listDesignsTool = defineTool({
 	name: "list_designs",
-	description: "List the saved designs with their versions, newest first. Includes editable lengths in mm and the latest geometry checks. The user saves versions too.",
+	description:
+		"List the saved designs with their versions, newest first. Includes editable lengths in mm and the latest geometry checks. The user saves versions too.",
 	parameters: obj({}),
 	replay: "safe",
 	execute: async () =>
@@ -83,14 +84,26 @@ export const listDesignsTool = defineTool({
 				name,
 				kind,
 				versions: versions.map(({ number, note, size, libraryFileId, parameters, verification }, index) => ({
-					number, note, size_mm: size, library_file_id: libraryFileId, parameters_mm: parameters,
+					number,
+					note,
+					size_mm: size,
+					library_file_id: libraryFileId,
+					parameters_mm: parameters,
 					...(index === 0 ? { verification } : {}),
 				})),
 			})),
 		),
 });
 
-const slug = (name: string) => name.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replaceAll("ł", "l").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+const slug = (name: string) =>
+	name
+		.normalize("NFKD")
+		.toLowerCase()
+		.replace(/\p{M}/gu, "")
+		.replaceAll("ł", "l")
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "")
+		.slice(0, 60);
 
 /** Does one piece of work after the other. */
 export function createQueue() {
@@ -133,7 +146,15 @@ export async function writeVersion(client: Client, { design, name, kind, note, r
 		}
 		verification = await verify(client, bodies, extents, targets);
 		const version: VersionFile = {
-			number, note, createdAt: new Date().toISOString(), size, libraryFileId: null, verification, parameters, request, fit,
+			number,
+			note,
+			createdAt: new Date().toISOString(),
+			size,
+			libraryFileId: null,
+			verification,
+			parameters,
+			request,
+			fit,
 		};
 		await writeFile(join(folder, "version.json"), JSON.stringify(version));
 		await mkdir(join(DESIGNS, id), { recursive: true });
@@ -186,7 +207,14 @@ export const designFile = defineTool({
 	execute: async ({ design_id: id, version }) => {
 		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
 		if (!found) throw new Error("There is no such design or version. list_designs names them.");
-		return text({ design_id: id, version: found.number, note: found.note, size_mm: found.size, verification: found.verification, library_file_id: await libraryFile(id, found.number) });
+		return text({
+			design_id: id,
+			version: found.number,
+			note: found.note,
+			size_mm: found.size,
+			verification: found.verification,
+			library_file_id: await libraryFile(id, found.number),
+		});
 	},
 });
 
@@ -222,7 +250,13 @@ export function saveFromBrowser(save: SaveRequest): Promise<SavedVersion> {
 		if (newest !== undefined && newest !== save.base && !save.anyway) throw new Stale(`v${newest} was saved since you opened v${save.base}.`);
 		return withCad(async (client, folder) => {
 			await openSource(client, folder, source);
-			const { design, version } = await writeVersion(client, { design: save.design, name, kind: save.kind === "product" ? "product" : "one-off", note, request: save.request });
+			const { design, version } = await writeVersion(client, {
+				design: save.design,
+				name,
+				kind: save.kind === "product" ? "product" : "one-off",
+				note,
+				request: save.request,
+			});
 			return { design, version };
 		});
 	});

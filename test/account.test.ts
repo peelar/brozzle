@@ -12,7 +12,8 @@ const data = (process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "account-")));
 const { createAccount } = await import("../src/account.ts");
 const { chatgptProvider, CHATGPT, CODEX, FileCredentialStore } = await import("../src/auth.ts");
 
-const token = (plan: string) => `x.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_plan_type: plan }, "https://api.openai.com/profile": { email: "someone@example.com" } })).toString("base64url")}.x`;
+const token = (plan: string) =>
+	`x.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_plan_type: plan }, "https://api.openai.com/profile": { email: "someone@example.com" } })).toString("base64url")}.x`;
 
 const LINK = "https://example.com/authorize?state=abc";
 
@@ -104,7 +105,9 @@ test("another sign-in on the same computer is named as what is in the way", asyn
 
 test("a phone finishes the sign-in with the address it was sent to, and only that browser can", async (t) => {
 	const isFree = await new Promise((resolve) => {
-		const probe = createServer().once("error", () => resolve(false)).listen(1455, "127.0.0.1", () => probe.close(() => resolve(true)));
+		const probe = createServer()
+			.once("error", () => resolve(false))
+			.listen(1455, "127.0.0.1", () => probe.close(() => resolve(true)));
 	});
 	if (!isFree) return t.skip("port 1455 is in use");
 	const credentials = new FileCredentialStore();

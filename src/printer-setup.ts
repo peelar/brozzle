@@ -9,7 +9,7 @@ export function printerSetup(refresh: () => Promise<unknown>, connect = connectF
 		if (active.has(browser)) return { error: "A printer check is already running." };
 		const now = Date.now();
 		for (const [id, times] of tries) if (times.at(-1)! <= now - 60_000) tries.delete(id);
-		const recent = (tries.get(browser) ?? []).filter(time => time > now - 60_000);
+		const recent = (tries.get(browser) ?? []).filter((time) => time > now - 60_000);
 		if (recent.length >= 5) return { error: "Too many attempts. Try again in a minute." };
 		tries.set(browser, [...recent, now]);
 		active.add(browser);

@@ -19,16 +19,17 @@ export const showChecks = defineTool({
 	parameters: obj(target),
 	replay: "safe",
 	execute: async ({ design, version }) => {
-		const item = (await listDesigns()).find(d => d.id === design)?.versions.find(v => v.number === version);
+		const item = (await listDesigns()).find((d) => d.id === design)?.versions.find((v) => v.number === version);
 		if (!item) return text("No such saved version.", true);
-		const fits = (await listFits(design)).filter(f => f.version === version || f.result?.version === version);
+		const fits = (await listFits(design)).filter((f) => f.version === version || f.result?.version === version);
 		return show({ kind: "checks", design, version }, { checks: item.verification ?? null, widths_mm: await fitParameters(design, version), fits });
 	},
 });
 
 export const proposeFit = defineTool({
 	name: "propose_fit_test",
-	description: "Make an upright sample strip for a rectangular opening driven by one named width in mm. Shows three labelled openings. No print or design change. The person chooses the result.",
+	description:
+		"Make an upright sample strip for a rectangular opening driven by one named width in mm. Shows three labelled openings. No print or design change. The person chooses the result.",
 	parameters: obj({
 		...target,
 		parameter: str({ minLength: 1, description: "Exact independent width parameter from the design" }),

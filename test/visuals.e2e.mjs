@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { launch } from "../web/test/browser/launch.ts";
 import { signInOwner } from "./access.ts";
 
-test("a saved enclosure, automatic checks and a fit result across clients", { timeout: 90000 }, async t => {
+test("a saved enclosure, automatic checks and a fit result across clients", { timeout: 90000 }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-checks-"));
 	// Exercise the real tool registry, transcript and UI with a deterministic provider response.
 	const calls = [
@@ -24,9 +24,13 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 		const input = JSON.parse(body);
 		if (!input.stream) return res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
 		const call = calls.shift();
-		if (call) assert.ok(input.tools.some(tool => tool.function.name === call[0]));
-		const delta = call ? { role: "assistant", tool_calls: [{ index: 0, id: "call_" + crypto.randomUUID(), type: "function",
-			function: { name: call[0], arguments: JSON.stringify(call[1]) } }] } : { role: "assistant", content: reply };
+		if (call) assert.ok(input.tools.some((tool) => tool.function.name === call[0]));
+		const delta = call
+			? {
+					role: "assistant",
+					tool_calls: [{ index: 0, id: "call_" + crypto.randomUUID(), type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }],
+				}
+			: { role: "assistant", content: reply };
 		res.writeHead(200, { "Content-Type": "text/event-stream" });
 		res.end("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] }) + "\n\ndata: [DONE]\n\n");
 	});
@@ -34,7 +38,14 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	await once(provider, "listening");
 	t.after(() => provider.close());
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1", PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1" },
+		env: {
+			OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1",
+			PATH: process.env.PATH,
+			SOLIDCRAFT: process.env.SOLIDCRAFT,
+			DATA_DIR: data,
+			PORT: "0",
+			BROZZLE_DESKTOP: "1",
+		},
 	});
 	t.after(async () => {
 		const exited = once(server, "exit");
@@ -47,21 +58,23 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	process.env.DATA_DIR = join(data, "workspaces", workspace);
 	const { oneAtATime, withCad, writeVersion } = await import("../src/designs.ts");
 	const { command } = await import("../src/cad.ts");
-	await oneAtATime(() => withCad(async client => {
-		await command(client, "parameters.change", { name: "portWidth", value: "12 mm" });
-		await command(client, "solid.box", { length: 68, width: 44, height: 22 });
-		await command(client, "solid.box", { corner: [2.4, 2.4, 2.4], length: 63.2, width: 39.2, height: 22, operation: "cut" });
-		await command(client, "solid.box", { corner: [28, -1, 5], length: "portWidth", width: 5, height: 8, operation: "cut" });
-		await writeVersion(client, { design: null, name: "Display case", kind: "product", note: "Rear shell with a USB-C opening." });
-	}));
+	await oneAtATime(() =>
+		withCad(async (client) => {
+			await command(client, "parameters.change", { name: "portWidth", value: "12 mm" });
+			await command(client, "solid.box", { length: 68, width: 44, height: 22 });
+			await command(client, "solid.box", { corner: [2.4, 2.4, 2.4], length: 63.2, width: 39.2, height: 22, operation: "cut" });
+			await command(client, "solid.box", { corner: [28, -1, 5], length: "portWidth", width: 5, height: 8, operation: "cut" });
+			await writeVersion(client, { design: null, name: "Display case", kind: "product", note: "Rear shell with a USB-C opening." });
+		}),
+	);
 	const browser = await launch();
 	t.after(() => browser.close());
-	const tab = async width => {
+	const tab = async (width) => {
 		const page = await browser.newPage({ viewport: { width, height: 880 } });
 		page.setDefaultTimeout(15000);
 		await page.emulateMedia({ reducedMotion: "reduce" });
-		page.on("pageerror", e => console.error(e));
-		await page.context().addCookies(cookie.split("; ").map(s => ({ name: s.slice(0, s.indexOf("=")), value: s.slice(s.indexOf("=") + 1), url: origin })));
+		page.on("pageerror", (e) => console.error(e));
+		await page.context().addCookies(cookie.split("; ").map((s) => ({ name: s.slice(0, s.indexOf("=")), value: s.slice(s.indexOf("=") + 1), url: origin })));
 		await page.goto(origin + "/designs/display-case?v=1");
 		await page.getByText("Wall thickness").waitFor();
 		return page;
@@ -102,11 +115,14 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	await phone.locator(".fit-test canvas[data-triangles]").waitFor();
 	await phone.getByText("Show original width").click();
 	await phone.getByText("Show proposed width").click();
-	await phone.locator(".fit-test").evaluate(el => el.scrollIntoView({ block: "center" }));
+	await phone.locator(".fit-test").evaluate((el) => el.scrollIntoView({ block: "center" }));
 	await proof(phone, "picked");
 	const chat = await tab(1050);
 	assert.ok((await chat.request.post(origin + "/api/token", { headers: { origin }, data: { key: crypto.randomUUID() } })).ok());
-	const message = await chat.request.post(origin + "/api/messages", { headers: { origin }, multipart: { id: crypto.randomUUID(), text: "Check the case and test the cable opening." } });
+	const message = await chat.request.post(origin + "/api/messages", {
+		headers: { origin },
+		multipart: { id: crypto.randomUUID(), text: "Check the case and test the cable opening." },
+	});
 	const session = await message.json();
 	await chat.goto(origin + "/chats/" + session.chat);
 	await chat.getByText("Try the narrowest opening first.").waitFor();
@@ -132,14 +148,19 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	const [design] = await (await desktop.request.get(origin + "/api/designs")).json();
 	assert.equal(design.versions.length, 2);
 	assert.equal(design.versions[0].parameters[0].value, 12.6);
-	assert.deepEqual(design.fits.map(f => f.result.choice).sort(), ["B", "narrow"]);
+	assert.deepEqual(design.fits.map((f) => f.result.choice).sort(), ["B", "narrow"]);
 	await verifyProject(desktop, phone, origin, proof);
 	const [project] = await (await desktop.request.get(origin + "/api/projects")).json();
 	reply = "The plug intersects the case. The mounting hole is blocked too.";
 	calls.push(["check_assembly", { id: project.id, revision: project.revision, design: "display-case", version: 2 }]);
-	const response = await chat.request.post(origin + "/api/messages", { headers: { origin }, multipart: {
-		id: crypto.randomUUID(), chat: String(session.chat), text: "Check the assembly against the saved case.",
-	} });
+	const response = await chat.request.post(origin + "/api/messages", {
+		headers: { origin },
+		multipart: {
+			id: crypto.randomUUID(),
+			chat: String(session.chat),
+			text: "Check the assembly against the saved case.",
+		},
+	});
 	assert.ok(response.ok());
 	const link = chat.getByRole("link", { name: /E-paper calendar Assembly checks/ });
 	await chat.getByText(reply, { exact: true }).waitFor();
@@ -157,7 +178,10 @@ async function verifyProject(desktop, phone, origin, proof) {
 	const mesh = async () => (await desktop.request.get(origin + "/api/designs/display-case/v2/model.stl")).body();
 	const before = await mesh();
 	const click = (name, page = desktop) => page.getByRole("button", { name, exact: true }).click();
-	const field = name => ["Fit test", "Access face", "Status"].includes(name) ? desktop.getByRole("combobox", { name, exact: true }) : desktop.getByRole("dialog").getByLabel(name, { exact: true });
+	const field = (name) =>
+		["Fit test", "Access face", "Status"].includes(name)
+			? desktop.getByRole("combobox", { name, exact: true })
+			: desktop.getByRole("dialog").getByLabel(name, { exact: true });
 	const save = async () => {
 		await click("Save");
 		await desktop.getByRole("dialog").waitFor({ state: "hidden" });
@@ -241,7 +265,7 @@ async function verifyProject(desktop, phone, origin, proof) {
 	await field("Dimension source").fill("STEP model");
 	assert.equal(await field("Width").inputValue(), "50");
 	assert.equal(await field("Depth").inputValue(), "28");
-	await desktop.getByText(/STEP attached/).evaluate(e => e.scrollIntoView({ block: "center" }));
+	await desktop.getByText(/STEP attached/).evaluate((e) => e.scrollIntoView({ block: "center" }));
 	await proof(desktop, "step-form");
 	await save();
 	await phone.locator(".project-scene canvas[data-imports='1']").waitFor();

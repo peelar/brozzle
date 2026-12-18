@@ -97,7 +97,7 @@ for (const [label, viewport, mobile] of [
 			const canvas = page.locator(".assembly-guide canvas");
 			const current = page.locator(".assembly-guide-step[aria-current]");
 			await canvas.and(page.locator("[data-step='3']")).waitFor();
-			assert.match(await current.textContent() ?? "", /3 parts · 3 steps/);
+			assert.match((await current.textContent()) ?? "", /3 parts · 3 steps/);
 			await shot("instructions");
 			await page.getByRole("button", { name: "Start" }).click();
 			await canvas.and(page.locator("[data-step='0']")).waitFor();
@@ -132,7 +132,13 @@ for (const [label, viewport, mobile] of [
 			await box.fill("How is it going?");
 			await send.click();
 			await page.getByText("Working…").waitFor();
-			assert.equal(await page.locator(".entry.assistant").first().evaluate(el => getComputedStyle(el, "::before").content), "none");
+			assert.equal(
+				await page
+					.locator(".entry.assistant")
+					.first()
+					.evaluate((el) => getComputedStyle(el, "::before").content),
+				"none",
+			);
 			await shot("busy");
 			await page.waitForTimeout(2800);
 			assert.ok((await gap()) < 4);
@@ -322,7 +328,12 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL("**/chats/*");
 			await page.locator(".menu").waitFor({ state: "detached" });
 		};
-		const newChat = () => page.locator("a:visible").and(page.getByRole("link", { name: "New chat" })).first().click();
+		const newChat = () =>
+			page
+				.locator("a:visible")
+				.and(page.getByRole("link", { name: "New chat" }))
+				.first()
+				.click();
 
 		it("starts a chat with the first message, and only one when it is sent again", async () => {
 			await start("/");
@@ -400,7 +411,9 @@ for (const [label, viewport, mobile] of [
 			await start();
 			const link = page.getByRole("link", { name: "Download for Mac" });
 			assert.equal(await link.getAttribute("href"), "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip");
-			assert.ok(await link.evaluate(el => el.parentElement === el.closest(".rail")?.lastElementChild && innerHeight - el.getBoundingClientRect().bottom < 32));
+			assert.ok(
+				await link.evaluate((el) => el.parentElement === el.closest(".rail")?.lastElementChild && innerHeight - el.getBoundingClientRect().bottom < 32),
+			);
 			await shot("sidebar");
 		});
 
@@ -411,13 +424,19 @@ for (const [label, viewport, mobile] of [
 			await start("/chats/5");
 			const first = await place();
 			await openMenu(page);
-			assert.deepEqual(
-				await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))),
-				["Projects", "Designs", "Printing", "I want a hook f", "Drawer dividers", "What is the pri", "New chat", "Settings"],
-			);
+			assert.deepEqual(await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))), [
+				"Projects",
+				"Designs",
+				"Printing",
+				"I want a hook f",
+				"Drawer dividers",
+				"What is the pri",
+				"New chat",
+				"Settings",
+			]);
 			assert.equal(await menu.locator("[aria-current]").innerText(), "Drawer dividers for the workshop");
-			assert.equal(await menu.locator(".menu-scroll").evaluate(el => el.scrollWidth - el.clientWidth), 0, "Long chat titles must leave status icons in view");
-			const rows = await menu.locator(".chat-link").evaluateAll(links => links.map(link => link.getBoundingClientRect().top));
+			assert.equal(await menu.locator(".menu-scroll").evaluate((el) => el.scrollWidth - el.clientWidth), 0, "Long chat titles must leave status icons in view");
+			const rows = await menu.locator(".chat-link").evaluateAll((links) => links.map((link) => link.getBoundingClientRect().top));
 			assert.equal(rows[1]! - rows[0]!, 44);
 			await shot("menu");
 			// It closes with Escape, its button and a tap next to it, and the chat is still there.
@@ -432,7 +451,11 @@ for (const [label, viewport, mobile] of [
 			await menu.waitFor({ state: "detached" });
 			assert.equal(new URL(page.url()).pathname, "/chats/5");
 
-			for (const [name, path] of [["Designs", "/designs"], ["Printing", "/prints"], ["Settings", "/agents"]] as const) {
+			for (const [name, path] of [
+				["Designs", "/designs"],
+				["Printing", "/prints"],
+				["Settings", "/agents"],
+			] as const) {
 				await openMenu(page);
 				await menu.getByRole("link", { name }).click();
 				await page.waitForURL(url + path);
@@ -468,10 +491,13 @@ for (const [label, viewport, mobile] of [
 
 		it("keeps the menu and the message box out of the way of the phone's edges", { skip: !mobile }, async () => {
 			await fake("reset");
-			await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.documentElement.setAttribute("style", "--safe-top: 59px; --safe-bottom: 34px")));
+			await page.addInitScript(() =>
+				addEventListener("DOMContentLoaded", () => document.documentElement.setAttribute("style", "--safe-top: 59px; --safe-bottom: 34px")),
+			);
 			await page.goto(`${url}/chats/5`);
 			await page.locator(".entry.user").waitFor();
-			const edges = (selector: string) => page.locator(selector).evaluate((element) => [element.getBoundingClientRect().top, innerHeight - element.getBoundingClientRect().bottom]);
+			const edges = (selector: string) =>
+				page.locator(selector).evaluate((element) => [element.getBoundingClientRect().top, innerHeight - element.getBoundingClientRect().bottom]);
 			assert.ok((await edges(".menu-button"))[0]! >= 59);
 			assert.ok((await edges(".prompt"))[1]! >= 20);
 			await openMenu(page);
@@ -484,7 +510,13 @@ for (const [label, viewport, mobile] of [
 			await start("/designs/drill-guide");
 			await page.getByRole("button", { name: "Design actions" }).click();
 			await page.getByRole("button", { name: "Share", exact: true }).waitFor();
-			assert.equal(await page.locator(".design-actions").getByText(/repair|remix/i).count(), 0);
+			assert.equal(
+				await page
+					.locator(".design-actions")
+					.getByText(/repair|remix/i)
+					.count(),
+				0,
+			);
 			await shot("design-actions");
 			await page.keyboard.press("Escape");
 			await page.getByRole("link", { name: "Adjust" }).click();
@@ -615,10 +647,7 @@ for (const [label, viewport, mobile] of [
 							.filter((element) => element.checkVisibility() && !element.closest(".prose"))
 							.map((element) => ({ element, box: element.getBoundingClientRect() }))
 							.filter(({ box }) => box.height < 43.5 || box.width < 43.5)
-							.map(
-								({ element, box }) =>
-									`${location.pathname} ${element.className || element.textContent} ${Math.round(box.width)}x${Math.round(box.height)}`,
-							),
+							.map(({ element, box }) => `${location.pathname} ${element.className || element.textContent} ${Math.round(box.width)}x${Math.round(box.height)}`),
 					)),
 				);
 			}

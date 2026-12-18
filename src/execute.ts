@@ -61,8 +61,7 @@ export async function execute(
 				}) => {
 					if (pending) return reject(new Error("Await every operation"));
 					if (done) return result.ok ? resolve(result.value ?? null) : reject(new Error(result.error.message));
-					if (++calls > 150 || !methods.includes(method) || !Array.isArray(args))
-						return reject(new Error("Operation not permitted or limit exceeded"));
+					if (++calls > 150 || !methods.includes(method) || !Array.isArray(args)) return reject(new Error("Operation not permitted or limit exceeded"));
 					const send = (answer: object) => {
 						if (signal.aborted) return;
 						if (JSON.stringify(answer).length > 1000000) return reject(new Error("Operation returned too much data"));

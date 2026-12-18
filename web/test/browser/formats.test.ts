@@ -17,11 +17,13 @@ test("chat sends model and photo attachments intact, including the STP alias", a
 	await page.goto(url);
 	const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("Attach files").click()]);
 	const accepted = (await chooser.element().getAttribute("accept"))!.split(",").map((s) => s.trim());
-	const models = await Promise.all(["stl", "step", "stp", "3mf"].map(async (ext) => {
-		assert.ok(accepted.includes("." + ext), ext);
-		const path = join(import.meta.dirname, "../../verify/fixtures/block." + (ext === "stp" ? "step" : ext));
-		return { name: "block." + ext, mimeType: "application/octet-stream", buffer: await readFile(path) };
-	}));
+	const models = await Promise.all(
+		["stl", "step", "stp", "3mf"].map(async (ext) => {
+			assert.ok(accepted.includes("." + ext), ext);
+			const path = join(import.meta.dirname, "../../verify/fixtures/block." + (ext === "stp" ? "step" : ext));
+			return { name: "block." + ext, mimeType: "application/octet-stream", buffer: await readFile(path) };
+		}),
+	);
 	const photos = await page.evaluate(() => {
 		const canvas = document.createElement("canvas");
 		canvas.width = canvas.height = 8;
@@ -31,14 +33,20 @@ test("chat sends model and photo attachments intact, including the STP alias", a
 			data: canvas.toDataURL(mimeType).split(",")[1]!,
 		}));
 	});
-	const inputs = [...models, ...photos.map(({ data, ...file }) => {
-		assert.ok(accepted.includes(file.mimeType));
-		return { ...file, buffer: Buffer.from(data, "base64") };
-	})];
+	const inputs = [
+		...models,
+		...photos.map(({ data, ...file }) => {
+			assert.ok(accepted.includes(file.mimeType));
+			return { ...file, buffer: Buffer.from(data, "base64") };
+		}),
+	];
 	await chooser.setFiles(inputs);
 	await page.getByLabel("Message", { exact: true }).fill("Check dimensions");
 	const [sent] = await Promise.all([page.waitForResponse(url + "/api/messages"), page.locator(".send").click()]);
 	assert.ok(sent.ok());
-	assert.deepEqual(attachments.map((file) => file.name), inputs.map((input) => input.name));
+	assert.deepEqual(
+		attachments.map((file) => file.name),
+		inputs.map((input) => input.name),
+	);
 	for (const [i, file] of attachments.entries()) assert.deepEqual(Buffer.from(await file.arrayBuffer()), inputs[i]!.buffer, file.name);
 });

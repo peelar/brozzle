@@ -24,7 +24,8 @@ export async function upgrade(harness: Harness): Promise<void> {
 	await harness.commit(async (tx) => {
 		const { prints } = await tx.doc(PrintsDoc);
 		for (const [job, print] of Object.entries((await tx.doc(OldPrintsDoc, ROOT)).prints)) prints[job] = { ...print, chat: String(ROOT) };
-		if (first) (await tx.doc(ChatsDoc)).chats[String(ROOT)] = { title: titleOf(first.data as { text: string; files: string[] }), at: Date.now(), messageId: null };
+		if (first)
+			(await tx.doc(ChatsDoc)).chats[String(ROOT)] = { title: titleOf(first.data as { text: string; files: string[] }), at: Date.now(), messageId: null };
 		await tx.retireDoc(OldPrintsDoc, ROOT);
 	}, context);
 }

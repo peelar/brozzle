@@ -26,7 +26,20 @@ describe("slicing without another server", { skip: !hasSlicer() && "the slicer i
 		assert.match(parts["Metadata/slice_info.config"]!, /block &#34;v1&#34; &#38; co/);
 		assert.equal(JSON.parse(parts["Metadata/plate_1.json"]!).bed_type, "textured_plate");
 		assert.equal(process, "0.20mm Standard @BBL X1C");
-		assert.deepEqual({ ...facts, minutes: 0, grams: 0 }, { model: "Bambu Lab P1S", nozzle: "0.4", minutes: 0, grams: 0, filamentType: "PLA", filamentId: "GFL99", filament: "Generic PLA", layer: "0.2 mm", plate: "Textured PEI Plate" });
+		assert.deepEqual(
+			{ ...facts, minutes: 0, grams: 0 },
+			{
+				model: "Bambu Lab P1S",
+				nozzle: "0.4",
+				minutes: 0,
+				grams: 0,
+				filamentType: "PLA",
+				filamentId: "GFL99",
+				filament: "Generic PLA",
+				layer: "0.2 mm",
+				plate: "Textured PEI Plate",
+			},
+		);
 		assert.ok(facts.minutes > 5 && facts.grams > 2, JSON.stringify(facts));
 		assert.ok(stages.size > 2);
 	});
@@ -47,7 +60,9 @@ describe("slicing without another server", { skip: !hasSlicer() && "the slicer i
 
 	it("refuses what doesn't fit, isn't known or would put G-code of its own into the print", async () => {
 		const wide = Buffer.from(block);
-		for (let at = 84 + 12; at < wide.length; at += 50) for (let n = 0; n < 3; n++) for (const axis of [0, 1]) wide.writeFloatLE(wide.readFloatLE(at + n * 12 + axis * 4) * [8, 12][axis]!, at + n * 12 + axis * 4);
+		for (let at = 84 + 12; at < wide.length; at += 50)
+			for (let n = 0; n < 3; n++)
+				for (const axis of [0, 1]) wide.writeFloatLE(wide.readFloatLE(at + n * 12 + axis * 4) * [8, 12][axis]!, at + n * 12 + axis * 4);
 		await assert.rejects(slice(wide, "wide", job), /too close to exclusion area/);
 		await assert.rejects(slice(block, "block", { ...job, filament: "Generic Wood" }), /no filament preset "Generic Wood".*Closest/);
 		for (const name of ["layer_change_gcode", "post_process", "machine_start_gcode", "nonsense"]) {

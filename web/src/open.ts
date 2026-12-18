@@ -32,22 +32,36 @@ export const OpenPage = Html.component({
 	},
 	view: (h, { from, rejected }) =>
 		from !== null
-			? Bench(h, { key: "opened", props: { from: from === "link" ? from : { file: from }, setup: h.props.setup }, onEmit: { Saved: (saved) => OpenMessage.Saved(saved) } })
+			? Bench(h, {
+					key: "opened",
+					props: { from: from === "link" ? from : { file: from }, setup: h.props.setup },
+					onEmit: { Saved: (saved) => OpenMessage.Saved(saved) },
+				})
 			: FileDrop(h, {
 					props: { accept: MODEL_FILES, multiple: false },
 					onEmit: { Picked: ({ files: [file] }) => (file ? OpenMessage.Picked({ file }) : undefined), Rejected: () => OpenMessage.Rejected() },
 					view: (drop) =>
 						drop.root(h.main.class("page")).children(
-							h.header.class("bar").children(
-								h.props.setup.connected && IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
-								h.h1.class("tag").children("Open a design"),
-							),
+							h.header
+								.class("bar")
+								.children(
+									h.props.setup.connected && IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
+									h.h1.class("tag").children("Open a design"),
+								),
 							h.div.class("open-drop", drop.dragOver && "over").children(
 								Icon(h, "open"),
 								h.p("SolidCraft and shared designs keep their dimensions. STEP, STL and 3MF open as a plain shape."),
 								drop.trigger(h.button.class("button primary")).children("Choose a file"),
-								!h.props.setup.connected && h.button.class("button").on("click", () => OpenMessage.Picked({ file: new File([JSON.stringify(keyTag)], "Key tag.json") })).children("Try an editable key tag"),
-								rejected && h.p.class("note-error").attr("role", "alert").children(`Open one of ${MODEL_FILES.join(", ")}.`),
+								!h.props.setup.connected &&
+									h.button
+										.class("button")
+										.on("click", () => OpenMessage.Picked({ file: new File([JSON.stringify(keyTag)], "Key tag.json") }))
+										.children("Try an editable key tag"),
+								rejected &&
+									h.p
+										.class("note-error")
+										.attr("role", "alert")
+										.children(`Open one of ${MODEL_FILES.join(", ")}.`),
 							),
 						),
 				}),

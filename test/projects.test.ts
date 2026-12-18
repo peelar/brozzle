@@ -12,14 +12,21 @@ import { access, register, signInOwner } from "./access.ts";
 import { createStudio } from "./driver.ts";
 
 const part = {
-	id: "board", name: "Controller", variant: "Rev 2", quantity: 1, owned: false, source: "Measured", url: "https://example.org/board",
-	links: ["https://example.org/other"], cost: "8 EUR",
+	id: "board",
+	name: "Controller",
+	variant: "Rev 2",
+	quantity: 1,
+	owned: false,
+	source: "Measured",
+	url: "https://example.org/board",
+	links: ["https://example.org/other"],
+	cost: "8 EUR",
 	reference: { x: 2, y: 1, z: 3, width: 30, depth: 20, height: 1.6, holes: [{ x: 4, y: 4, diameter: 3 }] },
 };
 const project: Project = { id: "", revision: 0, name: "Display", chats: [], designs: [], parts: [part] };
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 
-test("project links stay within one workspace and concurrent edits never overwrite one another", { timeout: 60000, skip: !hasCad }, async t => {
+test("project links stay within one workspace and concurrent edits never overwrite one another", { timeout: 60000, skip: !hasCad }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-projects-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
 		env: { PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, OPEN_REGISTRATION: "1" },
@@ -43,12 +50,16 @@ test("project links stay within one workspace and concurrent edits never overwri
 		{ parts: [{ ...part, links: ["javascript:alert(1)"] }] },
 		{ parts: [{ ...part, links: Array.from({ length: 6 }, (_, i) => "https://example.org/" + i) }] },
 		{ parts: [{ ...part, cost: "x".repeat(61) }] },
-		{ name: " " }, { chats: ["12345678"] }, { parts: [part, part] }, { parts: [{ ...part, quantity: 0 }] },
+		{ name: " " },
+		{ chats: ["12345678"] },
+		{ parts: [part, part] },
+		{ parts: [{ ...part, quantity: 0 }] },
 		{ parts: [{ ...part, reference: { ...part.reference, width: 3 } }] },
 		{ parts: [{ ...part, reference: { ...part.reference, holes: [...part.reference.holes, ...part.reference.holes] } }] },
 		{ designs: [{ design: "../workspace", version: 1, requirement: "" }] },
 		{ designs: [{ design: "unavailable", version: 1, requirement: "" }] },
-	]) assert.equal((await save({ ...project, ...invalid })).status, 400);
+	])
+		assert.equal((await save({ ...project, ...invalid })).status, 400);
 	const upload = async (name: string, file: Blob) => {
 		const body = new FormData();
 		body.append("file", file, name);
@@ -78,9 +89,12 @@ test("project links stay within one workspace and concurrent edits never overwri
 	assert.deepEqual(await list(b.cookie), []);
 	assert.equal((await save({ ...first, parts: [] }, b.cookie)).status, 409);
 	assert.deepEqual(await list(a.cookie), [first]);
-	const responses = await Promise.all(["Case", "Screen"].map(name => save({ ...first, name })));
-	assert.deepEqual(responses.map(r => r.status).sort((a, b) => a - b), [200, 409]);
-	const second: Project = await responses.find(r => r.ok)!.json();
+	const responses = await Promise.all(["Case", "Screen"].map((name) => save({ ...first, name })));
+	assert.deepEqual(
+		responses.map((r) => r.status).sort((a, b) => a - b),
+		[200, 409],
+	);
+	const second: Project = await responses.find((r) => r.ok)!.json();
 	assert.equal(second.revision, 2);
 	assert.equal((await remove(first)).status, 409);
 	assert.deepEqual(await list(a.cookie), [second]);
@@ -89,7 +103,7 @@ test("project links stay within one workspace and concurrent edits never overwri
 	assert.equal((await save(second)).status, 409);
 });
 
-test("studio tools keep project links across restarts without making them defaults for other chats", { timeout: 30000, skip: !hasCad }, async t => {
+test("studio tools keep project links across restarts without making them defaults for other chats", { timeout: 30000, skip: !hasCad }, async (t) => {
 	const { ask, open, kill, data } = createStudio();
 	t.after(async () => {
 		await kill();
@@ -127,7 +141,7 @@ test("studio tools keep project links across restarts without making them defaul
 	assert.ok(!(await ask<{ agent: string }>("prompts")).agent.includes(saved.id));
 });
 
-test("pins the original and tested revisions and rejects mismatched tests", { skip: !hasCad }, async t => {
+test("pins the original and tested revisions and rejects mismatched tests", { skip: !hasCad }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-assembly-"));
 	process.env.DATA_DIR = data;
 	process.env.BAMBUDDY_KEY = "";
@@ -136,7 +150,7 @@ test("pins the original and tested revisions and rejects mismatched tests", { sk
 	const { command } = await import("../src/cad.ts");
 	const { answerFit, createFit } = await import("../src/fit.ts");
 	const { validateProject } = await import("../src/projects.ts");
-	await withCad(async client => {
+	await withCad(async (client) => {
 		await command(client, "parameters.change", { name: "opening", value: "12 mm" });
 		await command(client, "solid.box", { length: 30, width: 2.4, height: 22 });
 		await command(client, "solid.box", { corner: [5, -1, 5], length: "opening", width: 5, height: 8, operation: "cut" });
@@ -154,42 +168,54 @@ test("pins the original and tested revisions and rejects mismatched tests", { sk
 	await assert.rejects(validateProject({ ...project, designs: [revised, revised] }), /already/);
 });
 
-test("deleting a design ends its links, waits for projects to let go of it, and never hands its id to a new design", { timeout: 60000, skip: !hasCad }, async t => {
-	const data = await mkdtemp(join(tmpdir(), "brozzle-delete-"));
-	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { PATH: process.env.PATH, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, OPEN_REGISTRATION: "1" },
-	});
-	t.after(async () => {
-		const exit = once(server, "exit");
-		server.kill();
-		await exit;
-		await rm(data, { recursive: true, force: true });
-	});
-	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
-	const { cookie, workspace } = await signInOwner(server, origin);
-	const designs = join(data, "workspaces", workspace, "designs");
-	for (const number of [1, 2]) {
-		await mkdir(join(designs, "hook", "v" + number), { recursive: true });
-		await writeFile(join(designs, "hook", "v" + number, "version.json"), JSON.stringify({ number, note: "", createdAt: new Date().toISOString(), size: [1, 2, 3], libraryFileId: null }));
-	}
-	await writeFile(join(designs, "hook", "design.json"), JSON.stringify({ name: "Hook", kind: "one-off" }));
-	const listed = async () => (await (await fetch(origin + "/api/designs", { headers: { cookie } })).json()).map(({ id }: { id: string }) => id);
-	const remove = () => access(origin, "/api/designs/delete", { design: "hook" }, cookie);
-	assert.deepEqual(await listed(), ["hook"]);
-	const { id: link } = await (await access(origin, "/links", { design: "hook", days: 0 }, cookie)).json();
-	assert.equal((await fetch(origin + "/shared/" + link)).status, 200);
-	const pinned: Project = await (await access(origin, "/api/projects", { ...project, parts: [], designs: [{ design: "hook", version: 2, requirement: "" }] }, cookie)).json();
+test(
+	"deleting a design ends its links, waits for projects to let go of it, and never hands its id to a new design",
+	{ timeout: 60000, skip: !hasCad },
+	async (t) => {
+		const data = await mkdtemp(join(tmpdir(), "brozzle-delete-"));
+		const server = fork(new URL("../src/server.ts", import.meta.url), [], {
+			env: { PATH: process.env.PATH, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, OPEN_REGISTRATION: "1" },
+		});
+		t.after(async () => {
+			const exit = once(server, "exit");
+			server.kill();
+			await exit;
+			await rm(data, { recursive: true, force: true });
+		});
+		const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
+		const { cookie, workspace } = await signInOwner(server, origin);
+		const designs = join(data, "workspaces", workspace, "designs");
+		for (const number of [1, 2]) {
+			await mkdir(join(designs, "hook", "v" + number), { recursive: true });
+			await writeFile(
+				join(designs, "hook", "v" + number, "version.json"),
+				JSON.stringify({ number, note: "", createdAt: new Date().toISOString(), size: [1, 2, 3], libraryFileId: null }),
+			);
+		}
+		await writeFile(join(designs, "hook", "design.json"), JSON.stringify({ name: "Hook", kind: "one-off" }));
+		const listed = async () => (await (await fetch(origin + "/api/designs", { headers: { cookie } })).json()).map(({ id }: { id: string }) => id);
+		const remove = () => access(origin, "/api/designs/delete", { design: "hook" }, cookie);
+		assert.deepEqual(await listed(), ["hook"]);
+		const { id: link } = await (await access(origin, "/links", { design: "hook", days: 0 }, cookie)).json();
+		assert.equal((await fetch(origin + "/shared/" + link)).status, 200);
+		const pinned: Project = await (
+			await access(origin, "/api/projects", { ...project, parts: [], designs: [{ design: "hook", version: 2, requirement: "" }] }, cookie)
+		).json();
 
-	const refused = await remove();
-	assert.equal(refused.status, 400);
-	assert.match((await refused.json()).error, /Display/);
-	assert.deepEqual(await listed(), ["hook"]);
-	assert.ok((await access(origin, "/api/projects/delete", { id: pinned.id, revision: pinned.revision }, cookie)).ok);
-	assert.ok((await remove()).ok);
-	assert.deepEqual(await listed(), []);
-	assert.equal((await fetch(origin + "/shared/" + link)).status, 404);
-	assert.equal((await access(origin, "/api/projects", { ...project, parts: [], designs: [{ design: "hook", version: 1, requirement: "" }] }, cookie)).status, 400);
-	// A new design named Hook gets another id, so the old link can't show it.
-	assert.deepEqual(await readdir(join(designs, "hook")), []);
-	assert.ok((await remove()).ok);
-});
+		const refused = await remove();
+		assert.equal(refused.status, 400);
+		assert.match((await refused.json()).error, /Display/);
+		assert.deepEqual(await listed(), ["hook"]);
+		assert.ok((await access(origin, "/api/projects/delete", { id: pinned.id, revision: pinned.revision }, cookie)).ok);
+		assert.ok((await remove()).ok);
+		assert.deepEqual(await listed(), []);
+		assert.equal((await fetch(origin + "/shared/" + link)).status, 404);
+		assert.equal(
+			(await access(origin, "/api/projects", { ...project, parts: [], designs: [{ design: "hook", version: 1, requirement: "" }] }, cookie)).status,
+			400,
+		);
+		// A new design named Hook gets another id, so the old link can't show it.
+		assert.deepEqual(await readdir(join(designs, "hook")), []);
+		assert.ok((await remove()).ok);
+	},
+);

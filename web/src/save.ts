@@ -119,30 +119,44 @@ export const SaveDialog = Html.component({
 						dialog.viewport(h.div.class("viewport")).children(
 							dialog.popup(h.div.class("popup")).children(
 								dialog.title(h.h2.class("tag")).children("Save a version"),
-								h.form.class("fields").on("submit", () => submit(error?.stale ?? false)).children(
-									h.label.children("Name", h.input.attrs({ required: "", maxlength: "80", autocomplete: "off" }).value(name).on("input", ({ value }) => DialogMessage.UpdatedName({ text: value }))),
-									h.label.children(
-										"What changed",
-										h.input.attrs({ maxlength: "200", autocomplete: "off", placeholder: "Wider opening" }).value(note).on("input", ({ value }) => DialogMessage.UpdatedNote({ text: value })),
+								h.form
+									.class("fields")
+									.on("submit", () => submit(error?.stale ?? false))
+									.children(
+										h.label.children(
+											"Name",
+											h.input
+												.attrs({ required: "", maxlength: "80", autocomplete: "off" })
+												.value(name)
+												.on("input", ({ value }) => DialogMessage.UpdatedName({ text: value })),
+										),
+										h.label.children(
+											"What changed",
+											h.input
+												.attrs({ maxlength: "200", autocomplete: "off", placeholder: "Wider opening" })
+												.value(note)
+												.on("input", ({ value }) => DialogMessage.UpdatedNote({ text: value })),
+										),
+										h.props.studio &&
+											ToggleGroup(h, {
+												props: { value: [place], items: [{ value: "studio" }, { value: "browser" }] },
+												onEmit: ({ value: [value] }) => (value === "studio" || value === "browser" ? DialogMessage.SelectedPlace({ place: value }) : undefined),
+												view: (group) =>
+													group
+														.root(h.div.class("choice").attr("aria-label", "Keep it in"))
+														.children(
+															group.item({ element: h.button.key("studio"), value: "studio" }).children("Studio"),
+															group.item({ element: h.button.key("browser"), value: "browser" }).children("This browser"),
+														),
+											}),
+										error && h.p.class("note-error").attr("role", "alert").children(error.reason),
+										h.div.class("actions").children(
+											dialog.close(h.button.class("button")).children("Cancel"),
+											Button(h, { props: { type: "submit", disabled: saving || !name.trim() } })
+												.class("button primary")
+												.children(saving && h.span.class("spinner"), error?.stale ? "Save mine on top" : "Save"),
+										),
 									),
-									h.props.studio &&
-										ToggleGroup(h, {
-											props: { value: [place], items: [{ value: "studio" }, { value: "browser" }] },
-											onEmit: ({ value: [value] }) => (value === "studio" || value === "browser" ? DialogMessage.SelectedPlace({ place: value }) : undefined),
-											view: (group) =>
-												group.root(h.div.class("choice").attr("aria-label", "Keep it in")).children(
-													group.item({ element: h.button.key("studio"), value: "studio" }).children("Studio"),
-													group.item({ element: h.button.key("browser"), value: "browser" }).children("This browser"),
-												),
-										}),
-									error && h.p.class("note-error").attr("role", "alert").children(error.reason),
-									h.div.class("actions").children(
-										dialog.close(h.button.class("button")).children("Cancel"),
-										Button(h, { props: { type: "submit", disabled: saving || !name.trim() } })
-											.class("button primary")
-											.children(saving && h.span.class("spinner"), error?.stale ? "Save mine on top" : "Save"),
-									),
-								),
 							),
 						),
 					),
@@ -170,9 +184,7 @@ const MakeShare = Command.make("MakeShare", { args: { origin: wire<Origin>(), so
 		catch: (error) => (error as Error).message,
 	}).pipe(Effect.match({ onSuccess: (ready) => ShareMessage.Ready(ready), onFailure: (reason) => ShareMessage.Failed({ reason }) })),
 );
-const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ text }) =>
-	Effect.promise(async () => ShareMessage.Copied({ ok: await copy(text) })),
-);
+const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ text }) => Effect.promise(async () => ShareMessage.Copied({ ok: await copy(text) })));
 
 /** The design itself goes into the link or file, so nobody needs this studio to open it. It is packed when it shows. */
 export const ShareCopy = Html.component({
@@ -203,7 +215,9 @@ export const ShareCopy = Html.component({
 			h.div.class("actions").children(
 				ready && h.a.class("button").attrs({ href: ready.url, download: ready.name }).children(Icon(h, "download"), "File"),
 				ready?.link &&
-					Button(h, { onPress: ShareMessage.ClickedCopy() }).class("button primary").children(Icon(h, copied ? "check" : "share"), copied ? "Copied" : "Copy link"),
+					Button(h, { onPress: ShareMessage.ClickedCopy() })
+						.class("button primary")
+						.children(Icon(h, copied ? "check" : "share"), copied ? "Copied" : "Copy link"),
 				!ready && !error && h.span.class("spinner").attrs({ role: "status", "aria-label": "Packing the design" }),
 			),
 		),
@@ -239,16 +253,22 @@ export const ShareDialog = Html.component({
 			view: (dialog) =>
 				h.div.children(
 					!h.props.opened && dialog.trigger(h.button.class("icon-button").attrs({ "aria-label": "Share", title: "Share" })).children(Icon(h, "share")),
-					dialog.portal(h.div)?.children(
-						dialog.backdrop(h.div.class("backdrop")),
-						dialog.viewport(h.div.class("viewport")).children(
-							dialog.popup(h.div.class("popup")).children(
-								dialog.title(h.h2.class("tag")).children("Share"),
-								ShareCopy(h, { props: { origin: h.props.origin, source: h.props.source } }),
-								dialog.close(h.button.class("icon-button popup-close").attr("aria-label", "Close")).children(Icon(h, "close")),
-							),
+					dialog
+						.portal(h.div)
+						?.children(
+							dialog.backdrop(h.div.class("backdrop")),
+							dialog
+								.viewport(h.div.class("viewport"))
+								.children(
+									dialog
+										.popup(h.div.class("popup"))
+										.children(
+											dialog.title(h.h2.class("tag")).children("Share"),
+											ShareCopy(h, { props: { origin: h.props.origin, source: h.props.source } }),
+											dialog.close(h.button.class("icon-button popup-close").attr("aria-label", "Close")).children(Icon(h, "close")),
+										),
+								),
 						),
-					),
 				),
 		}),
 });

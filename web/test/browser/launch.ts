@@ -9,7 +9,8 @@ export const without = (engine: string) => !existsSync(join(import.meta.dirname,
 export const isWebkit = process.env.BROWSER === "webkit";
 /** A name for the test server that browsers don't trust without HTTPS, unlike `localhost`. */
 export const ELSEWHERE = "studio.test";
-export const launch = (): Promise<Browser> => (isWebkit ? webkit.launch() : chromium.launch({ args: ["--enable-unsafe-swiftshader", `--host-resolver-rules=MAP ${ELSEWHERE} 127.0.0.1`] }));
+export const launch = (): Promise<Browser> =>
+	isWebkit ? webkit.launch() : chromium.launch({ args: ["--enable-unsafe-swiftshader", `--host-resolver-rules=MAP ${ELSEWHERE} 127.0.0.1`] });
 
 /** Opens the menu that holds the views, the chats and the settings on a phone, and waits until it stands still. */
 export async function openMenu(page: Page): Promise<void> {
@@ -19,7 +20,10 @@ export async function openMenu(page: Page): Promise<void> {
 
 /** Playwright's WebKit reports a file picker opened with `click()` only. */
 export async function reportPicker(page: Page): Promise<void> {
-	if (isWebkit) await page.addInitScript(() => {
-		HTMLInputElement.prototype.showPicker = function () { this.click(); };
-	});
+	if (isWebkit)
+		await page.addInitScript(() => {
+			HTMLInputElement.prototype.showPicker = function () {
+				this.click();
+			};
+		});
 }

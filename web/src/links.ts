@@ -18,8 +18,9 @@ type Copy = { version: number; origin: Origin; source: () => Promise<DesignSourc
 type Tab = "link" | "copy";
 
 async function links<T>(change?: Change): Promise<T> {
-	const response = await fetch("/links", change ? { method: "POST", body: JSON.stringify(change), headers: { "content-type": "application/json" } } : {})
-		.catch(() => Promise.reject(new Error("The studio can't be reached. Check the connection and try again.")));
+	const response = await fetch("/links", change ? { method: "POST", body: JSON.stringify(change), headers: { "content-type": "application/json" } } : {}).catch(
+		() => Promise.reject(new Error("The studio can't be reached. Check the connection and try again.")),
+	);
 	const answer = await response.json().catch(() => ({}));
 	if (!response.ok) throw new Error(answer.error ?? `The studio answered with an error (${response.status}).`);
 	return answer;
@@ -54,16 +55,29 @@ const Copy = Command.make("CopyLink", { args: { id: Schema.String } }, ({ id }) 
 	Effect.promise(async () => LinksMessage.Copied({ id, ok: await copy(address(id)) })),
 );
 
-const EXPIRY = [[30, "In 30 days"], [1, "In 24 hours"], [90, "In 90 days"], [0, "Never"]] as const;
+const EXPIRY = [
+	[30, "In 30 days"],
+	[1, "In 24 hours"],
+	[90, "In 90 days"],
+	[0, "Never"],
+] as const;
 const ABOUT = {
-	design: "Anyone with the link can see every version of this design, including versions you save later, and download an editable copy of any of them. Chats and version notes stay private. Revoking a link won’t recall downloaded copies.",
-	project: "Anyone with the link can see this project as it changes: its name, its design versions and its parts list, and download an editable copy of each design. Chats, requirements and costs stay private. Revoking a link won’t recall downloaded copies.",
+	design:
+		"Anyone with the link can see every version of this design, including versions you save later, and download an editable copy of any of them. Chats and version notes stay private. Revoking a link won’t recall downloaded copies.",
+	project:
+		"Anyone with the link can see this project as it changes: its name, its design versions and its parts list, and download an editable copy of each design. Chats, requirements and costs stay private. Revoking a link won’t recall downloaded copies.",
 };
 
 /** Opened by its owner, it starts open, has no button of its own and says when it closes. */
 export const LinksDialog = Html.component({
 	name: "LinksDialog",
-	props: Schema.Struct({ kind: wire<Kind>(), id: Schema.String, name: Schema.String, opened: Schema.optional(Schema.Boolean), copy: Schema.optional(wire<Copy>()) }),
+	props: Schema.Struct({
+		kind: wire<Kind>(),
+		id: Schema.String,
+		name: Schema.String,
+		opened: Schema.optional(Schema.Boolean),
+		copy: Schema.optional(wire<Copy>()),
+	}),
 	model: Schema.Struct({
 		open: Schema.Boolean,
 		tab: wire<Tab>(),
@@ -98,8 +112,10 @@ export const LinksDialog = Html.component({
 			const change = kind === "project" ? { project: id, days: $.model.days } : { design: id, days: $.model.days };
 			return $.model.busy ? $.model : $.evolve({ busy: true, error: null }).run(Update.make({ kind, id, change }));
 		},
-		ClickedRevoke: ($, { id }) => $.model.busy ? $.model : $.evolve({ busy: true, error: null, copied: null })
-			.run(Update.make({ kind: $.props.kind, id: $.props.id, change: { revoke: id } })),
+		ClickedRevoke: ($, { id }) =>
+			$.model.busy
+				? $.model
+				: $.evolve({ busy: true, error: null, copied: null }).run(Update.make({ kind: $.props.kind, id: $.props.id, change: { revoke: id } })),
 		ClickedCopy: ($, { id }) => $.run(Copy.make({ id })),
 		Copied: ($, { id, ok }) => $.evolve({ copied: ok ? id : null, error: ok ? null : "Copying didn’t work here. Open the link and copy its address." }),
 	},
@@ -123,44 +139,67 @@ export const LinksDialog = Html.component({
 							dialog.popup(h.div.class("popup", "share-links")).children(
 								dialog.title(h.h2.class("tag")).children(title),
 								h.p.class("meta").children(name),
-								copy && ToggleGroup(h, {
-									props: { value: [tab], items: [{ value: "link" }, { value: "copy" }] },
-									onEmit: ({ value: [value] }) => (value === "link" || value === "copy" ? LinksMessage.ChoseTab({ tab: value }) : undefined),
-									view: (group) =>
-										group.root(h.div.class("choice").attr("aria-label", "What to share")).children(
-											group.item({ element: h.button.key("link"), value: "link" }).children("Whole design"),
-											group.item({ element: h.button.key("copy"), value: "copy" }).children(`Copy of v${copy.version}`),
-										),
-								}),
+								copy &&
+									ToggleGroup(h, {
+										props: { value: [tab], items: [{ value: "link" }, { value: "copy" }] },
+										onEmit: ({ value: [value] }) => (value === "link" || value === "copy" ? LinksMessage.ChoseTab({ tab: value }) : undefined),
+										view: (group) =>
+											group
+												.root(h.div.class("choice").attr("aria-label", "What to share"))
+												.children(
+													group.item({ element: h.button.key("link"), value: "link" }).children("Whole design"),
+													group.item({ element: h.button.key("copy"), value: "copy" }).children(`Copy of v${copy.version}`),
+												),
+									}),
 								shown === "copy" && copy && ShareCopy(h, { key: `copy-${copy.version}`, props: { origin: copy.origin, source: copy.source } }),
 								shown === "link" && dialog.description(h.p).children(ABOUT[kind]),
-								shown === "link" && h.form.class("fields").on("submit", () => LinksMessage.ClickedCreate()).children(
-									h.label.class("field").children("Expires",
-										h.select.value(String(days)).on("change", ({ value }) => LinksMessage.ChoseDays({ days: Number(value) })).children(
-											EXPIRY.map(([value, label]) => h.option.key(String(value)).attr("value", String(value)).children(label)),
-										)),
-									h.div.class("actions").children(
-										Button(h, { props: { type: "submit", disabled: busy } }).class("button primary").children("Create link"),
-									),
-								),
+								shown === "link" &&
+									h.form
+										.class("fields")
+										.on("submit", () => LinksMessage.ClickedCreate())
+										.children(
+											h.label.class("field").children(
+												"Expires",
+												h.select
+													.value(String(days))
+													.on("change", ({ value }) => LinksMessage.ChoseDays({ days: Number(value) }))
+													.children(EXPIRY.map(([value, label]) => h.option.key(String(value)).attr("value", String(value)).children(label))),
+											),
+											h.div.class("actions").children(
+												Button(h, { props: { type: "submit", disabled: busy } })
+													.class("button primary")
+													.children("Create link"),
+											),
+										),
 								shown === "link" && error && h.p.class("note-error").attr("role", "alert").children(error),
-								shown === "link" && h.section.attr("aria-label", "Links").children(
-									h.h3.class("tag").children("Links"),
-									found === null
-										? h.span.class("spinner").attrs({ role: "status", "aria-label": "Loading links" })
-										: found.length
-											? h.ul.children(found.map((link) => h.li.key(link.id).children(
-												h.span.children(
-													h.a.attrs({ href: `/s/${link.id}`, target: "_blank" }).children(
-														link.kind === "version" ? `Only v${link.version}` : kind === "project" ? "Project" : "All versions",
-													),
-													h.span.class("meta").children(link.expires ? `Expires ${date(link.expires)}` : "No expiry"),
-												),
-												IconButton(h, { icon: copied === link.id ? "check" : "copy", label: "Copy link", onPress: LinksMessage.ClickedCopy({ id: link.id }) }),
-												Button(h, { onPress: LinksMessage.ClickedRevoke({ id: link.id }), props: { disabled: busy } }).class("text-button").children("Revoke"),
-											)))
-											: h.p.class("meta").children("No links yet."),
-								),
+								shown === "link" &&
+									h.section.attr("aria-label", "Links").children(
+										h.h3.class("tag").children("Links"),
+										found === null
+											? h.span.class("spinner").attrs({ role: "status", "aria-label": "Loading links" })
+											: found.length
+												? h.ul.children(
+														found.map((link) =>
+															h.li.key(link.id).children(
+																h.span.children(
+																	h.a
+																		.attrs({ href: `/s/${link.id}`, target: "_blank" })
+																		.children(link.kind === "version" ? `Only v${link.version}` : kind === "project" ? "Project" : "All versions"),
+																	h.span.class("meta").children(link.expires ? `Expires ${date(link.expires)}` : "No expiry"),
+																),
+																IconButton(h, {
+																	icon: copied === link.id ? "check" : "copy",
+																	label: "Copy link",
+																	onPress: LinksMessage.ClickedCopy({ id: link.id }),
+																}),
+																Button(h, { onPress: LinksMessage.ClickedRevoke({ id: link.id }), props: { disabled: busy } })
+																	.class("text-button")
+																	.children("Revoke"),
+															),
+														),
+													)
+												: h.p.class("meta").children("No links yet."),
+									),
 								dialog.close(h.button.class("icon-button popup-close").attr("aria-label", "Close")).children(Icon(h, "close")),
 							),
 						),

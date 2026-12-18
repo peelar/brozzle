@@ -37,67 +37,87 @@ const load = async (url: string) => {
 };
 
 /** `view` names the model: the camera stays while it is the same. `steps` are the shapes on the way to `stl`, which is the last of them. */
-const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Schema.String, steps: Schema.optional(Schema.Array(Schema.String)), point: Schema.optional(Schema.Array(Schema.Number)) } }, (canvas: HTMLCanvasElement, _args, changes) =>
-	Effect.gen(function* () {
-		// Three.js is large, and most visits don't need it.
-		const { createViewer } = yield* Effect.tryPromise(() => import("./viewer.ts"));
-		const viewer = yield* Effect.acquireRelease(
-			Effect.try(() => createViewer(canvas)),
-			(viewer) => Effect.sync(() => viewer.close()),
-		);
-		canvas.ondblclick = () => viewer.fit();
-		let last: string | undefined;
-		/** Changes that came while another one was playing. */
-		let waiting = 0;
-		const grow = async (steps: readonly string[], isNew: boolean, signal: AbortSignal) => {
-			const shapes = (await Promise.all(steps.map(load))).filter((shape) => shape !== undefined);
-			const final = shapes.at(-1);
-			if (!final || signal.aborted) return false;
-			viewer.makeRoom(final, isNew);
-			for (const [i, shape] of shapes.entries()) {
-				if (signal.aborted) return true;
-				viewer.show(shape, false);
-				canvas.dataset.step = String(i + 1);
-				if (i < shapes.length - 1) await wait(waiting > 0 ? 80 : Math.min(STEP_MS, ALL_STEPS_MS / shapes.length));
-			}
-			return true;
-		};
-		const arriving = changes.pipe(
-			Stream.tap(() => Effect.sync(() => { waiting++; })),
-			Stream.buffer({ capacity: "unbounded" }),
-		);
-		yield* Stream.runForEach(arriving, ({ stl, view, point, steps }) =>
-			Effect.tryPromise(async (signal) => {
-				waiting--;
-				const isNew = view !== last;
-				const isPlayed = played.has(stl);
-				played.add(stl);
-				if (steps?.length && !isPlayed && !matchMedia("(prefers-reduced-motion: reduce)").matches && (await grow(steps, isNew, signal))) {
-					delete canvas.dataset.failed;
-					last = view;
-					return;
+const ShowModel = Mount.make(
+	"ShowModel",
+	{
+		args: { stl: Schema.String, view: Schema.String, steps: Schema.optional(Schema.Array(Schema.String)), point: Schema.optional(Schema.Array(Schema.Number)) },
+	},
+	(canvas: HTMLCanvasElement, _args, changes) =>
+		Effect.gen(function* () {
+			// Three.js is large, and most visits don't need it.
+			const { createViewer } = yield* Effect.tryPromise(() => import("./viewer.ts"));
+			const viewer = yield* Effect.acquireRelease(
+				Effect.try(() => createViewer(canvas)),
+				(viewer) => Effect.sync(() => viewer.close()),
+			);
+			canvas.ondblclick = () => viewer.fit();
+			let last: string | undefined;
+			/** Changes that came while another one was playing. */
+			let waiting = 0;
+			const grow = async (steps: readonly string[], isNew: boolean, signal: AbortSignal) => {
+				const shapes = (await Promise.all(steps.map(load))).filter((shape) => shape !== undefined);
+				const final = shapes.at(-1);
+				if (!final || signal.aborted) return false;
+				viewer.makeRoom(final, isNew);
+				for (const [i, shape] of shapes.entries()) {
+					if (signal.aborted) return true;
+					viewer.show(shape, false);
+					canvas.dataset.step = String(i + 1);
+					if (i < shapes.length - 1) await wait(waiting > 0 ? 80 : Math.min(STEP_MS, ALL_STEPS_MS / shapes.length));
 				}
-				const model = await load(stl);
-				// The design changed again before this one loaded, and the next one is on its way.
-				if (!model && (waiting > 0 || steps)) return;
-				if (!model) { canvas.dataset.failed = ""; return; }
-				delete canvas.dataset.failed;
-				if (steps && !isNew) viewer.makeRoom(model, false);
-				viewer.show(model, isNew, point);
-				last = view;
-			}).pipe(Effect.catch(() => Effect.sync(() => void (canvas.dataset.failed = "")))),
-		);
-	}).pipe(
-		Effect.scoped,
-		// Such as a browser without WebGL.
-		Effect.catch(() => Effect.sync(() => void (canvas.dataset.failed = ""))),
-		Effect.as(Component.noop),
-	),
+				return true;
+			};
+			const arriving = changes.pipe(
+				Stream.tap(() =>
+					Effect.sync(() => {
+						waiting++;
+					}),
+				),
+				Stream.buffer({ capacity: "unbounded" }),
+			);
+			yield* Stream.runForEach(arriving, ({ stl, view, point, steps }) =>
+				Effect.tryPromise(async (signal) => {
+					waiting--;
+					const isNew = view !== last;
+					const isPlayed = played.has(stl);
+					played.add(stl);
+					if (steps?.length && !isPlayed && !matchMedia("(prefers-reduced-motion: reduce)").matches && (await grow(steps, isNew, signal))) {
+						delete canvas.dataset.failed;
+						last = view;
+						return;
+					}
+					const model = await load(stl);
+					// The design changed again before this one loaded, and the next one is on its way.
+					if (!model && (waiting > 0 || steps)) return;
+					if (!model) {
+						canvas.dataset.failed = "";
+						return;
+					}
+					delete canvas.dataset.failed;
+					if (steps && !isNew) viewer.makeRoom(model, false);
+					viewer.show(model, isNew, point);
+					last = view;
+				}).pipe(Effect.catch(() => Effect.sync(() => void (canvas.dataset.failed = "")))),
+			);
+		}).pipe(
+			Effect.scoped,
+			// Such as a browser without WebGL.
+			Effect.catch(() => Effect.sync(() => void (canvas.dataset.failed = ""))),
+			Effect.as(Component.noop),
+		),
 );
 
 export const ModelView = <M, C extends View.Children<M>>(
 	h: Html.H<M>,
-	{ stl, view, label, busy = false, point, steps, isStill = false }: {
+	{
+		stl,
+		view,
+		label,
+		busy = false,
+		point,
+		steps,
+		isStill = false,
+	}: {
 		point?: readonly number[];
 		stl: string | null;
 		view: string;
@@ -110,12 +130,18 @@ export const ModelView = <M, C extends View.Children<M>>(
 	},
 	tools: C,
 ) =>
-	h.div.class("model-view").attrs({ "aria-busy": busy ? "true" : undefined, "data-still": isStill ? "" : undefined }).children(
-		stl !== null && h.canvas.attrs({ role: "img", "aria-label": label, tabindex: isStill ? undefined : "0" }).onMount(ShowModel({ stl, view, ...(point && { point }), ...(steps && { steps }) })),
-		h.p.class("model-view-failed").children("This browser can't show 3D."),
-		busy && h.span.class("spinner").attrs({ role: "status", "aria-label": "Building the shape" }),
-		h.div.class("model-tools").children(tools),
-	);
+	h.div
+		.class("model-view")
+		.attrs({ "aria-busy": busy ? "true" : undefined, "data-still": isStill ? "" : undefined })
+		.children(
+			stl !== null &&
+				h.canvas
+					.attrs({ role: "img", "aria-label": label, tabindex: isStill ? undefined : "0" })
+					.onMount(ShowModel({ stl, view, ...(point && { point }), ...(steps && { steps }) })),
+			h.p.class("model-view-failed").children("This browser can't show 3D."),
+			busy && h.span.class("spinner").attrs({ role: "status", "aria-label": "Building the shape" }),
+			h.div.class("model-tools").children(tools),
+		);
 
 /** The design open in a chat, as `ModelView` takes it. */
 export const liveModel = (chat: string, { revision, steps = 0, base, name }: Draft) => {
@@ -150,7 +176,9 @@ const ParameterField = Html.component({
 		},
 		Submitted: ($) => {
 			const next = $.model.text?.trim();
-			return !next || next === shownValue($.props.parameter) ? $.evolve({ text: null }) : $.emit(FieldEvents.Changed({ expression: withUnit(next, $.props.parameter) }));
+			return !next || next === shownValue($.props.parameter)
+				? $.evolve({ text: null })
+				: $.emit(FieldEvents.Changed({ expression: withUnit(next, $.props.parameter) }));
 		},
 		Stepped: ($, { by }) => {
 			const [, number = "0", unit = ""] = SIMPLE.exec($.model.text ?? $.props.parameter.expression) ?? [];
@@ -169,11 +197,24 @@ const ParameterField = Html.component({
 			.class("parameter")
 			.on("submit", () => FieldMessage.Submitted())
 			.children(
-				h.label.children(h.span.class("parameter-name").attr("title", comment || name).children(label), !isSimple && value !== null && h.span.class("meta").children(`${+value.toFixed(2)} ${unit}`)),
+				h.label.children(
+					h.span
+						.class("parameter-name")
+						.attr("title", comment || name)
+						.children(label),
+					!isSimple && value !== null && h.span.class("meta").children(`${+value.toFixed(2)} ${unit}`),
+				),
 				h.div.class("parameter-value").children(
 					isSimple && IconButton(h, { icon: "minus", label: `Less ${label}`, disabled, onPress: FieldMessage.Stepped({ by: -step }) }),
 					h.input
-						.attrs({ "aria-label": label, inputmode: isSimple ? "decimal" : "text", autocomplete: "off", spellcheck: "false", readonly: disabled ? "" : undefined, "data-wide": isSimple ? undefined : "" })
+						.attrs({
+							"aria-label": label,
+							inputmode: isSimple ? "decimal" : "text",
+							autocomplete: "off",
+							spellcheck: "false",
+							readonly: disabled ? "" : undefined,
+							"data-wide": isSimple ? undefined : "",
+						})
 						.value(text ?? shownValue(parameter))
 						.on("input", ({ value }) => FieldMessage.Typed({ text: value }))
 						.on("blur", () => FieldMessage.Left()),
@@ -193,12 +234,24 @@ const withUnit = (text: string, { expression, unit }: Parameter) => {
 	return /^-?\d+(?:\.\d+)?$/.test(plain) && own ? `${plain} ${own}` : text;
 };
 
-export const Parameters = <M>(h: Html.H<M>, parameters: readonly Parameter[], { disabled, onChange }: { disabled: boolean; onChange: (change: Record<string, string>) => M }) =>
+export const Parameters = <M>(
+	h: Html.H<M>,
+	parameters: readonly Parameter[],
+	{ disabled, onChange }: { disabled: boolean; onChange: (change: Record<string, string>) => M },
+) =>
 	parameters.length > 0 &&
-	h.section.class("parameters").attr("aria-label", "Dimensions").children(
-		parameters.map((parameter) =>
-			ParameterField(h, { key: parameter.name, props: { parameter, disabled }, onEmit: { Changed: ({ expression }) => onChange({ [parameter.name]: expression }) } }),
-		),
-	);
+	h.section
+		.class("parameters")
+		.attr("aria-label", "Dimensions")
+		.children(
+			parameters.map((parameter) =>
+				ParameterField(h, {
+					key: parameter.name,
+					props: { parameter, disabled },
+					onEmit: { Changed: ({ expression }) => onChange({ [parameter.name]: expression }) },
+				}),
+			),
+		);
 
-export const Problems = <M>(h: Html.H<M>, problems: readonly string[]) => problems.length > 0 && h.p.class("warning").children(Icon(h, "alert"), problems.join(" "));
+export const Problems = <M>(h: Html.H<M>, problems: readonly string[]) =>
+	problems.length > 0 && h.p.class("warning").children(Icon(h, "alert"), problems.join(" "));

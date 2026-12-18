@@ -20,7 +20,7 @@ let exportDesign: (() => Promise<Exported>) | undefined;
 const keyOf = (id: string, version: number) => `editor/${document.documentElement.dataset.workspace ?? "local"}/${id}/${version}`;
 
 async function waitFor(frame: HTMLIFrameElement, signal: AbortSignal): Promise<SolidCraft> {
-	for (const end = Date.now() + 120_000; Date.now() < end; ) {
+	for (const end = Date.now() + 120_000; Date.now() < end;) {
 		const app = (frame.contentWindow as (Window & { solidcraft?: SolidCraft }) | null)?.solidcraft;
 		if (app) return app;
 		await new Promise((resolve) => setTimeout(resolve, 100));
@@ -29,30 +29,33 @@ async function waitFor(frame: HTMLIFrameElement, signal: AbortSignal): Promise<S
 	throw new Error("SolidCraft didn't start in this browser.");
 }
 
-const OpenEditor = Mount.make("OpenEditor", { args: { design: wire<Design>(), version: Schema.Number, entry: Schema.String } }, (frame: HTMLIFrameElement, { design, version, entry }) =>
-	Effect.gen(function* () {
-		const key = keyOf(design.id, version);
-		yield* Effect.tryPromise({
-			try: async (signal) => {
-				const source = sessionStorage.getItem(key) ?? JSON.stringify(portable(await readVersion(design, version)));
-				frame.src = new URL(`/engines/solidcraft/${entry}?embed=editor`, location.href).href;
-				const app = await waitFor(frame, signal);
-				await app.request("ui.home", { open: false });
-				await app.request("document.import", { text: source, name: design.name });
-				exportDesign = () => app.request<Exported>("document.export");
-			},
-			catch: (error) => error as Error,
-		});
-		const opened = yield* Effect.promise(() => exportDesign!());
-		// Looking at another tab closes the frame, so its design is kept here as it changes.
-		const keep = Effect.tryPromise(async () => {
-			const { text, revision } = await exportDesign!();
-			if (revision !== opened.revision) sessionStorage.setItem(key, text);
-		}).pipe(Effect.ignore);
-		yield* Effect.forkScoped(Effect.forever(Effect.sleep("2 seconds").pipe(Effect.andThen(keep))));
-		yield* Effect.addFinalizer(() => Effect.sync(() => void (exportDesign = undefined)));
-		return EditorMessage.Ready();
-	}).pipe(Effect.catch((error) => Effect.succeed(EditorMessage.Failed({ reason: error.message })))),
+const OpenEditor = Mount.make(
+	"OpenEditor",
+	{ args: { design: wire<Design>(), version: Schema.Number, entry: Schema.String } },
+	(frame: HTMLIFrameElement, { design, version, entry }) =>
+		Effect.gen(function* () {
+			const key = keyOf(design.id, version);
+			yield* Effect.tryPromise({
+				try: async (signal) => {
+					const source = sessionStorage.getItem(key) ?? JSON.stringify(portable(await readVersion(design, version)));
+					frame.src = new URL(`/engines/solidcraft/${entry}?embed=editor`, location.href).href;
+					const app = await waitFor(frame, signal);
+					await app.request("ui.home", { open: false });
+					await app.request("document.import", { text: source, name: design.name });
+					exportDesign = () => app.request<Exported>("document.export");
+				},
+				catch: (error) => error as Error,
+			});
+			const opened = yield* Effect.promise(() => exportDesign!());
+			// Looking at another tab closes the frame, so its design is kept here as it changes.
+			const keep = Effect.tryPromise(async () => {
+				const { text, revision } = await exportDesign!();
+				if (revision !== opened.revision) sessionStorage.setItem(key, text);
+			}).pipe(Effect.ignore);
+			yield* Effect.forkScoped(Effect.forever(Effect.sleep("2 seconds").pipe(Effect.andThen(keep))));
+			yield* Effect.addFinalizer(() => Effect.sync(() => void (exportDesign = undefined)));
+			return EditorMessage.Ready();
+		}).pipe(Effect.catch((error) => Effect.succeed(EditorMessage.Failed({ reason: error.message })))),
 );
 
 const Forget = Command.make("Forget", { args: { key: Schema.String } }, ({ key }) => Effect.sync(() => sessionStorage.removeItem(key)));
@@ -92,14 +95,22 @@ export const Editor = Html.component({
 				h.h1.class("tag").children(design.name),
 				h.span.class("sticker").children(`v${version}`),
 				h.span.class("gap"),
-				cad && !problem && SaveDialog(h, { props: { origin, current: current(cad), studio: setup.connected, disabled: !ready }, onEmit: { Saved: ({ saved }) => EditorMessage.Saved(saved) } }),
+				cad &&
+					!problem &&
+					SaveDialog(h, {
+						props: { origin, current: current(cad), studio: setup.connected, disabled: !ready },
+						onEmit: { Saved: ({ saved }) => EditorMessage.Saved(saved) },
+					}),
 			),
 			problem
 				? Blank(h, "Can't open it", problem, [h.a.class("button").attr("href", back).children("Back")])
-				: h.div.class("editor-frame").attr("aria-busy", ready ? undefined : "true").children(
-						h.iframe.attrs({ title: "SolidCraft" }).onMount(OpenEditor({ design, version, entry: engine!.entry })),
-						!ready && h.p.class("working").attr("role", "status").children(h.span.class("spinner"), "Starting SolidCraft"),
-					),
+				: h.div
+						.class("editor-frame")
+						.attr("aria-busy", ready ? undefined : "true")
+						.children(
+							h.iframe.attrs({ title: "SolidCraft" }).onMount(OpenEditor({ design, version, entry: engine!.entry })),
+							!ready && h.p.class("working").attr("role", "status").children(h.span.class("spinner"), "Starting SolidCraft"),
+						),
 		);
 	},
 });

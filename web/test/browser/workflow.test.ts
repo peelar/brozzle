@@ -303,7 +303,9 @@ for (const [label, viewport, mobile] of [
 
 		it("shares a design as a link that opens with its dimensions", async () => {
 			await start("/designs/headphone-hook");
-			await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void ((window as any).copied = text) } }));
+			await page.evaluate(() =>
+				Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void ((window as any).copied = text) } }),
+			);
 			await page.getByRole("button", { name: "Design actions" }).click();
 			await page.getByRole("button", { name: "Share", exact: true }).click();
 			await page.getByRole("button", { name: "Copy link" }).click();

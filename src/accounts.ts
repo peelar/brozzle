@@ -75,8 +75,11 @@ export const hasPassword = (owner: string) => !!db.prepare("SELECT 1 FROM accoun
 const loginCodes = {
 	id: "login-codes",
 	endpoints: {
-		addOwner: createAuthEndpoint.serverOnly({ method: "POST" }, async ({ context }) =>
-			(await context.internalAdapter.createUser({ name: "Owner", email: "owner@brozzle.invalid", emailVerified: false }, { method: "admin" })).id),
+		addOwner: createAuthEndpoint.serverOnly(
+			{ method: "POST" },
+			async ({ context }) =>
+				(await context.internalAdapter.createUser({ name: "Owner", email: "owner@brozzle.invalid", emailVerified: false }, { method: "admin" })).id,
+		),
 		openSession: createAuthEndpoint.serverOnly({ method: "POST", body: z.object({ owner: z.string() }) }, async (ctx) => {
 			const { internalAdapter } = ctx.context;
 			const user = await internalAdapter.findUserById(ctx.body.owner);
@@ -114,7 +117,10 @@ export async function accounts(origin: string, recovery?: (token: string) => voi
 		plugins: [
 			loginCodes,
 			emailOTP({
-				otpLength: 8, expiresIn: 600, storeOTP: "hashed", disableSignUp: true,
+				otpLength: 8,
+				expiresIn: 600,
+				storeOTP: "hashed",
+				disableSignUp: true,
 				sendVerificationOTP: async ({ email, otp, type }) => {
 					if (type !== "email-verification") throw new Error("Unsupported email request");
 					await sendCode(origin, email, "verify", otp);

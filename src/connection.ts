@@ -24,27 +24,31 @@ function reasonFor(error: unknown, step: "agent-key" | "approver-key" | "mcp"): 
 	return { step, problem: error.status === 401 ? `Bambuddy doesn't know the ${name}.` : `Bambuddy refuses the ${name} (${error.status}).` };
 }
 
-const probe = <A>(read: (signal: AbortSignal) => Promise<A>) => Effect.tryPromise({
-	try: signal => read(AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)])),
-	catch: error => error,
-});
+const probe = <A>(read: (signal: AbortSignal) => Promise<A>) =>
+	Effect.tryPromise({
+		try: (signal) => read(AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)])),
+		catch: (error) => error,
+	});
 
-const discovery = discover.pipe(Effect.provideService(Discovery, {
-	printers: probe(async signal => {
-		const found = await api<{ id: number; name: string; model: string | null; is_active: boolean }[]>("/printers/", { signal });
-		return found.filter(p => p.is_active).map(({ id, name, model }) => ({ id, name, model }));
+const discovery = discover.pipe(
+	Effect.provideService(Discovery, {
+		printers: probe(async (signal) => {
+			const found = await api<{ id: number; name: string; model: string | null; is_active: boolean }[]>("/printers/", { signal });
+			return found.filter((p) => p.is_active).map(({ id, name, model }) => ({ id, name, model }));
+		}),
+		status: (id) =>
+			probe(async (signal) => {
+				const status = await api<PrinterStatus>(`/printers/${id}/status`, { signal });
+				return !status?.connected ? "offline" : ["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(status.state ?? "") ? "busy" : "ready";
+			}),
+		slicer: probe(async (signal) => {
+			const { use_slicer_api: isOn } = await api<{ use_slicer_api: boolean }>("/settings/ui-flags", { signal });
+			if (!isOn) return false;
+			const presets = await api<Record<string, { printer?: unknown[] } | string>>("/slicer/presets", { signal });
+			return Object.values(presets).some((tier) => typeof tier === "object" && (tier.printer?.length ?? 0) > 0);
+		}),
 	}),
-	status: id => probe(async signal => {
-		const status = await api<PrinterStatus>(`/printers/${id}/status`, { signal });
-		return !status?.connected ? "offline" : ["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(status.state ?? "") ? "busy" : "ready";
-	}),
-	slicer: probe(async signal => {
-		const { use_slicer_api: isOn } = await api<{ use_slicer_api: boolean }>("/settings/ui-flags", { signal });
-		if (!isOn) return false;
-		const presets = await api<Record<string, { printer?: unknown[] } | string>>("/slicer/presets", { signal });
-		return Object.values(presets).some((tier) => typeof tier === "object" && (tier.printer?.length ?? 0) > 0);
-	}),
-}));
+);
 
 /** Stops at the first thing that has to be fixed. With `ready` and `no-printer` comes a client for the agent's tools. */
 export async function inspectConnection(): Promise<{ connection: Connection; client?: Client }> {
@@ -53,12 +57,16 @@ export async function inspectConnection(): Promise<{ connection: Connection; cli
 	if (!key && problem === "missing") return { connection: result({ step: "unconfigured" }) };
 	if (!key) return { connection: result({ step: "agent-key", problem: "The agent key is missing." }) };
 	if (problem === "missing") return { connection: result({ step: "approver-key", problem: "The approval key is missing." }) };
-	if (problem === "same") return { connection: result({ step: "approver-key", problem: "Both keys are the same one, so the agent could start prints. Make a second key." }) };
+	if (problem === "same")
+		return { connection: result({ step: "approver-key", problem: "Both keys are the same one, so the agent could start prints. Make a second key." }) };
 
 	try {
 		const agent = await api<BambuddyUser>("/auth/me", { signal: AbortSignal.timeout(TIMEOUT) });
 		const starts = agent.is_admin || agent.permissions.some((permission) => STARTS_PRINTS.includes(permission));
-		if (starts) return { connection: result({ step: "agent-key", problem: "The agent key belongs to someone who may start prints. Use the key of a user who may not." }) };
+		if (starts)
+			return {
+				connection: result({ step: "agent-key", problem: "The agent key belongs to someone who may start prints. Use the key of a user who may not." }),
+			};
 		const lacks = missing(agent, AGENT_NEEDS);
 		if (lacks.length) return { connection: result({ step: "agent-key", problem: `The agent key may not do enough. Missing: ${lacks.join(", ")}.` }) };
 	} catch (error) {

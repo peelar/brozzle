@@ -23,7 +23,8 @@ type Sent = { sentAt: number; pauses: number; paused: boolean; seen: boolean };
 type State = { phase: "ask" } | { phase: "send" } | ({ phase: "watch" } & Sent);
 
 /** What the person saw on the card. Anything else needs a new approval. */
-const approves = (job: Job, { sha256 }: LibraryFile, tray: Tray | undefined) => JSON.stringify([job.id, job.fileId, sha256, job.printerId, job.tray, tray?.type ?? null, tray?.filamentId ?? null, tray?.color ?? null]);
+const approves = (job: Job, { sha256 }: LibraryFile, tray: Tray | undefined) =>
+	JSON.stringify([job.id, job.fileId, sha256, job.printerId, job.tray, tray?.type ?? null, tray?.filamentId ?? null, tray?.color ?? null]);
 
 const trayIn = (status: Status | undefined, id: number) => status?.trays.find((tray) => tray.id === id);
 
@@ -32,8 +33,10 @@ export function misfit({ facts }: LibraryFile, printerId: number): string | unde
 	const printer = ownPrinter(printerId);
 	if (!printer) return "That printer is not connected to this studio any more.";
 	if (!facts) return "This file is a model. Slice it first.";
-	if (modelOfPrinter(printerId) !== facts.model) return `This file was sliced for a ${facts.model}, and ${printer.name} is a ${printer.model}. Slice it again for that printer.`;
-	if (printer.status?.nozzle && Number(printer.status.nozzle) !== Number(facts.nozzle)) return `This file was sliced for a ${facts.nozzle} mm nozzle, and ${printer.name} has a ${printer.status.nozzle} mm one.`;
+	if (modelOfPrinter(printerId) !== facts.model)
+		return `This file was sliced for a ${facts.model}, and ${printer.name} is a ${printer.model}. Slice it again for that printer.`;
+	if (printer.status?.nozzle && Number(printer.status.nozzle) !== Number(facts.nozzle))
+		return `This file was sliced for a ${facts.nozzle} mm nozzle, and ${printer.name} has a ${printer.status.nozzle} mm one.`;
 	return undefined;
 }
 /** The check a person can turn off. */
@@ -41,12 +44,18 @@ export function filamentProblem({ facts }: LibraryFile, tray: Tray | undefined):
 	if (!tray) return "The spool it was queued for is gone.";
 	if (!tray.type) return `The printer doesn't know what is on the ${tray.name.toLowerCase()}.`;
 	// "PLA" and "PLA-S" are different filaments to the printer too.
-	return tray.type.toUpperCase() === facts?.filamentType.toUpperCase() ? undefined : `${tray.name} holds ${tray.type}, and the file was sliced for ${facts?.filamentType}.`;
+	return tray.type.toUpperCase() === facts?.filamentType.toUpperCase()
+		? undefined
+		: `${tray.name} holds ${tray.type}, and the file was sliced for ${facts?.filamentType}.`;
 }
 
 /** Whether the printer shows this print, and not the one before it. */
 const isOurs = ({ job }: Status, dispatch: string) => job.id === dispatch || job.name.startsWith(`brozzle-${dispatch}-`);
-const remoteName = (name: string, dispatch: string) => `brozzle-${dispatch}-${name.replace(/\.gcode\.3mf$/i, "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 60)}.gcode.3mf`;
+const remoteName = (name: string, dispatch: string) =>
+	`brozzle-${dispatch}-${name
+		.replace(/\.gcode\.3mf$/i, "")
+		.replace(/[^A-Za-z0-9_-]+/g, "-")
+		.slice(0, 60)}.gcode.3mf`;
 
 /**
  * One print, from approval to its end.
@@ -69,8 +78,10 @@ export const LanPrint = defineTask<Input, State, null>({
 			if (decision?.kind !== "value" || decision.value.allow !== true) {
 				return finish(runtime, "Declined", `The user declined to print ${name} (queue item ${jobId}). It is still queued and will not start.`, context);
 			}
-			const watch = (sentAt: number) => runtime.commit(() => ({ status: "running", checkpoint: { phase: "watch", sentAt, pauses: 0, paused: false, seen: false } }), context);
-			const refuse = (note: string, why: string) => finish(runtime, note, `${name} (queue item ${jobId}) was not started: ${why} It is still queued. Ask for approval again once that is fixed.`, context);
+			const watch = (sentAt: number) =>
+				runtime.commit(() => ({ status: "running", checkpoint: { phase: "watch", sentAt, pauses: 0, paused: false, seen: false } }), context);
+			const refuse = (note: string, why: string) =>
+				finish(runtime, note, `${name} (queue item ${jobId}) was not started: ${why} It is still queued. Ask for approval again once that is fixed.`, context);
 
 			const job = getJob(jobId);
 			const file = job && getFile(job.fileId);
@@ -101,7 +112,8 @@ export const LanPrint = defineTask<Input, State, null>({
 					const wrongSpool = filamentProblem(file, tray);
 					if (wrongSpool) return { note: "Wrong filament", why: wrongSpool };
 				}
-				if (approves(job, file, tray) !== task.input.approves) return { note: "Changed after approval", why: "the spool or the file changed after the user saw the card." };
+				if (approves(job, file, tray) !== task.input.approves)
+					return { note: "Changed after approval", why: "the spool or the file changed after the user saw the card." };
 				return { status };
 			};
 
@@ -128,7 +140,8 @@ export const LanPrint = defineTask<Input, State, null>({
 			const after = await obstacle();
 			if ("wait" in after) return later("Waiting for the printer");
 			if ("note" in after) return refuse(after.note, after.why);
-			if (after.status.job.id !== before.status.job.id || after.status.state !== before.status.state) return refuse("Printer was used", "something else happened on the printer after the approval.");
+			if (after.status.job.id !== before.status.job.id || after.status.state !== before.status.state)
+				return refuse("Printer was used", "something else happened on the printer after the approval.");
 			if (runtime.signal.aborted) throw runtime.signal.reason;
 
 			if (runtime.now() > decision.value.at + APPROVAL_VALID) return refuse("Approval expired", "the approval expired during the upload.");
@@ -137,7 +150,9 @@ export const LanPrint = defineTask<Input, State, null>({
 			// From here on the print may start, whatever goes wrong.
 			const answer = await startPrint(job.printerId, { file: remote, jobId: dispatch, tray: job.tray }).catch(() => undefined);
 			if (answer?.ok === false) {
-				const why = /verify/i.test(answer.reason) ? "the printer only takes commands from Bambu Lab's own software. Turn on Developer Mode on the printer." : `the printer refused it: ${answer.reason}.`;
+				const why = /verify/i.test(answer.reason)
+					? "the printer only takes commands from Bambu Lab's own software. Turn on Developer Mode on the printer."
+					: `the printer refused it: ${answer.reason}.`;
 				releaseJob(jobId, dispatch, "The printer refused it");
 				return refuse("Refused by the printer", why);
 			}
@@ -154,7 +169,12 @@ export const LanPrint = defineTask<Input, State, null>({
 				return finish(runtime, note, message, context);
 			};
 			const printer = job && ownPrinter(job.printerId);
-			if (!job || !printer) return end("unknown", "Connection removed", `The printer of ${name} was disconnected from the studio, so how the print went isn't known. Tell the user.`);
+			if (!job || !printer)
+				return end(
+					"unknown",
+					"Connection removed",
+					`The printer of ${name} was disconnected from the studio, so how the print went isn't known. Tell the user.`,
+				);
 			const { status } = printer;
 			if (!status) {
 				await update(runtime, { status: next.seen ? "printing" : "waiting", note: "The printer doesn't answer" }, context);
@@ -164,9 +184,18 @@ export const LanPrint = defineTask<Input, State, null>({
 			const isActive = status.state === "PAUSE" || !isIdle(status);
 
 			if (!isOurs(status, dispatch)) {
-				if (next.seen) return end("unknown", "Not known how it ended", `The printer shows something else now, so how ${name} ended isn't known. Tell the user to look at the plate.`);
+				if (next.seen)
+					return end(
+						"unknown",
+						"Not known how it ended",
+						`The printer shows something else now, so how ${name} ended isn't known. Tell the user to look at the plate.`,
+					);
 				if (isSettled) {
-					return end("unknown", "Not clear whether it started", `${name} was sent to ${printer.name} once, and the printer doesn't show it. Tell the user to look at the printer. It is not in the queue any more: queue and ask again only when the user says that it didn't print.`);
+					return end(
+						"unknown",
+						"Not clear whether it started",
+						`${name} was sent to ${printer.name} once, and the printer doesn't show it. Tell the user to look at the printer. It is not in the queue any more: queue and ask again only when the user says that it didn't print.`,
+					);
 				}
 				await update(runtime, { status: "waiting", note: "Waiting for the printer to start" }, context);
 				return again();
@@ -176,7 +205,15 @@ export const LanPrint = defineTask<Input, State, null>({
 					setJob(jobId, dispatch, "printing");
 					next = { ...next, seen: true };
 				}
-				await update(runtime, { status: "printing", progress: status.progress, note: status.state === "PAUSE" ? "Paused on the printer" : status.minutesLeft ? `${status.minutesLeft} min left` : "Printing" }, context);
+				await update(
+					runtime,
+					{
+						status: "printing",
+						progress: status.progress,
+						note: status.state === "PAUSE" ? "Paused on the printer" : status.minutesLeft ? `${status.minutesLeft} min left` : "Printing",
+					},
+					context,
+				);
 				if (status.state === "PAUSE" && !next.paused) {
 					next = { ...next, paused: true, pauses: next.pauses + 1 };
 					await tell(runtime, `${name} is paused on the printer. Find out why and tell the user.`, `print-${runtime.taskId}-pause-${next.pauses}`, context);
@@ -185,10 +222,21 @@ export const LanPrint = defineTask<Input, State, null>({
 			}
 			// The state of the print before may still stand next to the name of this one.
 			if (!next.seen && !isSettled) return again();
-			if (status.state === "FINISH") return end("completed", "Finished printing", `${name} finished printing. Tell the user${printer.hasPhotos ? ", with a camera snapshot" : ""}.`);
-			if (status.state === "FAILED" && CANCELLED.has(status.error)) return end("cancelled", "Was cancelled", `${name} was cancelled on the printer. Tell the user.`);
-			if (status.state === "FAILED") return end("failed", "Failed", `${name} failed${status.error ? ` with the printer's error ${status.error.toString(16).padStart(8, "0").toUpperCase()}` : ""}. Tell the user.`);
-			return end("unknown", "Not known how it ended", `${name} is not printing any more, and the printer doesn't say how it ended. Tell the user to look at the plate.`);
+			if (status.state === "FINISH")
+				return end("completed", "Finished printing", `${name} finished printing. Tell the user${printer.hasPhotos ? ", with a camera snapshot" : ""}.`);
+			if (status.state === "FAILED" && CANCELLED.has(status.error))
+				return end("cancelled", "Was cancelled", `${name} was cancelled on the printer. Tell the user.`);
+			if (status.state === "FAILED")
+				return end(
+					"failed",
+					"Failed",
+					`${name} failed${status.error ? ` with the printer's error ${status.error.toString(16).padStart(8, "0").toUpperCase()}` : ""}. Tell the user.`,
+				);
+			return end(
+				"unknown",
+				"Not known how it ended",
+				`${name} is not printing any more, and the printer doesn't say how it ended. Tell the user to look at the plate.`,
+			);
 		},
 	},
 	abort: (task, runtime, context) =>
@@ -221,7 +269,8 @@ export const requestLanPrint = defineTool({
 		if (printer.problem) return text(`${printer.name}: ${printer.problem}`, true);
 		const tray = trayIn(printer.status, job.tray);
 		const wrongSpool = filamentProblem(file, tray);
-		if (wrongSpool && !ignoresFilamentCheck) return text(`${wrongSpool} Queue it for another spool, slice it again, or ask the user whether to print anyway.`, true);
+		if (wrongSpool && !ignoresFilamentCheck)
+			return text(`${wrongSpool} Queue it for another spool, slice it again, or ask the user whether to print anyway.`, true);
 		const { facts } = file;
 		const print: Print = {
 			chat: String(tool.conversationId),
@@ -254,6 +303,10 @@ export const requestLanPrint = defineTool({
 			doc.prints[String(id)] = owner?.external ? { ...print, agent: owner.title, review: crypto.randomUUID() } : print;
 			return undefined;
 		}, context);
-		return text(asked ? `There is already an approval card or a running print for this queue item, ${asked}.` : "The approval card is showing. Nothing prints until the user approves.");
+		return text(
+			asked
+				? `There is already an approval card or a running print for this queue item, ${asked}.`
+				: "The approval card is showing. Nothing prints until the user approves.",
+		);
 	},
 });

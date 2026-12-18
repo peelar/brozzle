@@ -9,7 +9,7 @@ export default defineConfig({
 		assetsInlineLimit: 0,
 		rolldownOptions: {
 			input: { index: "index.html", portal: "src/portal.ts" },
-			output: { entryFileNames: chunk => chunk.name === "portal" ? "portal.js" : "assets/[name]-[hash].js" },
+			output: { entryFileNames: (chunk) => (chunk.name === "portal" ? "portal.js" : "assets/[name]-[hash].js") },
 		},
 	},
 	// The server only takes posts from its own origin.

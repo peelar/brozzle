@@ -7,8 +7,7 @@ it("only an already verified Bambuddy client survives a temporary outage", () =>
 	assert.equal(afterInspection("bambuddy", "unreachable").action, "retain");
 	assert.equal(afterInspection("none", "unreachable").action, "remove");
 	assert.equal(afterInspection("lan", "unreachable").action, "remove");
-	for (const step of ["agent-key", "approver-key", "mcp", "unconfigured"] as const)
-		assert.equal(afterInspection("bambuddy", step).action, "remove");
+	for (const step of ["agent-key", "approver-key", "mcp", "unconfigured"] as const) assert.equal(afterInspection("bambuddy", step).action, "remove");
 });
 
 it("a verified client supplies tools even before the first printer is added", () => {

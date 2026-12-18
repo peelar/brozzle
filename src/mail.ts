@@ -20,7 +20,6 @@ export async function sendCode(origin: string, to: string, kind: keyof typeof me
 		redirect: "error",
 		signal: AbortSignal.timeout(10000),
 	});
-	const { success, result } = await response.json() as { success?: boolean; result?: { delivered?: string[]; queued?: string[] } };
-	if (!response.ok || !success || !(result?.delivered?.includes(to) || result?.queued?.includes(to)))
-		throw new Error("Cloudflare did not accept the email.");
+	const { success, result } = (await response.json()) as { success?: boolean; result?: { delivered?: string[]; queued?: string[] } };
+	if (!response.ok || !success || !(result?.delivered?.includes(to) || result?.queued?.includes(to))) throw new Error("Cloudflare did not accept the email.");
 }

@@ -14,7 +14,10 @@ const box = (corner, length, width, height, operation) => ({ command: "solid.box
 const windows = [10, 32, 54].map((x) => box([x, -1, 14], 16, 6, 24, "cut"));
 const steps = [
 	["new_design", { name: "Desk holder" }],
-	["batch", { commands: [box([0, 0, 0], 80, 50, 4, "new"), box([0, 0, 4], 80, 4, 44, "join"), box([0, 4, 4], 4, 30, 30, "join"), box([76, 4, 4], 4, 30, 30, "join")] }],
+	[
+		"batch",
+		{ commands: [box([0, 0, 0], 80, 50, 4, "new"), box([0, 0, 4], 80, 4, 44, "join"), box([0, 4, 4], 4, 30, 30, "join"), box([76, 4, 4], 4, 30, 30, "join")] },
+	],
 	["batch", { commands: [...windows, box([12, 18, -1], 56, 20, 6, "cut"), box([0, 46, 4], 80, 4, 8, "join")] }],
 	["save_version", { name: "Desk holder", kind: "one-off", note: "First shape." }],
 ];
@@ -35,7 +38,10 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 		if (!isDesigner) asked = true;
 		await [undefined, areOpen, showFirst, showAll][steps.indexOf(call)]?.promise;
 		const delta = call
-			? { role: "assistant", tool_calls: [{ index: 0, id: "call_" + left.length, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }] }
+			? {
+					role: "assistant",
+					tool_calls: [{ index: 0, id: "call_" + left.length, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }],
+				}
 			: { role: "assistant", content: "The holder is 80 × 50 × 48 mm and prints flat." };
 		res.writeHead(200, { "Content-Type": "text/event-stream" });
 		res.end("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] }) + "\n\ndata: [DONE]\n\n");
@@ -44,7 +50,15 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 	await once(provider, "listening");
 	t.after(() => provider.close());
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1", PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1", COHERE_HELPER: "" },
+		env: {
+			OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1",
+			PATH: process.env.PATH,
+			SOLIDCRAFT: process.env.SOLIDCRAFT,
+			DATA_DIR: data,
+			PORT: "0",
+			BROZZLE_DESKTOP: "1",
+			COHERE_HELPER: "",
+		},
 	});
 	t.after(async () => {
 		const exited = once(server, "exit");
@@ -62,7 +76,10 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 		await page.context().addCookies(cookie.split("; ").map((s) => ({ name: s.slice(0, s.indexOf("=")), value: s.slice(s.indexOf("=") + 1), url: origin })));
 		await page.addInitScript(() => {
 			window.seen = [];
-			new MutationObserver((changes) => changes.forEach(({ target }) => window.seen.push(target.dataset.step))).observe(document, { subtree: true, attributeFilter: ["data-step"] });
+			new MutationObserver((changes) => changes.forEach(({ target }) => window.seen.push(target.dataset.step))).observe(document, {
+				subtree: true,
+				attributeFilter: ["data-step"],
+			});
 		});
 		return page;
 	};
@@ -73,15 +90,23 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 	const { chat } = await (await post("/api/messages", { multipart: { id: crypto.randomUUID(), text: "Design a desk holder for pens and cards" } })).json();
 	await Promise.all([phone.goto(`${origin}/chats/${chat}`), desktop.goto(`${origin}/chats/${chat}/draft`)]);
 	// Both follow the chat by now, and there is nothing to see yet.
-	await Promise.all([phone.locator(".entry.user").getByText("Design a desk holder for pens and cards").waitFor(), desktop.getByText("The shape appears here as it is built.").waitFor()]);
+	await Promise.all([
+		phone.locator(".entry.user").getByText("Design a desk holder for pens and cards").waitFor(),
+		desktop.getByText("The shape appears here as it is built.").waitFor(),
+	]);
 	areOpen.resolve();
 	const proof = async (page, name) => process.env.PROOF && page.screenshot({ path: join(process.env.PROOF, name + ".png") });
 	/** Every shape was shown, in order. Two changes at once may be reported together, so they are compared without repeats. */
 	const shows = (page, steps) => page.waitForFunction((steps) => window.seen.filter((step, i) => step !== window.seen[i - 1]).join() === steps, steps);
-	const both = (steps, name) => Promise.all([phone, desktop].map(async (page, i) => {
-		await shows(page, steps).catch(async (error) => { throw new Error(`${["phone", "desktop"][i]} showed ${await page.evaluate(() => window.seen.join())}`, { cause: error }); });
-		await proof(page, ["phone", "desktop"][i] + name);
-	}));
+	const both = (steps, name) =>
+		Promise.all(
+			[phone, desktop].map(async (page, i) => {
+				await shows(page, steps).catch(async (error) => {
+					throw new Error(`${["phone", "desktop"][i]} showed ${await page.evaluate(() => window.seen.join())}`, { cause: error });
+				});
+				await proof(page, ["phone", "desktop"][i] + name);
+			}),
+		);
 	await both("1,2,3,4", "-1");
 	showFirst.resolve();
 	await both("1,2,3,4,1,2,3,4,5", "-2");

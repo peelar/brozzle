@@ -33,102 +33,135 @@ const title = (h: H, text: string, design: BoardItem["design"]) =>
 	h.h3.children(design ? h.a.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } })).children(text) : text);
 
 const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[]) => {
-	const design = item.design && designs.find(d => d.id === item.design?.id);
-	const version = design?.versions.find(v => v.number === item.design?.version);
+	const design = item.design && designs.find((d) => d.id === item.design?.id);
+	const version = design?.versions.find((v) => v.number === item.design?.version);
 	const queueItemId = Number(item.id.replace(/^queue-/, ""));
 	const reviewing = model.queueAction?.kind === "review" && model.queueAction.queueItemId === queueItemId;
-	return h.li.key(item.id).class("item").children(
-		Picture(h, item.picture ?? version?.pictures[0]),
-		h.div.class("item-text").children(
-			title(h, design && version && item.title === `${design.id}-v${version.number}.gcode.3mf` ? `${design.name} v${version.number}` : item.title, item.design),
-			h.p.class("meta").children(
-				h.span.class("sticker").attr("data-state", item.state).children(STATE[item.state]),
-				item.printer && h.span(item.printer),
-				item.minutes !== null && h.span(duration(item.minutes)),
-				item.grams !== null && h.span(weight(item.grams)),
-				item.filament && h.span(item.filament),
-				!["held", "queued", "printing"].includes(item.state) && h.span(date(item.at)),
+	return h.li
+		.key(item.id)
+		.class("item")
+		.children(
+			Picture(h, item.picture ?? version?.pictures[0]),
+			h.div.class("item-text").children(
+				title(
+					h,
+					design && version && item.title === `${design.id}-v${version.number}.gcode.3mf` ? `${design.name} v${version.number}` : item.title,
+					item.design,
+				),
+				h.p
+					.class("meta")
+					.children(
+						h.span.class("sticker").attr("data-state", item.state).children(STATE[item.state]),
+						item.printer && h.span(item.printer),
+						item.minutes !== null && h.span(duration(item.minutes)),
+						item.grams !== null && h.span(weight(item.grams)),
+						item.filament && h.span(item.filament),
+						!["held", "queued", "printing"].includes(item.state) && h.span(date(item.at)),
+					),
+				item.note && h.p.class("item-note").children(item.note),
+				item.state === "held" &&
+					Button(h, {
+						props: { disabled: model.queueAction !== null },
+						onPress: Message.RequestedQueueAction({ action: { kind: "review", queueItemId } }),
+					})
+						.class("button primary review-print")
+						.children(Icon(h, "prints"), reviewing ? "Opening…" : "Start print"),
+				item.state === "printing" &&
+					Progress(h, {
+						key: item.id,
+						props: { value: item.progress },
+						view: (bar) =>
+							bar
+								.root(h.div.class("progress inline").attr("aria-label", "Print progress"))
+								.children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill"))), bar.value(h.span)),
+					}),
 			),
-			item.note && h.p.class("item-note").children(item.note),
-			item.state === "held" && Button(h, {
-				props: { disabled: model.queueAction !== null },
-				onPress: Message.RequestedQueueAction({ action: { kind: "review", queueItemId } }),
-			}).class("button primary review-print").children(Icon(h, "prints"), reviewing ? "Opening…" : "Start print"),
-			item.state === "printing" &&
-				Progress(h, {
-					key: item.id,
-					props: { value: item.progress },
-					view: (bar) =>
-						bar.root(h.div.class("progress inline").attr("aria-label", "Print progress")).children(
-							bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill"))),
-							bar.value(h.span),
-						),
-				}),
-		),
-		discuss(h, `About the print "${item.title}" (${item.id}): `),
-	);
-}
+			discuss(h, `About the print "${item.title}" (${item.id}): `),
+		);
+};
 
 export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 	h.main.class("page wide").children(
-		h.header.class("bar").children(
-			h.h1.class("tag").children("Printing"),
-			h.span.class("gap"),
-			h.a.class("button primary add-item").attr("href", AppRoute.Slicing.href()).children(Icon(h, "plus"), "Add item"),
-		),
+		h.header
+			.class("bar")
+			.children(
+				h.h1.class("tag").children("Printing"),
+				h.span.class("gap"),
+				h.a.class("button primary add-item").attr("href", AppRoute.Slicing.href()).children(Icon(h, "plus"), "Add item"),
+			),
 		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
-		model.connection && printerStatus(model.connection) === "attention" &&
-			h.a.class("job-link").attr("href", AppRoute.Printer.href()).children(
-				Icon(h, "alert"),
-				h.span.class("job-link-text").children(h.strong("Printer needs attention"), h.span.class("meta").children(model.connection.problem ?? model.connection.printers.find(p => p.problem)?.problem ?? "Check your printer connection.")),
-				Icon(h, "next"),
-			),
-		printerCapabilities(model.connection?.step).setup ? h.figure.class("empty-library").children(
-			h.div.class("sketch-fan").attr("aria-hidden", "true").children(
-				h.span.class("sketch-card").children(Icon(h, "designs")),
-				h.span.class("sketch-card").children(Icon(h, "prints")),
-				h.span.class("sketch-card").children(Icon(h, "check")),
-			),
-			h.figcaption.children(
-				h.p("Connect a printer to queue prints here. Until then you can preview a print and download its G-code."),
-				h.a.class("button primary").attr("href", AppRoute.Printer.href()).children(Icon(h, "plug"), "Connect a printer"),
-			),
-		) : AsyncResult.match(h.queries.board, {
-			onInitial: () => h.div.class("board").attrs({ "aria-busy": "true", "aria-label": "Loading prints" }),
-			onFailure: () => Failed(h, "The printer's queue couldn't be loaded.", Message.ClickedReload()),
-			onSuccess: ({ value: board }) => {
-				const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
-				const items: Record<Column, ReturnType<typeof printItem>[]> = {
-					planned: board.planned.map((item) => printItem(h, item, model, designs)),
-					printing: board.printing.map((item) => printItem(h, item, model, designs)),
-					done: board.done.map((item) => printItem(h, item, model, designs)),
-				};
-				const shown = model.column ?? "planned";
-				return h.div.class("board").children(
-					ToggleGroup(h, {
-						props: { value: [shown], items: COLUMNS.map(({ value }) => ({ value })) },
-						onEmit: ({ value: [value] }) => {
-							const column = COLUMNS.find((column) => column.value === value);
-							return column && Message.ToggledColumn({ column: column.value });
-						},
-						view: (group) =>
-							group.root(h.div.class("column-picker").attr("aria-label", "Column")).children(
-								COLUMNS.map(({ value, label }) =>
-									group
-										.item({ element: h.button.key(value), value })
-										.children(h.span.class("stencil").children(String(items[value].length)), label),
-								),
-							),
-					}),
-					COLUMNS.map(({ value, label, blank }) =>
-						h.section.key(value).class("column", value === shown && "shown").attr("aria-label", label).children(
-							h.h2.class("stencil").children(label, h.span(String(items[value].length))),
-							items[value].length > 0 ? h.ul.children(items[value]) : h.p.class("column-blank").children(blank),
+		model.connection &&
+			printerStatus(model.connection) === "attention" &&
+			h.a
+				.class("job-link")
+				.attr("href", AppRoute.Printer.href())
+				.children(
+					Icon(h, "alert"),
+					h.span
+						.class("job-link-text")
+						.children(
+							h.strong("Printer needs attention"),
+							h.span
+								.class("meta")
+								.children(model.connection.problem ?? model.connection.printers.find((p) => p.problem)?.problem ?? "Check your printer connection."),
 						),
+					Icon(h, "next"),
+				),
+		printerCapabilities(model.connection?.step).setup
+			? h.figure.class("empty-library").children(
+					h.div
+						.class("sketch-fan")
+						.attr("aria-hidden", "true")
+						.children(
+							h.span.class("sketch-card").children(Icon(h, "designs")),
+							h.span.class("sketch-card").children(Icon(h, "prints")),
+							h.span.class("sketch-card").children(Icon(h, "check")),
+						),
+					h.figcaption.children(
+						h.p("Connect a printer to queue prints here. Until then you can preview a print and download its G-code."),
+						h.a.class("button primary").attr("href", AppRoute.Printer.href()).children(Icon(h, "plug"), "Connect a printer"),
 					),
-				);
-			},
-		}),
+				)
+			: AsyncResult.match(h.queries.board, {
+					onInitial: () => h.div.class("board").attrs({ "aria-busy": "true", "aria-label": "Loading prints" }),
+					onFailure: () => Failed(h, "The printer's queue couldn't be loaded.", Message.ClickedReload()),
+					onSuccess: ({ value: board }) => {
+						const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
+						const items: Record<Column, ReturnType<typeof printItem>[]> = {
+							planned: board.planned.map((item) => printItem(h, item, model, designs)),
+							printing: board.printing.map((item) => printItem(h, item, model, designs)),
+							done: board.done.map((item) => printItem(h, item, model, designs)),
+						};
+						const shown = model.column ?? "planned";
+						return h.div.class("board").children(
+							ToggleGroup(h, {
+								props: { value: [shown], items: COLUMNS.map(({ value }) => ({ value })) },
+								onEmit: ({ value: [value] }) => {
+									const column = COLUMNS.find((column) => column.value === value);
+									return column && Message.ToggledColumn({ column: column.value });
+								},
+								view: (group) =>
+									group
+										.root(h.div.class("column-picker").attr("aria-label", "Column"))
+										.children(
+											COLUMNS.map(({ value, label }) =>
+												group.item({ element: h.button.key(value), value }).children(h.span.class("stencil").children(String(items[value].length)), label),
+											),
+										),
+							}),
+							COLUMNS.map(({ value, label, blank }) =>
+								h.section
+									.key(value)
+									.class("column", value === shown && "shown")
+									.attr("aria-label", label)
+									.children(
+										h.h2.class("stencil").children(label, h.span(String(items[value].length))),
+										items[value].length > 0 ? h.ul.children(items[value]) : h.p.class("column-blank").children(blank),
+									),
+							),
+						);
+					},
+				}),
 		previews(h, model),
 	),
 );

@@ -183,9 +183,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				else emit({ voice: { phase: "recording", seconds } });
 			}, 1000);
 		} catch (error) {
-			fail(
-				error instanceof DOMException && error.name === "NotAllowedError" ? "Allow microphone access to dictate." : "Couldn’t open the microphone.",
-			);
+			fail(error instanceof DOMException && error.name === "NotAllowedError" ? "Allow microphone access to dictate." : "Couldn’t open the microphone.");
 		}
 	};
 	node.addEventListener(

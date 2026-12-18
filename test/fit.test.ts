@@ -16,8 +16,17 @@ const { Refused } = await import("../src/portable.ts");
 const request = { design: "case", version: 1, parameter: "opening", widths: [12.2, 12.6, 13], height: 8, wall: 2.4 };
 
 it("rejects foreign paths, impossible dimensions and indistinguishable labels", async () => {
-	for (const invalid of [{ design: "../other" }, { version: 1.5 }, { widths: [1, 2, 3] }, { widths: [12, 12.01, 12.1] },
-		{ widths: [12, 13] }, { widths: [12, 12.1, 12] }, { wall: 0 }, { height: Infinity }, { widths: ["2", 4, 6] }])
+	for (const invalid of [
+		{ design: "../other" },
+		{ version: 1.5 },
+		{ widths: [1, 2, 3] },
+		{ widths: [12, 12.01, 12.1] },
+		{ widths: [12, 13] },
+		{ widths: [12, 12.1, 12] },
+		{ wall: 0 },
+		{ height: Infinity },
+		{ widths: ["2", 4, 6] },
+	])
 		await assert.rejects(createFit({ ...request, ...invalid }), Refused);
 	await assert.rejects(fitStl("../model"), Refused);
 	await assert.rejects(answerFit({ id: "a".repeat(32), choice: "D" }), Refused);
@@ -26,13 +35,15 @@ it("rejects foreign paths, impossible dimensions and indistinguishable labels", 
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 it("models three labelled openings in one strip and applies a single result to the original parameter", { skip: !hasCad }, async () => {
-	await oneAtATime(() => withCad(async client => {
-		await command(client, "parameters.change", { name: "opening", value: "12 mm" });
-		await command(client, "parameters.change", { name: "derived", value: "2 * opening" });
-		await command(client, "solid.box", { length: 30, width: 2.4, height: 22 });
-		await command(client, "solid.box", { corner: [5, -1, 5], length: "opening", width: 5, height: 8, operation: "cut" });
-		await writeVersion(client, { design: null, name: "Case", kind: "product", note: "Original port" });
-	}));
+	await oneAtATime(() =>
+		withCad(async (client) => {
+			await command(client, "parameters.change", { name: "opening", value: "12 mm" });
+			await command(client, "parameters.change", { name: "derived", value: "2 * opening" });
+			await command(client, "solid.box", { length: 30, width: 2.4, height: 22 });
+			await command(client, "solid.box", { corner: [5, -1, 5], length: "opening", width: 5, height: 8, operation: "cut" });
+			await writeVersion(client, { design: null, name: "Case", kind: "product", note: "Original port" });
+		}),
+	);
 	assert.deepEqual(await fitParameters("case", 1), [{ name: "opening", value: 12 }]);
 	await assert.rejects(createFit({ ...request, parameter: "unknown" }), Refused);
 	await assert.rejects(createFit({ ...request, parameter: "derived" }), Refused);
@@ -46,11 +57,14 @@ it("models three labelled openings in one strip and applies a single result to t
 	// Intersect the actual exported triangles with a horizontal line through the openings.
 	const edges = new Set<number>();
 	for (let i = 84; i < strip.length; i += 50) {
-		const vertices = [i + 12, i + 24, i + 36].map(offset => [0, 4, 8].map(axis => strip.readFloatLE(offset + axis)));
-		if (vertices.every(([x]) => x === vertices[0][0]) && Math.min(...vertices.map(v => v[2])) < 8.7 && Math.max(...vertices.map(v => v[2])) > 8.7)
+		const vertices = [i + 12, i + 24, i + 36].map((offset) => [0, 4, 8].map((axis) => strip.readFloatLE(offset + axis)));
+		if (vertices.every(([x]) => x === vertices[0][0]) && Math.min(...vertices.map((v) => v[2])) < 8.7 && Math.max(...vertices.map((v) => v[2])) > 8.7)
 			edges.add(Number(vertices[0][0].toFixed(2)));
 	}
-	assert.deepEqual([...edges].sort((a, b) => a - b), [0, 4.4, 16.6, 25.2, 37.8, 46, 59, 63]);
+	assert.deepEqual(
+		[...edges].sort((a, b) => a - b),
+		[0, 4.4, 16.6, 25.2, 37.8, 46, 59, 63],
+	);
 	const missed = await createFit(request);
 	const stale = await createFit(request);
 	const failed = await answerFit({ id: missed.id, choice: "narrow" });
@@ -62,9 +76,9 @@ it("models three labelled openings in one strip and applies a single result to t
 	assert.equal(saved.result?.version, 2);
 	assert.equal(saved.result?.material, "PLA");
 	assert.equal(saved.result?.printer, undefined);
-	await withCad(async client => {
+	await withCad(async (client) => {
 		await run(client, "open", { path: join(data, "designs", "case", "v2", "model.sc") });
-		const derived = (await inspect(client)).parameters.find(p => p.name === "derived");
+		const derived = (await inspect(client)).parameters.find((p) => p.name === "derived");
 		assert.equal(derived?.expression, "2 * opening");
 		assert.equal(derived?.value, 25.2);
 	});

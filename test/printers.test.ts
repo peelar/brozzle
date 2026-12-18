@@ -30,7 +30,10 @@ afterEach(() => studio?.kill("SIGKILL"));
 
 async function start(more: Record<string, string> = {}) {
 	output = "";
-	studio = spawn(process.execPath, ["test/workspace-server.ts"], { env: { ...env, PORT: String(PORT), ORIGIN: STUDIO, ...more }, stdio: ["ignore", "pipe", "pipe"] });
+	studio = spawn(process.execPath, ["test/workspace-server.ts"], {
+		env: { ...env, PORT: String(PORT), ORIGIN: STUDIO, ...more },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
 	await new Promise<void>((resolve, reject) => {
 		studio!.stdout!.on("data", (text) => (output += text).includes("Listening") && resolve());
 		studio!.stderr!.on("data", (text) => (output += text));
@@ -63,8 +66,8 @@ describe("the studio's own printers", () => {
 		assert.deepEqual(await findPrinter(address), { serial: address.serial, model: "P1S" });
 		// Without the simulator's authority it is no Bambu Lab printer.
 		await assert.rejects(findPrinter({ host: address.host, ports: address.ports! }));
-		assert.match((await addPrinter({ ...address, code: "wrong" }, "Workshop") as { problem: string }).problem, /refuses the access code/);
-		assert.match((await addPrinter({ ...address, serial: "01P00A000000009" }, "Workshop") as { problem: string }).problem, /Another device/);
+		assert.match(((await addPrinter({ ...address, code: "wrong" }, "Workshop")) as { problem: string }).problem, /refuses the access code/);
+		assert.match(((await addPrinter({ ...address, serial: "01P00A000000009" }, "Workshop")) as { problem: string }).problem, /Another device/);
 		assert.deepEqual(savedPrinters(), []);
 
 		const result = await addPrinter(address, "Workshop");
@@ -74,13 +77,19 @@ describe("the studio's own printers", () => {
 		assert.equal(statSync(join(data, "printers.json")).mode & 0o777, 0o600);
 		// Connected again under another name, it stays the same printer.
 		await addPrinter(address, "Garage");
-		assert.deepEqual(savedPrinters().map(({ id, name }) => [id, name]), [[1, "Garage"]]);
+		assert.deepEqual(
+			savedPrinters().map(({ id, name }) => [id, name]),
+			[[1, "Garage"]],
+		);
 	});
 
 	it("shows the printers on the page without their address, serial number or access code", async () => {
 		await start();
 		const connection = await until(({ step }) => step === "ready");
-		assert.deepEqual({ ...connection, slicer: null }, { through: "lan", step: "ready", printers: [{ id: 1, name: "Garage", model: "P1S", state: "ready" }], slicer: null });
+		assert.deepEqual(
+			{ ...connection, slicer: null },
+			{ through: "lan", step: "ready", printers: [{ id: 1, name: "Garage", model: "P1S", state: "ready" }], slicer: null },
+		);
 		await printer.say({ fun: "20000000" });
 		assert.match((await until(({ printers }) => printers[0]?.problem !== undefined)).printers[0]!.problem!, /Developer Mode/);
 		await printer.say({ fun: "0", gcode_state: "RUNNING" });
@@ -106,16 +115,30 @@ describe("the studio's own printers", () => {
 
 		const board = await (await fetch(`${STUDIO}/api/board`)).text();
 		assert.deepEqual(JSON.parse(board), { planned: [], printing: [], done: [] });
-		const kept = readdirSync(data, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name !== "printers.json").map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1")).join();
+		const kept = readdirSync(data, { recursive: true, withFileTypes: true })
+			.filter((entry) => entry.isFile() && entry.name !== "printers.json")
+			.map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"))
+			.join();
 		for (const secret of [code, "renewed-code", printer.address.serial, printer.address.host]) {
-			for (const [where, text] of Object.entries({ page: seen, log: output, board, data: kept })) assert.ok(!text.includes(secret), `${secret} is in the ${where}`);
+			for (const [where, text] of Object.entries({ page: seen, log: output, board, data: kept }))
+				assert.ok(!text.includes(secret), `${secret} is in the ${where}`);
 		}
 		assert.deepEqual(printer.starts, []);
 		assert.deepEqual(printer.commands, []);
 	});
 
 	it("serves the board, the G-code and attached models from its own library", async () => {
-		const facts = { model: "Bambu Lab P1S", nozzle: "0.4", minutes: 12, grams: 3, filamentType: "PLA", filamentId: "GFA00", filament: "Generic PLA", layer: "0.2 mm", plate: "Textured PEI Plate" };
+		const facts = {
+			model: "Bambu Lab P1S",
+			nozzle: "0.4",
+			minutes: 12,
+			grams: 3,
+			filamentType: "PLA",
+			filamentId: "GFA00",
+			filament: "Generic PLA",
+			layer: "0.2 mm",
+			plate: "Textured PEI Plate",
+		};
 		const file = addFile("hook-v1.gcode.3mf", zipFiles({ "Metadata/plate_1.gcode": "G28" }), facts);
 		const job = () => addJob({ fileId: file.id, printerId: 1, printerName: "Garage", tray: 0, trayName: "AMS A1" }).id;
 		const [ended, printing, held] = [job(), job(), job()];
@@ -133,9 +156,18 @@ describe("the studio's own printers", () => {
 		await printer.say({ mc_percent: 40, mc_remaining_time: 7 });
 
 		const board = (await (await fetch(`${STUDIO}/api/board`)).json()) as Board;
-		assert.deepEqual(board.planned.map(({ id, state }) => [id, state]), [[`queue-${held}`, "held"]]);
-		assert.deepEqual(board.printing.map(({ id, printer, minutes, progress }) => [id, printer, minutes, progress]), [[`queue-${printing}`, "Garage", 7, 40]]);
-		assert.deepEqual(board.done.map(({ id, state, note, grams }) => [id, state, note, grams]), [[`queue-${ended}`, "unknown", "Not clear whether it started", 3]]);
+		assert.deepEqual(
+			board.planned.map(({ id, state }) => [id, state]),
+			[[`queue-${held}`, "held"]],
+		);
+		assert.deepEqual(
+			board.printing.map(({ id, printer, minutes, progress }) => [id, printer, minutes, progress]),
+			[[`queue-${printing}`, "Garage", 7, 40]],
+		);
+		assert.deepEqual(
+			board.done.map(({ id, state, note, grams }) => [id, state, note, grams]),
+			[[`queue-${ended}`, "unknown", "Not clear whether it started", 3]],
+		);
 		assert.equal(await (await fetch(`${STUDIO}/api/gcode/${file.id}`)).text(), "G28");
 		assert.equal((await fetch(`${STUDIO}/api/gcode/${file.id + 1}`)).status, 404);
 
