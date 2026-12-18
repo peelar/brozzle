@@ -11,7 +11,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Connection } from "./api.ts";
 import { apiProvider, studioModel } from "./api-provider.ts";
 import { CHATGPT, CODEX, DATA_DIR, FileCredentialStore } from "./auth.ts";
-import { hasPrinter, printerLines } from "./backend.ts";
+import { hasPrinter, printerLines, UNKNOWN_PRINTER } from "./backend.ts";
 import { inspectConnection } from "./connection.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
 import { proposeFit, showChecks } from "./visuals.ts";
@@ -35,7 +35,7 @@ import { bambuddyTools, customTools } from "./tools.ts";
 import { upgrade } from "./upgrade.ts";
 import { webSearch } from "./web-search.ts";
 
-const PROMPT = `You are Brozzle, the studio of one person who designs and 3D-prints things on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). They talk to you instead of opening CAD software, Bambu Studio or Bambuddy.
+const PROMPT = `You are Brozzle, the studio of one person who designs and 3D-prints things on their Bambu Lab printers.
 
 # What they want
 Decide whether it is a one-off (a hook, a gift, a spare part) or a product they are developing, where versions follow each other. Infer it from what they say; ask only when it changes what you do.
@@ -87,8 +87,8 @@ Messages that begin with [Studio event] come from the system, not from the user.
 # Voice
 Short and plain, like a good workshop colleague. Lead with the answer. Use a list or table only to compare options. No emoji.`;
 
-/** Corrects what the instructions say about the printer, for an install with its own. */
-const ownPrinterNotes = () => `The user's printers are these, connected to the studio directly. Design and slice for them, and don't assume a P1S:
+/** The printers the studio works by itself. */
+const ownPrinterNotes = () => `The user's printers are these, connected to the studio directly. Design and slice for them:
 ${printerLines()}
 A MakerWorld link can't be opened here: ask the user to download the model and attach it. A model is printed as it stands and in one filament. get_printer_status names the preset of each loaded spool when it knows it.`;
 
@@ -107,7 +107,7 @@ const studio = (printerTools: Tool[] = []) =>
 			section("studio", () => PROMPT, { tag: false }),
 			preferences,
 			projectContext,
-			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : undefined)),
+			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : UNKNOWN_PRINTER)),
 			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
 		],
 		tools: [

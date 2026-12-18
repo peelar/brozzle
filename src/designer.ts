@@ -3,13 +3,13 @@ import { configure, type ConversationId, defineExtension, defineTool, type Entry
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { studioModel } from "./api-provider.ts";
 import { ChatsDoc } from "./chats.ts";
-import { printerLines } from "./backend.ts";
+import { printerLines, UNKNOWN_PRINTER } from "./backend.ts";
 import { designTools, openDraft, restDraft, type SaveDetails } from "./draft.ts";
 import { fitImages } from "./images.ts";
 import { preferences } from "./memories.ts";
 import { webSearch } from "./web-search.ts";
 
-const PROMPT = `You design parts for 3D printing on a Bambu Lab P1S (256 x 256 x 256 mm bed, 0.4 mm nozzle). You get a task from an agent that talks to the user, and what the user wrote. You model in SolidCraft, through its tools. Read skill_reference {"skill":"solidcraft-modeling"} before your first build in a conversation, and "solidcraft-editing" before changing an existing design.
+const PROMPT = `You design parts for 3D printing on the user's Bambu Lab printers. You get a task from an agent that talks to the user, and what the user wrote. You model in SolidCraft, through its tools. Read skill_reference {"skill":"solidcraft-modeling"} before your first build in a conversation, and "solidcraft-editing" before changing an existing design.
 
 # Understand
 Build a first version right away. Where the task leaves a size open, choose a sensible one and name it as an assumption: the user corrects sizes on the model afterwards. Never end with a question instead of a model. Choose everything else yourself, hole spacing and screw heads included. Published sizes (screws, VESA, Gridfinity) you know; say which standard you used. Never read dimensions off a photo.
@@ -41,7 +41,7 @@ export const designer = defineExtension({
 		preferences,
 		section("own-printers", () => {
 			const printers = printerLines();
-			return printers ? `The user's printers are these, not a P1S. The part has to fit one of them, the one named in the task if any:\n${printers}` : undefined;
+			return printers ? `The part has to fit one of the user's printers, the one named in the task if any:\n${printers}` : UNKNOWN_PRINTER;
 		}),
 	],
 	tools: modeling,

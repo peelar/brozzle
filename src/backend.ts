@@ -20,6 +20,9 @@ function spaceOf(profile: string): string {
 		return "";
 	}
 }
+/** What the agent and the designer design for while they know no printer of the user's. */
+export const UNKNOWN_PRINTER = "Unless the user names their printer, design for a 256 x 256 x 256 mm build volume and a 0.4 mm nozzle.";
+
 export const printerLines = () =>
 	ownPrinters()
 		.map(({ id, name, profile }) => `- ${JSON.stringify(name)}, printer id ${id}, profile ${JSON.stringify(profile)}${spaceOf(profile)}`)
