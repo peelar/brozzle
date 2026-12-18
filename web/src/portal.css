@@ -332,6 +332,13 @@ header .icon,
 	stroke-linecap: round;
 	stroke-linejoin: round;
 }
+/* A panel that is only a switch, such as the print watcher's, has no heading to keep the switch apart from. */
+.notifications > .memory-mode:first-child {
+	margin-top: 0;
+}
+.notifications > .memory-mode:last-child {
+	margin-bottom: 0;
+}
 .notifications .problem {
 	color: var(--red);
 }
