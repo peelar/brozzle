@@ -116,7 +116,7 @@ export const askMarkup = defineTool({
 export const askFitTest = defineTool({
 	name: "ask_fit_test",
 	description:
-		"Pause while the user chooses a width parameter of the latest saved version and three widths to test, which makes the same strip as propose_fit_test. Use it when the user should choose. Returns the test.",
+		"Pause while the user chooses a width parameter of the latest saved version and three widths to test, which makes the same strip as propose_fit_test. Use it when you lack the width parameter, the opening's height or the wall, or when the user asks to choose. Returns the test.",
 	parameters: obj(target),
 	replay: "safe",
 	executionMode: "sequential",
