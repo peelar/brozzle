@@ -41,6 +41,7 @@ import {
 	ReloadPlace,
 	SignOut,
 	QueueRequest,
+	AnswerAlert,
 	PutPrinterOff,
 	ReadPairing,
 	Projects,
@@ -152,7 +153,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 			active: here === "Slicing" || here === "Prints" || here === "PrintRecord",
 			badge: share(printing) || share(sliced),
 			about: printing.length ? "printed" : "prepared",
-			status: printerStatus(model.connection),
+			status: model.alerts.some(({ state }) => state === "open") ? "attention" : printerStatus(model.connection),
 		},
 	];
 	return [
@@ -282,6 +283,9 @@ const StudioNoDeps = StudioDef.make({
 			selectedTray: null,
 			queueAction: null,
 			queueError: null,
+			alerts: [],
+			alertBusy: null,
+			alertError: null,
 			sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false, ...defaults },
 		}).run(ReadPairing.make());
 	},
@@ -326,6 +330,9 @@ const StudioNoDeps = StudioDef.make({
 		ReceivedDesigns: ($) => $.run(ReloadDesigns.make()),
 		ReceivedDraft: ($, { chat, draft }) => (chat === $.model.chat ? $.evolve({ openDesign: draft }) : $.model),
 		ReceivedSlices: ($, { slices }) => $.evolve({ slices }),
+		ReceivedAlerts: ($, { alerts }) => $.evolve({ alerts }),
+		ClickedAlert: ($, { id, action }) => ($.model.alertBusy ? $.model : $.evolve({ alertBusy: id, alertError: null }).run(AnswerAlert.make({ id, action }))),
+		SettledAlert: ($, { error }) => $.evolve({ alertBusy: null, alertError: error }),
 		ChangedDraft: ($, { change }) => {
 			const { chat, openDesign, changing, live } = $.model;
 			if (chat === null || !openDesign || changing || live.busy) return $.model;

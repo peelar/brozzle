@@ -30,6 +30,7 @@ import type {
 	ChatUpdate,
 	DecisionRequest,
 	Ask,
+	NotificationSettings,
 	DraftRequest,
 	Events,
 	Health,
@@ -70,6 +71,8 @@ import {
 import { images } from "./images.ts";
 import { followPrinters, notify, onNotice } from "./notices.ts";
 import { addDevice, publicKey, removeDevices } from "./push.ts";
+import { alertPicture, dismiss, isWatching, onAlertsChanged, openAlerts, pause, setWatching } from "./alerts.ts";
+import { askModel, watchPrints } from "./watcher.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
@@ -111,6 +114,14 @@ const account = createAccount(models, undefined, async () => {
 });
 await account.check();
 followPrinters();
+// Only while an AI is connected: the watcher asks it about each picture.
+watchPrints(
+	askModel(models, async () => {
+		const active = studioModel(await chatModel());
+		return models.getModel(active.provider, active.modelId);
+	}),
+	() => isWatching() && account.get().signedIn,
+);
 void harness.closed.then((end) => {
 	console.error("The agent stopped:", end);
 	process.exit(end.kind === "failed" ? 1 : 0);
@@ -423,6 +434,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	untilClosed(account.onChange(() => send("account", accountView())));
 	untilClosed(onConnectionChanged(() => send("connection", getConnection())));
 	untilClosed(onSlicesChanged(() => send("slices", getSlices())));
+	untilClosed(onAlertsChanged(() => send("alerts", openAlerts())));
 
 	const projects = (await harness.watchDoc(ProjectsDoc, context))!;
 	send("projects", null);
@@ -434,6 +446,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	send("account", accountView());
 	send("connection", getConnection());
 	send("slices", getSlices());
+	send("alerts", openAlerts());
 	if (id !== null) {
 		const chat = await chats.find(id);
 		if (chat) {
@@ -596,7 +609,19 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		);
 	}
 	if (pathname === "/api/chat-model") return json(response, 200, await chatSettings());
-	if (pathname === "/api/notifications") return json(response, 200, { publicKey: publicKey() });
+	if (pathname === "/api/notifications")
+		return json(response, 200, { publicKey: publicKey(), watching: isWatching(), connected: account.get().signedIn } satisfies NotificationSettings);
+	const alert = /^\/api\/alerts\/([a-f0-9-]{36})\.jpg$/.exec(pathname)?.[1];
+	if (alert) {
+		const picture = (() => {
+			try {
+				return alertPicture(alert);
+			} catch {
+				return undefined;
+			}
+		})();
+		return picture ? sendFile(response, "alert.jpg", picture, FOREVER) : json(response, 404, { error: "No such picture." });
+	}
 	if (pathname === "/api/notifications/stream") return noticeStream(request, response);
 	if (pathname === "/api/queue/printers") return json(response, 200, directPrinters(getConnection()));
 	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
@@ -745,6 +770,12 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return removeDevices({ endpoint: ((await body.json().catch(() => null)) ?? {}).endpoint });
 		case "/api/notifications/forget":
 			return removeDevices({ session: String(((await body.json().catch(() => null)) ?? {}).session ?? "") });
+		case "/api/notifications/watching":
+			return setWatching(((await body.json().catch(() => null)) ?? {}).on);
+		case "/api/alerts/pause":
+			return pause(((await body.json().catch(() => null)) ?? {}).id);
+		case "/api/alerts/dismiss":
+			return dismiss(((await body.json().catch(() => null)) ?? {}).id);
 		case "/api/notifications/test": {
 			const { endpoint } = (await body.json().catch(() => null)) ?? {};
 			const sent = await notify(

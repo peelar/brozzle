@@ -17,6 +17,7 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 - **Asks first.** Every print gets a card with its time, filament and plate. Only the button on that card starts it.
 - **Several chats.** Each has its own conversation, and they can work at the same time.
 - **Tells you.** Turn on notifications for a phone or browser, and the studio sends them itself when a print ends or a printer stops. See [Notifications](docs/devices.md#notifications).
+- **Watches the print.** Your AI looks at a P1's or A1's camera while it prints and alerts you, with the picture and a Pause button, when it sees spaghetti, a loose part or a blob. It never pauses by itself. See [The print watcher](docs/printers.md#the-print-watcher).
 - **Keeps going.** Close the browser or restart the server, and it picks up where it was.
 - **Keeps a record.** Designs by version, and a board of planned, running and finished prints. With printers connected directly, Done keeps every print that ends on them, also those started in Bambu Studio, Handy or on the printer, with a camera photo of the plate at the end, your note, and **Reprint** for files Brozzle sliced.
 - **Troubleshoots a failed print.** In Done or the original chat, choose **Troubleshoot** or **With photo**. Review the draft before sending it. With memories on, Brozzle can compare the printer report, settings from the saved local slice and earlier attempts to suggest one change to try. Nothing gets reprinted.

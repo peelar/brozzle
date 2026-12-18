@@ -4209,3 +4209,36 @@ button.design-version[aria-expanded="true"] {
 	margin: 0;
 	font-weight: 600;
 }
+
+/* An alert of the print watcher: the approval card's paper, with a red stripe and the camera's picture. */
+.watch-alerts {
+	max-width: 640px;
+	margin-bottom: 20px;
+}
+.watch-alerts .approval {
+	margin-top: 0;
+}
+.watch-alert::before {
+	background: repeating-linear-gradient(-45deg, var(--ink) 0 14px, var(--red) 14px 28px);
+}
+.watch-alert[data-status="open"] .sticker {
+	background: var(--red);
+	color: white;
+}
+.alert-picture {
+	display: block;
+	width: 100%;
+	height: auto;
+	aspect-ratio: 16 / 9;
+	margin: 12px 0;
+	object-fit: cover;
+	border: 2px solid var(--ink);
+	border-radius: 4px;
+	background: #1d1c19;
+}
+.alert-why {
+	font-weight: 650;
+}
+.watch-alert .meta {
+	margin: 4px 0 14px;
+}

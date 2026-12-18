@@ -225,31 +225,32 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 						h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Designs"),
 					]),
 				)
-		: h.div
-				.class("connections")
-				.children(
-					h.section
-						.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" })
-						.children(
-							h.header(
-								h.h2.attr("id", "printer").children("Printer"),
-								h.span.class("gap"),
-								checkingConnection
-									? h.span.class("icon-button").attrs({ role: "status", "aria-label": "Checking" }).children(h.span.class("spinner"))
-									: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
-							),
-							connection && printer(h, connection, copied),
-							connection && ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
-							connection &&
-								printerCapabilities(connection.step).setup &&
-								h.details.children(
-									h.summary.class("text-button").children("Advanced settings"),
-									connection.step === "no-printer"
-										? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
-										: h.p(outside(h, BAMBUDDY, "Print through Bambuddy")),
-								),
+		: h.div.class("connections").children(
+				h.section.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" }).children(
+					h.header(
+						h.h2.attr("id", "printer").children("Printer"),
+						h.span.class("gap"),
+						checkingConnection
+							? h.span.class("icon-button").attrs({ role: "status", "aria-label": "Checking" }).children(h.span.class("spinner"))
+							: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
+					),
+					connection && printer(h, connection, copied),
+					connection && ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
+					connection?.through === "lan" &&
+						h.div
+							.key("watching")
+							.class("account-panel")
+							.onMount(AccountPanel({ path: "/watching" })),
+					connection &&
+						printerCapabilities(connection.step).setup &&
+						h.details.children(
+							h.summary.class("text-button").children("Advanced settings"),
+							connection.step === "no-printer"
+								? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
+								: h.p(outside(h, BAMBUDDY, "Print through Bambuddy")),
 						),
 				),
+			),
 );
 
 /** Connecting closes the step: the server checks the printer again and the studio opens. */

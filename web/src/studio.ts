@@ -5,6 +5,7 @@ import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type {
+	Alert,
 	ArchiveRequest,
 	Project,
 	Account,
@@ -203,6 +204,11 @@ const StudioModel = Schema.Struct({
 	queueError: Schema.NullOr(Schema.String),
 	/** The board column a phone shows, once picked. */
 	column: Schema.NullOr(wire<Column>()),
+	/** The print watcher's alerts that still need a look. */
+	alerts: wire<readonly Alert[]>(),
+	/** The alert whose button was pressed, until the studio answers, and why the last press failed. */
+	alertBusy: Schema.NullOr(Schema.String),
+	alertError: Schema.NullOr(Schema.String),
 });
 export type StudioModel = typeof StudioModel.Type;
 
@@ -283,6 +289,10 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedNewDesign: {},
 	ClickedReload: {},
 	ToggledColumn: { column: wire<Column>() },
+	ReceivedAlerts: { alerts: wire<readonly Alert[]>() },
+	/** Pause or Looks fine on an alert of the print watcher. Only this pauses a print it saw. */
+	ClickedAlert: { id: Schema.String, action: wire<"pause" | "dismiss">() },
+	SettledAlert: { error: Schema.NullOr(Schema.String) },
 	DeletedDesign: {},
 });
 
@@ -331,6 +341,12 @@ export const QueueRequest = Command.make("QueueRequest", { args: { action: wire<
 		}),
 	);
 });
+
+export const AnswerAlert = Command.make("AnswerAlert", { args: { id: Schema.String, action: wire<"pause" | "dismiss">() } }, ({ id, action }) =>
+	request(`alerts/${action}`, { id }).pipe(
+		Effect.match({ onSuccess: () => Message.SettledAlert({ error: null }), onFailure: (error) => Message.SettledAlert({ error }) }),
+	),
+);
 
 export const SendMessage = Command.make(
 	"SendMessage",
@@ -564,6 +580,7 @@ export const events = (chat: string | null) =>
 						on("slices", (slices) => Message.ReceivedSlices({ slices }));
 						on("connection", (connection) => Message.ReceivedConnection({ connection }));
 						on("account", (account) => Message.ReceivedAccount({ account }));
+						on("alerts", (alerts) => Message.ReceivedAlerts({ alerts }));
 					};
 					const reopen = () => {
 						clearTimeout(timer);

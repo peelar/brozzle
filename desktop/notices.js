@@ -19,18 +19,23 @@ function readNotices(text) {
 	return { notices, rest };
 }
 
-/** Follows the studio at `origin` until the returned function is called. `open(path)` shows a page of it. */
-export function followNotices(origin, open) {
+/**
+ * Follows the studio at `origin` until the returned function is called. `open(path)` shows a page of it, and
+ * `pause(alert)` pauses the print of a watcher's alert, for the person's click on Pause.
+ */
+export function followNotices(origin, open, pause) {
 	let stopped = false;
 	let request;
 	let timer;
 	// A notification that is collected can't be clicked any more.
 	const showing = new Set();
-	const show = ({ title, body, url }) => {
+	const show = ({ title, body, url, alert }) => {
 		if (!Notification.isSupported()) return;
-		const notification = new Notification({ title, body });
+		const isAlert = typeof alert === "string" && /^[a-f0-9-]{36}$/.test(alert);
+		const notification = new Notification({ title, body, ...(isAlert && { actions: [{ type: "button", text: "Pause" }] }) });
 		showing.add(notification);
 		notification.on("click", () => open(typeof url === "string" && url.startsWith("/") ? url : "/"));
+		if (isAlert) notification.on("action", () => pause(alert));
 		notification.on("close", () => showing.delete(notification));
 		notification.show();
 	};

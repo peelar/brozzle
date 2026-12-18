@@ -1,7 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
-import type { BoardItem, Design, Print, Printer } from "../../src/api.ts";
+import type { Alert, BoardItem, Design, Print, Printer } from "../../src/api.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { outcomeCard, recordOutcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
@@ -225,6 +225,49 @@ const printers = (h: H, { connection }: StudioModel) => {
 		);
 };
 
+const SAW: Record<Alert["problem"], string> = {
+	spaghetti: "Spaghetti on the plate?",
+	detached: "A part came loose?",
+	blob: "A blob on the nozzle?",
+};
+
+/** What the print watcher saw. Pause here is the only way its alert pauses a print. */
+const alertCard = (h: H, alert: Alert, { alertBusy }: StudioModel) => {
+	const isOpen = alert.state === "open";
+	const press = (action: "pause" | "dismiss") => Message.ClickedAlert({ id: alert.id, action });
+	return h.section
+		.key(alert.id)
+		.class("approval", "watch-alert")
+		.attrs({ "aria-label": `Print watcher: ${SAW[alert.problem]}`, "data-status": alert.state })
+		.children(
+			h.header(
+				h.h3.class("tag").children(SAW[alert.problem]),
+				h.span
+					.class("sticker")
+					.attr("role", "status")
+					.children(isOpen ? "Print watcher" : "Paused"),
+			),
+			h.p.class("approval-file").children(`${alert.printer} · ${alert.job} · ${date(alert.at)}`),
+			h.img.class("alert-picture").attrs({ src: `/api/alerts/${alert.id}.jpg`, alt: `What ${alert.printer}’s camera saw`, width: "960", height: "540" }),
+			h.p.class("alert-why").children(alert.why),
+			h.p.class("meta").children(isOpen ? "The print keeps running until you pause it." : "Paused. Look at the printer, then resume or stop the print there."),
+			h.div.class("approval-foot").children(
+				isOpen
+					? [
+							Button(h, { onPress: press("pause"), props: { disabled: alertBusy !== null } })
+								.class("button primary")
+								.children(alertBusy === alert.id ? "Pausing…" : "Pause print"),
+							Button(h, { onPress: press("dismiss"), props: { disabled: alertBusy !== null } })
+								.class("button")
+								.children("Looks fine"),
+						]
+					: Button(h, { onPress: press("dismiss"), props: { disabled: alertBusy !== null } })
+							.class("text-button")
+							.children("Done"),
+			),
+		);
+};
+
 export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 	h.main.class("page wide").children(
 		h.header
@@ -235,6 +278,11 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 				h.a.class("button primary add-item").attr("href", AppRoute.Slicing.href()).children(Icon(h, "plus"), "Add item"),
 			),
 		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
+		model.alerts.length > 0 &&
+			h.div.class("watch-alerts").children(
+				model.alertError && h.p.class("problem").attr("role", "alert").children(model.alertError),
+				model.alerts.map((alert) => alertCard(h, alert, model)),
+			),
 		printers(h, model),
 		printerCapabilities(model.connection?.step).setup
 			? h.figure.class("empty-library").children(

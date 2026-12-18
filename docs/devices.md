@@ -17,7 +17,7 @@ A studio you [run from source](server.md#run-it-from-source) on `localhost` can 
 
 ## Notifications
 
-The studio tells you when a print on one of its own printers finishes, fails or is cancelled and when a printer stops for filament or an error. Tapping one opens the Printing page.
+The studio tells you when a print on one of its own printers finishes, fails or is cancelled, when a printer stops for filament or an error, and when the [print watcher](printers.md#the-print-watcher) sees a problem. Tapping one opens the Printing page.
 
 Turn them on for each device under **Settings → Devices → Notifications**, then **Send a test**. The studio sends them itself with Web Push, encrypted for that device and signed with a key it makes once and keeps in its data folder. No Brozzle service is involved; your browser's push service (Apple's, Google's or Mozilla's) carries them without reading them. A device that signs out gets no more.
 

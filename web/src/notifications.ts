@@ -1,8 +1,10 @@
-// Settings → Devices: notifications on this device, sent by the studio itself with Web Push.
+// Settings → Devices: notifications on this device, sent by the studio itself with Web Push. And Settings → Printer:
+// the print watcher, which may send them.
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Command, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { attempt, device, request } from "./portal-common.ts";
+import type { NotificationSettings } from "../../src/api.ts";
+import { attempt, device, request, wire } from "./portal-common.ts";
 
 const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -131,7 +133,11 @@ export const Notifications = Html.component({
 			h.div.class("memory-mode").children(
 				h.div.children(
 					h.strong("Notifications on this device"),
-					h.p.class("meta").children("When a print finishes, fails or is cancelled, and when a printer stops for filament or an error."),
+					h.p
+						.class("meta")
+						.children(
+							"When a print finishes, fails or is cancelled, when a printer stops for filament or an error, and when the print watcher sees a problem.",
+						),
 				),
 				!blocked &&
 					h.button
@@ -150,4 +156,63 @@ export const Notifications = Html.component({
 					.children(blocked ?? (error || note)),
 		);
 	},
+});
+
+const Watch = UiSchema.TaggedEnum({
+	Loaded: { settings: wire<Pick<NotificationSettings, "watching" | "connected">>() },
+	Toggle: {},
+	Failed: { error: Schema.String },
+});
+const ReadWatching = Command.make("ReadWatching", { args: {} }, () =>
+	attempt(
+		async (signal) => Watch.Loaded({ settings: await request<NotificationSettings>(signal, "/api/notifications") }),
+		({ reason }) => Watch.Failed({ error: reason }),
+	),
+);
+const SetWatching = Command.make("SetWatching", { args: { on: Schema.Boolean } }, ({ on }) =>
+	attempt(
+		async (signal) => {
+			await request(signal, "/api/notifications/watching", { on });
+			return Watch.Loaded({ settings: await request<NotificationSettings>(signal, "/api/notifications") });
+		},
+		({ reason }) => Watch.Failed({ error: reason }),
+	),
+);
+
+/** Settings → Printer: the print watcher, which looks at running prints through the camera and only alerts. */
+export const Watching = Html.component({
+	name: "Watching",
+	message: Watch,
+	restore: false,
+	model: Schema.Struct({ settings: Schema.NullOr(wire<Pick<NotificationSettings, "watching" | "connected">>()), busy: Schema.Boolean, error: Schema.String }),
+}).make({
+	init: ($) => $.set({ settings: null, busy: true, error: "" }).run(ReadWatching.make({})),
+	update: {
+		Loaded: ($, { settings }) => $.evolve({ settings, busy: false, error: "" }),
+		Toggle: ($) =>
+			$.model.busy || !$.model.settings ? $.model : $.evolve({ busy: true, error: "" }).run(SetWatching.make({ on: !$.model.settings.watching })),
+		Failed: ($, { error }) => $.evolve({ busy: false, error }),
+	},
+	view: (h, { settings, busy, error }) =>
+		h.section.class("notifications").children(
+			h.div.class("memory-mode").children(
+				h.div.children(
+					h.strong("Watch prints for failures"),
+					h.p
+						.class("meta")
+						.children(
+							"While a P1 or A1 prints, your AI looks at its camera every minute during the first layers, then every 5 minutes, for spaghetti, a part that came loose or a blob on the nozzle. It only alerts you, with the picture and Pause; it never pauses or changes a print itself.",
+						),
+					h.p.class("meta").children("Each look is one small request with a picture on your AI plan: about 12 an hour, so about 45 for a 3-hour print."),
+				),
+				settings &&
+					h.button
+						.class("switch")
+						.disabled(busy)
+						.attrs({ type: "button", role: "switch", "aria-label": "Watch prints for failures", "aria-checked": settings.watching ? "true" : "false" })
+						.on("click", Watch.Toggle()),
+			),
+			settings && !settings.connected && h.p.class("meta").attr("role", "status").children("It starts once an AI is connected under Agents."),
+			error && h.p.class("problem").attr("role", "status").children(error),
+		),
 });

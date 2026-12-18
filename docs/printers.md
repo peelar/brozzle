@@ -31,6 +31,12 @@ A chat model that can heat a nozzle by mistake is a bad idea, so the limit isn't
 
 The printers' access codes are held by the server. The setup form sends the code to your server once. The server never returns stored codes to the browser, agent or designer. The server itself has them and could start a print, so whoever can change its code or read its data can too. With Bambuddy, a second service enforces the limit.
 
+## The print watcher
+
+While a P1 or A1 connected directly prints, the studio shows its camera to your AI: every minute during the first two layers, where most prints fail, then every 5 minutes. When the AI sees spaghetti, a part that came loose or a blob on the nozzle, you get a [notification](devices.md#notifications) with the picture, and **Printing** shows a card with it. Choose **Pause print** to pause it, or **Looks fine** to let it go on. Each problem of a print is raised once. Where the browser shows actions, such as Chrome and the Mac app, the notification has **Pause** too; on iPhone, tap it to open the card.
+
+The watcher only alerts. It has no way to pause, stop or change a print: only your tap pauses, and only the print it saw. It is on unless you turn off **Settings → Printer → Watch prints for failures**, and it looks only while an AI is connected under **Settings → Agents**. Each look is one small request with a picture on your AI plan, about 12 an hour, so about 45 for a 3-hour print. An AI can miss a failure or see one that isn't there, so it doesn't replace looking at the printer.
+
 ## Print through Bambuddy
 
 brozzle can also print through [Bambuddy](https://github.com/maziggy/bambuddy) 1.4.0. It does so as long as no printer is connected directly. The printer's access code then stays in Bambuddy, and brozzle has two keys: Bambuddy refuses to start a print with the agent's, and only the code behind the approval button uses the other.

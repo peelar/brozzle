@@ -325,12 +325,23 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 	);
 	// The studio's notifications go on with the window closed. A click shows their page, in a new window if need be.
 	stopNotices();
-	stopNotices = followNotices(studio.origin, (path) => {
+	const open = (path) => {
 		if (win.isDestroyed()) return openStudio(studio, true, embedded, path);
 		win.show();
 		win.focus();
 		void show(path);
-	});
+	};
+	// Pause on a notification is the person's click, sent as the Printing page's Pause would be, from the signed-in window.
+	const pause = (alert) => {
+		if (win.isDestroyed() || !onStudio(contents.getURL())) return open("/prints");
+		void contents
+			.executeJavaScript(
+				`fetch("/api/alerts/pause", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: ${JSON.stringify(alert)} }) }).then((r) => r.ok)`,
+			)
+			.then((paused) => paused || open("/prints"))
+			.catch(() => open("/prints"));
+	};
+	stopNotices = followNotices(studio.origin, open, pause);
 	void show(first);
 }
 

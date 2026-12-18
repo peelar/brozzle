@@ -43,6 +43,8 @@ export const PAGE = [
 	"base-uri 'self'",
 	"frame-ancestors 'none'",
 ].join("; ");
+/** The service worker shows an alert's picture, which it fetched with the browser's sign-in, as a `data:` URL. */
+const WORKER = PAGE.replace("img-src 'self' blob:", "img-src 'self' blob: data:");
 
 /** Engines may load their own files and nothing else: not the studio's API, and no other site. */
 export function enginePolicy(host: string, html: string): string {
@@ -62,7 +64,7 @@ export function enginePolicy(host: string, html: string): string {
 	].join("; ");
 }
 
-function headers(path: string, caching: string, policy = PAGE) {
+function headers(path: string, caching: string, policy = path.endsWith("/sw.js") ? WORKER : PAGE) {
 	return {
 		"Content-Type": TYPES[extname(path)] ?? "application/octet-stream",
 		"Cache-Control": caching,

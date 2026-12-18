@@ -23,6 +23,13 @@ it("only printers.ts opens a printer and reads the access codes", () => {
 	assert.deepEqual(having(/"printers\.json"/), ["src/printers.ts"]);
 	assert.deepEqual(having(/\b(?:addPrinter|forgetPrinter|savedPrinters|findPrinter)\b/), ["src/printers.ts", "scripts/connect.ts"]);
 });
+it("the print watcher only looks: a person's tap on its alert pauses, not the watcher", () => {
+	const watcher = files.find(({ name }) => name === "src/watcher.ts")!.text;
+	assert.deepEqual([...watcher.matchAll(/^import .* from "\.\/(.*)\.ts";$/gm)].map(([, module]) => module).toSorted(), ["alerts", "printers"]);
+	assert.deepEqual(/^import \{ (.*) \} from "\.\/printers\.ts";$/m.exec(watcher)![1]!.split(", ").toSorted(), ["ownPrinters", "photo"]);
+	assert.deepEqual(/^import \{ (.*) \} from "\.\/alerts\.ts";$/m.exec(watcher)![1]!.split(", ").toSorted(), ["raise", "type Problem"]);
+	assert.deepEqual(having(/\bcontrol\(/), ["src/alerts.ts", "src/lan-tools.ts", "src/lan.ts", "src/pauses.ts", "src/printers.ts"]);
+});
 it("only print-job.ts uses the approval key of Bambuddy", () => {
 	assert.deepEqual(having(/BAMBUDDY_APPROVER_KEY/), ["src/print-job.ts", "scripts/connect.ts"]);
 	assert.deepEqual(having(/\bACCESS_FILE\b|bambuddy\.json/), ["src/print-job.ts", "scripts/connect.ts"]);

@@ -23,6 +23,8 @@ const unlisted = new Set([
 	"CONFIRM_MS",
 	"APPROVAL_VALID_MS",
 	"SILENCE_MS",
+	"WATCH_EARLY_MS",
+	"WATCH_MS",
 	// The workspace process never gets these; a person saves the keys with `npm run connect`.
 	"BAMBUDDY_URL",
 	"BAMBUDDY_KEY",

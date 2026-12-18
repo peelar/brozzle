@@ -22,7 +22,26 @@ export type Events = {
 	slices: Slice[];
 	account: Account;
 	connection: Connection;
+	/** The print watcher's alerts that still need a look, newest first. Always the whole list. */
+	alerts: Alert[];
 };
+
+/** A print the print watcher thinks is failing. Its camera picture is `api/alerts/<id>.jpg`. */
+export type Alert = {
+	id: string;
+	/** The printer's name, and the print's. */
+	printer: string;
+	job: string;
+	problem: "spaghetti" | "detached" | "blob";
+	/** What the model saw, in a sentence. */
+	why: string;
+	at: string;
+	/** `paused` after a person paused the print from it. */
+	state: "open" | "paused";
+};
+
+/** `GET /api/notifications`. `watching` is the print watcher's setting; it only looks while `connected` to an AI. */
+export type NotificationSettings = { publicKey: string; watching: boolean; connected: boolean };
 
 /** `GET /api/health`. An address that answers anything else is the web app without a studio behind it. */
 export type Health = { signedIn: boolean; dictation?: "cohere" };

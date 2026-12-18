@@ -19,6 +19,8 @@ import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 import { photo } from "../src/printers.ts";
 import { followPrinters } from "../src/notices.ts";
 import { addDevice, removeDevices } from "../src/push.ts";
+import { dismiss, isWatching, openAlerts, pause, setWatching } from "../src/alerts.ts";
+import { askModel, WATCHER_PROMPT, watchPrints } from "../src/watcher.ts";
 
 type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
 const AGENT = "gpt-6.2-sol";
@@ -87,9 +89,23 @@ const prompts: Record<string, string> = {};
 /** The model of each turn of the designer, oldest first. */
 const designedWith: string[] = [];
 const faux = fauxProvider({ provider: "openai", models: [{ id: AGENT }, { id: DESIGNER }] });
+/** How many pictures the print watcher asked the model about. */
+let looks = 0;
+/** The watcher's model sees what a test camera frame says it shows, in its JPEG comment. */
+function watcher(messages: Messages) {
+	looks++;
+	const [, picture] = messages.findLast(({ role }) => role === "user")!.content as [unknown, { data: string }];
+	const spaghetti = Buffer.from(picture.data, "base64").includes("brozzle test frame: spaghetti");
+	return fauxAssistantMessage(
+		JSON.stringify(
+			spaghetti ? { problem: "spaghetti", sure: true, why: "Loose strands of filament hang from the nozzle." } : { problem: "none", sure: true, why: "" },
+		),
+	);
+}
 faux.setResponses(
-	Array.from({ length: 200 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, model: { id: string }) => {
+	Array.from({ length: 2000 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, model: { id: string }) => {
 		const prompt = getCurrentSystemPrompt(messages);
+		if (prompt === WATCHER_PROMPT) return watcher(messages);
 		const designing = prompt.includes("You design parts");
 		prompts[designing ? "designer" : "agent"] = prompt;
 		if (designing) designedWith.push(model.id);
@@ -100,6 +116,10 @@ const models = createModels();
 models.setProvider(faux.provider);
 const { harness, chats } = await openStudio(models);
 followPrinters();
+watchPrints(
+	askModel(models, async () => models.getModel("openai", AGENT)),
+	() => isWatching() && process.env.MODEL !== "none",
+);
 
 /** What a page that watches would have heard of each chat's open design, with the sizes of the shapes on the way. */
 const told: { chat: string; draft: Draft; shapes: number[] }[] = [];
@@ -205,6 +225,15 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		/** Turns notifications on for a browser, as Settings does, or with `session` alone off for all of its sign-in. */
 		subscribe: async () => addDevice(args.subscription, "test-session", "Test browser"),
 		signOut: async () => removeDevices({ session: "test-session" }),
+		/** The print watcher's open alerts, how many pictures it looked at, and what a person does on an alert. */
+		alerts: async () => ({ alerts: openAlerts(), looks }),
+		pause: () =>
+			pause(args.id).then(
+				() => null,
+				(error: Error) => error.message,
+			),
+		dismiss: async () => dismiss(args.id),
+		watching: async () => setWatching(args.on),
 		/** Designs that still have work to do. */
 		working: async () => (await harness.inspect(context)).tasks.filter(({ record }) => record.conversationId !== chat.id).length,
 	};
