@@ -43,17 +43,21 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 			await page.screenshot({ path: join(process.env.PROOF, name + ".png"), fullPage: true });
 		}
 	};
-	await page.goto(origin + "/remix");
-	const file = page.getByLabel("Binary STL");
-	const block = await readFile(new URL("../web/verify/fixtures/block.stl", import.meta.url));
-	const dirty = Buffer.concat([block, block.subarray(84, 134)]);
-	dirty.writeUInt32LE(block.readUInt32LE(80) + 1, 80);
-	await file.setInputFiles({ name: "Bracket.stl", mimeType: "model/stl", buffer: dirty });
+	const adjust = async () => {
+		await page.getByRole("link", { name: "Adjust", exact: true }).click();
+		await page.getByRole("link", { name: "Scale or move a hole" }).click();
+	};
+	await page.goto(origin + "/open");
+	const [chooser] = await Promise.all([page.waitForEvent("filechooser"), click("Choose a file")]);
+	const plate = await readFile(path);
+	const dirty = Buffer.concat([plate, plate.subarray(84, 134)]);
+	dirty.writeUInt32LE(plate.readUInt32LE(80) + 1, 80);
+	await chooser.setFiles({ name: "Plate.stl", mimeType: "model/stl", buffer: dirty });
 	await page.getByText(/1 duplicate/).waitFor();
-	await click("Preview changes");
-	await page.getByText("Show original").waitFor();
 	await proof("mesh-repair");
-	await file.setInputFiles(path);
+	await click("Repair");
+	await page.waitForURL("**/designs/plate-repaired?v=1");
+	await adjust();
 	await page.getByRole("combobox", { name: "Through-hole" }).selectOption("1");
 	const x = page.getByRole("spinbutton", { name: "X", exact: true });
 	await x.fill("8");
@@ -80,10 +84,10 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 	assert.equal(await page.getByText("Test an opening").isVisible(), false);
 	await page.locator(".geometry-checks summary").click();
 	await page.getByText("Test an opening").waitFor();
-	await click("Design actions");
-	await page.getByText("Repair & remix", { exact: true }).click();
-	await page.getByRole("combobox", { name: "Through-hole" }).selectOption("1");
-	assert.equal(await x.inputValue(), "35");
+	// The rebuilt plate exposes named dimensions directly in Adjust.
+	await page.getByRole("link", { name: "Adjust", exact: true }).click();
+	assert.equal(await page.getByLabel("hole2X", { exact: true }).inputValue(), "35");
+	assert.equal(await page.getByLabel("hole2Diameter", { exact: true }).inputValue(), "5");
 	await page.goto(saved);
 	await click("Send to printer");
 	await page.getByRole("dialog", { name: "Send to printer" }).waitFor();
@@ -92,6 +96,7 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 	await page.getByRole("dialog").waitFor({ state: "hidden" });
 	await proof("design-phone");
 	await click("Design actions");
-	await page.getByText("Repair & remix").waitFor();
+	await page.getByRole("button", { name: "Share", exact: true }).waitFor();
+	assert.equal(await page.locator(".design-actions").getByText(/repair|remix/i).count(), 0);
 	await proof("design-actions");
 });

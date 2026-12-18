@@ -63,7 +63,7 @@ const ShowModel = Mount.make("ShowModel", { args: { stl: Schema.String, view: Sc
 			return true;
 		};
 		const arriving = changes.pipe(
-			Stream.tap(() => Effect.sync(() => void waiting++)),
+			Stream.tap(() => Effect.sync(() => { waiting++; })),
 			Stream.buffer({ capacity: "unbounded" }),
 		);
 		yield* Stream.runForEach(arriving, ({ stl, view, point, steps }) =>

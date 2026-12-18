@@ -1,36 +1,17 @@
-import { Effect, Schema } from "effect";
-import { Mount } from "effect/ui";
+import { Effect, Result, Schema, Stream } from "effect";
+import { Base64 } from "effect/encoding";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import type { SavedVersion } from "../../src/api.ts";
-import type { MeshReport, RemixPreview, RemixRequest } from "../../src/remix-types.ts";
+import type { Hole, MeshReport, RemixPreview, RemixRequest, RemixSave } from "../../src/remix-types.ts";
 import { newId } from "./insecure.ts";
-import { AppRoute, post, StudioDef } from "./studio.ts";
+import { AppRoute, Message, post, StudioDef, wire } from "./studio.ts";
 import { Blank, IconLink, size } from "./ui.ts";
-import type { Viewer } from "./viewer.ts";
-
-const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", style = "") => {
-	const el = document.createElement(tag);
-	el.textContent = text;
-	el.className = style;
-	return el;
-};
-const button = (text: string, style = "button") => Object.assign(node("button", text, style), { type: "button" });
-const field = (text: string, input: HTMLElement) => {
-	const label = node("label", text, "field");
-	label.append(input);
-	return label;
-};
-const numeric = (value: number) => Object.assign(node("input"), { type: "number", step: "any", required: true, value: String(value) });
-const fromBase64 = (value: string) => Uint8Array.from(atob(value), c => c.charCodeAt(0));
-const address = (design: string, v: number) => AppRoute.Design.href({ params: { id: design }, search: { v } });
 
 // Use the recognised outline and measured centres. The dashed circle marks the old position.
-function drawing(report: MeshReport, selected: number, x: number, y: number, diameter: number) {
-	const canvas = node("canvas");
-	canvas.width = 920;
-	canvas.height = 400;
-	canvas.setAttribute("role", "img");
-	canvas.setAttribute("aria-label", "Top view of the plate. Selected hole at X " + x + ", Y " + y + ", diameter " + diameter + " mm.");
+function drawing(canvas: HTMLCanvasElement, report: MeshReport, selected: number, { x, y, diameter }: Hole) {
 	const ctx = canvas.getContext("2d")!;
+	ctx.clearRect(0, 0, canvas.width, canvas.height);
 	const p = report.plate!;
 	const s = Math.min(780 / p.width, 290 / p.depth);
 	const left = 460 - p.width * s / 2, bottom = 181 + p.depth * s / 2;
@@ -57,178 +38,184 @@ function drawing(report: MeshReport, selected: number, x: number, y: number, dia
 	ctx.fillStyle = "#22221f";
 	ctx.textAlign = "center";
 	ctx.fillText("Top view  ·  " + size(report.size), 460, 379);
-	return canvas;
 }
 
-function editor(root: HTMLElement, design: string, version: number) {
-	const controller = new AbortController();
-	const { signal } = controller;
-	let viewer: Viewer | undefined;
-	const dispose = () => { controller.abort(); viewer?.close(); };
-	const work = node("div", "", "remix-work");
-	const status = node("p", "", "meta");
-	status.setAttribute("role", "status");
-	const error = node("p", "", "note-error");
-	error.setAttribute("role", "alert");
-	root.append(status, work, error);
-	async function inspect(target: { design: string; version: number }, title: string) {
-		work.replaceChildren();
-		error.textContent = "";
-		status.textContent = "Inspecting mesh…";
-		try {
-			const report = await post<MeshReport>("remix/inspect", target, signal);
-			if (signal.aborted) return;
-			status.textContent = "";
-			const visual = node("div", "", "remix-visual");
-			const scene = node("div", "", "model-view");
-			const canvas = node("canvas");
-			canvas.setAttribute("aria-label", "Mesh preview");
-			canvas.setAttribute("role", "img");
-			scene.append(canvas);
-			const diagram = node("div", "", "remix-diagram");
-			const caption = node("p", "Original · " + size(report.size), "meta");
-			visual.append(scene, caption, diagram);
-			const controls = node("div", "", "remix-controls");
-			work.append(visual, controls);
-			const problems = [report.duplicates && report.duplicates + " duplicate", report.degenerate && report.degenerate + " degenerate",
-				report.flipped && report.flipped + " reversed"].filter(Boolean);
-			controls.append(node("h2", title, "tag"), node("p", report.triangles.toLocaleString() + " triangles · " +
-				(report.closed ? "One closed shell" : report.openEdges + " open edges · " + report.nonManifold + " non-manifold edges"), "meta"));
-			const original = await fetch("/api/designs/" + target.design + "/v" + target.version + "/model.stl", { signal })
-				.then(async response => {
-					if (!response.ok) throw new Error("Couldn’t open this version.");
-					return new Uint8Array(await response.arrayBuffer());
-				});
-			const { createViewer } = await import("./viewer.ts");
-			if (signal.aborted) return;
-			try {
-				viewer = createViewer(canvas);
-				viewer.show(original, true);
-			} catch { scene.replaceChildren(node("p", "3D preview unavailable in this browser.")); }
-			if (!report.closed) {
-				controls.append(node("p", "This mesh needs manual repair. Choose one closed shell to avoid losing surfaces or filling cavities."));
-				return;
-			}
-			const form = node("form", "", "fields");
-			const operation = node("select");
-			if (report.canRepair) {
-				operation.add(new Option("Repair faces", "repair"));
-				controls.append(node("p", "Faces to correct · " + problems.join(", ")));
-			} else {
-				if (report.holes.length) operation.add(new Option("Move or resize a hole", "hole"));
-				else controls.append(node("p", "Hole editing is available on rectangular plates with round through-holes.", "meta"));
-				operation.add(new Option("Scale uniformly", "scale"));
-			}
-			const fields = node("div", "", "fields");
-			const preview = node("button", "Preview changes", "button primary");
-			const result = node("div", "", "fields");
-			form.append(field("Operation", operation), fields, preview);
-			controls.append(form, result);
-			const hole = node("select");
-			report.holes.forEach((h, i) => hole.add(new Option("Hole " + (i + 1) + " · X " + h.x + " · Y " + h.y, String(i))));
-			const x = numeric(0), y = numeric(0), diameter = numeric(0), percent = numeric(100);
-			diameter.min = "0.2";
-			percent.min = "1";
-			percent.max = "1000";
-			let shown = false;
-			const reset = () => {
-				error.textContent = "";
-				if (shown) {
-					viewer?.show(original, true);
-					caption.textContent = "Original · " + size(report.size);
-					shown = false;
-				}
-				result.replaceChildren();
-				diagram.replaceChildren();
-				if (operation.value === "hole") diagram.append(drawing(report, hole.selectedIndex, x.valueAsNumber, y.valueAsNumber, diameter.valueAsNumber));
-			};
-			const update = () => {
-				fields.replaceChildren();
-				if (operation.value === "scale") fields.append(field("Scale (%)", percent));
-				if (operation.value === "hole") {
-					const selected = report.holes[hole.selectedIndex]!;
-					x.valueAsNumber = selected.x;
-					y.valueAsNumber = selected.y;
-					diameter.valueAsNumber = selected.diameter;
-					const row = node("div", "", "remix-row");
-					row.append(field("X", x), field("Y", y), field("Diameter", diameter));
-					fields.append(field("Through-hole", hole), node("p", "Centre in model coordinates · mm", "meta"), row);
-				}
-				reset();
-			};
-			operation.onchange = hole.onchange = update;
-			form.oninput = reset;
-			update();
-			form.onsubmit = async e => {
-				e.preventDefault();
-				if (preview.disabled) return;
-				reset();
-				const body: RemixRequest = operation.value === "hole" ? { ...target, operation: "hole", hole: hole.selectedIndex,
-					x: x.valueAsNumber, y: y.valueAsNumber, diameter: diameter.valueAsNumber } :
-					operation.value === "repair" ? { ...target, operation: "repair" } : { ...target, operation: "scale", percent: percent.valueAsNumber };
-				const lock = (busy: boolean) => { for (const control of [operation, hole, x, y, diameter, percent, preview]) control.disabled = busy; };
-				lock(true);
-				preview.textContent = "Building…";
-				try {
-					const proposed = await post<RemixPreview>("remix/preview", body, signal);
-					if (signal.aborted) return;
-					const bytes = fromBase64(proposed.stl);
-					const compare = button("Show original", "pin-toggle");
-					let after = true;
-					const show = () => {
-						viewer?.show(after ? bytes : original, body.operation === "scale");
-						caption.textContent = after ? "Preview · " + size(proposed.report.size) : "Original · " + size(report.size);
-						compare.textContent = after ? "Show original" : "Show preview";
-					};
-					shown = true;
-					show();
-					compare.onclick = () => { after = !after; show(); };
-					const name = Object.assign(node("input"), { value: title.slice(0, 68) + ({ repair: " repaired", scale: " scaled", hole: " new hole" } as const)[body.operation], maxLength: 80, required: true });
-					const save = button("Save a copy", "button primary");
-					let request = newId();
-					name.oninput = () => { request = newId(); };
-					save.onclick = async () => {
-						if (!name.reportValidity() || save.disabled) return;
-						lock(true);
-						name.disabled = save.disabled = true;
-						error.textContent = "";
-						try {
-							const saved = await post<SavedVersion>("remix/save", { ...body, hash: proposed.hash, name: name.value.trim(), request }, signal);
-							if (!signal.aborted) location.assign(address(saved.design, saved.version));
-						} catch (reason) {
-							lock(false);
-							name.disabled = save.disabled = false;
-							error.textContent = (reason as Error).message;
-						}
-					};
-					result.append(node("strong", proposed.note), compare, field("New design name", name), save);
-				} catch (reason) { error.textContent = (reason as Error).message; }
-				finally { preview.textContent = "Preview changes"; lock(false); }
-			};
-		} catch (reason) {
-			status.textContent = "";
-			error.textContent = (reason as Error).message;
-		}
-	}
-	void inspect({ design, version }, design.replaceAll("-", " ") + " v" + version);
-	return dispose;
-}
+const Diagram = Mount.make("RemixDiagram", { args: { report: wire<MeshReport>(), selected: Schema.Number, dimensions: wire<Hole>() } },
+	(canvas: HTMLCanvasElement, _, changes) => Stream.runForEach(changes, ({ report, selected, dimensions }) =>
+		Effect.sync(() => drawing(canvas, report, selected, dimensions))).pipe(Effect.as(Component.noop)),
+);
 
-const Edit = Mount.make("Remix", { args: { design: Schema.String, version: Schema.Number } },
-	(root: HTMLElement, { design, version }) => Effect.gen(function* () {
-		const dispose = editor(root, design, version);
-		yield* Effect.addFinalizer(() => Effect.sync(dispose));
-		return yield* Effect.never;
-	}));
+// Keep the camera when comparing a repair or hole edit. A scale change needs a new fit.
+const ShowMesh = Mount.make("RemixMesh", { args: { bytes: Schema.Uint8Array, fit: Schema.Boolean } }, (canvas: HTMLCanvasElement, _, changes) =>
+	Effect.gen(function* () {
+		const { createViewer } = yield* Effect.tryPromise(() => import("./viewer.ts"));
+		const viewer = yield* Effect.acquireRelease(Effect.try(() => createViewer(canvas)), viewer => Effect.sync(() => viewer.close()));
+		yield* Stream.runForEach(changes, ({ bytes, fit }) => Effect.try(() => viewer.show(bytes, fit)));
+	}).pipe(Effect.scoped, Effect.catch(() => Effect.sync(() => void (canvas.dataset.failed = ""))), Effect.as(Component.noop)),
+);
+
+const Version = Schema.Struct({ design: Schema.String, version: Schema.Number });
+const Mesh = Schema.Struct({ target: Version, title: Schema.String, report: wire<MeshReport>(), bytes: Schema.Uint8Array });
+const Preview = Schema.Struct({ body: wire<RemixRequest>(), hash: Schema.String, note: Schema.String, report: wire<MeshReport>(), bytes: Schema.Uint8Array });
+const Operation = Schema.Literals(["repair", "scale", "hole"]);
+const Field = Schema.Literals(["percent", "x", "y", "diameter"]);
+const Action = UiSchema.TaggedEnum({
+	Inspected: { mesh: Mesh },
+	Select: { operation: Operation, hole: Schema.Number },
+	Edit: { field: Field, value: Schema.String },
+	Build: {},
+	Built: { preview: Preview, request: Schema.String },
+	Compare: {},
+	Rename: { name: Schema.String, request: Schema.String },
+	Save: {},
+	Saved: Version.fields,
+	Failed: { reason: Schema.String },
+});
+const Events = UiSchema.TaggedEnum({ Saved: Version.fields });
+const failed = (e: unknown) => Action.Failed({ reason: (e as Error).message });
+const Inspect = Command.make("InspectMesh", { args: { target: Version } }, ({ target }) =>
+	Effect.gen(function* () {
+		const title = `${target.design.replaceAll("-", " ")} v${target.version}`;
+		const report = yield* Effect.tryPromise({ try: signal => post<MeshReport>("remix/inspect", target, signal), catch: failed });
+		const bytes = yield* Effect.tryPromise({
+			try: async signal => {
+				const response = await fetch(`/api/designs/${target.design}/v${target.version}/model.stl`, { signal });
+				if (!response.ok) throw new Error("Couldn’t open this version.");
+				return new Uint8Array(await response.arrayBuffer());
+			},
+			catch: failed,
+		});
+		return Action.Inspected({ mesh: { target, title, report, bytes } });
+	}).pipe(Effect.catch(Effect.succeed)),
+);
+const Build = Command.make("PreviewRemix", { args: { body: wire<RemixRequest>() } }, ({ body }) =>
+	Effect.tryPromise({
+		try: async signal => {
+			const { stl, hash, note, report } = await post<RemixPreview>("remix/preview", body, signal);
+			return Action.Built({ preview: { body, hash, note, report, bytes: Result.getOrThrow(Base64.decode(stl)) }, request: newId() });
+		},
+		catch: failed,
+	}).pipe(Effect.catch(Effect.succeed)),
+);
+const Save = Command.make("SaveRemix", { args: { body: wire<RemixSave>() } }, ({ body }) =>
+	Effect.tryPromise({ try: signal => post<SavedVersion>("remix/save", body, signal), catch: failed }).pipe(
+		Effect.match({ onSuccess: ({ design, version }) => Action.Saved({ design, version }), onFailure: error => error })),
+);
+
+const coordinates = (hole?: Hole) => ({ x: String(hole?.x ?? 0), y: String(hole?.y ?? 0), diameter: String(hole?.diameter ?? 0) });
+const dimensions = ({ x, y, diameter }: ReturnType<typeof coordinates>) => ({ x: parseFloat(x), y: parseFloat(y), diameter: parseFloat(diameter) });
+const reset = { preview: null, error: "", before: false };
+const empty = { ...reset, mesh: null, operation: "scale" as const, hole: 0, ...coordinates(), percent: "100", name: "", request: "", pending: null };
+const Editor = Html.component({
+	name: "Remix",
+	props: Version,
+	model: Schema.Struct({
+		mesh: Schema.NullOr(Mesh), operation: Operation, hole: Schema.Number,
+		x: Schema.String, y: Schema.String, diameter: Schema.String, percent: Schema.String,
+		preview: Schema.NullOr(Preview), before: Schema.Boolean, name: Schema.String, request: Schema.String,
+		pending: Schema.NullOr(Schema.Literals(["inspect", "build", "save"])), error: Schema.String,
+	}),
+	message: Action,
+	events: Events,
+	restore: false,
+}).make({
+	init: $ => $.set({ ...empty, pending: "inspect" }).run(Inspect.make({ target: $.props })),
+	update: {
+		Inspected: ($, { mesh }) => {
+			const { canRepair, holes } = mesh.report;
+			return $.evolve({ mesh, pending: null, operation: canRepair ? "repair" : holes.length ? "hole" : "scale", ...coordinates(holes[0]) });
+		},
+		Select: ($, { operation, hole }) => $.evolve({ ...reset, operation, hole, ...coordinates($.model.mesh?.report.holes[hole]) }),
+		Edit: ($, { field, value }) => $.evolve({ ...reset, [field]: value }),
+		Build: $ => {
+			const { mesh, operation, hole, percent, pending } = $.model;
+			if (!mesh || pending) return $.model;
+			const body = { ...mesh.target, operation, ...(operation === "hole" ? { hole, ...dimensions($.model) } : operation === "scale" ? { percent: Number(percent) } : {}) };
+			return $.evolve({ ...reset, pending: "build" }).run(Build.make({ body }));
+		},
+		Built: ($, { preview, request }) => $.evolve({ pending: null, preview, request,
+			name: $.model.mesh!.title.slice(0, 68) + ({ repair: " repaired", scale: " scaled", hole: " new hole" })[preview.body.operation] }),
+		Compare: $ => $.evolve({ before: !$.model.before }),
+		Rename: ($, { name, request }) => $.evolve({ name, request }),
+		Save: $ => {
+			const { preview, name, request, pending } = $.model;
+			if (!preview || pending) return $.model;
+			return $.evolve({ pending: "save", error: "" }).run(Save.make({ body: { ...preview.body, hash: preview.hash, name: name.trim(), request } }));
+		},
+		Saved: ($, saved) => $.emit(Events.Saved(saved)),
+		Failed: ($, { reason }) => $.evolve({ pending: null, error: reason }),
+	},
+	view: (h, model) => {
+		const { pending, error, mesh, operation, hole, preview, before, name } = model;
+		const disabled = pending ? "" : undefined;
+		const numeric = (label: string, field: typeof Field.Type, min?: string, max?: string) => h.label.key(field).class("field").children(label,
+			h.input.attrs({ type: "number", step: "any", required: "", min, max, disabled }).value(model[field]).on("input", ({ value }) => Action.Edit({ field, value })));
+		const report = mesh?.report;
+		const shown = before ? null : preview;
+		const { x, y, diameter } = dimensions(model);
+		return h.div.class("remix-root").children(
+			pending === "inspect" && h.p.class("meta").attr("role", "status").children("Inspecting mesh…"),
+			mesh && report && h.div.key("work").class("remix-work").children(
+				h.div.class("remix-visual").children(
+					h.div.class("model-view").children(
+						h.canvas.attrs({ role: "img", "aria-label": "Mesh preview" }).onMount(ShowMesh({ bytes: shown?.bytes ?? mesh.bytes, fit: !preview || operation === "scale" })),
+						h.p.class("model-view-failed").children("3D preview unavailable in this browser."),
+					),
+					h.p.class("meta").children((shown ? "Preview · " : "Original · ") + size(shown?.report.size ?? report.size)),
+					report.closed && operation === "hole" && h.div.class("remix-diagram").children(
+						h.canvas.attrs({ width: "920", height: "400", role: "img", "aria-label": `Top view of the plate. Selected hole at X ${x}, Y ${y}, diameter ${diameter} mm.` })
+							.onMount(Diagram({ report, selected: hole, dimensions: { x, y, diameter } }))),
+				),
+				h.div.class("remix-controls").children(
+					h.h2.class("tag").children(mesh.title),
+					h.p.class("meta").children(report.triangles.toLocaleString() + " triangles · " +
+						(report.closed ? "One closed shell" : `${report.openEdges} open edges · ${report.nonManifold} non-manifold edges`)),
+					!report.closed ? h.p("This mesh needs manual repair. Choose one closed shell to avoid losing surfaces or filling cavities.") : [
+						report.canRepair ? h.p("Faces to correct · " + [report.duplicates && report.duplicates + " duplicate", report.degenerate && report.degenerate + " degenerate",
+							report.flipped && report.flipped + " reversed"].filter(Boolean).join(", ")) :
+							!report.holes.length && h.p.class("meta").children("Hole editing is available on rectangular plates with round through-holes."),
+						h.form.class("fields").on("submit", () => Action.Build()).children(
+							h.label.class("field").children("Operation", h.select.attr("disabled", disabled).value(operation)
+								.on("change", ({ value }) => Action.Select({ operation: value as typeof Operation.Type, hole })).children(
+									report.canRepair ? h.option.attr("value", "repair").children("Repair faces") : [
+										!!report.holes.length && h.option.attr("value", "hole").children("Move or resize a hole"),
+										h.option.attr("value", "scale").children("Scale uniformly"),
+									])),
+							h.div.class("fields").children(
+								operation === "scale" && numeric("Scale (%)", "percent", "1", "1000"),
+								operation === "hole" && [
+									h.label.class("field").children("Through-hole", h.select.attr("disabled", disabled).value(String(hole))
+										.on("change", ({ value }) => Action.Select({ operation, hole: Number(value) })).children(report.holes.map((p, i) =>
+											h.option.key(String(i)).attr("value", String(i)).children(`Hole ${i + 1} · X ${p.x} · Y ${p.y}`)))),
+									h.p.class("meta").children("Centre in model coordinates · mm"),
+									h.div.class("remix-row").children(numeric("X", "x"), numeric("Y", "y"), numeric("Diameter", "diameter", "0.2")),
+								],
+							),
+							h.button.class("button primary").attrs({ type: "submit", disabled }).children(pending === "build" ? "Building…" : "Preview changes"),
+						),
+						preview && h.form.class("fields").on("submit", () => Action.Save()).children(
+							h.strong(preview.note),
+							h.button.class("pin-toggle").attr("type", "button").on("click", Action.Compare()).children(before ? "Show preview" : "Show original"),
+							h.label.class("field").children("New design name", h.input.attrs({ maxlength: "80", required: "", disabled }).value(name)
+								.on("input", ({ value }) => Action.Rename({ name: value, request: newId() }))),
+							h.button.class("button primary").attrs({ type: "submit", disabled }).children("Save a copy"),
+						),
+					],
+				),
+			),
+			error && h.p.class("note-error").attr("role", "alert").children(error),
+		);
+	},
+});
 
 export const remixPage = StudioDef.fragment((h, connected: boolean | undefined, design?: string, version?: number) =>
 	h.main.class("page remix").children(
 		h.header.class("bar").children(
-			IconLink(h, { icon: "back", label: "Back", href: design && version ? address(design, version) : AppRoute.Designs.href() }),
+			IconLink(h, { icon: "back", label: "Back", href: design && version ? AppRoute.Design.href({ params: { id: design }, search: { v: version } }) : AppRoute.Designs.href() }),
 			h.h1.class("tag").children("Scale or move a hole"),
 		),
 		connected === undefined ? false : !connected ? Blank(h, "Studio required", "Connect to a studio to change a mesh.") :
 			!design || !version ? Blank(h, "No design chosen", "Open a design, then choose Adjust.") :
-			h.div.key(design + "/" + version).class("remix-root").onMount(Edit({ design, version })),
+			Editor(h, { key: design + "/" + version, props: { design, version }, onEmit: { Saved: saved => Message.SavedDesign(saved) } }),
 	),
 );

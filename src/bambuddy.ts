@@ -56,7 +56,7 @@ export const download = async (path: string) => (await request(path, {})).arrayB
 export type Picture = { data: Buffer; mimeType: string };
 
 /** A picture from any Bambuddy address that answers with one. */
-export async function picture(path: string, signal?: AbortSignal | undefined): Promise<Picture> {
+export async function picture(path: string, signal?: AbortSignal): Promise<Picture> {
 	const response = await request(path, { signal });
 	return { data: Buffer.from(await response.arrayBuffer()), mimeType: response.headers.get("content-type") ?? "image/jpeg" };
 }

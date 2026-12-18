@@ -20,7 +20,7 @@ export function createStudio() {
 	let calls = 0;
 	return {
 		data,
-		async open(env: Record<string, string>): Promise<void> {
+		async open(this: void, env: Record<string, string>): Promise<void> {
 			const child = fork(new URL("studio.ts", import.meta.url), { env: { ...process.env, DATA_DIR: data, POLL_MS: "200", ...env } });
 			studio = child;
 			await new Promise<void>((resolve, reject) => {
@@ -28,13 +28,13 @@ export function createStudio() {
 				child.once("exit", (code) => reject(new Error(`The studio exited with ${code}`)));
 			});
 		},
-		async kill(): Promise<void> {
+		async kill(this: void): Promise<void> {
 			if (!studio || studio.exitCode !== null || studio.signalCode !== null) return;
 			const gone = new Promise((resolve) => studio!.once("exit", resolve));
 			studio.kill("SIGKILL");
 			await gone;
 		},
-		ask<T>(name: string, args: object = {}): Promise<T> {
+		ask<T>(this: void, name: string, args: object = {}): Promise<T> {
 			const id = ++calls;
 			const asked = studio!;
 			return new Promise((resolve) => {

@@ -28,9 +28,13 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: web
+      - run: npm ci --ignore-scripts
+        working-directory: desktop
+      - run: npm ci --ignore-scripts
+        working-directory: infra
       - run: npm run check
       - run: npm run check
         working-directory: web
       - run: npm test
         working-directory: web
-      - run: node --test test/{boundaries,capabilities,discovery,printer-tools}.test.ts
+      - run: node --test test/{boundaries,capabilities,discovery,lint,printer-tools}.test.ts

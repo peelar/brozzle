@@ -23,7 +23,7 @@ test("layers hold printed lines only, with their kind and height", () => {
 test("arcs go around their centre to where they end", () => {
 	const [layer] = parse("M83", "; CHANGE_LAYER", "; Z_HEIGHT: 0.2", "; FEATURE: Inner wall", "G1 X10 Y0", "G3 X-10 Y0 I-10 J0 E1");
 	const { lines } = layer!;
-	assert.deepEqual([...lines.slice(-2)], [-10, 0]);
+	assert.deepEqual(Array.from(lines.subarray(-2)), [-10, 0]);
 	for (let at = 0; at < lines.length; at += 2) assert.ok(Math.abs(Math.hypot(lines[at]!, lines[at + 1]!) - 10) < 1e-4);
 	assert.ok(Math.max(...lines.filter((_, at) => at % 2 === 1)) > 9.9, "the arc goes over the top");
 });

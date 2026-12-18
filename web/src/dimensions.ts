@@ -1,83 +1,75 @@
-import { Effect, Schema } from "effect";
-import { Mount } from "effect/ui";
-import type { Html } from "effect/ui/html";
+import { Effect, Queue, Schema, Stream } from "effect";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import type { DimensionRequest } from "../../src/api.ts";
-import { mountPhoto, photoMeasure } from "./photo.ts";
+import { mountPhoto, photoMeasure, PhotoState } from "./photo.ts";
 import { type Message, post, wire } from "./studio.ts";
 
-const Measure = Mount.make("Measure", { args: { chat: Schema.String, part: wire<DimensionRequest>() } }, (form: HTMLFormElement, { chat, part }) =>
-	Effect.gen(function* () {
-		const inputs = Array.from(form.querySelectorAll<HTMLInputElement>(":scope > .sizes input"));
-		const buttons = Array.from(form.querySelectorAll<HTMLButtonElement>(":scope > .actions button, :scope > .photo-open"));
-		const error = form.querySelector(':scope > [role="alert"]')!;
+const Change = UiSchema.TaggedEnum({
+	Photo: { state: PhotoState },
+	Mark: { index: Schema.Number, estimated: Schema.Boolean },
+	Submit: { values: Schema.Array(Schema.Number), skip: Schema.Boolean },
+	Failed: { error: Schema.String },
+});
+
+const Send = Command.make("SendDimensions", { args: {
+	chat: Schema.String, task: Schema.String, values: Schema.Array(Schema.Number), photoEstimates: Schema.Array(Schema.Boolean), skip: Schema.Boolean,
+} }, body => Effect.tryPromise({ try: signal => post("dimensions", body, signal), catch: e => (e as Error).message }).pipe(
+	Effect.match({ onSuccess: () => Component.noop, onFailure: error => Change.Failed({ error }) }),
+));
+
+const Measure = Mount.makeStream("Measure", {}, (form: HTMLFormElement) =>
+	Stream.callback<typeof Change.Type>(queue => Effect.gen(function* () {
 		const controller = new AbortController();
-		const { signal } = controller;
-		const photoEstimates = mountPhoto(form, inputs, signal);
-		const submit = async (e: SubmitEvent) => {
-			e.preventDefault();
-			if (buttons[0]!.disabled) return;
-			const skip = e.submitter?.classList.contains("skip") ?? false;
-			error.textContent = "";
-			for (const b of buttons) b.disabled = true;
-			try {
-				await post("dimensions", { chat, task: part.task, values: skip ? [] : inputs.map((field) => field.valueAsNumber), photoEstimates: skip ? [] : photoEstimates, skip }, signal);
-			} catch (reason) {
-				error.textContent = (reason as Error).message;
-				for (const b of buttons) b.disabled = false;
-			}
-		};
-		form.addEventListener("submit", submit, { signal });
+		mountPhoto(form, controller.signal, state => Queue.offerUnsafe(queue, Change.Photo({ state })),
+			index => Queue.offerUnsafe(queue, Change.Mark({ index, estimated: true })));
 		yield* Effect.addFinalizer(() => Effect.sync(() => controller.abort()));
-		return yield* Effect.never;
-	}),
+	})),
 );
 
-/** The fields of each object together, in the order the agent asked for them. */
-const byObject = ({ title, fields }: DimensionRequest) => {
-	const groups = new Map<string, { label: string; suggested?: number; index: number }[]>();
-	// A form asked before fields named their object has none.
-	fields.forEach(({ object = title, label, suggested }, index) => groups.set(object, [...(groups.get(object) ?? []), { label, ...(suggested !== undefined && { suggested }), index }]));
-	return [...groups];
-};
-
 export const dimensionForm = (h: Html.H<typeof Message.Type>, chat: string, part: DimensionRequest) =>
-	h.form
-		.key(part.task)
-		.class("measurements")
-		.attr("aria-label", "Dimensions")
-		.onMount(Measure({ chat, part }))
-		.children(
-			h.p.class("eyebrow").children("Measurements · mm"),
-			h.h3(part.title),
-			h.p.class("meta").children("The design starts from these sizes. You can change them on the model afterwards."),
-			h.div.class("sizes").children(
-				byObject(part).map(([object, fields]) =>
-					h.fieldset.key(object).children(
-						h.legend(object),
-						fields.map(({ label, suggested, index }) =>
-							h.label.key(String(index)).children(
-								h.span.children(label, h.small.class("photo-label").attr("hidden", "").children(" · Estimate")),
-								h.input.attrs({
-									type: "number",
-									min: "0.01",
-									max: "100000",
-									step: "any",
-									required: "",
-									inputmode: "decimal",
-									"aria-label": `${object} ${label.toLowerCase()}`,
-									value: suggested === undefined ? undefined : String(suggested),
-								}),
-							),
-						),
-					),
+	Dimensions(h, { key: part.task, props: { chat, part } });
+
+const Dimensions = Html.component({
+	name: "Dimensions", props: Schema.Struct({ chat: Schema.String, part: wire<DimensionRequest>() }),
+	model: Schema.Struct({ pending: Schema.Boolean, error: Schema.String, estimates: Schema.Array(Schema.Boolean), photo: PhotoState }),
+	message: Change, restore: false,
+}).make({
+	init: ({ props }) => ({ pending: false, error: "", estimates: props.part.fields.map(() => false), photo: { step: "", result: "", points: 0, error: "" } }),
+	update: {
+		Photo: ($, { state }) => $.evolve({ photo: state }),
+		Mark: ($, { index, estimated }) => $.evolve({ estimates: $.model.estimates.with(index, estimated) }),
+		Submit: ($, { values, skip }) => $.model.pending ? $.model : $.evolve({ pending: true, error: "" }).run(Send.make({
+			chat: $.props.chat, task: $.props.part.task, values, skip, photoEstimates: skip ? [] : $.model.estimates,
+		})),
+		Failed: ($, { error }) => $.evolve({ pending: false, error }),
+	},
+	view: (h, { pending, estimates, error, photo }) => {
+		const { part } = h.props;
+		// Group fields visually, but return measurements in the original request order.
+		const groups = Map.groupBy(part.fields.map((field, index) => ({ ...field, index })), field => field.object ?? part.title);
+		return h.form.class("measurements").attr("aria-label", "Dimensions").onMount(Measure({}))
+			.on("submit", ({ fields }) => Change.Submit({ values: part.fields.map((_, i) => Number(fields[i])), skip: false }))
+			.children(
+				h.p.class("eyebrow").children("Measurements · mm"),
+				h.h3(part.title),
+				h.p.class("meta").children("The design starts from these sizes. You can change them on the model afterwards."),
+				h.div.class("sizes").children([...groups].map(([object, fields]) => h.fieldset.key(object).children(
+					h.legend(object),
+					fields.map(({ label, suggested, index }) => h.label.key(String(index)).children(
+						h.span.children(label, h.small.class("photo-label").attrs({ hidden: estimates[index] ? undefined : "" }).children(" · Estimate")),
+						h.input.on("input", Change.Mark({ index, estimated: false })).attrs({
+							name: String(index), type: "number", min: "0.01", max: "100000", step: "any", required: "", inputmode: "decimal",
+							"aria-label": `${object} ${label.toLowerCase()}`, value: suggested === undefined ? undefined : String(suggested),
+						}),
+					)),
+				))),
+				...photoMeasure(h, part, pending, photo),
+				h.p.class("note-error").attr("role", "alert").children(error),
+				h.div.class("actions").children(
+					h.button.class("button primary").attr("type", "submit").disabled(pending).children("Use measurements"),
+					h.button.class("button skip").attr("type", "button").disabled(pending).on("click", Change.Submit({ values: [], skip: true })).children("Skip"),
 				),
-			),
-			...photoMeasure(h, part),
-			h.p.class("note-error").attr("role", "alert"),
-			h.div
-				.class("actions")
-				.children(
-					h.button.class("button primary").attr("type", "submit").children("Use measurements"),
-					h.button.class("button skip").attrs({ type: "submit", formnovalidate: "" }).children("Skip"),
-				),
-		);
+			);
+	},
+});

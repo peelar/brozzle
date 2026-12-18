@@ -31,7 +31,7 @@ it("only print-job.ts uses the approval key of Bambuddy", () => {
 
 it("browser modules only load shared code from the studio, and the server never loads the UI", async () => {
 	await init;
-	const shared = new Set(["src/assembly.ts", "src/capabilities.ts", "src/fit-geometry.ts", "src/portable.ts", "src/presets.ts", "src/project.ts", "src/portal.js", "src/portal.css"]);
+	const shared = new Set(["src/assembly.ts", "src/capabilities.ts", "src/fit-geometry.ts", "src/portable.ts", "src/presets.ts", "src/project.ts", "src/portal.css"]);
 	for (const folder of ["web/src", "web/public", "src"]) {
 		for (const file of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
 			if (!/\.[cm]?[jt]s$/.test(file) || file.endsWith(".d.ts")) continue;

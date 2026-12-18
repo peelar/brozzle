@@ -79,7 +79,7 @@ test("project links stay within one workspace and concurrent edits never overwri
 	assert.equal((await save({ ...first, parts: [] }, b.cookie)).status, 409);
 	assert.deepEqual(await list(a.cookie), [first]);
 	const responses = await Promise.all(["Case", "Screen"].map(name => save({ ...first, name })));
-	assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+	assert.deepEqual(responses.map(r => r.status).sort((a, b) => a - b), [200, 409]);
 	const second: Project = await responses.find(r => r.ok)!.json();
 	assert.equal(second.revision, 2);
 	assert.equal((await remove(first)).status, 409);

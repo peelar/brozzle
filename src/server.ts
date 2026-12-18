@@ -101,8 +101,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	if (!post && path === "/api/health") return json(res, { signedIn: false, ...(speechAvailable() && { dictation: "cohere" }) });
 	if (!post && path === "/portal.css")
 		return res.writeHead(200, { "content-type": "text/css" }).end(await readFile(new URL("portal.css", import.meta.url)));
-	if (!post && path === "/portal.js")
-		return res.writeHead(200, { "content-type": "text/javascript" }).end(await readFile(new URL("portal.js", import.meta.url)));
+	if (!post && path === "/portal.js") return serveWeb(path, req, res);
 	// A phone asks for what adds the studio to its home screen, and for the page it shows when the computer can't be reached, without its sign-in.
 	if (!post && (path.startsWith("/assets/") || path.startsWith("/engines/") || ["/icon.svg", "/icon-180.png", "/manifest.json", "/sw.js", "/offline.html"].includes(path)))
 		return serveWeb(path, req, res);

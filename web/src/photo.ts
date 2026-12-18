@@ -1,35 +1,37 @@
+import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import type { DimensionRequest } from "../../src/api.ts";
 import { findSquare } from "./photo-square.ts";
 import { type Point, squarePlane } from "./photo-scale.ts";
-import type { Message } from "./studio.ts";
 import { Icon } from "./ui.ts";
 
-export const photoMeasure = (h: Html.H<typeof Message.Type>, part: DimensionRequest) => [
-	h.button.class("button photo-open").attr("type", "button").children(Icon(h, "photo"), "Measure from photo"),
+export const PhotoState = Schema.Struct({ step: Schema.String, result: Schema.String, points: Schema.Number, error: Schema.String });
+
+export const photoMeasure = <M>(h: Html.H<M>, part: DimensionRequest, pending: boolean, { step, result, points, error }: typeof PhotoState.Type) => [
+	h.button.class("button photo-open").attr("type", "button").disabled(pending).children(Icon(h, "photo"), "Measure from photo"),
 	h.dialog.class("photo-measure").attr("aria-label", "Measure from photo").children(
 		h.div.class("photo-row").children(
 			h.h3.class("tag").children("Measure from photo"),
 			h.button.class("icon-button photo-close").attrs({ type: "button", "aria-label": "Close" }).children(Icon(h, "close")),
 		),
-		h.p.class("photo-intro").children("Place a white paper square of known size on a darker surface beside the object. Keep both surfaces level and photograph them from above."),
+		h.p.class("photo-intro").attrs({ hidden: step ? "" : undefined }).children("Place a white paper square of known size on a darker surface beside the object. Keep both surfaces level and photograph them from above."),
 		h.div.class("photo-row").children(
 			h.label.children("Square side (mm)", h.input.attrs({ type: "number", form: "", step: "any", inputmode: "decimal", placeholder: "e.g. 50" })),
 			h.label.children("Dimension", h.select.children(part.fields.map(({ object, label }, i) => h.option.key(String(i)).children(`${object} · ${label}`)))),
 		),
-		h.div.class("photo-work").attr("hidden", "").children(
+		h.div.class("photo-work").attrs({ hidden: step ? undefined : "" }).children(
 			h.div.class("photo-row").children(
-				h.p.class("photo-step").attr("role", "status"),
-				h.button.class("pin-toggle photo-reset").attr("type", "button").children("Reset"),
+				h.p.class("photo-step").attr("role", "status").children(step),
+				h.button.class("pin-toggle photo-reset").attrs({ type: "button", hidden: points ? undefined : "" }).children("Reset"),
 			),
 			h.canvas.attrs({ tabindex: "0", "aria-label": "Photo. Use arrows to move the crosshair, Shift for larger steps and Enter to mark a point." }),
 			h.div.class("photo-row").children(
-				h.button.class("icon-button photo-undo").attrs({ type: "button", "aria-label": "Undo point", title: "Undo point" }).children(Icon(h, "undo")),
-				h.strong.class("photo-result").attr("aria-live", "polite"),
-				h.button.class("button primary photo-use").attr("type", "button").children("Use estimate"),
+				h.button.class("icon-button photo-undo").disabled(!points).attrs({ type: "button", "aria-label": "Undo point", title: "Undo point" }).children(Icon(h, "undo")),
+				h.strong.class("photo-result").attr("aria-live", "polite").children(result),
+				h.button.class("button primary photo-use").attr("type", "button").disabled(!result).children("Use estimate"),
 			),
 		),
-		h.p.class("note-error").attr("role", "alert"),
+		h.p.class("note-error").attr("role", "alert").children(error),
 		h.div.class("photo-row photo-files").children(
 			h.input.attrs({ type: "file", accept: "image/*", capture: "environment", hidden: "" }),
 			h.input.attrs({ type: "file", accept: "image/*", hidden: "" }),
@@ -77,22 +79,12 @@ function annotate(canvas: HTMLCanvasElement, image: HTMLImageElement, points: Po
 	}
 }
 
-export function mountPhoto(form: HTMLFormElement, inputs: HTMLInputElement[], signal: AbortSignal) {
-	const photoEstimates = inputs.map(() => false);
-	function mark(i: number, estimated: boolean) {
-		photoEstimates[i] = estimated;
-		inputs[i]!.parentElement!.querySelector<HTMLElement>(".photo-label")!.hidden = !estimated;
-	}
-	inputs.forEach((input, i) => input.addEventListener("input", () => mark(i, false), { signal }));
+export function mountPhoto(form: HTMLFormElement, signal: AbortSignal, report: (state: typeof PhotoState.Type) => void, mark: (index: number) => void) {
 	const dialog = form.querySelector("dialog")!;
 	const canvas = dialog.querySelector("canvas")!;
 	const side = dialog.querySelector<HTMLInputElement>("input[type=number]")!;
 	const dimension = dialog.querySelector("select")!;
-	const step = dialog.querySelector(".photo-step")!;
-	const result = dialog.querySelector(".photo-result")!;
-	const error = dialog.querySelector(".note-error")!;
-	const work = dialog.querySelector<HTMLElement>(".photo-work")!;
-	const intro = dialog.querySelector<HTMLElement>(".photo-intro")!;
+	let error = "";
 	const reset = dialog.querySelector<HTMLButtonElement>(".photo-reset")!;
 	const undo = dialog.querySelector<HTMLButtonElement>(".photo-undo")!;
 	const use = dialog.querySelector<HTMLButtonElement>(".photo-use")!;
@@ -103,8 +95,9 @@ export function mountPhoto(form: HTMLFormElement, inputs: HTMLInputElement[], si
 	let dragging = -1;
 
 	function update() {
-		if (!image || !dialog.open) return;
-		annotate(canvas, image, points, cursor);
+		if (!dialog.open) return;
+		if (!image) return report({ step: "", result: "", points: 0, error });
+		if (canvas.clientWidth) annotate(canvas, image, points, cursor);
 		const n = points.length;
 		const tooSmall = n >= 4 && points.slice(0, 4).some((p, index) => {
 			const q = points[(index + 1) % 4]!;
@@ -115,17 +108,15 @@ export function mountPhoto(form: HTMLFormElement, inputs: HTMLInputElement[], si
 		const end = n === 6 ? plane?.(points[5]!) : undefined;
 		const length = start && end ? Math.hypot(start.x - end.x, start.y - end.y) * side.valueAsNumber : 0;
 		estimate = Math.round(length * 10) / 10;
-		reset.hidden = !n;
-		undo.disabled = !n;
-		use.disabled = !(estimate > 0 && estimate <= 100000);
-		result.textContent = use.disabled ? "" : "≈ " + estimate + " mm";
-		step.textContent = n < 4 ? `Tap the square’s corners in order (${n}/4).`
+		const result = estimate > 0 && estimate <= 100000 ? "≈ " + estimate + " mm" : "";
+		const step = n < 4 ? `Tap the square’s corners in order (${n}/4).`
 			: tooSmall ? "Use a larger square or move the camera closer."
 			: !plane ? "Drag the points around the square in order."
 			: n < 6 ? `Check the square, then mark the two ends (${n - 4}/2).`
 			: !(side.valueAsNumber > 0) ? "Enter the length of one side of the square."
-			: use.disabled ? "Try a larger square and a straighter view."
+			: !result ? "Try a larger square and a straighter view."
 			: "Drag any point to refine the estimate.";
+		report({ step, result, points: n, error });
 	}
 
 	form.querySelector(".photo-open")!.addEventListener("click", () => {
@@ -138,7 +129,8 @@ export function mountPhoto(form: HTMLFormElement, inputs: HTMLInputElement[], si
 	let selection = 0;
 	async function load(file: File) {
 		const ticket = ++selection;
-		error.textContent = "";
+		error = "";
+		update();
 		const next = new Image();
 		const url = URL.createObjectURL(file);
 		try {
@@ -155,11 +147,11 @@ export function mountPhoto(form: HTMLFormElement, inputs: HTMLInputElement[], si
 			try { corners = findSquare(image); } catch { /* Mark by hand. */ }
 			if (corners) points.push(...corners.map(p => ({ x: p.x * canvas.width, y: p.y * canvas.height })));
 			cursor = undefined;
-			work.hidden = false;
-			intro.hidden = true;
 			update();
 		} catch {
-			if (ticket === selection) error.textContent = "Couldn’t open that photo. Try a JPEG or PNG.";
+			if (ticket !== selection || signal.aborted) return;
+			error = "Couldn’t open that photo. Try a JPEG or PNG.";
+			update();
 		} finally {
 			URL.revokeObjectURL(url);
 		}
@@ -227,16 +219,15 @@ export function mountPhoto(form: HTMLFormElement, inputs: HTMLInputElement[], si
 		update();
 	}, { signal });
 	use.addEventListener("click", () => {
-		const input = inputs[dimension.selectedIndex]!;
+		if (!(estimate > 0 && estimate <= 100000)) return;
+		const input = form.querySelector<HTMLInputElement>(`.sizes input[name="${dimension.selectedIndex}"]`)!;
 		input.valueAsNumber = estimate;
 		dialog.close();
 		input.focus();
-		input.dispatchEvent(new Event("input", { bubbles: true }));
-		mark(dimension.selectedIndex, true);
+		mark(dimension.selectedIndex);
 		points.length = 4;
 	}, { signal });
 	const resize = new ResizeObserver(update);
 	resize.observe(canvas);
 	signal.addEventListener("abort", () => resize.disconnect(), { once: true });
-	return photoEstimates;
 }

@@ -1,6 +1,6 @@
 // Printers the studio works by itself, against simulated ones. No real printer is involved.
 import assert from "node:assert/strict";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import type { PrintFacts } from "../src/slicer.ts";

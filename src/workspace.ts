@@ -61,7 +61,7 @@ const account = createAccount(models, undefined, async () => {
 	await chats.configure();
 });
 await account.check();
-harness.closed.then((end) => {
+void harness.closed.then((end) => {
 	console.error("The agent stopped:", end);
 	process.exit(end.kind === "failed" ? 1 : 0);
 });
@@ -258,7 +258,10 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	// The page opens a connection for each chat it shows, so it may be gone before everything here has begun.
 	const stops: (() => void)[] = [];
 	let closed = false;
-	const untilClosed = (stop: () => void) => void (closed ? stop() : stops.push(stop));
+	const untilClosed = (stop: () => void) => {
+		if (closed) stop();
+		else stops.push(stop);
+	};
 	request.on("close", () => {
 		closed = true;
 		for (const stop of stops) stop();
@@ -306,8 +309,10 @@ async function chatOf(id: unknown): Promise<Conversation> {
 }
 
 async function message(form: FormData): Promise<MessageAnswer> {
-	const requestId = String(form.get("id"));
-	const text = String(form.get("text") ?? "").trim();
+	const requestId = form.get("id");
+	const body = form.get("text") ?? "";
+	if (typeof requestId !== "string" || typeof body !== "string") throw new BadRequest("Invalid message");
+	const text = body.trim();
 	const known = form.has("chat") ? await chatOf(form.get("chat")) : undefined;
 	const active = studioModel(await chatModel());
 	const limits = imageLimits(models.getModel(active.provider, active.modelId));

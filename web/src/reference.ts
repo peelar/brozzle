@@ -1,186 +1,116 @@
-import type { PurchasedPart, Reference } from "../../src/api.ts";
-import { accessBox } from "../../src/assembly.ts";
-import { loadReferences, stepImport } from "./reference-import.ts";
-import "./reference.css";
+import { Schema } from "effect";
+import { Command, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+import type { Reference } from "../../src/api.ts";
+import { ImportStep, type Imported } from "./reference-import.ts";
+import { wire } from "./studio.ts";
 
-function element<T extends keyof HTMLElementTagNameMap>(tag: T, className = "", text = "") {
-	const node = document.createElement(tag);
-	node.className = className;
-	node.textContent = text;
-	return node;
-}
+if (typeof document !== "undefined") void import("./reference.css");
 
-function dimension(parent: HTMLElement, label: string, value?: number, position = false) {
-	const field = element("label", "", label);
-	const input = element("input");
-	input.type = "number";
-	input.step = "any";
-	input.max = "10000";
-	input.min = position ? "-10000" : "0";
-	if (!position) input.inputMode = "decimal";
-	input.required = true;
-	if (value !== undefined) input.valueAsNumber = value;
-	field.append(input);
-	parent.append(field);
-	return input;
-}
+const faces = [
+	["", "None"], ["front", "Front (−Y)"], ["back", "Back (+Y)"], ["left", "Left (−X)"],
+	["right", "Right (+X)"], ["top", "Top (+Z)"], ["bottom", "Bottom (−Z)"],
+] as const;
 
-/** All fields are part of the surrounding purchased part form. */
-export function referenceEditor(parent: HTMLElement, initial?: Reference): () => Reference | undefined {
-	const toggle = element("label", "reference-toggle");
-	const enabled = element("input");
-	enabled.type = "checkbox";
-	enabled.checked = !!initial;
-	toggle.append(enabled, "Place in assembly");
-	const fields = element("fieldset", "reference-fields");
-	const sizes = element("div", "reference-row");
-	const width = dimension(sizes, "Width", initial?.width);
-	const depth = dimension(sizes, "Depth", initial?.depth);
-	const height = dimension(sizes, "Height", initial?.height);
-	const positions = element("div", "reference-row");
-	const x = dimension(positions, "X", initial?.x ?? 0, true);
-	const y = dimension(positions, "Y", initial?.y ?? 0, true);
-	const z = dimension(positions, "Z", initial?.z ?? 0, true);
-	const holes = element("div", "reference-holes");
-	const add = element("button", "pin-toggle", "Add hole");
-	add.type = "button";
-	const rows = new Set<{ x: HTMLInputElement; y: HTMLInputElement; diameter: HTMLInputElement }>();
-	const readHoles = () => Array.from(rows, row => ({
-		x: row.x.valueAsNumber, y: row.y.valueAsNumber, diameter: row.diameter.valueAsNumber,
+/** The surrounding part form submits only enabled reference fields. */
+export function readReference(fields: Html.SubmitPayload["fields"]): Reference | undefined {
+	if (!fields.placed) return;
+	const { width, depth, height, x, y, z, mesh, distance } = fields;
+	const face = faces.find(([id]) => id === fields.face)?.[0];
+	const holes = Array.from({ length: Number(fields.holes) }, (_, i) => ({
+		x: Number(fields[`hx${i}`]), y: Number(fields[`hy${i}`]), diameter: Number(fields[`diameter${i}`]),
 	}));
+	return { width: +width, depth: +depth, height: +height, x: +x, y: +y, z: +z, holes,
+		...(mesh && { mesh }), ...(face && { access: { face, distance: +distance } }) };
+}
 
-	function validate() {
-		for (const input of [width, depth, height, distance]) {
-			input.setCustomValidity(input.valueAsNumber === 0 ? "Enter a positive length." : "");
-		}
-		const values = readHoles();
-		Array.from(rows).forEach(({ diameter }, i) => {
-			const { x, y, diameter: d } = values[i]!;
-			const margin = Math.min(x, y, width.valueAsNumber - x, depth.valueAsNumber - y);
-			const overlap = values.some((other, j) => j < i && Math.hypot(x - other.x, y - other.y) < (d + other.diameter) / 2);
-			diameter.setCustomValidity(d === 0 ? "Enter a positive diameter." : margin < d / 2 ? "Keep the whole hole inside the part." : overlap ? "Holes must be separate." : "");
+export function referenceError({ width, depth, height, holes, access }: Reference) {
+	if (!width || !depth || !height || access?.distance === 0) return "Enter a positive length.";
+	for (const [i, { x, y, diameter }] of holes.entries()) {
+		if (!diameter) return "Enter a positive diameter.";
+		if (Math.min(x, y, width - x, depth - y) < diameter / 2) return "Keep the whole hole inside the part.";
+		if (holes.some((other, j) => j < i && Math.hypot(x - other.x, y - other.y) < (diameter + other.diameter) / 2)) return "Holes must be separate.";
+	}
+}
+
+const FileInput = Html.ref("StepFile", "input");
+const Width = Html.ref("PartWidth", "input");
+const Add = Html.ref("AddHole", "button");
+const LastHole = Html.ref("LastHole", "input");
+const Message = UiSchema.TaggedEnum({
+	Enabled: { enabled: Schema.Boolean }, Face: { face: Schema.String }, AddHole: {}, RemoveHole: { id: Schema.Number },
+	Choose: {}, Picked: { file: Schema.instanceOf(File) }, Imported: { model: Schema.NullOr(wire<Imported>()), error: Schema.String }, Detach: {},
+});
+const Events = UiSchema.TaggedEnum({ Uploading: { busy: Schema.Boolean } });
+
+export const ReferenceEditor = Html.component({
+	name: "ReferenceEditor", props: Schema.Struct({ initial: Schema.UndefinedOr(wire<Reference>()) }),
+	model: Schema.Struct({
+		enabled: Schema.Boolean, face: Schema.String, holes: Schema.Array(Schema.Number), next: Schema.Number,
+		mesh: Schema.String, imported: Schema.NullOr(wire<Imported>()), busy: Schema.Boolean, error: Schema.String,
+	}),
+	message: Message, events: Events, restore: false,
+}).make({
+	init: ({ props: { initial } }) => ({
+		enabled: !!initial, face: initial?.access?.face ?? "", holes: initial?.holes.map((_, i) => i) ?? [], next: initial?.holes.length ?? 0,
+		mesh: initial?.mesh ?? "", imported: null, busy: false, error: "",
+	}),
+	update: {
+		Enabled: ($, { enabled }) => !enabled && $.model.busy
+			? $.evolve({ enabled, busy: false }).run(Command.interrupt(ImportStep)).emit(Events.Uploading({ busy: false }))
+			: $.evolve({ enabled }),
+		Face: ($, { face }) => $.evolve({ face }),
+		AddHole: $ => $.evolve({ holes: [...$.model.holes, $.model.next], next: $.model.next + 1 }).run(HtmlCommand.Focus.make({ ref: LastHole }).pipe(Command.asNoop)),
+		RemoveHole: ($, { id }) => $.evolve({ holes: $.model.holes.filter(n => n !== id) }).run(HtmlCommand.Focus.make({ ref: Add }).pipe(Command.asNoop)),
+		Choose: $ => $.run(HtmlCommand.ShowPicker.make({ ref: FileInput }).pipe(Command.asNoop)),
+		Picked: ($, { file }) => {
+			if (!/\.(step|stp)$/i.test(file.name) || file.size > 16 * 1024 * 1024) return $.evolve({ error: "Choose a .step or .stp file up to 16 MB." });
+			return $.evolve({ busy: true, error: "" }).run(ImportStep.make({ file }).pipe(Command.map(result => Message.Imported(result))))
+				.emit(Events.Uploading({ busy: true }));
+		},
+		Imported: ($, { model, error }) => $.evolve({ busy: false, error, ...(model && { imported: model, mesh: model.mesh }) }).emit(Events.Uploading({ busy: false })),
+		Detach: $ => $.evolve({ mesh: "", error: "" }).run(HtmlCommand.Focus.make({ ref: Width }).pipe(Command.asNoop)),
+	},
+	view: (h, { enabled, face, holes, mesh, imported, busy, error }) => {
+		const { initial } = h.props;
+		const sizes = imported ?? initial;
+		const dimension = (name: string, value?: number, position = false) => h.input.attrs({
+			type: "number", name, value: value?.toString(), required: "", step: "any", min: position ? "-10000" : "0", max: "10000", inputmode: position ? undefined : "decimal",
 		});
-		add.disabled = rows.size >= 64;
-	}
-	function addHole(hole?: Reference["holes"][number]) {
-		const row = element("div", "reference-row");
-		const inputs = {
-			x: dimension(row, "Hole X", hole?.x),
-			y: dimension(row, "Hole Y", hole?.y),
-			diameter: dimension(row, "Diameter", hole?.diameter),
-		};
-		const remove = element("button", "icon-button", "×");
-		remove.type = "button";
-		remove.setAttribute("aria-label", "Remove hole");
-		remove.onclick = () => {
-			row.remove();
-			rows.delete(inputs);
-			validate();
-			add.focus();
-		};
-		rows.add(inputs);
-		row.append(remove);
-		holes.append(row);
-		if (!hole) inputs.x.focus();
-		validate();
-	}
-	add.onclick = () => addHole();
-
-	const access = element("div", "reference-row");
-	const label = element("label", "", "Access face");
-	const face = element("select");
-	for (const [value, name] of [
-		["", "None"], ["front", "Front (−Y)"], ["back", "Back (+Y)"], ["left", "Left (−X)"],
-		["right", "Right (+X)"], ["top", "Top (+Z)"], ["bottom", "Bottom (−Z)"],
-	] as const) face.add(new Option(name, value));
-	face.value = initial?.access?.face ?? "";
-	label.append(face);
-	access.append(label);
-	const distance = dimension(access, "Distance", initial?.access?.distance);
-	const update = () => {
-		fields.hidden = fields.disabled = !enabled.checked;
-		distance.disabled = !face.value;
-		validate();
-	};
-	enabled.onchange = face.onchange = update;
-	fields.oninput = validate;
-	const sizeHeader = element("div", "reference-header", "Size (mm)");
-	const holeHeader = element("div", "reference-header", "Mounting holes");
-	holeHeader.append(add);
-	fields.append(
-		sizeHeader, sizes,
-		element("p", "meta", "Position the front left bottom corner in the design’s coordinates (mm)."), positions,
-		holeHeader, holes,
-		element("p", "meta", "Measure hole centres from the part’s front left corner."),
-		element("strong", "", "Space to unplug (mm)"), access,
-	);
-	parent.append(toggle, fields);
-	const imported = stepImport(sizeHeader, enabled, { width, depth, height }, initial?.mesh, validate);
-	initial?.holes.forEach(addHole);
-	update();
-	return () => enabled.checked ? {
-		...imported(),
-		width: width.valueAsNumber, depth: depth.valueAsNumber, height: height.valueAsNumber,
-		x: x.valueAsNumber, y: y.valueAsNumber, z: z.valueAsNumber, holes: readHoles(),
-		...(face.value && { access: { face: face.value as NonNullable<Reference["access"]>["face"], distance: distance.valueAsNumber } }),
-	} : undefined;
-}
-
-const palette = ["#32b599", "#608de3", "#f38c46", "#b487dd", "#8cb82a"];
-
-export function assemblyViewer(parent: HTMLElement, stl: Uint8Array, parts: PurchasedPart[]): () => void {
-	const root = element("div", "reference-view");
-	const frame = element("div", "model-view");
-	const canvas = element("canvas");
-	canvas.setAttribute("role", "img");
-	canvas.setAttribute("aria-label", "Assembly");
-	const reset = element("button", "pin-toggle", "Reset view");
-	reset.type = "button";
-	const legend = element("div", "reference-legend");
-	const failure = element("p", "model-view-failed", "This browser can’t show 3D.");
-	frame.append(canvas, failure, reset);
-	root.append(frame, legend);
-	parent.append(root);
-
-	const overlays = parts.filter(part => part.reference).flatMap(({ name, reference }, index) => {
-		const shape = reference!;
-		const path = accessBox(shape);
-		return [
-			{ shape, color: palette[index % palette.length]!, name, access: false },
-			...(path ? [{ shape: path, color: "#e34783", name: name + " access", access: true }] : []),
-		];
-	});
-	const controller = new AbortController();
-	let viewer: import("./viewer.ts").Viewer | undefined;
-	const models = overlays.filter(layer => layer.shape.mesh);
-	if (models.length) root.append(element("p", "meta", "STEP checks use bounding boxes and the holes you entered."));
-	void Promise.all([import("./viewer.ts"), loadReferences(models.map(model => model.shape), controller.signal)]).then(([{ createViewer }, files]) => {
-		if (controller.signal.aborted) return;
-		const missing = models.filter(layer => !files.has(layer.shape.mesh!));
-		if (missing.length) root.append(element("p", "note-error", "Showing boxes for unavailable STEP files. " + missing.map(layer => layer.name).join(", ")));
-		viewer = createViewer(canvas, overlays, files);
-		canvas.dataset.imports = String(models.length - missing.length);
-		viewer.show(stl, true);
-		reset.onclick = canvas.ondblclick = viewer.fit;
-		for (const [index, layer] of [{ name: "Print", color: "var(--accent)" }, ...overlays].entries()) {
-			const button = element("button", "", layer.name);
-			button.type = "button";
-			button.style.setProperty("--swatch", layer.color);
-			button.setAttribute("aria-pressed", "true");
-			button.onclick = () => {
-				const visible = button.getAttribute("aria-pressed") !== "true";
-				viewer?.setVisible(index, visible);
-				button.setAttribute("aria-pressed", String(visible));
-			};
-			legend.append(button);
-		}
-	}).catch(() => {
-		canvas.dataset.failed = "";
-		reset.hidden = true;
-	});
-	return () => {
-		controller.abort();
-		viewer?.close();
-		root.remove();
-	};
-}
+		const size = (name: "width" | "depth" | "height") => dimension(name, sizes?.[name]).attr("readonly", mesh || busy ? "" : undefined);
+		return h.div.class("project-fields").children(
+			h.label.class("reference-toggle").children(h.input.attrs({ type: "checkbox", name: "placed" }).checked(enabled)
+				.on("change", ({ checked }) => Message.Enabled({ enabled: checked })), "Place in assembly"),
+			h.fieldset.class("reference-fields").disabled(!enabled).attr("hidden", enabled ? undefined : "").children(
+				h.input.attrs({ type: "hidden", name: "mesh", value: mesh }), h.input.attrs({ type: "hidden", name: "holes", value: String(holes.length) }),
+				h.div.class("reference-header").children("Size (mm)",
+					h.input.ref(FileInput).attrs({ type: "file", hidden: "", accept: ".step,.stp", "aria-label": "STEP file" }).value("")
+						.on("change", ({ files: [file] }) => file ? Message.Picked({ file }) : undefined),
+					h.button.class("pin-toggle").attr("type", "button").disabled(busy).on("click", () => Message.Choose()).children(busy ? "Reading STEP…" : mesh ? "Replace STEP" : "Import STEP"),
+					mesh && h.button.class("pin-toggle").attr("type", "button").disabled(busy).on("click", () => Message.Detach()).children("Detach STEP"),
+				),
+				h.p.class("meta").attr("role", "status").children(mesh && "STEP attached. Checks use its bounding box and the holes you enter."),
+				h.p.class("note-error").attr("role", "alert").children(error),
+				h.div.key("size-" + mesh).class("reference-row").children(h.label.children("Width", size("width").ref(Width)), h.label.children("Depth", size("depth")), h.label.children("Height", size("height"))),
+				h.p.class("meta").children("Position the front left bottom corner in the design’s coordinates (mm)."),
+				h.div.class("reference-row").children((["x", "y", "z"] as const).map(axis => h.label.key(axis).children(axis.toUpperCase(), dimension(axis, initial?.[axis] ?? 0, true)))),
+				h.div.class("reference-header").children("Mounting holes", h.button.ref(Add).class("pin-toggle").attr("type", "button").disabled(holes.length >= 64).on("click", () => Message.AddHole()).children("Add hole")),
+				h.div.class("reference-holes").children(holes.map((id, i) => {
+					const hole = initial?.holes[id];
+					const x = dimension(`hx${i}`, hole?.x);
+					return h.div.key(String(id)).class("reference-row").children(
+						h.label.children("Hole X", i === holes.length - 1 ? x.ref(LastHole) : x), h.label.children("Hole Y", dimension(`hy${i}`, hole?.y)),
+						h.label.children("Diameter", dimension(`diameter${i}`, hole?.diameter)),
+						h.button.class("icon-button").attrs({ type: "button", "aria-label": "Remove hole" }).on("click", () => Message.RemoveHole({ id })).children("×"),
+					);
+				})),
+				h.p.class("meta").children("Measure hole centres from the part’s front left corner."), h.strong("Space to unplug (mm)"),
+				h.div.class("reference-row").children(
+					h.label.children("Access face", h.select.attr("name", "face").value(face).on("change", ({ value }) => Message.Face({ face: value }))
+						.children(faces.map(([value, label]) => h.option.key(label).attr("value", value).children(label)))),
+					h.label.children("Distance", dimension("distance", initial?.access?.distance).disabled(!face)),
+				),
+			),
+		);
+	},
+});

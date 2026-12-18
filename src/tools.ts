@@ -13,12 +13,12 @@ import { putSlice } from "./slices.ts";
  * approved one must not change), or moves and heats the printer directly.
  */
 const MCP_TOOLS = [
-	...["printer_overview", "get_printer_status", "list_loaded_spools", "get_available_filaments", "list_spools"],
-	...["pause_print", "resume_print", "stop_print", "set_chamber_light", "set_print_speed"],
-	...["queue_overview", "get_queue_item", "add_to_queue", "cancel_queue_item", "delete_queue_item", "stop_queue_item"],
-	...["list_files", "get_file", "update_file", "delete_file", "list_folders", "create_folder", "move_files"],
-	...["get_library_file_plates", "get_library_file_filament_requirements", "get_preset_values"],
-	...["resolve_url", "import_instance", "list_archives"],
+	"printer_overview", "get_printer_status", "list_loaded_spools", "get_available_filaments", "list_spools",
+	"pause_print", "resume_print", "stop_print", "set_chamber_light", "set_print_speed",
+	"queue_overview", "get_queue_item", "add_to_queue", "cancel_queue_item", "delete_queue_item", "stop_queue_item",
+	"list_files", "get_file", "update_file", "delete_file", "list_folders", "create_folder", "move_files",
+	"get_library_file_plates", "get_library_file_filament_requirements", "get_preset_values",
+	"resolve_url", "import_instance", "list_archives",
 ];
 export const bambuddyTools = (client: Client): Promise<Tool[]> => mcpTools(client, MCP_TOOLS);
 
@@ -106,7 +106,7 @@ const sliceModel = defineTool({
 			libraryFileId: null,
 			at: new Date().toISOString(),
 		};
-		const show = (change: Partial<Slice>) => putSlice((slice = { ...slice, ...change }));
+		const show = (change: Partial<Slice>) => void putSlice((slice = { ...slice, ...change }));
 		let isStarted = false;
 		try {
 			const printerRef = pick(await presetsFor("printer", printer), printer, "printer");

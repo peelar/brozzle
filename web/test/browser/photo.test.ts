@@ -91,7 +91,7 @@ test("a local photo estimate fills one editable dimension and is never attached"
 		assert.ok(await use.isEnabled());
 		if (!mobile) {
 			await dialog.getByRole("button", { name: "Undo point" }).click();
-			assert.ok(await use.isDisabled());
+			await dialog.getByRole("button", { name: "Use estimate", disabled: true }).waitFor();
 			await canvas.click({ position: { x: 400 * box.width / 800, y: 336 * box.height / 500 } });
 		}
 		assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
