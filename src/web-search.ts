@@ -1,20 +1,24 @@
 /**
  * Web search for the agent and the designer, run by OpenAI: the Responses API's own `web_search` tool, which a ChatGPT
- * plan allows (https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations). An API token goes
- * through Chat Completions, which has no such tool, so there the agents say that they can't search.
+ * plan allows (https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), and so does an API
+ * token for OpenAI itself. Other OpenAI-compatible providers go through Chat Completions, which has no such tool, so
+ * there the agents say that they can't search.
  */
 import { defineExtension, GenerationTask, hook, section } from "@earendil-works/pi-durable";
-import { CHATGPT, CODEX } from "./auth.ts";
+import { responses } from "./api-provider.ts";
+import { API, CHATGPT, CODEX } from "./auth.ts";
 
 const on = process.env.WEB_SEARCH !== "0";
-/** The ChatGPT models whose account or workspace refused the tool. They go on without it until the studio restarts. */
+/** The models whose account or workspace refused the tool. They go on without it until the studio restarts. */
 const refused = new Set<string>();
 const key = ({ provider, modelId }: { provider: string; modelId: string }) => `${provider}/${modelId}`;
+const searching = (provider: string) => [CHATGPT, CODEX].includes(provider) || (provider === API && responses);
 
 function unavailable(model: { provider: string; modelId: string } | undefined): string | undefined {
 	if (!on) return "the studio's host turned web search off";
-	if (!model || ![CHATGPT, CODEX].includes(model.provider)) return "it works only with Sign in with ChatGPT, and this studio uses an API token";
-	if (refused.has(key(model))) return "ChatGPT refused it for this account or model";
+	if (!model || !searching(model.provider))
+		return "it works only with Sign in with ChatGPT or an OpenAI API token, and this studio's API token is for another provider";
+	if (refused.has(key(model))) return "OpenAI refused it for this account or model";
 	return undefined;
 }
 
@@ -42,7 +46,7 @@ export const webSearch = defineExtension({
 				const body = payload as { tools?: unknown[] };
 				return { payload: { ...body, tools: [...(body.tools ?? []), { type: "web_search" }] } };
 			},
-			// A workspace may forbid the tool. That request fails, and the next ones go without it.
+			// A workspace or model may refuse the tool. That request fails, and the next ones go without it.
 			afterResponse: (message) => {
 				if (message.stopReason === "error" && /web_search/.test(message.errorMessage ?? ""))
 					refused.add(key({ provider: message.provider, modelId: message.model }));

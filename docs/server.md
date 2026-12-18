@@ -118,9 +118,9 @@ With a ChatGPT subscription, choose the models in **Settings → Agents → Mode
 
 Or choose **Use an API token**, over HTTPS or on localhost. Brozzle shows the model and destination before you submit. **Check and save** sends a short test request that may incur a charge. The studio saves the token on the server, and built-in chat in this workspace uses your API quota.
 
-For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle. Use a model with streaming Chat Completions, tool calls and image input. Chat and design use the same API model. Changing the endpoint requires entering a token for that endpoint.
+A token for OpenAI goes to its Responses API. For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle; Brozzle talks to it over Chat Completions. Use a model with streaming, tool calls and image input. Chat and design use the same API model. Changing the endpoint requires entering a token for that endpoint.
 
-With ChatGPT, chat and design search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI runs the search; a workspace whose admin turned it off goes on without. With an API token they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
+With ChatGPT or an OpenAI API token, chat and design search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI runs the search; a workspace whose admin turned it off goes on without. With a token for another provider they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
 
 Neither is needed when [your own AI client](agents.md) does the thinking over MCP.
 
