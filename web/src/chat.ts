@@ -948,7 +948,19 @@ const composer = (h: H, model: StudioModel, draft: Draft, designs: readonly Desi
 							h.span
 								.class(voice.phase === "recording" ? "hidden" : "")
 								.attr("role", "status")
-								.children(voice.phase === "requesting" ? "Opening microphone…" : voice.phase === "transcribing" ? "Transcribing…" : "Recording"),
+								.children(
+									voice.phase === "requesting"
+										? "Opening microphone…"
+										: voice.phase === "recording"
+											? "Recording"
+											: voice.where === "studio"
+												? "Studio is transcribing…"
+												: voice.where !== "device"
+													? "Transcribing…"
+													: voice.loading
+														? "Loading speech model…"
+														: "Transcribing locally…",
+								),
 							voice.phase === "recording" && h.canvas.class("waveform").attr("aria-hidden", "true"),
 							voice.phase === "recording" &&
 								h.span.class("voice-time").children(`${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`),

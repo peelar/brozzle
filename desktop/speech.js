@@ -1,5 +1,5 @@
 import { app, dialog } from "electron";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -17,6 +17,40 @@ let downloading;
 let verified;
 let invalid = false;
 let asking = false;
+/** Reading the model from disk took up to 8 s of a recording. It stays loaded this long after the last one. */
+const IDLE_MS = 10 * 60_000;
+let engine;
+
+/** The helper with the model loaded. Its first answer says it is ready; each later one answers a recording, in order. */
+function start() {
+	const child = spawn(helper, [model], { env: {}, stdio: ["pipe", "pipe", "ignore"] });
+	const started = { child, answers: [() => {}], idle: undefined };
+	let buffer = Buffer.alloc(0);
+	child.stdout.on("data", (chunk) => {
+		buffer = Buffer.concat([buffer, chunk]);
+		while (buffer.length >= 4) {
+			const length = buffer.readInt32LE(0);
+			if (buffer.length < 4 + Math.max(length, 0)) break;
+			started.answers.shift()?.(length < 0 ? null : buffer.toString("utf8", 4, 4 + length));
+			buffer = buffer.subarray(4 + Math.max(length, 0));
+		}
+	});
+	const gone = () => {
+		if (engine === started) engine = undefined;
+		clearTimeout(started.idle);
+		for (const answer of started.answers.splice(0)) answer(null);
+	};
+	child.once("exit", gone);
+	child.once("error", gone);
+	child.stdin.on("error", () => child.kill("SIGKILL"));
+	return started;
+}
+
+function keep(current) {
+	clearTimeout(current.idle);
+	current.idle = setTimeout(() => current.child.stdin.end(), IDLE_MS).unref();
+	return current;
+}
 
 async function verify(path) {
 	const hash = createHash("sha256");
@@ -97,6 +131,11 @@ export function desktopSpeech(win, onStudio) {
 		if (details.isMainFrame && !details.isSameDocument) cancel();
 	});
 	contents.once("destroyed", cancel);
+	contents.ipc.on("speech:prepare", async (event) => {
+		if (!trusted(event) || downloading || existsSync(disabled) || invalid || !existsSync(model)) return;
+		if ((await stat(model)).mtimeMs !== verified) await verify(model).catch(() => {});
+		if (!invalid) keep((engine ??= start()));
+	});
 	contents.ipc.on("speech:cancel", (event) => {
 		if (trusted(event)) cancel();
 	});
@@ -113,20 +152,22 @@ export function desktopSpeech(win, onStudio) {
 		try {
 			if ((await stat(model)).mtimeMs !== verified) await verify(model);
 			if (controller.signal.aborted) return null;
+			const current = keep((engine ??= start()));
 			return await new Promise((resolve) => {
-				const child = execFile(
-					helper,
-					[model],
-					{
-						env: {},
-						timeout: 120000,
-						maxBuffer: 256 * 1024,
-						signal: controller.signal,
-					},
-					(error, text) => resolve(error ? null : text.trim()),
-				);
-				child.stdin.on("error", () => controller.abort());
-				child.stdin.end(Buffer.from(pcm));
+				// The helper can't stop a recording halfway, so a cancelled one ends it.
+				const stop = () => current.child.kill("SIGKILL");
+				const timeout = setTimeout(stop, 120000);
+				controller.signal.addEventListener("abort", stop, { once: true });
+				current.answers.push((text) => {
+					clearTimeout(timeout);
+					controller.signal.removeEventListener("abort", stop);
+					if (engine === current) keep(current);
+					resolve(text === null ? null : text.trim());
+				});
+				const header = Buffer.alloc(4);
+				header.writeUInt32LE(pcm.byteLength / 4);
+				current.child.stdin.write(header);
+				current.child.stdin.write(Buffer.from(pcm));
 			});
 		} catch {
 			return null;

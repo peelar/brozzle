@@ -126,6 +126,6 @@ Neither is needed when [your own AI client](agents.md) does the thinking over MC
 
 ## Dictation
 
-In the web app, **Done** sends the recording to the studio when its Cohere model is ready. Brozzle processes audio in memory, one clip at a time. If the server is busy, unavailable or fails to transcribe, the browser uses multilingual Whisper Base locally (about 60 MB, cached when possible). Dictation needs HTTPS or localhost. For a source install run `npm run engines -- speech` to install Whisper.
+In the web app, starting a recording asks the studio to load its Cohere model, and **Done** sends the recording there. The model stays loaded for 10 minutes after the last recording, and the box says where the text comes from. Brozzle processes audio in memory, one clip at a time; a second recording waits for the first. If the studio has no model ready or fails to transcribe, the browser uses multilingual Whisper Base locally (about 60 MB, cached when possible), which takes several times longer. Dictation needs HTTPS or localhost. For a source install run `npm run engines -- speech` to install Whisper.
 
-The Docker image, for x86-64 and arm64 Linux, runs Cohere on CPU. On startup it checks `DATA_DIR/speech` for the verified model and downloads it from Hugging Face if missing. Allow 3 GB of free disk space for the first download. Set `COHERE_HELPER=` to keep browser audio on the device. Restart after a failed download to retry.
+The Docker image, for x86-64 and arm64 Linux, runs Cohere on CPU. On startup it checks `DATA_DIR/speech` for the model and downloads and verifies it from Hugging Face if missing. Allow 3 GB of free disk space for the first download. Set `COHERE_HELPER=` to keep browser audio on the device. Restart after a failed download to retry.

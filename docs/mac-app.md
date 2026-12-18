@@ -28,7 +28,7 @@ The app comes with the `brozzle` command, which does the same from a terminal: `
 
 ## Dictation
 
-Brozzle Desktop keeps audio on the Mac and defaults to **Cohere Transcribe 2**. The first dictation offers to download it from Hugging Face. The app verifies the model before use and caches it in `~/Library/Caches/Brozzle`. Choose **Studio → Cohere Transcribe 2…** to switch models or retry a download. The app uses Whisper during the download and if native transcription fails.
+Brozzle Desktop keeps audio on the Mac and defaults to **Cohere Transcribe 2**. The first dictation offers to download it from Hugging Face. The app verifies the model before use and caches it in `~/Library/Caches/Brozzle`. It loads the model when a recording starts and keeps it loaded for 10 minutes after the last one. Choose **Studio → Cohere Transcribe 2…** to switch models or retry a download. The app uses Whisper during the download and if native transcription fails.
 
 ## Updates
 

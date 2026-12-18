@@ -6,7 +6,7 @@ import { accounts, dropCodes, firstUser, loginCode, owner, redeem, root, workspa
 import { forward, resume, shutdown } from "./gateway.ts";
 import { MAX_UPLOAD } from "./portable.ts";
 import { PAGE, serveWeb } from "./web.ts";
-import { dictate, prepareSpeech, speechAvailable } from "./speech.ts";
+import { dictate, prepareDictation, prepareSpeech, speechAvailable } from "./speech.ts";
 import { shares } from "./shares.ts";
 import { phoneAddress, Refusal } from "./tailscale.ts";
 import { renderSVG } from "uqr";
@@ -221,6 +221,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		return res.writeHead(302, { location: "/login?next=" + encodeURIComponent(path + url.search) }).end();
 	}
 	if (post && path === "/api/dictation") return dictate(req, res);
+	if (post && path === "/api/dictation/prepare") return prepareDictation(res);
 	if (!post && path === "/settings") {
 		const keys = await api.listApiKeys({ headers, query: { limit: 100 } });
 		return json(res, {

@@ -103,12 +103,15 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 		};
 		await waitFor(true);
 		assert.equal((await pcm(cookie, undefined, 3)).status, 400);
+		assert.equal((await fetch(origin + "/api/dictation/prepare", { method: "POST", headers: { origin, cookie } })).status, 204);
+		// A second recording waits for the loaded model instead of falling back to the browser's slower Whisper.
 		const abort = new AbortController();
 		const running = pcm(cookie, abort.signal, 16000 * 4 * 60).catch((e) => e.name);
-		await waitFor(false);
-		assert.equal((await pcm(cookie)).status, 503);
+		const waiting = pcm(cookie);
+		await new Promise((resolve) => setTimeout(resolve, 500));
 		abort.abort();
 		assert.equal(await running, "AbortError");
+		assert.equal((await waiting).status, 200);
 		await waitFor(true);
 	} else assert.equal((await pcm(cookie)).status, 503);
 	const browser = await launch();
@@ -168,13 +171,17 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	await page.waitForFunction(() => window.finished);
 	await page.waitForTimeout(250);
 	await button("Done").click();
-	await page.locator(".prompt").getByText("Transcribing…", { exact: true }).waitFor();
+	await page
+		.locator(".prompt")
+		.getByText(model ? "Studio is transcribing…" : /^(Loading speech model|Transcribing locally)…/)
+		.waitFor();
 	await page.locator(".speech-pulse").waitFor();
 	assert.ok(await page.locator(".speech-pulse").evaluate((el) => el.getAnimations({ subtree: true }).length > 0));
 	await page.waitForFunction(() => document.querySelector("textarea") !== null, undefined, { timeout: 50000 });
 	assert.deepEqual(
 		requests.filter((r) => r.method() !== "GET").map((r) => r.url()),
-		model ? [endpoint] : [],
+		// The cancelled recording asked the studio to get ready too.
+		[endpoint + "/prepare", endpoint + "/prepare", ...(model ? [endpoint] : [])],
 	);
 	assert.ok(requests.every((r) => new URL(r.url()).origin === origin));
 	assert.equal(

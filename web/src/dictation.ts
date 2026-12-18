@@ -1,15 +1,19 @@
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 
-import type { Health } from "../../src/api.ts";
+/** Asks the studio to load its model while the person speaks. Says whether it takes recordings. */
+async function studioReady(signal: AbortSignal) {
+	const response = await fetch("/api/dictation/prepare", { method: "POST", signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]), redirect: "error" });
+	return response.ok;
+}
 
-async function studioTranscript(samples: ArrayBuffer, signal: AbortSignal) {
-	const health = await fetch("/api/health", { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), redirect: "error" });
-	if (!health.ok || ((await health.json()) as Health).dictation !== "cohere") return;
+async function studioTranscript(samples: Float32Array, signal: AbortSignal) {
+	// 16-bit samples are half the upload of floats and all a microphone gives.
+	const pcm = Int16Array.from(samples, (sample) => Math.max(-32768, Math.min(32767, Math.round(sample * 32768))));
 	const response = await fetch("/api/dictation", {
 		method: "POST",
-		headers: { "content-type": "application/octet-stream" },
-		body: samples,
+		headers: { "content-type": "audio/l16;rate=16000" },
+		body: pcm,
 		signal: AbortSignal.any([signal, AbortSignal.timeout(125000)]),
 		redirect: "error",
 	});
@@ -18,16 +22,36 @@ async function studioTranscript(samples: ArrayBuffer, signal: AbortSignal) {
 	return typeof text === "string" ? text.trim() : undefined;
 }
 
+/** Whisper in this browser, which starts loading its model when it is created. */
+function whisper(signal: AbortSignal) {
+	const worker = new Worker(new URL("./speech.worker.ts", import.meta.url), { type: "module" });
+	signal.addEventListener("abort", () => worker.terminate());
+	const local = { worker, ready: false, failed: false, listen: (_data: { ready?: true; error?: true; text?: string }) => {} };
+	worker.onmessage = ({ data }) => {
+		if (data.ready) local.ready = true;
+		if (data.error) local.failed = true;
+		local.listen(data);
+	};
+	worker.onerror = () => {
+		local.failed = true;
+		local.listen({ error: true });
+	};
+	return local;
+}
+
 declare global {
 	interface Window {
 		brozzleSpeech?: {
 			transcribe(pcm: ArrayBuffer): Promise<string | null>;
 			cancel(): void;
+			/** Loads the model while the person speaks. Older Mac apps don't have it. */
+			prepare?(): void;
 		};
 	}
 }
 
-export type Voice = { phase: "requesting" | "recording" | "transcribing"; seconds: number };
+/** Where a recording is transcribed, and on this device whether Whisper is still loading. */
+export type Voice = { phase: "requesting" | "recording" | "transcribing"; seconds: number; where?: "studio" | "device"; loading?: boolean };
 type Update = { voice: Voice | null; text?: string; error?: string };
 
 // Read the microphone without routing it to the speakers. Each bar is 40 ms of input.
@@ -101,6 +125,19 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		release();
 		emit({ voice: { phase: "transcribing", seconds: 0 } });
 	};
+	const native = window.brozzleSpeech;
+	// Decided when recording starts, so the studio or this device loads its model while the person speaks.
+	let studio = Promise.resolve(false);
+	let local: ReturnType<typeof whisper> | undefined;
+	const prepare = () => {
+		if (native) return native.prepare?.();
+		studio = studioReady(signal)
+			.catch(() => false)
+			.then((ready) => {
+				if (!ready && !signal.aborted) local ??= whisper(signal);
+				return ready;
+			});
+	};
 	const transcribe = async (clip: Blob) => {
 		if (signal.aborted) return;
 		if (!clip.size) return fail("No recording captured. Check the microphone and try again.");
@@ -109,7 +146,6 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 			if (signal.aborted) return;
 			const samples = decoded.getChannelData(0).slice();
 			if (!samples.some((sample) => Math.abs(sample) > 0.003)) return fail("No speech detected. Check your microphone.");
-			const native = window.brozzleSpeech;
 			if (native) {
 				const cancel = () => native.cancel();
 				signal.addEventListener("abort", cancel);
@@ -117,34 +153,33 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				signal.removeEventListener("abort", cancel);
 				if (signal.aborted) return;
 				if (text) return end({ voice: null, text });
-			} else {
-				const text = await studioTranscript(samples.buffer, signal).catch(() => undefined);
+			} else if (await studio) {
+				if (signal.aborted) return;
+				emit({ voice: { phase: "transcribing", seconds: 0, where: "studio" } });
+				const text = await studioTranscript(samples, signal).catch(() => undefined);
 				if (signal.aborted) return;
 				if (text) return end({ voice: null, text });
 			}
-			const worker = new Worker(new URL("./speech.worker.ts", import.meta.url), { type: "module" });
+			const device = (local ??= whisper(signal));
 			const timeout = setTimeout(() => fail("Local dictation timed out. Try a shorter recording."), 180000);
-			signal.addEventListener("abort", () => {
-				clearTimeout(timeout);
-				worker.terminate();
-			});
-			let ready = false;
+			signal.addEventListener("abort", () => clearTimeout(timeout));
+			const show = () => emit({ voice: { phase: "transcribing", seconds: 0, where: "device", loading: !device.ready } });
 			const failed = () =>
 				fail(
-					ready
+					device.ready
 						? "This device couldn’t transcribe that clip. Try a shorter recording."
 						: "Couldn’t load local dictation. Check your connection and the studio’s speech engine.",
 				);
-			worker.onerror = failed;
-			worker.onmessage = ({ data }) => {
+			if (device.failed) return failed();
+			device.listen = (data) => {
 				if (signal.aborted) return;
-				if (data.ready) {
-					ready = true;
-				} else if (data.error) failed();
+				if (data.error) failed();
+				else if (data.ready) show();
 				else if (!data.text) fail("No speech detected. Try again closer to the microphone.");
 				else end({ voice: null, text: data.text });
 			};
-			worker.postMessage(samples, [samples.buffer]);
+			show();
+			device.worker.postMessage(samples, [samples.buffer]);
 		} catch {
 			fail("This browser couldn’t read the recording for local dictation.");
 		}
@@ -167,6 +202,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				if (!signal.aborted) void transcribe(new Blob(chunks, { type: capture.mimeType || type }));
 			};
 			capture.start();
+			prepare();
 			try {
 				audio = new AudioContext();
 				void audio.resume().catch(() => {});
