@@ -376,7 +376,28 @@ async function answer({ command, address, file }) {
 		await packStudio(file);
 		return { file };
 	}
+	if (command === "pair") return pairFromWindow();
 	return { error: "This Brozzle doesn’t know that command. Update it." };
+}
+
+/**
+ * A sign-in link for the studio on another computer that the window shows, made by the window itself, as Connect a
+ * device makes one: only a device that is signed in gets one. For this Mac's studio, brozzle makes it.
+ */
+async function pairFromWindow() {
+	if (!uses) return { uses: null };
+	const win = studioWindow;
+	const showing = win && !win.isDestroyed() && URL.parse(win.webContents.getURL())?.origin === uses;
+	if (!showing) return { error: `Brozzle isn’t showing ${uses}. Open it with brozzle use ${uses}, then run brozzle pair again.`, uses };
+	const { status, body } = await win.webContents.executeJavaScript(
+		`fetch("/access/new-code", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })
+			.then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }))`,
+	);
+	if (status === 401) return { error: "signed-out", uses };
+	const link = URL.parse(typeof body?.link === "string" ? body.link : "");
+	if (status !== 200 || !link || link.pathname !== "/login" || !/^#code=[\w-]+$/.test(link.hash))
+		return { error: `${uses} didn’t make a link: ${String(body?.error ?? `it answered ${status}`).replace(/\.$/, "")}.`, uses };
+	return { uses, link: link.href };
 }
 
 /** `brozzle` on this Mac reaches the app over a socket only this user can open. */

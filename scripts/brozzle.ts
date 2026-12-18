@@ -104,8 +104,18 @@ function readText(file: string): string | undefined {
 	}
 }
 
-/** Whether a studio answers on this computer's port, whatever it says. */
-const isRunning = () =>
+/**
+ * Whether the studio answers on this computer's port. The Mac app's studio runs only while the app has it open: its
+ * port may belong to something else by then.
+ */
+async function isRunning() {
+	if (BUNDLE) {
+		const app = await askApp({ command: "status" }).catch(() => undefined);
+		if (!app || app.uses || !existsSync(join(DATA, "port"))) return false;
+	}
+	return answers();
+}
+const answers = () =>
 	new Promise<boolean>((done) => {
 		const ask = request({ host: "127.0.0.1", port: localPort(), path: "/api/health", timeout: 3000 }, (response) => {
 			response.resume();
@@ -141,10 +151,35 @@ async function openWorkspace() {
 	return id;
 }
 
+/** How to get a link for a studio on another computer without this Mac's app. */
+const otherWays = (studio: string) =>
+	`To get a link another way: on a device signed in to ${studio}, choose Connect a device. Or, on the computer that runs it, run brozzle pair (~/brozzle/brozzle pair if brozzle isn't on PATH there).`;
+
 async function pair() {
+	if (BUNDLE) {
+		// The app may use a studio on another computer. Its window, which is signed in there, makes the link.
+		const reply = await askApp({ command: "pair" });
+		const remote = reply ? reply.uses : readText(PREFERENCE) || null;
+		if (remote) {
+			if (!reply) throw new Problem(`Brozzle uses ${remote}, and isn't open. Open it (open -a Brozzle), then run brozzle pair again.\n${otherWays(remote)}`);
+			if (reply.error === "signed-out")
+				throw new Problem(`Brozzle isn't signed in to ${remote}. Sign it in with a link: brozzle use <link>.\n${otherWays(remote)}`);
+			if (reply.error || !reply.link) throw new Problem(`${reply.error ?? "Brozzle made no link."}\n${otherWays(remote)}`);
+			showLink(reply.link);
+		}
+	}
+	if (!(await isRunning()))
+		throw new Problem(
+			BUNDLE || isDesktopStudio()
+				? "This Mac’s studio isn’t running. Open Brozzle (open -a Brozzle), then run brozzle pair again."
+				: "The studio isn’t running. Start it first: cd ~/brozzle && docker compose up -d, or npm start from source.",
+		);
 	const id = await openWorkspace();
 	const { loginCode } = await import("../src/accounts.ts");
-	const link = `${origin()}/login#code=${loginCode(id)}`;
+	showLink(`${origin()}/login#code=${loginCode(id)}`);
+}
+
+function showLink(link: string): never {
 	const local = isLoopback(new URL(link));
 	done(
 		`${renderUnicodeCompact(link)}\n\nOpen this link, or scan the code, within 10 minutes. It signs in one browser or app.\n${link}${
@@ -204,7 +239,7 @@ async function printer(action?: string, argument?: string) {
 
 const SOCKET = join(APP_DATA, "cli.sock");
 const PREFERENCE = join(APP_DATA, "studio-url");
-type Reply = { error?: string; uses?: string | null; window?: "studio" | "setup" | "none"; file?: string };
+type Reply = { error?: string; uses?: string | null; window?: "studio" | "setup" | "none"; file?: string; link?: string };
 
 /** Asks the running app. Undefined when it isn't running. */
 const askApp = (question: object) =>
@@ -397,8 +432,14 @@ async function status() {
 		if (!hasSlicer) next.push({ who: "agent", step: "Install the slicer: npm run engines -- slicer" });
 	}
 
+	// Which studio brozzle pair makes a link for, and whether it can now.
+	const remote = BUNDLE ? uses : null;
+	const pairing = remote
+		? { studio: remote, through: "mac-app", ready: app?.window === "studio" }
+		: { studio: address, through: "this-computer", ready: running };
 	const data = {
 		studio: { dataDir: DATA, origin: address, running, accounts: users.length, signedIn: sessions },
+		pair: pairing,
 		workspace: owner ? { printers, bambuddy: isBambuddy, ai: hasAi } : null,
 		slicer: hasSlicer,
 		...(mac ? { mac } : {}),
@@ -410,6 +451,7 @@ async function status() {
 		`AI         ${hasAi ? "connected" : "not connected"}`,
 		`Printers   ${printers.length ? printers.map(({ id, name, model }) => `${id} ${name} (${model})`).join(", ") : isBambuddy ? "through Bambuddy" : "none"}`,
 		`Slicer     ${hasSlicer ? "installed" : "missing"}`,
+		`Pair       links for ${pairing.studio}${remote ? ", through the Mac app" : ""}${pairing.ready ? "" : remote ? ", once Brozzle shows it" : ", once it runs"}`,
 		...(mac ? [`Mac app    ${mac.app}, uses ${uses ?? "this Mac’s studio"}`, `Command    ${mac.command ?? "not on PATH. Run brozzle install"}`] : []),
 		...(next.length
 			? ["", "Left to do:", ...next.map(({ who, step }) => `  ${who === "person" ? "[a person] " : ""}${step}`)]

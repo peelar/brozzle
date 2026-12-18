@@ -120,8 +120,10 @@ function login(h: H, me: Access) {
 		h.p("Brozzle has no passwords. A browser or phone signs in once with a link, and stays signed in while you use it."),
 		h.h2("From a device that is signed in"),
 		h.p.children("Choose ", h.strong("Connect a device"), ". Scan its code with a phone, or copy its link for another computer."),
-		h.h2("On the computer that runs the studio"),
-		h.p("Run this, then open the link it shows here, or scan its code:"),
+		h.h2("With the brozzle command"),
+		h.p(
+			"On the computer that runs the studio, or on a Mac whose Brozzle app is signed in to it, run this. Then open the link it shows here, or scan its code:",
+		),
 		command("brozzle pair"),
 		h.p.children(
 			"From source, run ",

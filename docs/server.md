@@ -44,6 +44,7 @@ open -a Brozzle                 # the first launch puts brozzle on PATH; open a 
 brozzle export --json           # packs this Mac's studio into ~/Downloads/brozzle-studio.tar.gz
 brozzle use 'https://homeserver.your-tailnet.ts.net/login#code=…'   # the link brozzle pair showed
 brozzle use mac                 # back to this Mac's own studio
+brozzle pair --json             # a link for the studio the app uses, while the app is open and signed in
 brozzle status --json
 ```
 
@@ -73,7 +74,7 @@ Brozzle has no passwords. Each device signs in once with a link, as in [t3code](
 brozzle pair
 ```
 
-From source, run `npm run brozzle -- pair` (or `npm run access -- pair`). It shows a QR code and a link that signs in one device within 10 minutes. Once one device is signed in, **Connect a device** in its sidebar makes more links.
+From source, run `npm run brozzle -- pair` (or `npm run access -- pair`). It shows a QR code and a link that signs in one device within 10 minutes. Once one device is signed in, **Connect a device** in its sidebar makes more links. So does `brozzle pair` on a Mac whose Brozzle app is signed in to the studio: the app makes the link, and the command shows it.
 
 - **Mac app**: choose **Studio → Change Studio…**, or **On a computer that stays on** the first time it opens, and paste the link. **Use this Mac** goes back to the Mac's own studio. In Terminal on the Mac, `brozzle use <link>` and `brozzle use mac` do the same.
 - **Phone**: scan the QR code with the camera. Add Brozzle to the home screen from the Share menu, and it opens like an app.
