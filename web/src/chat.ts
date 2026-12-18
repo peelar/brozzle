@@ -383,6 +383,9 @@ const assistantParts = (
 			);
 		}
 		if (part.name === "ask_choice" && !result?.isError) return result ? answeredQuestion(h, part, result) : false;
+		// A taken offer shows as the saved project's card that follows.
+		if (part.name === "offer_project" && !result?.isError)
+			return !!result?.text.startsWith("The user tapped Not now") && h.p.key(part.id).class("meta").children("Not kept in a project");
 		if (part.name === "ask_dimensions" && !result?.isError) {
 			if (!result) return false;
 			return h.p
@@ -591,6 +594,7 @@ const waitingFor = (h: H, key: string) => h.p.key(key).class("meta").children("L
 const asked = (h: H, chat: string, ask: Ask, designs: readonly Design[]) => {
 	if (ask.tool === "ask_dimensions") return dimensionForm(h, chat, ask);
 	if (ask.tool === "ask_choice") return Question(h, { key: ask.task, props: { chat, ask } });
+	if (ask.tool === "offer_project") return ProjectOffer(h, { key: ask.task, props: { chat, ask } });
 	const design = designs.find(({ id }) => id === ask.design);
 	const version = design?.versions.find(({ number }) => number === ask.version);
 	if (!design || !version) return waitingFor(h, ask.task);
@@ -671,6 +675,48 @@ const answeredQuestion = (h: H, part: Call, result: Result) => {
 				.children(index >= 0 && options?.[index] ? h.p.children(option(h, index, options[index])) : h.p.class("meta").children("Answered in a message")),
 		);
 };
+
+const OfferMessage = UiSchema.TaggedEnum({ Answered: { accept: Schema.Boolean }, Failed: { error: Schema.String } });
+const AnswerOffer = Command.make("AnswerProjectOffer", { args: { chat: Schema.String, task: Schema.String, accept: Schema.Boolean } }, (body) =>
+	Effect.tryPromise({ try: (signal) => post("project-offer", body, signal), catch: (e) => (e as Error).message }).pipe(
+		Effect.match({ onSuccess: () => Component.noop, onFailure: (error) => OfferMessage.Failed({ error }) }),
+	),
+);
+
+/** The agent's offer to keep the chat in a project. Only a tap on the primary lets it save one. */
+const ProjectOffer = Html.component({
+	name: "ProjectOffer",
+	props: Schema.Struct({ chat: Schema.String, ask: wire<Extract<Ask, { tool: "offer_project" }>>() }),
+	model: Schema.Struct({ busy: Schema.Boolean, error: Schema.String }),
+	message: OfferMessage,
+	restore: false,
+}).make({
+	init: () => ({ busy: false, error: "" }),
+	update: {
+		Answered: ($, { accept }) =>
+			$.model.busy ? $.model : $.evolve({ busy: true, error: "" }).run(AnswerOffer.make({ chat: $.props.chat, task: $.props.ask.task, accept })),
+		Failed: ($, { error }) => $.evolve({ busy: false, error }),
+	},
+	view: (h, { busy, error }) => {
+		const { name, project, contents } = h.props.ask;
+		return h.section
+			.class("project-offer")
+			.attr("aria-label", "Project")
+			.children(
+				h.p.class("project-offer-title").children(project ? `This belongs in ${name}` : "This sounds like a project"),
+				h.p.class("meta").children(project ? contents : `${name}: ${contents}`),
+				h.div.class("actions").children(
+					Button(h, { onPress: OfferMessage.Answered({ accept: true }), props: { disabled: busy } })
+						.class("button primary")
+						.children(project ? `Add to ${name}` : "Create project"),
+					Button(h, { onPress: OfferMessage.Answered({ accept: false }), props: { disabled: busy } })
+						.class("text-button")
+						.children("Not now"),
+				),
+				error && h.p.class("note-error").attr("role", "alert").children(error),
+			);
+	},
+});
 
 /** What the person opened from the + menu. What it makes goes into his message. */
 const own = (h: H, tool: ChatTool, designs: readonly Design[]) => {

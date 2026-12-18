@@ -91,7 +91,9 @@ export type Ask =
 	| ({ tool: "ask_dimensions" } & DimensionRequest)
 	| { tool: "ask_markup"; task: string; design: string; version: number; request: string }
 	| { tool: "ask_fit_test"; task: string; design: string; version: number; lengths: { name: string; value: number }[] }
-	| { tool: "ask_choice"; task: string; question: string; options: string[] };
+	| { tool: "ask_choice"; task: string; question: string; options: string[] }
+	/** `project` is the existing project to add to, or empty for a new one named `name`. */
+	| { tool: "offer_project"; task: string; name: string; project: string; contents: string };
 
 export type ChatUpdate = {
 	ask?: Ask;

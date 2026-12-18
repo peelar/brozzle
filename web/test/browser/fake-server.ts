@@ -725,14 +725,17 @@ const server = createServer(async (request, response) => {
 			const task = id();
 			const question = "Which should I do for the top?";
 			const options = ["Add a matching seam across the top", "A different chamber layout, so all four top sections light independently"];
+			const offer = { name: "Air Cube", project: searchParams.get("project") ?? "", contents: "4 parts to buy and the Air Cube case v1" };
 			const args =
-				tool === "ask_choice"
-					? { question, options }
-					: tool === "ask_markup"
-						? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-						: tool === "ask_fit_test"
-							? { design: "headphone-hook", version: 3 }
-							: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
+				tool === "offer_project"
+					? offer
+					: tool === "ask_choice"
+						? { question, options }
+						: tool === "ask_markup"
+							? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+							: tool === "ask_fit_test"
+								? { design: "headphone-hook", version: 3 }
+								: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
 			chat!.entries.push({
 				id: id(),
 				type: "assistant",
@@ -743,13 +746,15 @@ const server = createServer(async (request, response) => {
 			});
 			ask(
 				chat!.id,
-				tool === "ask_choice"
-					? { tool, task, question, options }
-					: tool === "ask_markup"
-						? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-						: tool === "ask_fit_test"
-							? { tool, task, design: "headphone-hook", version: 3, lengths: [{ name: "deskGap", value: 25.3 }] }
-							: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
+				tool === "offer_project"
+					? { tool, task, ...offer, name: offer.project ? "Desk lamp" : offer.name }
+					: tool === "ask_choice"
+						? { tool, task, question, options }
+						: tool === "ask_markup"
+							? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+							: tool === "ask_fit_test"
+								? { tool, task, design: "headphone-hook", version: 3, lengths: [{ name: "deskGap", value: 25.3 }] }
+								: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
 			);
 			return json(200, {});
 		}
@@ -1011,6 +1016,12 @@ const server = createServer(async (request, response) => {
 			if (!ask || ask.task !== data.task) return json(400, { error: "This is no longer waiting for an answer." });
 			const letter = "ABCD"[data.index]!;
 			answered(chat, `The user chose ${letter}: ${ask.options[data.index]}`, `Going with ${letter}. I'll make that change in version 4.`);
+		}
+		if (name === "project-offer") {
+			const chat = s.chats.find(({ id }) => id === data.chat)!;
+			if (chat.ask?.tool !== "offer_project" || chat.ask.task !== data.task) return json(400, { error: "This is no longer waiting for an answer." });
+			if (data.accept) answered(chat, `The user tapped Create project “${chat.ask.name}”. Nothing is saved yet.`, "Saved the Air Cube project.");
+			else answered(chat, "The user tapped Not now. Nothing is saved.", "Fine, not for now.");
 		}
 		if (name === "dimensions" && data.task) {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;

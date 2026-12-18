@@ -6,6 +6,7 @@ import { listDesigns } from "./designs.ts";
 import { fitParameters, getFit } from "./fit.ts";
 import { text } from "./mcp.ts";
 import { Refused } from "./portable.ts";
+import { ProjectsDoc } from "./projects.ts";
 import { show } from "./visuals.ts";
 
 export const Measurements = defineSignal({
@@ -21,6 +22,8 @@ export const Drawing = defineSignal({
 });
 /** The option the person picked, by index, or none when he answered in a message of his own. */
 export const Choice = defineSignal({ name: "studio.choice", version: 1, schema: obj({ index: opt(num()) }) });
+/** Whether the person took up a project offer. None when he answered in a message of his own. */
+export const ProjectOffer = defineSignal({ name: "studio.project-offer", version: 1, schema: obj({ accept: opt(bool()) }) });
 /** The letters a question's options go by. */
 export const LETTERS = ["A", "B", "C", "D"];
 /** The fit test the person made. None when they closed it. */
@@ -140,5 +143,35 @@ export const askChoice = defineTool({
 		const { index } = answer.value;
 		if (index === undefined) return text("The user answered in a message of their own instead of picking an option.");
 		return text(`The user chose ${LETTERS[index]}: ${args.options[index]}`);
+	},
+});
+
+export const offerProject = defineTool({
+	name: "offer_project",
+	description:
+		"Pause on a card that offers to keep this chat's build in a project, with a Create project button, or Add to the project when you pass an existing one, and Not now. Saves nothing: when the user taps yes, call save_project. Returns the answer.",
+	parameters: obj({
+		name: str({ minLength: 1, maxLength: 120, description: "Name you suggest for a new project, e.g. Air Cube. Ignored when project is set" }),
+		project: str({ maxLength: 36, description: "Id of an existing project from list_projects to add to, or empty for a new project" }),
+		contents: str({ minLength: 1, maxLength: 200, description: "What the project would hold, in the user's language, e.g. 4 sensors and the case v1" }),
+	}),
+	replay: "safe",
+	executionMode: "sequential",
+	execute: async (args, tool, context) => {
+		const answer = await tool.readSignal(ProjectOffer, "offer", context);
+		const existing = args.project && (await tool.snapshot(ProjectsDoc, context))?.projects.find(({ id }) => id === args.project);
+		if (args.project && !existing) return text("No such project. Read list_projects for its id, or leave project empty for a new one.", true);
+		const name = existing ? existing.name : args.name;
+		if (answer?.kind !== "value") {
+			await tool.details(
+				{ name, project: args.project, contents: args.contents, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "offer_project" }>, "tool">,
+				context,
+			);
+			return { kind: "sleep", signals: [ProjectOffer.key("offer")] };
+		}
+		const { accept } = answer.value;
+		if (accept === undefined) return text("The user answered in a message of their own instead of tapping. Nothing is saved.");
+		if (!accept) return text("The user tapped Not now. Nothing is saved.");
+		return text(`The user tapped ${existing ? `Add to “${name}”` : `Create project “${name}”`}. Nothing is saved yet.`);
 	},
 });

@@ -859,6 +859,26 @@ for (const [label, viewport, mobile] of [
 			]);
 		});
 
+		it("offers a project that only a tap creates, or adds to one, and folds away when dismissed", async () => {
+			await start("/chats/5");
+			await fake("ask?chat=5&tool=offer_project");
+			const offer = page.getByRole("region", { name: "Project" });
+			await offer.getByText("This sounds like a project").waitFor();
+			// Create is the one primary, first; dismissing is a text button.
+			assert.deepEqual(await offer.locator("button").evaluateAll((buttons) => buttons.map((b) => [b.className, b.textContent])), [
+				["button primary", "Create project"],
+				["text-button", "Not now"],
+			]);
+			await offer.getByRole("button", { name: "Create project" }).click();
+			await page.getByText("Saved the Air Cube project").waitFor();
+			assert.equal(await offer.count(), 0);
+			await fake("ask?chat=5&tool=offer_project&project=lamp");
+			await offer.getByRole("button", { name: "Add to Desk lamp" }).waitFor();
+			await offer.getByRole("button", { name: "Not now" }).click();
+			await page.getByText("Not kept in a project").waitFor();
+			assert.equal(await offer.count(), 0);
+		});
+
 		it("takes a print to the chat and says when the board can't be loaded", async () => {
 			await start("/prints");
 			await shot("prints");

@@ -4005,6 +4005,26 @@ button.design-version[aria-expanded="true"] {
 .question .meta {
 	margin: 0;
 }
+/* The agent's offer to keep a chat in a project: a card with Create project and Not now. */
+.project-offer {
+	display: grid;
+	gap: 6px;
+	width: min(100%, 490px);
+	margin: 4px 0;
+	padding: 12px 14px;
+	border: 1.5px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--slab);
+}
+.project-offer p {
+	margin: 0;
+}
+.project-offer-title {
+	font-weight: 700;
+}
+.project-offer .actions {
+	justify-content: flex-start;
+}
 .question-reply {
 	justify-self: end;
 	max-width: min(86%, 560px);

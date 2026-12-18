@@ -50,7 +50,7 @@ import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
-import { askChoice, askDimensions, askFitTest, askMarkup, Choice, Drawing, FitMade, Measurements } from "./asks.ts";
+import { askChoice, askDimensions, askFitTest, askMarkup, Choice, Drawing, FitMade, Measurements, offerProject, ProjectOffer } from "./asks.ts";
 import { images } from "./images.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
@@ -154,7 +154,7 @@ type Live = {
 };
 const liveOf = (docs: ConversationView["docs"]) => docs["pi.live"] as unknown as Live | undefined;
 
-const ASKS: readonly string[] = [askDimensions.name, askMarkup.name, askFitTest.name, askChoice.name];
+const ASKS: readonly string[] = [askDimensions.name, askMarkup.name, askFitTest.name, askChoice.name, offerProject.name];
 function pendingAsk(live: Live | undefined): Ask | undefined {
 	const tool = live?.tools?.find(({ name, status, details }) => ASKS.includes(name) && status !== "done" && details);
 	return tool && ({ ...(tool.details as object), tool: tool.name } as Ask);
@@ -220,6 +220,14 @@ async function answerChoice(input: { chat?: unknown; task?: unknown; index?: unk
 	const pending = await asking(chat, task, "ask_choice");
 	if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= pending.options.length) throw new BadRequest("Choose one of the options.");
 	answered(await harness.signal(task as never, Choice, "choice", { index: index as number }, context));
+}
+
+/** Whether the person took up the project the agent offered. The agent saves it. */
+async function answerOffer(input: { chat?: unknown; task?: unknown; accept?: unknown } | null) {
+	const { chat, task, accept } = input ?? {};
+	await asking(chat, task, "offer_project");
+	if (typeof accept !== "boolean") throw new BadRequest("Create the project or dismiss it.");
+	answered(await harness.signal(task as never, ProjectOffer, "offer", { accept }, context));
 }
 
 /** The strip of a fit test the agent asked for, made as the person chose it. Without widths it closes. */
@@ -455,6 +463,7 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	// A question the agent waits on is answered by the message, which it reads next.
 	const question = known && pendingAsk(liveOf(await docsOf(known)));
 	if (question?.tool === "ask_choice") await harness.signal(question.task as never, Choice, "choice", {}, context);
+	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
 	const sent = await chats.send(chat, input);
 	if (!known) void nameChat(harness, models, models.getModel(active.provider, active.modelId), chat, sent);
 
@@ -618,6 +627,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return answerMarkup(await body.formData());
 		case "/api/choice":
 			return answerChoice(await body.json().catch(() => null));
+		case "/api/project-offer":
+			return answerOffer(await body.json().catch(() => null));
 		case "/api/fits/parameters": {
 			const { design, version } = (await body.json().catch(() => null)) ?? {};
 			return fitParameters(design, version);

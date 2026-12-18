@@ -164,7 +164,7 @@ export const listProjects = defineTool({
 export const saveProjectTool = defineTool({
 	name: "save_project",
 	description:
-		"Create or replace a complete project. Read list_projects first and preserve unrelated entries and their ids. Use the current chat id to link this conversation.",
+		"Create or replace a complete project. Read list_projects first and preserve unrelated entries and their ids. Use the current chat id to link this conversation. The chat shows the saved project as a card that opens it.",
 	parameters,
 	replay: "unsafe",
 	executionMode: "sequential",
