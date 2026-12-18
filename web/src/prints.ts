@@ -80,7 +80,13 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 								.children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill"))), bar.value(h.span)),
 					}),
 			),
-			discuss(h, `About the print "${item.title}" (${item.id}): `),
+			// A print started outside Brozzle has no queue item for the agent to look up, only its printer.
+			discuss(
+				h,
+				item.id.startsWith("printer-")
+					? `About the print "${item.title}" that ${item.printer} is on, started outside Brozzle: `
+					: `About the print "${item.title}" (${item.id}): `,
+			),
 		);
 };
 
