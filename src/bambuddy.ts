@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Printer } from "./api.ts";
 
 export type Access = { url: string; key: string };
 let access: Access = { url: "", key: "" };
@@ -109,7 +110,18 @@ export type PrinterStatus = {
 	remaining_time: number | null;
 	layer_num: number | null;
 	total_layers: number | null;
+	subtask_name?: string | null;
+	gcode_file?: string | null;
+	current_print?: string | null;
 };
+
+/** What a printer does, from its status. */
+export function printerState(status: PrinterStatus | undefined): Pick<Printer, "state" | "job"> {
+	if (!status?.connected) return { state: "offline" };
+	if (!["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(status.state ?? "")) return { state: "ready" };
+	const name = status.subtask_name || status.gcode_file?.replace(/^.*\//, "") || status.current_print || null;
+	return { state: "busy", job: { name, paused: status.state === "PAUSE", progress: status.progress, minutesLeft: status.remaining_time } };
+}
 
 export async function connectMcp(timeout?: number): Promise<Client> {
 	const client = new Client({ name: "print-agent", version: "1.0.0" });

@@ -3,7 +3,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Effect } from "effect";
 import type { Connection } from "./api.ts";
 import { discover, Discovery } from "./discovery.ts";
-import { api, BambuddyError, type BambuddyUser, connectMcp, getAccess, type PrinterStatus } from "./bambuddy.ts";
+import { api, BambuddyError, type BambuddyUser, connectMcp, getAccess, printerState, type PrinterStatus } from "./bambuddy.ts";
 import { approver, approverProblem } from "./print-job.ts";
 
 const TIMEOUT = 8_000;
@@ -36,13 +36,7 @@ const discovery = discover.pipe(
 			const found = await api<{ id: number; name: string; model: string | null; is_active: boolean }[]>("/printers/", { signal });
 			return found.filter((p) => p.is_active).map(({ id, name, model }) => ({ id, name, model }));
 		}),
-		status: (id) =>
-			probe(async (signal) => {
-				const status = await api<PrinterStatus>(`/printers/${id}/status`, { signal });
-				if (!status?.connected) return { state: "offline" };
-				if (!["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(status.state ?? "")) return { state: "ready" };
-				return { state: "busy", job: { paused: status.state === "PAUSE", progress: status.progress, minutesLeft: status.remaining_time } };
-			}),
+		status: (id) => probe(async (signal) => printerState(await api<PrinterStatus>(`/printers/${id}/status`, { signal }))),
 		slicer: probe(async (signal) => {
 			const { use_slicer_api: isOn } = await api<{ use_slicer_api: boolean }>("/settings/ui-flags", { signal });
 			if (!isOn) return false;

@@ -48,16 +48,20 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					design && version && item.title === `${design.id}-v${version.number}.gcode.3mf` ? `${design.name} v${version.number}` : item.title,
 					item.design,
 				),
-				h.p
-					.class("meta")
-					.children(
-						h.span.class("sticker").attr("data-state", item.state).children(STATE[item.state]),
-						item.printer && h.span(item.printer),
-						item.minutes !== null && h.span(duration(item.minutes)),
-						item.grams !== null && h.span(weight(item.grams)),
-						item.filament && h.span(item.filament),
-						!["held", "queued", "printing"].includes(item.state) && h.span(date(item.at)),
-					),
+				h.p.class("meta").children(
+					item.halted
+						? h.span
+								.class("sticker")
+								.attr("data-state", item.halted === "error" ? "failed" : "held")
+								.children(item.halted === "error" ? "Error" : "Paused")
+						: h.span.class("sticker").attr("data-state", item.state).children(STATE[item.state]),
+					item.printer && h.span(item.printer),
+					// A paused print's time doesn't run, as on the printer panel.
+					item.minutes !== null && !item.halted && h.span(item.state === "printing" ? `${duration(item.minutes)} left` : duration(item.minutes)),
+					item.grams !== null && h.span(weight(item.grams)),
+					item.filament && h.span(item.filament),
+					!["held", "queued", "printing"].includes(item.state) && h.span(date(item.at)),
+				),
 				item.note && h.p.class("item-note").children(item.note),
 				item.state === "held" &&
 					Button(h, {
@@ -113,7 +117,7 @@ const printers = (h: H, { connection }: StudioModel) => {
 						const { job } = printer;
 						return h.li.key(String(printer.id)).children(
 							h.strong(printer.name),
-							printer.model && h.span.class("meta").children(printer.model),
+							printer.model && printer.model !== printer.name && h.span.class("meta").children(printer.model),
 							h.span.class("sticker").attr("data-state", look).children(word),
 							printer.problem
 								? h.p.class("printer-problem").children(printer.problem)

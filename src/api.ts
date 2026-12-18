@@ -61,8 +61,8 @@ export type Printer = {
 	name: string;
 	model: string | null;
 	state: "ready" | "busy" | "offline";
-	/** The print a busy printer is on, as far as it says. */
-	job?: { paused: boolean; progress: number | null; minutesLeft: number | null };
+	/** The print a busy printer is on, as far as it says. `name` is its file or job name, when the printer gives one. */
+	job?: { name: string | null; paused: boolean; progress: number | null; minutesLeft: number | null };
 	/** Why it can't print, in a sentence to show. */
 	problem?: string;
 };
@@ -362,7 +362,7 @@ export type Board = {
 };
 
 export type BoardItem = {
-	/** Queue item or archive, for example `queue-12`. */
+	/** Queue item, archive, or the printer of a print it didn't get from here, for example `queue-12` or `printer-1`. */
 	id: string;
 	title: string;
 	printer: string | null;
@@ -373,6 +373,8 @@ export type BoardItem = {
 	grams: number | null;
 	filament: string | null;
 	progress: number | null;
+	/** Set while the printer has paused the print, by itself or with an error. */
+	halted?: "paused" | "error";
 	picture: string | null;
 	/** When it was queued, or when it ended. */
 	at: string;

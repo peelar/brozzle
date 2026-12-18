@@ -1,9 +1,9 @@
-import type { Board, BoardItem, Design } from "./api.ts";
-import { api, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
+import type { Board, BoardItem, Design, Printer } from "./api.ts";
+import { api, printerState, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
 import { hasPrinter } from "./backend.ts";
 import { designOf } from "./designs.ts";
 import { getFile, type Job, listJobs } from "./library.ts";
-import { hasOwnPrinters, ownPrinter } from "./printers.ts";
+import { hasOwnPrinters, ownPrinter, ownPrinters } from "./printers.ts";
 
 type Archive = {
 	id: number;
@@ -31,10 +31,35 @@ const ENDED: Record<string, BoardItem["state"]> = {
 	aborted: "cancelled",
 };
 
+/** Whether the printer stopped the print it is on. A problem stops it too, as on the Printing page's printer panel. */
+const halted = ({ job, problem }: Pick<Printer, "job" | "problem">): Pick<BoardItem, "halted"> =>
+	!job ? {} : problem ? { halted: "error" } : job.paused ? { halted: "paused" } : {};
+
+/** The print a printer is on that it didn't get from here, such as one started on its screen. Only its status tells of it. */
+function outside(printer: Printer, designs: Design[]): BoardItem {
+	const { job, problem } = printer;
+	return {
+		id: `printer-${printer.id}`,
+		title: job?.name ?? "A print",
+		printer: printer.name,
+		state: "printing",
+		note: problem ?? "Started outside Brozzle",
+		minutes: job?.minutesLeft ?? null,
+		grams: null,
+		filament: null,
+		progress: job?.progress ?? null,
+		...halted(printer),
+		picture: null,
+		at: new Date().toISOString(),
+		design: designOf(job?.name, designs),
+	};
+}
+
 function ownBoard(designs: Design[]): Board {
 	const item = (job: Job): BoardItem => {
 		const file = getFile(job.fileId);
-		const status = job.state === "printing" ? ownPrinter(job.printerId)?.status : undefined;
+		const printer = job.state === "printing" ? ownPrinter(job.printerId) : undefined;
+		const status = printer?.status;
 		return {
 			id: `queue-${job.id}`,
 			title: file?.name ?? `Queue item ${job.id}`,
@@ -45,6 +70,7 @@ function ownBoard(designs: Design[]): Board {
 			grams: file?.facts?.grams ?? null,
 			filament: file?.facts?.filamentType ?? null,
 			progress: status?.progress ?? null,
+			...(printer ? halted(printer) : {}),
 			picture: null,
 			at: job.endedAt ?? job.createdAt,
 			design: designOf(file?.name, designs),
@@ -52,9 +78,15 @@ function ownBoard(designs: Design[]): Board {
 	};
 	const jobs = listJobs();
 	const isPrinting = ({ state }: Job) => state === "sending" || state === "printing";
+	const printing = jobs.filter(isPrinting);
 	return {
 		planned: jobs.filter(({ state }) => state === "held").map(item),
-		printing: jobs.filter(isPrinting).map(item),
+		printing: [
+			...printing.map(item),
+			...ownPrinters()
+				.filter(({ id, job }) => job && !printing.some(({ printerId }) => printerId === id))
+				.map((printer) => outside(printer, designs)),
+		],
 		done: jobs
 			.filter((job) => job.state !== "held" && !isPrinting(job))
 			.map(item)
@@ -68,7 +100,7 @@ export async function board(designs: Design[]): Promise<Board> {
 	const [queue, archives, printers] = await Promise.all([
 		api<QueueItem[]>("/queue/"),
 		api<Archive[]>("/archives/?limit=100"),
-		api<{ id: number; name: string }[]>("/printers/"),
+		api<{ id: number; name: string; is_active: boolean }[]>("/printers/"),
 	]);
 	const nameOf = (id: number | null) => printers.find((printer) => printer.id === id)?.name ?? null;
 
@@ -88,6 +120,7 @@ export async function board(designs: Design[]): Promise<Board> {
 			grams: item.filament_used_grams ?? null,
 			filament: item.filament_type ?? null,
 			progress: status?.progress ?? null,
+			...(status?.state === "PAUSE" ? { halted: "paused" as const } : {}),
 			picture: item.library_file_id ? `api/thumbnails/library/${item.library_file_id}` : item.archive_id ? `api/thumbnails/archive/${item.archive_id}` : null,
 			at: item.created_at,
 			design: designOf(title, designs),
@@ -113,9 +146,18 @@ export async function board(designs: Design[]): Promise<Board> {
 			},
 		];
 	});
+	const printing = queue.filter(({ status }) => status === "printing");
+	const others = await Promise.all(
+		printers
+			.filter(({ id, is_active }) => is_active && !printing.some(({ printer_id }) => printer_id === id))
+			.map(async ({ id, name }): Promise<Printer> => {
+				const status = await api<PrinterStatus>(`/printers/${id}/status`).catch(() => undefined);
+				return { id, name, model: null, ...printerState(status) };
+			}),
+	);
 	return {
 		planned: await Promise.all(queue.filter(({ status }) => status === "pending").map(queued)),
-		printing: await Promise.all(queue.filter(({ status }) => status === "printing").map(queued)),
+		printing: [...(await Promise.all(printing.map(queued))), ...others.filter(({ job }) => job).map((printer) => outside(printer, designs))],
 		done: ended.sort((a, b) => b.at.localeCompare(a.at)),
 	};
 }

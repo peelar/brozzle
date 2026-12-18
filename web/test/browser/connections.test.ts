@@ -295,7 +295,7 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("shows on the Printing page what the menu's dot says", async () => {
-			const job = { paused: false, progress: 62, minutesLeft: 107 };
+			const job = { name: "hook-v1", paused: false, progress: 62, minutesLeft: 107 };
 			await page.goto(`${url}/prints`);
 			const dot = page.getByRole("navigation", { name: "Views" }).locator(".printer-status");
 			const says = async (label: string, state: string, shown: string, name: string) => {
@@ -307,6 +307,10 @@ for (const [label, viewport, mobile] of [
 				await shot(name);
 			};
 			await says("Printer connected", "connected", "Idle", "printing-idle");
+			// A printer named after its model shows the model once.
+			await connection({ ...ready, printers: [{ ...WORKSHOP, name: "P1S" }] });
+			await printers().locator("li strong", { hasText: "P1S" }).waitFor();
+			assert.equal(await printers().locator("li").getByText("P1S", { exact: true }).count(), 1);
 			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy", job }] });
 			await printers().getByText("1 h 47 min left").waitFor();
 			await says("Printer connected", "connected", "Printing", "printing-busy");

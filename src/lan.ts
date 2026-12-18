@@ -117,7 +117,8 @@ function readStatus(report: Report): Status {
 		minutesLeft: number(report.mc_remaining_time),
 		layer: number(report.layer_num),
 		layers: number(report.total_layer_num),
-		job: { id: String(report.subtask_id ?? ""), name: String(report.subtask_name ?? "") },
+		// A print started on the printer may have only its file.
+		job: { id: String(report.subtask_id ?? ""), name: String(report.subtask_name || String(report.gcode_file ?? "").replace(/^.*\//, "")) },
 		trays: [...units.filter(({ type }) => type), ...(outside ? [trayOf(EXTERNAL, "Spool holder", outside)] : [])],
 		nozzle: report.nozzle_diameter ? String(report.nozzle_diameter) : null,
 		hasCard: !("sdcard" in report) || !/^(?:false|no_sdcard|0)$/i.test(String(report.sdcard)),

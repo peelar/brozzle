@@ -94,7 +94,13 @@ describe("the studio's own printers", () => {
 		assert.match((await until(({ printers }) => printers[0]?.problem !== undefined)).printers[0]!.problem!, /Developer Mode/);
 		await printer.say({ fun: "0", gcode_state: "RUNNING", mc_percent: 40, mc_remaining_time: 25 });
 		const busy = await until(({ printers }) => printers[0]?.job?.progress === 40);
-		assert.deepEqual(busy.printers[0], { id: 1, name: "Garage", model: "P1S", state: "busy", job: { paused: false, progress: 40, minutesLeft: 25 } });
+		assert.deepEqual(busy.printers[0], {
+			id: 1,
+			name: "Garage",
+			model: "P1S",
+			state: "busy",
+			job: { name: null, paused: false, progress: 40, minutesLeft: 25 },
+		});
 		await printer.say({ gcode_state: "PAUSE", print_error: 50348044 });
 		const stopped = (await until(({ printers }) => printers[0]?.problem !== undefined)).printers[0]!;
 		assert.deepEqual([stopped.state, stopped.job?.paused], ["busy", true]);
@@ -133,6 +139,57 @@ describe("the studio's own printers", () => {
 		assert.deepEqual(printer.commands, []);
 	});
 
+	it("shows a print started on the printer itself while it runs, without sending the printer anything", async () => {
+		await start();
+		await until(({ step }) => step === "ready");
+		const printing = async () =>
+			((await (await fetch(`${STUDIO}/api/board`)).json()) as Board).printing.map(({ id, title, printer, state, note, minutes, progress, halted }) => ({
+				id,
+				title,
+				printer,
+				state,
+				note,
+				minutes,
+				progress,
+				halted,
+			}));
+		const running = { id: "printer-1", title: "benchy", printer: "Garage", state: "printing", note: "Started outside Brozzle", minutes: 139, progress: 44 };
+
+		await printer.say({
+			gcode_state: "RUNNING",
+			subtask_id: "0",
+			subtask_name: "benchy",
+			gcode_file: "/data/Metadata/plate_1.gcode",
+			mc_percent: 44,
+			mc_remaining_time: 139,
+		});
+		assert.equal((await until(({ printers }) => printers[0]?.job?.progress === 44)).printers[0]!.job!.name, "benchy");
+		assert.deepEqual(await printing(), [{ ...running, halted: undefined }]);
+
+		await printer.say({ gcode_state: "PAUSE" });
+		await until(({ printers }) => printers[0]?.job?.paused === true);
+		assert.deepEqual(await printing(), [{ ...running, halted: "paused" }]);
+
+		await printer.say({ print_error: 50348044 });
+		await until(({ printers }) => printers[0]?.problem !== undefined);
+		assert.deepEqual(await printing(), [{ ...running, note: "It paused the print with an error. See its screen.", halted: "error" }]);
+
+		// Without a job name, the printer's file names it.
+		await printer.say({ gcode_state: "RUNNING", print_error: 0, subtask_name: "", gcode_file: "/sdcard/cable clip.gcode.3mf", mc_percent: 45 });
+		await until(({ printers }) => printers[0]?.job?.progress === 45);
+		assert.deepEqual(
+			(await printing()).map(({ title }) => title),
+			["cable clip.gcode.3mf"],
+		);
+
+		await printer.say({ gcode_state: "FINISH", mc_percent: 100, mc_remaining_time: 0 });
+		await until(({ printers }) => printers[0]?.state === "ready");
+		assert.deepEqual((await (await fetch(`${STUDIO}/api/board`)).json()) as Board, { planned: [], printing: [], done: [] });
+		await printer.say({ gcode_state: "IDLE", gcode_file: "", mc_percent: 0 });
+		assert.deepEqual(printer.starts, []);
+		assert.deepEqual(printer.commands, []);
+	});
+
 	it("serves the board, the G-code and attached models from its own library", async () => {
 		const facts = {
 			model: "Bambu Lab P1S",
@@ -159,7 +216,9 @@ describe("the studio's own printers", () => {
 		writeFileSync(join(data, "slices.json"), JSON.stringify([{ id: "a", file: "hook-v1.stl", status: "done", libraryFileId: file.id }]));
 		await start();
 		await until(({ step }) => step === "ready");
-		await printer.say({ mc_percent: 40, mc_remaining_time: 7 });
+		// The studio's own print is on the printer, so the printer's status doesn't list it a second time.
+		await printer.say({ gcode_state: "RUNNING", subtask_name: "brozzle-2-hook-v1", mc_percent: 40, mc_remaining_time: 7 });
+		await until(({ printers }) => printers[0]?.state === "busy");
 
 		const board = (await (await fetch(`${STUDIO}/api/board`)).json()) as Board;
 		assert.deepEqual(
@@ -174,6 +233,7 @@ describe("the studio's own printers", () => {
 			board.done.map(({ id, state, note, grams }) => [id, state, note, grams]),
 			[[`queue-${ended}`, "unknown", "Not clear whether it started", 3]],
 		);
+		await printer.say({ gcode_state: "IDLE", subtask_name: "" });
 		assert.equal(await (await fetch(`${STUDIO}/api/gcode/${file.id}`)).text(), "G28");
 		assert.equal((await fetch(`${STUDIO}/api/gcode/${file.id + 1}`)).status, 404);
 

@@ -107,7 +107,9 @@ function describe({ saved: { id, name, serial }, link }: Open): Known {
 		name,
 		model: short,
 		state,
-		...(state === "busy" ? { job: { paused: status!.state === "PAUSE", progress: status!.progress, minutesLeft: status!.minutesLeft } } : {}),
+		...(state === "busy"
+			? { job: { name: status!.job.name || null, paused: status!.state === "PAUSE", progress: status!.progress, minutesLeft: status!.minutesLeft } }
+			: {}),
 		...(problem ? { problem } : {}),
 		profile: `${model} ${status?.nozzle ?? "0.4"} nozzle`,
 		hasPhotos,
