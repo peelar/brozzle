@@ -11,6 +11,7 @@ import { changeDraft, draftStep, getDraft, onDraftChanged } from "../src/draft.t
 import { requestQueueReview } from "../src/external.ts";
 import { addFile } from "../src/library.ts";
 import { changeMemories, MemoriesDoc } from "../src/memories.ts";
+import { recordOutcome } from "../src/outcomes.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 
 type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
@@ -127,6 +128,7 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			return harness.snapshot(MemoriesDoc, context);
 		},
 		prints: async () => (await harness.snapshot(PrintsDoc, context))?.prints,
+		outcome: () => harness.commit((tx) => recordOutcome(tx, args), context).catch((error: Error) => error.message),
 		review: () => requestQueueReview(args, chats, harness).catch((error: Error) => ({ error: error.message })),
 		decide: () => harness.signal(args.job, Decision, DECISION_KEY, { allow: args.allow, at: Date.now() }, context),
 		events: async () => (await read()).filter(({ kind }) => kind === "studio.event").map(({ data }) => (data as { text: string }).text),

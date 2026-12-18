@@ -42,7 +42,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	const saved = await access(origin, "/api/designs", save, cookie);
 	assert.ok(saved.ok, await saved.text());
 
-	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 	page.setDefaultTimeout(12000);
 	const [name, value] = cookie.split(";")[0].split("=");
 	await page.context().addCookies([{ url: origin, name, value }]);
@@ -111,6 +111,33 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	assert.equal(printer.starts.length, 1);
 	assert.deepEqual(printer.starts[0].ams_mapping, [1]);
 	assert.equal(posts.filter((path) => path === "/api/decisions").length, 1);
+	assert.ok(!posts.includes("/api/messages"));
+
+	const review = origin + "/api" + new URL(page.url()).pathname;
+	await until("printing", async () => (await (await page.request.get(review)).json()).status === "printing");
+	await printer.say({ gcode_state: "FINISH", mc_percent: 100 });
+	await until("finished", async () => (await (await page.request.get(origin + "/api/board")).json()).done[0]?.state === "completed");
+	await page.goto(origin + "/prints");
+	await page.locator(".column-picker button", { hasText: "Done" }).click();
+	assert.ok(await page.evaluate(() => matchMedia("(pointer: coarse)").matches));
+	await button("Worked").tap();
+	await page.getByLabel("Outcome note").fill("The screw fits flush.");
+	await shot("outcome");
+	await button("Save outcome").tap();
+	await page.getByText("The screw fits flush.").waitFor();
+	await page.goto(origin + "/memories");
+	const workshop = page.locator(".workshop");
+	await workshop.getByText("The screw fits flush.").waitFor();
+	const version = workshop.getByRole("link", { name: "Mounting plate v1" });
+	assert.equal(await version.getAttribute("href"), "/designs/mounting-plate?v=1");
+	await page.getByRole("switch", { name: "Use memories" }).waitFor();
+	assert.match(await workshop.innerText(), /PETG.*0\.4 mm nozzle.*prototype/);
+	await shot("memory");
+	await workshop.getByText("Edit").tap();
+	await workshop.getByText("Forget").tap();
+	await workshop.getByText("Prints without an outcome (1)").waitFor();
+	await shot("forgotten");
+	assert.equal(printer.starts.length, 1);
 	assert.ok(!posts.includes("/api/messages"));
 
 	second = await createPrinter("03000A000000006");

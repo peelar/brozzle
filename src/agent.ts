@@ -22,6 +22,7 @@ import { listDesignsTool } from "./designs.ts";
 import { loadDrafts } from "./draft.ts";
 import { fitImages } from "./images.ts";
 import { MemoriesDoc, preferences, rememberPreference } from "./memories.ts";
+import { printHistory } from "./outcomes.ts";
 import { LanPrint, requestLanPrint } from "./lan-print.ts";
 import { designBodiesTool, makeInstructionsTool } from "./instructions.ts";
 import { lanTools } from "./lan-tools.ts";
@@ -121,6 +122,7 @@ const studio = (printerTools: Tool[] = []) =>
 			design,
 			askDimensions,
 			rememberPreference,
+			printHistory,
 			showChecks,
 			proposeFit,
 			askFitTest,

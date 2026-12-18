@@ -68,6 +68,7 @@ import { images } from "./images.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
+import { recordOutcome } from "./outcomes.ts";
 import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
@@ -138,7 +139,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 		? message.content.flatMap((part, index) => (part.type === "image" ? [`api/images/${id}/${index}`] : []))
 		: [];
 	if (kind === "studio.message") return { id, type: "user", ...(entry.data as MessageData), pictures };
-	if (kind === "studio.event") return { id, type: "event", text: (entry.data as { text: string }).text };
+	if (kind === "studio.event") return { id, type: "event", ...(entry.data as { text: string; job?: string }) };
 	if (kind === "pi.reset") return { id, type: "topic" };
 	if (message?.role === "assistant") {
 		return {
@@ -633,6 +634,10 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			await harness.commit(async (tx) => changeMemories(await tx.doc(MemoriesDoc), change), context);
 			return harness.snapshot(MemoriesDoc, context);
 		}
+		case "/api/outcomes": {
+			const change = await body.json().catch(() => null);
+			return harness.commit((tx) => recordOutcome(tx, change), context);
+		}
 		case "/api/fits":
 			return createFit(await body.json().catch(() => null));
 		case "/api/fits/asked":
@@ -745,7 +750,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 		const limit = url.pathname === "/api/projects/reference" ? MAX_STEP + 65536 : 1024 * 1024;
 		if (Number(request.headers["content-length"]) > limit) return json(response, 413, { error: "Project upload too large." });
 	}
-	if (url.pathname === "/api/memories" || url.pathname.startsWith("/api/fits")) {
+	if (url.pathname === "/api/memories" || url.pathname === "/api/outcomes" || url.pathname.startsWith("/api/fits")) {
 		response.setHeader("Cache-Control", "no-store");
 		if (Number(request.headers["content-length"]) > 4096) return json(response, 413, { error: "Request too large." });
 	}

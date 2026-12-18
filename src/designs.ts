@@ -74,6 +74,18 @@ export function designOf(filename: string | null | undefined, designs: Design[])
 	return designs.some((design) => design.id === id) ? { id: id!, version: Number(version) } : null;
 }
 
+/** An attachment can have the name of a saved STL. Only credit that version if the geometry file matches. */
+export async function savedSource(filename: string, data: Buffer): Promise<SavedVersion | undefined> {
+	const [, design, number] = /^(.+)-v([1-9]\d*)\.stl$/.exec(filename) ?? [];
+	if (!design || !isId(design)) return;
+	const version = Number(number);
+	try {
+		if (data.equals(await readFile(join(folderOf(design, version), "model.stl")))) return { design, version };
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+	}
+}
+
 export const listDesignsTool = defineTool({
 	name: "list_designs",
 	description:

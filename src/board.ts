@@ -3,6 +3,7 @@ import { api, printerState, type PrinterStatus, type QueueItem } from "./bambudd
 import { hasPrinter } from "./backend.ts";
 import { designOf } from "./designs.ts";
 import { getFile, type Job, listJobs } from "./library.ts";
+import { archiveKey } from "./print-job.ts";
 import { hasOwnPrinters, ownPrinter, ownPrinters } from "./printers.ts";
 
 type Archive = {
@@ -132,6 +133,7 @@ export async function board(designs: Design[]): Promise<Board> {
 		return [
 			{
 				id: `archive-${archive.id}`,
+				archive: archiveKey(archive.id),
 				title: archive.print_name ?? archive.filename,
 				printer: nameOf(archive.printer_id),
 				state,

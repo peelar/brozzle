@@ -158,7 +158,7 @@ const history = (): ChatEntry[] => [
 			},
 		],
 	},
-	{ id: "h5", type: "event", text: "Cable clip finished printing." },
+	{ id: "h5", type: "event", text: "Cable clip finished printing.", job: "40" },
 	{ id: "h6", type: "topic" },
 	{ id: "h7", type: "user", text: "Slice it for PLA and queue it.", files: [], pictures: [] },
 	{
@@ -317,6 +317,7 @@ const board = (): Board => ({
 	done: [
 		{
 			id: "archive-9",
+			archive: "clip",
 			title: "Cable clip",
 			printer: "P1S",
 			state: "completed",
@@ -451,7 +452,20 @@ function reset(empty = false) {
 		projects: empty ? [] : projects(),
 		account: { signedIn: true },
 		connection: { step: "ready", printers: [{ id: 1, name: "Workshop", model: "P1S", state: "ready" }], slicer: true },
-		prints: empty ? {} : { 41: { chat: "7", queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null } },
+		prints: empty
+			? {}
+			: {
+					40: {
+						chat: "7",
+						queueItemId: 19,
+						facts: { ...facts, file: "Cable clip", minutes: 12, grams: 2.1 },
+						status: "done",
+						note: "Finished printing",
+						progress: null,
+						finished: { state: "completed", at: at(1), archive: "clip" },
+					},
+					41: { chat: "7", queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null },
+				},
 	};
 	isAlone = false;
 	found = undefined;
@@ -996,6 +1010,11 @@ const server = createServer(async (request, response) => {
 			return json(200, project);
 		}
 		if (name === "decisions") decide(data.job, data.allow);
+		if (name === "outcomes") {
+			s.prints[data.job]!.finished!.outcome = data.outcome ?? undefined;
+			prints();
+			return json(200, {});
+		}
 		if (name === "fits") return json(200, makeFit(data));
 		if (name === "fits/parameters") return json(200, s.designs.find(({ id }) => id === data.design)?.versions[0]?.parameters ?? []);
 		if (name === "fits/asked") {

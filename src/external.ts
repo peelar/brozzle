@@ -315,7 +315,7 @@ export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin
 				return Object.entries((await harness.snapshot(PrintsDoc, context))!.prints)
 					.slice(-30)
 					.reverse()
-					.map(([job, p]) => ({ job, ...p }));
+					.map(([job, { finished: _private, local: _setup, ...p }]) => ({ job, ...p }));
 			if (method === "designs.versions") return (await saved(a)).design.versions;
 			if (method === "designs.export") {
 				const { found } = await saved(a, b);

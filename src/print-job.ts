@@ -59,12 +59,19 @@ export const PrintsDoc = defineDoc<{ prints: Record<string, Print> }>({
 });
 
 /** An input from the system rather than the person. The UI shows it as an event. */
-export function event(text: string, requestId: string): SubmissionDraft {
-	return { type: "input", requestId, onAbort: "keep", content: `[Studio event] ${text}`, entry: { kind: "studio.event", data: { text } } };
+export function event(text: string, requestId: string, job?: string): SubmissionDraft {
+	return {
+		type: "input",
+		requestId,
+		onAbort: "keep",
+		content: `[Studio event] ${text}`,
+		entry: { kind: "studio.event", data: job ? { text, job } : { text } },
+	};
 }
 
 // Queue and printer IDs are local to one Bambuddy. Don't persist the address in the conversation.
 const serverId = () => createHash("sha256").update(getAccess().url).digest("hex");
+export const archiveKey = (archive: number, server = serverId()) => createHash("sha256").update(`${server}:${archive}`).digest("hex");
 type Input = { server: string; queueItemId: number; printerId: number; approves: string; name: string; ignoresFilamentCheck: boolean };
 type Watching = { phase: "watch"; approvedAt: number; pauses: number; paused: boolean };
 type State = { phase: "ask" } | { phase: "start" } | Watching;
@@ -114,13 +121,23 @@ export async function update<Input, State>(runtime: TaskRuntime<Input, State, nu
 }
 
 /** Ends the job and tells the agent, in one commit. */
-export async function finish<Input, State>(runtime: TaskRuntime<Input, State, null, object>, note: string, message: string, context: Context): Promise<void> {
+export async function finish<Input, State>(
+	runtime: TaskRuntime<Input, State, null, object>,
+	note: string,
+	message: string,
+	context: Context,
+	state?: QueueItem["status"] | "unknown",
+	archive?: string,
+): Promise<void> {
 	const conversation = (await runtime.conversation(runtime.conversationId, context))!;
 	await runtime.commit(async (tx) => {
 		const doc = await tx.doc(PrintsDoc);
-		Object.assign(doc.prints[String(runtime.taskId)]!, { status: "done", note });
+		const job = String(runtime.taskId);
+		const print = doc.prints[job]!;
+		Object.assign(print, { status: "done", note });
+		if (state === "completed" || state === "failed") print.finished = { state, at: new Date(runtime.now()).toISOString(), ...(archive && { archive }) };
 		if (!(await tx.doc(ChatsDoc)).chats[String(runtime.conversationId)]?.external) {
-			await conversation.admit(tx, event(message, `print-${runtime.taskId}-end`));
+			await conversation.admit(tx, event(message, `print-${job}-end`, print.finished ? job : undefined));
 		}
 		return { status: "terminal", outcome: { status: "completed", result: null } };
 	}, context);
@@ -274,6 +291,8 @@ export const PrintJob = defineTask<Input, State, null>({
 				result[0]!.toUpperCase() + result.slice(1),
 				`${name} ${result}${item.error_message ? `: ${item.error_message}` : ""}. Tell the user${item.status === "completed" ? ", with a camera snapshot if you can" : ""}.`,
 				context,
+				item.status,
+				item.archive_id && item.library_file_id ? archiveKey(item.archive_id, task.input.server) : undefined,
 			);
 		},
 	},

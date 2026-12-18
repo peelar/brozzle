@@ -277,6 +277,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		const job = await request(item);
 		await Promise.all([ask("decide", { job, allow: false }), ask("decide", { job, allow: true })]);
 		await status(item, "done");
+		assert.match(await ask<string>("outcome", { job, outcome: { result: "worked", note: "" } }), /finished print/);
 		assert.equal(await state(item), HELD);
 		assert.equal(printer.starts.length, 0);
 	});
@@ -319,6 +320,16 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await status(small, "done");
 		assert.equal(await state(small), "cancelled");
 		assert.equal(await state(big), "printing");
+		const outcome = { result: "failed", note: "Detached from the plate" };
+		assert.match(await ask<string>("outcome", { job: (await card(small)).job, outcome }), /finished print/);
+		await printer.say({ gcode_state: "FAILED" });
+		await status(big, "done");
+		await ask("outcome", { job: (await card(big)).job, outcome });
+		const { prints } = JSON.parse((await use("print_history", { result: "failed" })).text);
+		assert.deepEqual(
+			prints.map((p: { queue_item_id: number }) => p.queue_item_id),
+			[big],
+		);
 	});
 
 	it("doesn't start on another spool than the person approved", async () => {
@@ -414,6 +425,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"design",
 			"ask_dimensions",
 			"remember_preference",
+			"print_history",
 			"show_checks",
 			"propose_fit_test",
 			"ask_fit_test",
@@ -437,6 +449,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"design",
 			"ask_dimensions",
 			"remember_preference",
+			"print_history",
 			"show_checks",
 			"propose_fit_test",
 			"ask_fit_test",

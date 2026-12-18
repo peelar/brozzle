@@ -118,7 +118,9 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 			});
 			if (source !== backend()) throw new Refused("The printer connection changed. Prepare it again.");
 			const filename = `${name}.gcode.3mf`;
-			const file = hasOwnPrinters() ? addFile(filename, result.file, result.facts) : await upload(new File([new Uint8Array(result.file)], filename));
+			const file = hasOwnPrinters()
+				? addFile(filename, result.file, { ...result.facts, mode: preview.mode, ...(!strip && { source: { design, version } }) })
+				: await upload(new File([new Uint8Array(result.file)], filename));
 			if (source !== backend()) throw new Refused("The printer connection changed. Prepare it again.");
 			keepPrepared({ slice: request, backend: source, settings, fileId: file.id, sha256: digest(result.file) });
 			await update({

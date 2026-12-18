@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { Mode, SavedVersion } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import type { PrintFacts } from "./slicer.ts";
 import { unzip, zipEntries } from "./zip.ts";
@@ -17,7 +18,7 @@ export type LibraryFile = {
 	/** For the approval: the card is for these bytes. */
 	sha256: string;
 	/** Set when it is print-ready. */
-	facts: PrintFacts | null;
+	facts: (PrintFacts & { source?: SavedVersion; mode?: Mode }) | null;
 	createdAt: string;
 };
 
@@ -72,7 +73,7 @@ const now = () => new Date().toISOString();
 export const pathOf = ({ id, name }: Pick<LibraryFile, "id" | "name">) => join(FOLDER, `${id}${extname(name).toLowerCase()}`);
 
 /** Keeps a file. The same one again is the one that is there already. */
-export function addFile(name: string, data: Uint8Array, facts: PrintFacts | null = null): LibraryFile {
+export function addFile(name: string, data: Uint8Array, facts: LibraryFile["facts"] = null): LibraryFile {
 	const db = database();
 	const sha256 = createHash("sha256").update(data).digest("hex");
 	const known = db.prepare("SELECT * FROM files WHERE name = ? AND sha256 = ?").get(name, sha256) as FileRow | undefined;

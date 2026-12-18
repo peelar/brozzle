@@ -1,6 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import { projectLink } from "./project-editor.ts";
 import { Fit, NewFit } from "./fit.ts";
+import { outcomeCard } from "./outcome.ts";
 import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
@@ -53,7 +54,7 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 				const onTouch = () => void (touched = performance.now());
 				// Something the reader opens grows downwards, away from the button they pressed.
 				const onClick = ({ target }: MouseEvent) => {
-					if ((target as Element).closest("[aria-expanded]")) following = false;
+					if ((target as Element).closest("[aria-expanded], .outcome button")) following = false;
 				};
 				const observer = new ResizeObserver(() => {
 					if (following) node.scrollTop = node.scrollHeight;
@@ -187,6 +188,7 @@ const TOOLS: Record<string, { doing: string; stopped: string }> = {
 	add_to_queue: { doing: "Queueing", stopped: "Queueing stopped before it finished." },
 	camera_snapshot: { doing: "Looking through the camera", stopped: "The camera picture didn’t come through." },
 	get_printer_status: { doing: "Checking the printer", stopped: "Checking the printer stopped before it finished." },
+	print_history: { doing: "Checking past prints", stopped: "Couldn’t look up past prints." },
 	make_instructions: { doing: "Making instructions", stopped: "The instructions stopped before they were finished." },
 	check_assembly: { doing: "Checking the fit", stopped: "The fit check stopped before it finished." },
 	inspect_mesh: { doing: "Inspecting the model", stopped: "Inspecting the model stopped before it finished." },
@@ -415,7 +417,15 @@ const userMessage = (h: H, text: string, files: readonly string[], urls: readonl
 			pictures(h, urls),
 		);
 
-const entryView = (h: H, chat: string | null, entry: ChatEntry, results: StudioModel["results"], designs: readonly Design[], progress?: Step) => {
+const entryView = (
+	h: H,
+	chat: string | null,
+	entry: ChatEntry,
+	results: StudioModel["results"],
+	designs: readonly Design[],
+	progress?: Step,
+	print?: Print,
+) => {
 	const row = h.li.key(entry.id).class(`entry ${entry.type}`);
 	switch (entry.type) {
 		case "user":
@@ -423,6 +433,11 @@ const entryView = (h: H, chat: string | null, entry: ChatEntry, results: StudioM
 		case "assistant":
 			return row.children(assistantParts(h, chat, entry.parts, results, designs, progress), entry.error && h.p.class("note-error").children(entry.error));
 		case "event":
+			if (entry.job && print?.finished)
+				return row.children(
+					Icon(h, "prints"),
+					h.div.class("print-feedback").children(h.span(`${print.facts.file} · ${print.note}`), outcomeCard(h, entry.job, print, print.chat)),
+				);
 			return row.children(Icon(h, "prints"), h.span(entry.text));
 		case "topic":
 			return row.children(h.span("New topic"));
@@ -779,7 +794,17 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					isBlank && welcome(h, model),
 					h.ol.class("entries").children(
 						// Only the last answer can have a call that runs, so the others needn't be drawn again.
-						entries.map((entry, index) => h.lazy(entryView, model.chat, entry, model.results, designs, index === lastAnswer ? progress : undefined)),
+						entries.map((entry, index) =>
+							h.lazy(
+								entryView,
+								model.chat,
+								entry,
+								model.results,
+								designs,
+								index === lastAnswer ? progress : undefined,
+								entry.type === "event" && entry.job ? model.prints[entry.job] : undefined,
+							),
+						),
 					),
 					model.live.ask && model.chat && asked(h, model.chat, model.live.ask, designs),
 					busy &&

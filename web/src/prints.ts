@@ -3,6 +3,7 @@ import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { BoardItem, Design, Printer } from "../../src/api.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
+import { outcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
 import { needsAttention, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
@@ -32,7 +33,7 @@ const discuss = (h: H, text: string) => IconButton(h, { icon: "chat", label: "Di
 const title = (h: H, text: string, design: BoardItem["design"]) =>
 	h.h3.children(design ? h.a.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } })).children(text) : text);
 
-const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[]) => {
+const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[], job?: string) => {
 	const design = item.design && designs.find((d) => d.id === item.design?.id);
 	const version = design?.versions.find((v) => v.number === item.design?.version);
 	const queueItemId = Number(item.id.replace(/^queue-/, ""));
@@ -87,6 +88,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					? `About the print "${item.title}" that ${item.printer} is on, started outside Brozzle: `
 					: `About the print "${item.title}" (${item.id}): `,
 			),
+			job && outcomeCard(h, job, model.prints[job]!),
 		);
 };
 
@@ -177,10 +179,16 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 					onFailure: () => Failed(h, "The printer's queue couldn't be loaded.", Message.ClickedReload()),
 					onSuccess: ({ value: board }) => {
 						const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
+						const finished = new Map<string, string>();
+						for (const [job, print] of Object.entries(model.prints)) {
+							if (!print.finished) continue;
+							const key = print.local ? `queue-${print.queueItemId}` : print.finished.archive;
+							if (key) finished.set(key, job);
+						}
 						const items: Record<Column, ReturnType<typeof printItem>[]> = {
 							planned: board.planned.map((item) => printItem(h, item, model, designs)),
 							printing: board.printing.map((item) => printItem(h, item, model, designs)),
-							done: board.done.map((item) => printItem(h, item, model, designs)),
+							done: board.done.map((item) => printItem(h, item, model, designs, finished.get(item.archive ?? item.id))),
 						};
 						const shown = model.column ?? "planned";
 						return h.div.class("board").children(

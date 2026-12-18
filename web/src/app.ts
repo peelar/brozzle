@@ -499,9 +499,11 @@ const StudioNoDeps = StudioDef.make({
 
 		ClickedDiscuss: ($, { text, files = [], chat = null }) => {
 			const draft = draftOf($.model, chat);
-			return $.evolve(
+			const next = $.evolve(
 				withDraft($.model, chat, { ...CHANGED, text: [draft.text.trim(), text].filter(Boolean).join("\n\n"), files: [...draft.files, ...files] }),
-			).run((chat === null ? Navigation.NewChat.push() : Navigation.Chat.push({ params: { id: chat } })).pipe(Command.asNoop));
+			);
+			if ($.model.route._tag === "Chat" && $.model.chat === chat) return next;
+			return next.run((chat === null ? Navigation.NewChat.push() : Navigation.Chat.push({ params: { id: chat } })).pipe(Command.asNoop));
 		},
 		ClickedNewDesign: ($) =>
 			$.evolve(withDraft($.model, null, { ...CHANGED, text: draftOf($.model, null).text || "Design " })).run(Navigation.NewChat.push().pipe(Command.asNoop)),

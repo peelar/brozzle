@@ -1861,6 +1861,95 @@ button.design-version[aria-expanded="true"] {
 	line-height: 1.4;
 }
 
+.outcome {
+	position: relative;
+	grid-column: 1 / -1;
+	display: grid;
+	gap: 10px;
+	padding: 13px 14px 16px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--slab);
+	color: var(--chalk);
+	font-size: 15px;
+	overflow-wrap: anywhere;
+}
+.outcome-options {
+	display: grid;
+	grid-template-columns: 1fr 1.5fr 1.15fr;
+	gap: 8px;
+}
+.outcome-options .button {
+	padding: 6px 4px;
+	font-size: 14px;
+}
+.outcome-options [aria-pressed="true"] {
+	background: var(--accent);
+}
+.outcome textarea {
+	width: 100%;
+	min-width: 0;
+	padding: 10px;
+	border: 1px solid var(--ink);
+	border-radius: var(--radius);
+	background: white;
+	font: inherit;
+	font-size: 16px;
+	resize: vertical;
+}
+.outcome .actions,
+.outcome-summary {
+	display: flex;
+	align-items: center;
+	justify-content: start;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	margin: 0;
+}
+.outcome:has(.outcome-summary) {
+	gap: 0;
+	padding-block: 2px;
+}
+.outcome-summary strong {
+	margin-right: auto;
+	border-left: 5px solid var(--accent);
+	padding-left: 7px;
+}
+.outcome-summary [data-result="worked"] {
+	border-color: #21704c;
+}
+.outcome-summary [data-result="failed"] {
+	border-color: var(--red);
+}
+.outcome-summary + p {
+	padding-bottom: 10px;
+	white-space: pre-wrap;
+}
+.print-feedback {
+	width: min(100%, 440px);
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.print-feedback .outcome {
+	margin-top: 8px;
+}
+.entry.event:has(.print-feedback) {
+	align-items: start;
+}
+.workshop {
+	margin-top: 24px;
+}
+.workshop h2 {
+	font-size: 18px;
+	margin-bottom: 10px;
+}
+.workshop li {
+	display: grid;
+	gap: 6px;
+	margin-bottom: 18px;
+	overflow-wrap: anywhere;
+}
+
 /* Over the page */
 .backdrop,
 .viewport {

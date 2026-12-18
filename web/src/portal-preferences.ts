@@ -184,7 +184,7 @@ export const Memories = Html.component({
 						.class("meta")
 						.children(
 							enabled
-								? "Brozzle can save preferences from chat and send them to your AI provider for future designs."
+								? "Brozzle can remember preferences from chat. Your AI provider can see these preferences and relevant print outcomes."
 								: "Learning and recall are paused. Your saved memories stay here.",
 						),
 				),

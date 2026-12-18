@@ -112,6 +112,7 @@ for (const connected of [false, true])
 			const link = await call("request_print", { queue_item_id });
 			const [card] = await run("return await queue.status()");
 			assert.equal(card.status, "awaiting_approval");
+			assert.ok(!("local" in card));
 			assert.equal(link.url, origin + "/prints/" + card.review);
 			const review = (queueItemId: unknown) => access(origin, "/api/queue/review", { queueItemId }, cookie);
 			assert.equal((await access(origin, "/api/queue/review", { queueItemId: queue_item_id })).status, 401);
@@ -134,6 +135,17 @@ for (const connected of [false, true])
 			assert.equal((await access(origin, "/api/decisions", { job: history[0].job, allow: true }, cookie)).status, 400);
 			assert.equal(printer.files.size, 0);
 			assert.equal(printer.starts.length, 0);
+
+			// The owner can rate an approved print without sharing the result with the agent that queued it.
+			assert.ok((await access(origin, "/api/decisions", { job: history[0].review, allow: true }, cookie)).ok);
+			const current = async () => (await run("return await queue.status()"))[0];
+			await until("printing", async () => (await current()).status === "printing");
+			await printer.say({ gcode_state: "FINISH", mc_percent: 100 });
+			await until("finished", async () => (await current()).status === "done");
+			const rating = { job: history[0].job, outcome: { result: "worked", note: "Fits the shelf" } };
+			assert.ok((await access(origin, "/api/outcomes", rating, cookie)).ok);
+			assert.ok(!("finished" in (await current())));
+			assert.equal(printer.starts.length, 1);
 		},
 	);
 

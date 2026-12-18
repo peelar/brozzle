@@ -140,17 +140,23 @@ export type ChatEntry =
 			saved?: SavedVersion & { size: number[] };
 	  }
 	/** Something that happened without a message, such as a finished print. */
-	| { id: string; type: "event"; text: string }
+	| { id: string; type: "event"; text: string; job?: string }
 	/** The agent started with a clean memory from here. Only in chats from before there could be several. */
 	| { id: string; type: "topic" };
 
 export type AssistantPart = { type: "text"; text: string } | { type: "call"; id: string; name: string; args: unknown };
+
+export type PrintOutcome = { result: "worked" | "change" | "failed"; note: string };
 
 export type Print = {
 	review?: string;
 	agent?: string;
 	chat: string;
 	queueItemId: number;
+	/** The local file and setup at approval, independent of the recent slicings list. */
+	local?: { fileId: number; nozzle: string; material: string | null; mode?: Mode; source?: SavedVersion };
+	/** Only a confirmed end on the printer. A declined approval is also done, but never printed. */
+	finished?: { at: string; state: "completed" | "failed"; archive?: string; outcome?: PrintOutcome };
 	/** Read from the sliced file and the queue, never from the model. */
 	facts: {
 		file: string;
@@ -367,6 +373,8 @@ export type Board = {
 export type BoardItem = {
 	/** Queue item, archive, or the printer of a print it didn't get from here, for example `queue-12` or `printer-1`. */
 	id: string;
+	/** Bambuddy archive scoped to the studio's current connection. */
+	archive?: string;
 	title: string;
 	printer: string | null;
 	state: "held" | "queued" | "printing" | "completed" | "failed" | "cancelled" | "skipped" | "unknown";

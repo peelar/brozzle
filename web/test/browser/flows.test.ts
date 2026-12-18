@@ -879,6 +879,32 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await offer.count(), 0);
 		});
 
+		it("shares a print outcome between Done and chat without sending a message", async () => {
+			await start("/prints");
+			if (mobile) await page.locator(".column-picker button", { hasText: "Done" }).click();
+			const card = page.getByRole("group", { name: "Print outcome" });
+			const note = card.getByLabel("Outcome note");
+			await card.getByText("Needs a change").click();
+			await note.fill("Cable slips out");
+			await fake("fail?path=outcomes");
+			await card.getByText("Save outcome").click();
+			await card.getByRole("alert").waitFor();
+			assert.equal(await note.inputValue(), "Cable slips out");
+			await card.getByText("Save outcome").click();
+			await card.getByText("Cable slips out").waitFor();
+			await page.goto(`${url}/chats/7`);
+			await card.getByText("Edit").click();
+			assert.equal(await note.inputValue(), "Cable slips out");
+			await note.fill("Reduce the gap by 1 mm");
+			await card.getByText("Save outcome").click();
+			await card.getByText("Discuss").click();
+			assert.match(await box.inputValue(), /Cable clip.*Needs a change.*Reduce the gap by 1 mm/);
+			await card.getByText("Edit").click();
+			await card.getByText("Forget").click();
+			await card.getByText("How did it turn out?").waitFor();
+			assert.ok(!(await log()).includes("POST /api/messages"));
+		});
+
 		it("takes a print to the chat and says when the board can't be loaded", async () => {
 			await start("/prints");
 			await shot("prints");

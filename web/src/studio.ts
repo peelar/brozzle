@@ -307,7 +307,7 @@ export async function post<T = object>(path: string, body: FormData | object, si
 	throw new (response.status === 409 ? Conflict : Error)(answer.error ?? `The studio answered with an error (${response.status}).`);
 }
 
-const request = <T = object>(path: string, body: FormData | object) =>
+export const request = <T = object>(path: string, body: FormData | object) =>
 	Effect.tryPromise({ try: (signal) => post<T>(path, body, signal), catch: (error) => (error as Error).message });
 
 export const QueueRequest = Command.make("QueueRequest", { args: { action: wire<QueueAction>() } }, ({ action }) => {

@@ -5,7 +5,8 @@ import { agentsView, printerView } from "./connections.ts";
 import { devicesView } from "./devices.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { AsyncResult } from "effect/reactivity";
-import { Icon, IconLink } from "./ui.ts";
+import { date, Icon, IconLink } from "./ui.ts";
+import { outcomeCard } from "./outcome.ts";
 
 const tabs = {
 	Devices: "Devices",
@@ -96,6 +97,46 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 			: tab === "Printer" || !workspace()
 				? printerView(h, model, setup)
 				: (!devices || connecting || alone) && h.div.key(path).class("account-panel").onMount(AccountPanel({ path })),
+		tab === "Memories" && workspace() && workshop(h, model),
 		connecting && map,
 	);
+});
+
+const workshop = StudioDef.fragment((h, model: StudioModel) => {
+	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
+	const prints = Object.entries(model.prints)
+		.filter(([, print]) => print.finished)
+		.sort(([, a], [, b]) => b.finished!.at.localeCompare(a.finished!.at));
+	const row = ([job, print]: (typeof prints)[number]) => {
+		const { facts, local, finished } = print;
+		const source = local?.source;
+		const design = source && designs.find(({ id }) => id === source.design);
+		return h.li
+			.key(job)
+			.children(
+				h.strong(
+					design && source
+						? h.a.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: source.version } })).children(`${design.name} v${source.version}`)
+						: facts.file,
+				),
+				h.p
+					.class("meta")
+					.children(
+						[facts.printer, local?.material ?? facts.filament, local && `${local.nozzle} mm nozzle`, local?.mode, date(finished!.at)]
+							.filter(Boolean)
+							.join(" · "),
+					),
+				outcomeCard(h, job, print),
+			);
+	};
+	const saved = prints.filter(([, print]) => print.finished!.outcome);
+	const unrated = prints.filter(([, print]) => !print.finished!.outcome);
+	return h.section
+		.class("workshop")
+		.children(
+			h.h2("Workshop memory"),
+			saved.length ? h.ul.children(saved.map(row)) : h.p.class("meta").children("Save an outcome after a print to remember what worked and what to change."),
+			unrated.length > 0 &&
+				h.details.children(h.summary.class("text-button").children(`Prints without an outcome (${unrated.length})`), h.ul.children(unrated.map(row))),
+		);
 });

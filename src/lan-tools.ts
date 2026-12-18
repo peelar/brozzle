@@ -3,7 +3,7 @@
 import { arr, bool, int, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Slice } from "./api.ts";
-import { designFile, designOf, listDesigns, toStl } from "./designs.ts";
+import { designFile, savedSource, toStl } from "./designs.ts";
 import type { Command, Tray } from "./lan.ts";
 import { filamentProblem, misfit } from "./lan-print.ts";
 import { addFile, addJob, deleteJob, getFile, getJob, type LibraryFile, listFiles, listJobs, pathOf, readChecked } from "./library.ts";
@@ -78,12 +78,14 @@ const sliceModel = defineTool({
 		if (!file) throw new Error(`There is no library file ${args.file_id}`);
 		if (file.facts) throw new Error(`${file.name} is sliced already. Slice the model it was made from.`);
 		const printer = pickProfile(args.printer);
+		const data = readChecked(file);
+		const source = await savedSource(file.name, data);
 		let slice: Slice = {
 			id: tool.callId,
 			...("agentName" in tool ? { agent: String(tool.agentName) } : {}),
 			chat: String(tool.conversationId),
 			file: file.name,
-			design: designOf(file.name, await listDesigns()),
+			design: source ? { id: source.design, version: source.version } : null,
 			mode,
 			profile: printer,
 			filament: args.filament_presets[0]!,
@@ -102,7 +104,7 @@ const sliceModel = defineTool({
 			const settings = Object.fromEntries(
 				Object.entries(args.settings ?? {}).map(([name, value]) => [name, typeof value === "boolean" ? (value ? "1" : "0") : String(value)]),
 			);
-			const model = await toStl(readChecked(file), pathOf(file));
+			const model = await toStl(data, pathOf(file));
 			const sliced = await runSlicer(
 				model,
 				base,
@@ -114,7 +116,7 @@ const sliceModel = defineTool({
 				signal,
 			);
 			const { facts, process, warnings } = sliced;
-			const { id, name } = addFile(`${base}.gcode.3mf`, sliced.file, facts);
+			const { id, name } = addFile(`${base}.gcode.3mf`, sliced.file, { ...facts, mode, source });
 			show({ status: "done", progress: 100, minutes: facts.minutes, grams: facts.grams, libraryFileId: id });
 			return text({
 				library_file_id: id,

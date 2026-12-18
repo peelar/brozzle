@@ -165,7 +165,7 @@ export const LanPrint = defineTask<Input, State, null>({
 			const again = () => runtime.sleepUntil(runtime.now() + (next.seen ? POLL : LOOK), next, context);
 			const end = (state: "completed" | "failed" | "cancelled" | "unknown", note: string, message: string) => {
 				setJob(jobId, dispatch, state, state === "completed" ? null : note);
-				return finish(runtime, note, message, context);
+				return finish(runtime, note, message, context, state);
 			};
 			const printer = job && ownPrinter(job.printerId);
 			if (!job || !printer)
@@ -274,6 +274,13 @@ export const requestLanPrint = defineTool({
 		const print: Print = {
 			chat: String(tool.conversationId),
 			queueItemId: jobId,
+			local: {
+				fileId: file.id,
+				nozzle: facts!.nozzle,
+				material: tray?.type ?? null,
+				...(facts!.mode && { mode: facts!.mode }),
+				...(facts!.source && { source: facts!.source }),
+			},
 			facts: {
 				file: file.name,
 				printer: printer.name,
