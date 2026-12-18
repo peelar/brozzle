@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -442,8 +443,13 @@ async function changeOpenDesign(request: DraftRequest): Promise<void> {
 
 class BadRequest extends Error {}
 
-const json = (response: ServerResponse, status: number, body: unknown) =>
-	void response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+/** A changed design comes back with its mesh, megabytes for each change, so a large answer is compressed. */
+function json(response: ServerResponse, status: number, body: unknown) {
+	const text = JSON.stringify(body);
+	if (text.length < 64 * 1024 || !/\bgzip\b/.test(String(response.req.headers["accept-encoding"])))
+		return void response.writeHead(status, { "Content-Type": "application/json" }).end(text);
+	response.writeHead(status, { "Content-Type": "application/json", "Content-Encoding": "gzip", Vary: "Accept-Encoding" }).end(gzipSync(text, { level: 1 }));
+}
 
 async function get({ pathname, searchParams }: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
 	if (pathname === "/api/events") return events(searchParams.get("chat"), request, response);
