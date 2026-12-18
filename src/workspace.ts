@@ -50,7 +50,20 @@ import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
-import { askChoice, askDimensions, askFitTest, askMarkup, Choice, Drawing, FitMade, Measurements, offerProject, ProjectOffer } from "./asks.ts";
+import {
+	askChoice,
+	askDimensions,
+	askFitTest,
+	askMarkup,
+	Choice,
+	Drawing,
+	FitMade,
+	Measurements,
+	mentionsProject,
+	OfferDoc,
+	offerProject,
+	ProjectOffer,
+} from "./asks.ts";
 import { images } from "./images.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
@@ -464,6 +477,7 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	const question = known && pendingAsk(liveOf(await docsOf(known)));
 	if (question?.tool === "ask_choice") await harness.signal(question.task as never, Choice, "choice", {}, context);
 	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
+	if (known && mentionsProject(text)) await harness.commit(async (tx) => void ((await tx.doc(OfferDoc, known.id)).by = null), context);
 	const sent = await chats.send(chat, input);
 	if (!known) void nameChat(harness, models, models.getModel(active.provider, active.modelId), chat, sent);
 

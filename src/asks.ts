@@ -1,5 +1,5 @@
 // Tools that pause the agent for something only the person can do in the chat: measure, draw on a design, choose an opening to test.
-import { defineSignal, defineTool } from "@earendil-works/pi-durable";
+import { defineDoc, defineSignal, defineTool } from "@earendil-works/pi-durable";
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Ask } from "./api.ts";
 import { listDesigns } from "./designs.ts";
@@ -24,6 +24,21 @@ export const Drawing = defineSignal({
 export const Choice = defineSignal({ name: "studio.choice", version: 1, schema: obj({ index: opt(num()) }) });
 /** Whether the person took up a project offer. None when he answered in a message of his own. */
 export const ProjectOffer = defineSignal({ name: "studio.project-offer", version: 1, schema: obj({ accept: opt(bool()) }) });
+/**
+ * The call that showed this chat's project offer, so that the agent offers once. A message of the user's that mentions a
+ * project clears it, since then they brought it up.
+ */
+export const OfferDoc = defineDoc<{ by: string | null }>({
+	kind: "studio.project-offer",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({ by: null }),
+	checkpointWhen: () => false,
+});
+/** Whether a message brings up projects, in English, Polish, German, French and the like. */
+export const mentionsProject = (text: string) => /\bpro[jy]e[ck]?t/i.test(text);
 /** The letters a question's options go by. */
 export const LETTERS = ["A", "B", "C", "D"];
 /** The fit test the person made. None when they closed it. */
@@ -163,6 +178,15 @@ export const offerProject = defineTool({
 		if (args.project && !existing) return text("No such project. Read list_projects for its id, or leave project empty for a new one.", true);
 		const name = existing ? existing.name : args.name;
 		if (answer?.kind !== "value") {
+			// The same call runs again after a restart, and may show its card again.
+			const by = String(tool.taskId);
+			const offered = await tool.commit(async (tx) => {
+				const doc = await tx.doc(OfferDoc, tool.conversationId);
+				if (doc.by && doc.by !== by) return true;
+				doc.by = by;
+				return false;
+			}, context);
+			if (offered) return text("Already offered in this chat, and the user hasn't brought up projects since. Nothing is shown or saved.");
 			await tool.details(
 				{ name, project: args.project, contents: args.contents, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "offer_project" }>, "tool">,
 				context,
