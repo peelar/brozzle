@@ -97,8 +97,8 @@ const command = (h: H, text: string, copied: string | null) =>
 			IconButton(h, { icon: copied === text ? "check" : "copy", label: copied === text ? "Copied" : `Copy ${text}`, onPress: Message.ClickedCopy({ text }) }),
 		);
 
-const DIRECT = { npm: "npm run connect -- ACCOUNT_EMAIL", docker: "docker exec -it brozzle npm run connect -- ACCOUNT_EMAIL" };
-const THROUGH_BAMBUDDY = { npm: `${DIRECT.npm} bambuddy`, docker: `${DIRECT.docker} bambuddy` };
+const DIRECT = { npm: "npm run connect", docker: "docker exec -it brozzle npm run connect" };
+const THROUGH_BAMBUDDY = { npm: `${DIRECT.npm} -- bambuddy`, docker: `${DIRECT.docker} -- bambuddy` };
 /** Keys are entered where the studio runs. Anyone who can open this page could read or replace them here. */
 const enter = (h: H, copied: string | null, { npm, docker }: typeof DIRECT, what: string) =>
 	h.div

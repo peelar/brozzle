@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launch, openMenu } from "../web/test/browser/launch.ts";
-import { invitation, register } from "./access.ts";
+import { signInOwner } from "./access.ts";
 
 test("choose a ChatGPT model and manage memories across visits from workspace settings", { timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "brozzle-settings-"));
@@ -21,7 +21,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	});
 	const [port] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + port;
-	const { cookie } = await register(origin, invitation(data));
+	const { cookie } = await signInOwner(server, origin);
 	const browser = await launch();
 	t.after(() => browser.close());
 	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -43,28 +43,25 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	assert.equal(await settings.evaluate((link) => !!link.closest("footer") && !!link.querySelector("svg") && !link.innerText.trim()), true);
 	await shot("menu");
 	await settings.click();
-	await page.waitForURL(origin + "/account");
+	await page.waitForURL(origin + "/devices");
 	await menu.waitFor({ state: "detached" });
 	await page.getByRole("heading", { name: "Settings", level: 1 }).waitFor();
 	const tabs = page.getByRole("navigation", { name: "Settings tabs" });
 	const tab = (name) => tabs.getByRole("link", { name, exact: true });
 	const more = button("More settings");
 	const extra = (name) => page.getByRole("link", { name, exact: true });
-	const primary = ["Account", "Devices", "Agents", "Printer"];
+	const primary = ["Devices", "Agents", "Printer"];
 	await more.waitFor();
 	assert.deepEqual(await tabs.getByRole("link").allTextContents(), primary);
 	const model = page.getByRole("combobox", { name: "Conversation", exact: true });
-	await button("Change password").waitFor();
-	assert.equal(await model.count(), 0);
-	assert.equal(await button("Disconnect AI").count(), 0);
-	assert.equal(await page.getByRole("heading", { name: "Devices" }).count(), 0);
-	await shot("account");
-	await tab("Devices").click();
-	await page.waitForURL(origin + "/devices");
 	await page.getByRole("heading", { name: "Devices", level: 2 }).waitFor();
-	await page.getByRole("heading", { name: "Connect a device" }).waitFor();
-	assert.equal(await button("Change password").count(), 0);
+	assert.equal(await model.count(), 0);
+	assert.equal(await page.getByText(/password/i).count(), 0);
 	await shot("devices");
+	// Links from before go to Devices.
+	await page.goto(origin + "/account");
+	await page.getByRole("heading", { name: "Devices", level: 2 }).waitFor();
+	assert.equal(await tab("Devices").getAttribute("aria-current"), "page");
 	await tab("Agents").click();
 	await page.waitForURL(origin + "/agents");
 	await model.waitFor();

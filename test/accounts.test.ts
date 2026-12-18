@@ -5,13 +5,13 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { access, invitation, register } from "./access.ts";
+import { access, signInOwner } from "./access.ts";
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
-test("two private studios, revocable keys, sessions and shared copies", { timeout: 60000, skip: !hasCad }, async (t) => {
+test("one owner's devices, revocable keys, sessions and shared copies", { timeout: 60000, skip: !hasCad }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "accounts-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, AGENT_MODEL: "", DESIGNER_MODEL: "", OPEN_REGISTRATION: "1" },
+		env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, AGENT_MODEL: "", DESIGNER_MODEL: "" },
 	});
 	t.after(async () => {
 		const exit = once(server, "exit");
@@ -22,10 +22,13 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
 	const get = (path: string, cookie = "") => fetch(origin + path, { headers: { cookie } });
 	const post = (path: string, body: object, cookie = "") => access(origin, path, body, cookie);
-	assert.equal((await post("/access/signup", {})).status, 403);
-	const a = await register(origin, invitation(data));
-	const b = await register(origin, "");
-	assert.notEqual(a.workspace, b.workspace);
+	// There are no passwords: only a pairing code signs a device in.
+	for (const path of ["/access/signup", "/access/login", "/access/forgot"])
+		assert.equal((await post(path, { email: "a@example.org", password: "x" })).status, 401);
+	// The owner's laptop and phone, each paired once.
+	const a = await signInOwner(server, origin);
+	const b = await signInOwner(server, origin);
+	assert.equal(a.workspace, b.workspace);
 	assert.equal((await get("/api/designs")).status, 401);
 	assert.equal((await post("/api/decisions", { job: "1", allow: true })).status, 401);
 	assert.equal((await get("/api/memories")).status, 401);
@@ -33,8 +36,7 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	const change = (body: object) => post("/api/memories", body, a.cookie);
 	const saved = await (await change({ action: "add", text: "Prefer PLA" })).json();
 	const memory = saved.memories[0].id;
-	assert.deepEqual(await (await get("/api/memories", b.cookie)).json(), { enabled: true, memories: [] });
-	assert.equal((await post("/api/memories", { action: "delete", id: memory }, b.cookie)).status, 400);
+	assert.deepEqual(await (await get("/api/memories", b.cookie)).json(), saved);
 	assert.deepEqual(await (await get("/api/memories", a.cookie)).json(), saved);
 	assert.equal((await change({ action: "edit", id: memory, text: "" })).status, 400);
 	assert.deepEqual(await (await change({ action: "edit", id: memory, text: "Prefer PETG" })).json(), {
@@ -61,14 +63,12 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.deepEqual([both.model, both.designerModel], ["gpt-6.1-terra", "gpt-6.2-sol"]);
 	assert.equal((await post("/api/chat-model", { model: "", designerModel: "unknown" }, a.cookie)).status, 400);
 	assert.equal((await chatSettings(a.cookie)).designerModel, "gpt-6.2-sol");
-	assert.equal((await chatSettings(b.cookie)).designerModel, defaults.designerModel);
 	assert.equal((await select("gpt-6.1-terra")).ok, true);
 	assert.equal((await chatSettings(a.cookie)).designerModel, "gpt-6.2-sol");
 	assert.deepEqual(await (await post("/api/chat-model", { model: "gpt-6.1-terra", designerModel: "" }, a.cookie)).json(), {
 		...defaults,
 		model: "gpt-6.1-terra",
 	});
-	assert.deepEqual(await chatSettings(b.cookie), defaults);
 	assert.deepEqual(await (await select("")).json(), defaults);
 	const source = JSON.parse(readFileSync(new URL("../web/verify/fixtures/plate.json", import.meta.url), "utf8"));
 	const save = { name: "Private part", kind: "one-off", design: null, base: null, source, request: crypto.randomUUID(), note: "private note" };
@@ -77,10 +77,10 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	const version = await made.json();
 	const designs = await (await get("/api/designs", a.cookie)).json();
 	assert.equal(designs.length, 1);
-	assert.deepEqual(await (await get("/api/designs", b.cookie)).json(), []);
+	assert.deepEqual(await (await get("/api/designs", b.cookie)).json(), designs);
 	const download = "/" + designs[0].versions[0].source;
 	assert.ok((await get(download, a.cookie)).ok);
-	assert.ok(!(await get(download, b.cookie)).ok);
+	assert.ok((await get(download, b.cookie)).ok);
 	assert.equal((await get(download)).status, 401);
 	const { id } = await (await post("/links", version, a.cookie)).json();
 	assert.ok(id);
@@ -89,8 +89,6 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.equal(shared.name, save.name);
 	assert.ok(shared.design.features.length);
 	assert.ok((await post("/api/designs", { ...save, source: shared.design }, b.cookie)).ok);
-	await post("/links", { revoke: id }, b.cookie);
-	assert.ok((await get("/shared/" + id)).ok);
 	await post("/links", { revoke: id }, a.cookie);
 	assert.equal((await get("/shared/" + id)).status, 404);
 	// A design link follows the design: versions saved later show too, and nothing of other designs.
@@ -114,7 +112,6 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 		parts: [part],
 	};
 	const project = await (await post("/api/projects", pinned, a.cookie)).json();
-	assert.equal((await post("/links", { project: project.id }, b.cookie)).status, 404);
 	const shown = (await (await post("/links", { project: project.id }, a.cookie)).json()).id;
 	const view = await (await get("/shared/" + shown)).json();
 	assert.deepEqual(view, {
@@ -136,7 +133,7 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	assert.equal((await get("/shared/" + shown)).status, 404);
 	const key = await (await post("/access/key", { name: "Test" }, a.cookie)).json();
 	assert.ok(key.key);
-	const list = execFileSync(process.execPath, ["scripts/workspace-connect.ts", a.credentials.email, "list"], {
+	const list = execFileSync(process.execPath, ["scripts/workspace-connect.ts", "list"], {
 		env: { ...process.env, DATA_DIR: data },
 		encoding: "utf8",
 	});
@@ -163,8 +160,6 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	const [item] = (await (await get("/settings", a.cookie)).json()).keys;
 	assert.ok(item.lastRequest);
 	assert.ok(!JSON.stringify(item).includes(key.key));
-	await post("/access/remove-key", { id: item.id }, b.cookie);
-	assert.equal((await tools()).status, 200);
 	await post("/access/remove-key", { id: item.id }, a.cookie);
 	assert.equal((await tools()).status, 401);
 	const stream = await get("/api/events", a.cookie);
@@ -176,17 +171,4 @@ test("two private studios, revocable keys, sessions and shared copies", { timeou
 	}
 	assert.equal((await get("/api/designs", a.cookie)).status, 401);
 	assert.equal((await get("/api/designs", b.cookie)).status, 200);
-	const password = crypto.randomUUID();
-	assert.ok((await post("/access/password", { current: b.credentials.password, password }, b.cookie)).ok);
-	assert.equal((await get("/settings", b.cookie)).status, 401);
-	const login = await post("/access/login", { email: b.credentials.email, password });
-	assert.ok(login.ok);
-	const code = execFileSync(process.execPath, ["scripts/access.ts", "recover", b.credentials.email], {
-		env: { ...process.env, DATA_DIR: data },
-		encoding: "utf8",
-	}).trim();
-	assert.ok((await post("/access/reset", { code, password: b.credentials.password })).ok);
-	assert.equal((await get("/settings", login.headers.getSetCookie()[0]!.split(";")[0])).status, 401);
-	assert.equal((await post("/access/reset", { code, password })).ok, false);
-	assert.ok((await post("/access/login", b.credentials)).ok);
 });

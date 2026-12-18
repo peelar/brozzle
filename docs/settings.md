@@ -4,10 +4,6 @@ Environment variables of the studio server. Each has a default, so a studio star
 
 | Variable | Default | |
 |---|---|---|
-| `MAIL_FROM` | Unset | Sender address on a domain configured for Cloudflare Email Sending. See [account email](server.md#account-email) |
-| `CLOUDFLARE_ACCOUNT_ID` | Unset | Cloudflare account that owns the sending domain |
-| `CLOUDFLARE_API_TOKEN` | Unset | Dedicated server token with Email Sending edit permission |
-| `OPEN_REGISTRATION` | Unset | Set to `1` to allow signup without an invitation after the first account |
 | `ORIGIN` | `http://localhost:` and `PORT` | The address you open it at |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | |
 | `DATA_DIR` | `./data`, `/data` in Docker | Chats, designs, the library and print queue, AI credentials, the printers with their access codes, and the saved Bambuddy keys |

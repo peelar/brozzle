@@ -12,9 +12,9 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { launch } from "../web/test/browser/launch.ts";
 import { createPrinter } from "./printer.ts";
 import { until } from "./driver.ts";
-import { invitation } from "./access.ts";
+import { ownerCode } from "./access.ts";
 
-test("from a private studio and code mode to a human approval and a shared copy", { timeout: 120000 }, async (t) => {
+test("from pairing and code mode to a human approval and a shared copy", { timeout: 120000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "brozzle-flow-"));
 	const printer = await createPrinter("03000A000000003");
 	const browser = await launch();
@@ -35,7 +35,6 @@ test("from a private studio and code mode to a human approval and a shared copy"
 				OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1",
 				PORT: port,
 				BROZZLE_DESKTOP: "1",
-				OPEN_REGISTRATION: "1",
 				POLL_MS: "100",
 			},
 		});
@@ -56,22 +55,18 @@ test("from a private studio and code mode to a human approval and a shared copy"
 		tab.setDefaultTimeout(12000);
 		tab.on("pageerror", (error) => console.error(error.message));
 	}
-	async function signup(tab, code) {
-		await tab.goto(origin + "/login");
-		await tab.getByRole("button", { name: "Sign up" }).click();
-		await tab.getByLabel("Name", { exact: true }).fill("Maker");
-		await tab.getByLabel("Email").fill(crypto.randomUUID() + "@example.org");
-		await tab.getByLabel(/New password/).fill(crypto.randomUUID());
-		if (code) await tab.getByLabel("Invitation code").fill(code);
-		await tab.getByRole("button", { name: "Create account" }).click();
-		await tab.waitForURL(origin + "/");
+	/** Opens a pairing link, as from `npm run access -- pair` or Connect a device. */
+	async function pair(tab, next = "/") {
+		await tab.goto(`${origin}/login?next=${encodeURIComponent(next)}#code=${await ownerCode(server)}`);
+		await tab.waitForURL(origin + next);
+		if (next !== "/") return;
 		await tab.getByText("Step 1 of 2").waitFor();
-		await tab.getByRole("button", { name: "Sign in with ChatGPT" }).waitFor();
+		await tab.getByRole("button", { name: "Continue with ChatGPT" }).waitFor();
 		await tab.getByText("Use an API token").waitFor();
 		assert.equal(await tab.getByText(/Connect an agent|Create key/).count(), 0);
 		return (await (await tab.request.get(origin + "/access")).json()).workspace;
 	}
-	const id = await signup(page, invitation(data));
+	const id = await pair(page);
 	const folder = join(data, "workspaces", id);
 	mkdirSync(folder, { recursive: true });
 	writeFileSync(join(folder, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "Mini", ...printer.address }] }));
@@ -133,20 +128,25 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await sharing.getByRole("button", { name: "Create link" }).click();
 	const url = await sharing.getByRole("link", { name: "All versions", exact: true }).getAttribute("href");
 	await other.goto(origin + url);
-	await other.getByText("Sign in to save a copy").waitFor();
-	await signup(other);
+	await other.getByText("Sign in to save a copy").click();
+	await other.waitForURL(/\/login\?next=/);
+	await other.getByRole("heading", { name: "Connect this browser" }).waitFor();
+	await pair(other);
 	await other.getByText("Use an API token").click();
 	await other.getByLabel("API token", { exact: true }).fill(token);
 	await other.getByRole("button", { name: "Check and save" }).click();
-	await other.getByText(/Step 2 of 2/).waitFor();
-	await other.getByRole("button", { name: "Skip for now" }).click();
+	// The printer is set up already, by the other device.
 	await other.getByLabel("Message", { exact: true }).waitFor();
 	await other.reload();
 	await other.getByLabel("Message", { exact: true }).waitFor();
-	assert.deepEqual((await (await other.request.get(origin + "/settings")).json()).keys, []);
+	// Both devices are the owner's, with the one agent key.
+	assert.deepEqual(
+		(await (await other.request.get(origin + "/settings")).json()).keys.map((key) => key.name),
+		["Test agent"],
+	);
 	await other.goto(origin + url);
 	await other.getByText("Save a copy").click();
-	await other.waitForURL(origin + "/designs/workbench-clamp-adjustable-mounting-plate");
+	await other.waitForURL(new RegExp(origin + "/designs/workbench-clamp-adjustable-mounting-plate-"));
 	await sharing.getByRole("button", { name: "Revoke" }).click();
 	await sharing.getByText("No links yet.").waitFor();
 	assert.equal((await other.request.get(origin + url.replace("/s/", "/shared/"))).status(), 404);
@@ -170,15 +170,13 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	assert.equal(String((await once(server, "message"))[0]), new URL(origin).port);
 	assert.equal(printer.files.size, 0);
 	await other.goto(origin + "/account");
-	await other.getByRole("button", { name: "Change password", exact: true }).waitFor();
+	await other.getByRole("heading", { name: "Devices", exact: true }).waitFor();
 	assert.equal(await other.getByRole("button", { name: "Disconnect AI" }).count(), 0);
 	await other.getByRole("link", { name: "Agents", exact: true }).click();
 	const disconnect = other.getByRole("button", { name: "Disconnect AI", exact: true });
 	await disconnect.click();
 	await disconnect.waitFor({ state: "detached" });
 	await other.getByRole("heading", { name: "ChatGPT", exact: true }).waitFor();
-	await other.goto(approval);
-	await other.getByText("No such print").waitFor();
 	await page.goto(approval);
 	await page.getByText("Approve print").click();
 	await until("printer received one start", async () => printer.starts.length === 1, 20);
@@ -193,7 +191,11 @@ test("from a private studio and code mode to a human approval and a shared copy"
 	await page.getByRole("button", { name: "Revoke" }).click();
 	await page.getByText("No agents connected yet.", { exact: false }).waitFor();
 	await page.getByRole("link", { name: "Devices", exact: true }).click();
-	await page.getByRole("button", { name: "Sign out", exact: true }).click();
+	// This device signs the other out, then itself.
+	await page.locator('button[data-do="revoke"]').click();
+	await page.locator('button[data-do="revoke"]').waitFor({ state: "detached" });
+	assert.equal((await other.request.get(origin + "/api/designs")).status(), 401);
+	await page.locator('button[data-do="logout"]').click();
 	await page.waitForURL(origin + "/login");
 	assert.equal((await page.request.get(origin + "/api/designs")).status(), 401);
 });

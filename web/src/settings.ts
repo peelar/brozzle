@@ -1,12 +1,11 @@
 import { Popover } from "effect/ui/kit";
-import { AccountPanel, hasAccount, workspace } from "./account-panel.ts";
+import { AccountPanel, workspace } from "./account-panel.ts";
 import type { Html } from "effect/ui/html";
 import { agentsView, printerView } from "./connections.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { Icon, IconLink } from "./ui.ts";
 
 const tabs = {
-	Account: "Account",
 	Devices: "Devices",
 	Agents: "Agents",
 	Printer: "Printer",
@@ -21,14 +20,10 @@ export const settingsLink = (h: Html.H<typeof Message.Type>, model: StudioModel)
 	IconLink(h, {
 		icon: "settings",
 		label: "Settings",
-		href: workspace()
-			? (hasAccount() ? AppRoute.Account : AppRoute.Devices).href()
-			: document.documentElement.dataset.library
-				? AppRoute.Printer.href()
-				: AppRoute.Agents.href(),
+		href: workspace() ? AppRoute.Devices.href() : document.documentElement.dataset.library ? AppRoute.Printer.href() : AppRoute.Agents.href(),
 	}).attr("aria-current", Object.hasOwn(tabs, model.route._tag) || model.route._tag === "Connections" || model.route._tag === "Connect" ? "page" : undefined);
 
-const overflow = keys.slice(4);
+const overflow = keys.slice(3);
 const tabLink = (h: Html.H<typeof Message.Type>, key: Tab, selected: Tab, menu = false) =>
 	h.a
 		.key(key)
@@ -75,7 +70,7 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 					.class("settings-tabs")
 					.attr("aria-label", "Settings tabs")
 					.children(
-						keys.filter((key) => key !== "Account" || hasAccount()).map((key) => tabLink(h, key, tab)),
+						keys.map((key) => tabLink(h, key, tab)),
 						more(h, model, tab),
 					)
 			: setup?.connected !== false &&

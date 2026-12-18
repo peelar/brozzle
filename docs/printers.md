@@ -7,7 +7,7 @@
 3. Open **Settings → Printer** over HTTPS or on localhost and choose **Connect printer**. Enter the private IPv4 address and eight-character access code shown on the printer, optionally give it a name, and choose **Check and save**. The server checks its certificate and reads its status before saving. This does not start a print.
 4. Repeat for more printers, or to update a printer's address or access code. The serial number identifies an existing printer. Give it a fixed address in your router.
 
-On a [server](server.md), `brozzle printer add --host IP --code ACCESS_CODE` does the same on the host, without asking. `brozzle printer list` shows the printers and `brozzle printer remove ID` forgets one. They work on the owner's workspace. From source, `npm run connect -- ACCOUNT_EMAIL` asks for the same, and in Docker `docker exec -it brozzle npm run connect -- ACCOUNT_EMAIL`.
+On a [server](server.md), `brozzle printer add --host IP --code ACCESS_CODE` does the same on the host, without asking. `brozzle printer list` shows the printers and `brozzle printer remove ID` forgets one. From source, `npm run connect` asks for the same, and in Docker `docker exec -it brozzle npm run connect`.
 
 brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the printer, and the ones it opens for an upload. It only talks to a device with a certificate from Bambu Lab for that printer's serial number.
 
@@ -26,7 +26,7 @@ brozzle can also print through [Bambuddy](https://github.com/maziggy/bambuddy) 1
 1. [Add the printer](https://wiki.bambuddy.cool/getting-started/first-printer/) to Bambuddy.
 2. In Bambuddy, turn on Settings > Authentication, the [MCP endpoint](https://wiki.bambuddy.cool/features/mcp/) under Settings > API Keys, and the Bambu Studio slicer API under Settings > Workflow > Slicer & Pipelines.
 3. Make two users who aren't admins, each in a group of its own, and an [API key](https://wiki.bambuddy.cool/features/api-keys/) while signed in as each. A key can do what its user may do.
-4. Run `npm run connect -- ACCOUNT_EMAIL bambuddy` where brozzle runs. It asks for the address and both keys.
+4. Run `npm run connect -- bambuddy` where brozzle runs. It asks for the address and both keys.
 
 | User | Permissions |
 |---|---|

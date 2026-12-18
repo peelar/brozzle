@@ -1,8 +1,8 @@
 import { Effect, Layer, Schema } from "effect";
-import { Command, Component, Mount, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import type { Print } from "../../src/api.ts";
-import { type Access, attempt, codeField, credentials, notice, password, request, submit, wire } from "./portal-common.ts";
+import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
 
 const channel = new BroadcastChannel("brozzle-session");
 channel.onmessage = () => location.reload();
@@ -29,11 +29,8 @@ type Shared = { name: string } & (
 			parts: { name: string; variant?: string; url?: string; quantity: number }[];
 	  }
 );
-const Mode = Schema.Literals(["login", "signup", "forgot", "reset"]);
 const State = Schema.Struct({
 	me: Schema.NullOr(wire<Access>()),
-	mode: Mode,
-	requested: Schema.Boolean,
 	shared: Schema.NullOr(wire<Shared>()),
 	review: Schema.NullOr(wire<Review>()),
 	busy: Schema.Boolean,
@@ -41,10 +38,7 @@ const State = Schema.Struct({
 	error: Schema.String,
 });
 const Message = UiSchema.TaggedEnum({
-	Opened: { me: wire<Access>(), mode: Mode, error: Schema.String },
-	Switched: { mode: Mode },
-	Submitted: {},
-	RequestedCode: {},
+	Opened: { me: wire<Access>(), error: Schema.String },
 	Shared: { item: wire<Shared>() },
 	Save: { url: Schema.String },
 	Reviewed: { card: wire<Review>() },
@@ -53,24 +47,15 @@ const Message = UiSchema.TaggedEnum({
 	Failed: { reason: Schema.String },
 });
 
-// Consume the fragment once. Only the invitation input and the redemption request receive the codes.
-let invitation: string | null;
-const Invite = Mount.make("Invitation", {}, (input: HTMLInputElement) =>
-	Effect.sync(() => {
-		input.value = invitation ?? "";
-		invitation = null;
-		return Component.noop;
-	}),
-);
+// Consume the fragment once. Only the redemption request receives the code.
 const Open = Command.make("OpenPortal", {}, () =>
 	attempt(async (signal) => {
 		const me = await request<Access>(signal, "/access");
 		let error = "";
 		if (path === "/login") {
 			const given = new URLSearchParams(location.hash.slice(1));
-			invitation = given.get("invite");
 			const code = given.get("code");
-			if (invitation || code) history.replaceState(null, "", path + location.search);
+			if (code) history.replaceState(null, "", path + location.search);
 			if (me.workspace) location.replace(target);
 			else if (code) {
 				try {
@@ -81,15 +66,7 @@ const Open = Command.make("OpenPortal", {}, () =>
 				}
 			}
 		}
-		return Message.Opened({ me, mode: invitation ? "signup" : "login", error });
-	}, Message.Failed),
-);
-const Authenticate = Command.make("Authenticate", { args: { mode: Mode } }, ({ mode }) =>
-	attempt(async (signal) => {
-		await request(signal, "/access/" + mode, credentials(document, mode));
-		if (mode === "forgot") return Message.RequestedCode();
-		changed(mode === "reset" ? "/login" : target);
-		return Component.noop;
+		return Message.Opened({ me, error });
 	}, Message.Failed),
 );
 const Share = Command.make("ReadShare", {}, () => attempt(async (signal) => Message.Shared({ item: await request<Shared>(signal, base) }), Message.Failed));
@@ -121,75 +98,35 @@ const Decide = Command.make("ReviewDecision", { args: { allow: Schema.Boolean } 
 const Reload = Command.make("ReloadReview", {}, () => Effect.sync(() => location.reload()).pipe(Effect.delay(800)));
 
 type H = Html.H<typeof Message.Type>;
-function login(h: H, me: Access, { mode, requested, busy }: typeof State.Type) {
-	if (mode === "login" && !me.passwords) {
-		const onMac = ["127.0.0.1", "localhost"].includes(location.hostname);
+/** A browser signs in once with a link from a device that is signed in, or from the computer that runs the studio, as in t3code. */
+function login(h: H, me: Access) {
+	const command = (text: string) => h.pre.children(h.code(text));
+	if (me.mac)
 		return h.section.children(
 			h.h1("Connect this browser"),
 			h.p.children(
-				...(onMac
-					? ["In Brozzle on your Mac, choose ", h.strong("Studio → Open Page in Browser"), "."]
-					: ["On a device that is signed in, choose ", h.strong("Connect a device"), ". Scan the code with a phone, or copy the link for another computer."]),
+				"In Brozzle on your Mac, choose ",
+				...(["127.0.0.1", "localhost"].includes(location.hostname)
+					? [h.strong("Studio → Open Page in Browser"), "."]
+					: [h.strong("Studio → Connect a Device"), " and scan the code, or open its link here."]),
 			),
-			// A studio on a computer of its own makes a link too, where it runs.
-			!onMac &&
-				h.p.children(
-					"Nothing signed in yet? ",
-					h.a
-						.attrs({ href: "https://github.com/peelar/brozzle/blob/main/docs/server.md#sign-in", target: "_blank", rel: "noopener noreferrer" })
-						.children("Make a sign-in link"),
-					" on the computer that runs the studio.",
-				),
 		);
-	}
-	const switchTo = (mode: typeof Mode.Type, label: string) =>
-		h.button.attr("type", "button").disabled(busy).on("click", Message.Switched({ mode })).children(label);
-	const email = h.label.key("email").children("Email", h.input.attrs({ name: "email", required: "", type: "email", autocomplete: "username" }));
-	const [title, hint, label] = {
-		login: ["Welcome back", "Sign in to your private Brozzle workspace.", "Sign in"],
-		signup: [
-			"Create your studio",
-			me.mail
-				? "We’ll email you a code. Enter it in Settings to enable password recovery."
-				: "Create your private workspace. You can connect AI and a printer next.",
-			"Create account",
-		],
-		forgot: ["Forgot password?", "Enter your studio email to request a recovery code.", "Send recovery code"],
-		reset: [
-			"Reset password",
-			requested
-				? "If you verified this email in Brozzle, check your inbox for a code. Otherwise, ask your studio host for one."
-				: me.mail
-					? "Enter the code from your email or studio host."
-					: "Ask your studio host for a single-use recovery code.",
-			"Save password",
-		],
-	}[mode];
 	return h.section.children(
-		h.h1(title),
-		h.p(hint),
-		// Keep the email field when moving to recovery, but never reuse a password field across modes.
-		h.form
-			.key(mode === "forgot" ? "login" : mode)
-			.attr("id", mode)
-			.on("submit", Message.Submitted())
-			.children(
-				mode === "signup" && h.label.children("Name", h.input.attrs({ name: "name", type: "text", required: "" })),
-				mode === "reset" ? codeField(h, "Recovery code") : email,
-				mode === "login" && h.label.children("Password", h.input.attrs({ type: "password", name: "password", required: "", autocomplete: "current-password" })),
-				(mode === "signup" || mode === "reset") && password(h),
-				mode === "signup" && !me.open && h.label.children("Invitation code", h.input.attrs({ name: "code", type: "text", required: "" }).onMount(Invite())),
-				mode === "login" ? h.div.class("actions").children(submit(h, label, busy), switchTo("signup", "Sign up")) : submit(h, label, busy),
-			),
-		mode === "login" && switchTo(me.mail ? "forgot" : "reset", "Forgot password?").class("text-button"),
-		mode !== "login" &&
-			h.div
-				.class("actions")
-				.children(
-					mode === "forgot" && switchTo("reset", "I have a code"),
-					mode === "reset" && me.mail && switchTo("forgot", "Request a code"),
-					switchTo("login", "Back to sign in"),
-				),
+		h.h1("Connect this browser"),
+		h.p("Brozzle has no passwords. A browser or phone signs in once with a link, and stays signed in while you use it."),
+		h.h2("From a device that is signed in"),
+		h.p.children("Choose ", h.strong("Connect a device"), ". Scan its code with a phone, or copy its link for another computer."),
+		h.h2("On the computer that runs the studio"),
+		h.p("Run this, then open the link it shows here, or scan its code:"),
+		command("brozzle pair"),
+		h.p.children(
+			"From source, run ",
+			h.code("npm run brozzle -- pair"),
+			". ",
+			h.a
+				.attrs({ href: "https://github.com/peelar/brozzle/blob/main/docs/server.md#sign-in", target: "_blank", rel: "noopener noreferrer" })
+				.children("More on signing in"),
+		),
 	);
 }
 
@@ -284,17 +221,14 @@ function review(h: H, card: Review, busy: boolean) {
 }
 
 const Portal = Html.component({ name: "Portal", model: State, message: Message, restore: false }).make({
-	init: ($) => $.set({ me: null, mode: "login", requested: false, shared: null, review: null, busy: false, decided: false, error: "" }).run(Open.make()),
+	init: ($) => $.set({ me: null, shared: null, review: null, busy: false, decided: false, error: "" }).run(Open.make()),
 	update: {
-		Opened: ($, { me, mode, error }) => {
-			const opened = $.evolve({ me, mode, error });
+		Opened: ($, { me, error }) => {
+			const opened = $.evolve({ me, error });
 			if (path.startsWith("/s/")) return opened.run(Share.make());
 			if (path.startsWith("/prints/")) return opened.run(ReadPrint.make({ wait: false }));
 			return opened;
 		},
-		Switched: ($, { mode }) => $.evolve({ mode, requested: false, error: "" }),
-		Submitted: ($) => ($.model.busy ? $.model : $.evolve({ busy: true, error: "" }).run(Authenticate.make({ mode: $.model.mode }))),
-		RequestedCode: ($) => $.evolve({ mode: "reset", requested: true, busy: false }),
 		Shared: ($, { item }) => $.evolve({ shared: item }),
 		Save: ($, { url }) => ($.model.busy || !$.model.me?.workspace ? $.model : $.evolve({ busy: true, error: "" }).run(Save.make({ url }))),
 		Reviewed: ($, { card }) => {
@@ -310,7 +244,7 @@ const Portal = Html.component({ name: "Portal", model: State, message: Message, 
 		h.div.children(
 			h.header.children(
 				h.a.attr("href", "/").children(h.img.attrs({ src: "/icon.svg", alt: "" }), "brozzle"),
-				h.nav.children(state.me?.workspace && [h.a.attr("href", "/designs").children("Designs"), h.a.attr("href", "/account").children("Settings")]),
+				h.nav.children(state.me?.workspace && [h.a.attr("href", "/designs").children("Designs"), h.a.attr("href", "/devices").children("Settings")]),
 			),
 			h.main
 				.class(path === "/login" && "compact")
@@ -319,7 +253,7 @@ const Portal = Html.component({ name: "Portal", model: State, message: Message, 
 					h.div
 						.attr("id", "view")
 						.children(
-							path === "/login" && state.me && login(h, state.me, state),
+							path === "/login" && state.me && login(h, state.me),
 							state.shared && shared(h, state.shared, !!state.me?.workspace, state.busy),
 							state.decided ? "Decision received." : state.review && review(h, state.review, state.busy),
 						),

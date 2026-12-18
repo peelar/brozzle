@@ -68,6 +68,7 @@ export const AppRoute = Route.union({
 		},
 	}),
 	Prints: Route.make("/prints"),
+	/** Settings' address while it had an Account tab. It opens Devices. */
 	Account: Route.make("/account"),
 	/** The browsers and phones signed in, and the code that signs in another. */
 	Devices: Route.make("/devices"),

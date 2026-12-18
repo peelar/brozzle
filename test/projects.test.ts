@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { Project } from "../src/api.ts";
 import { stlCorners } from "../src/project.ts";
-import { access, register, signInOwner } from "./access.ts";
+import { access, signInOwner } from "./access.ts";
 import { createStudio } from "./driver.ts";
 
 const part = {
@@ -26,10 +26,10 @@ const part = {
 const project: Project = { id: "", revision: 0, name: "Display", chats: [], designs: [], parts: [part] };
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 
-test("project links stay within one workspace and concurrent edits never overwrite one another", { timeout: 60000, skip: !hasCad }, async (t) => {
+test("project links are checked and concurrent edits never overwrite one another", { timeout: 60000, skip: !hasCad }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-projects-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, OPEN_REGISTRATION: "1" },
+		env: { PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data },
 	});
 	t.after(async () => {
 		const exit = once(server, "exit");
@@ -39,7 +39,6 @@ test("project links stay within one workspace and concurrent edits never overwri
 	});
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
 	const a = await signInOwner(server, origin);
-	const b = await register(origin, "");
 	const list = async (cookie: string): Promise<Project[]> => (await fetch(origin + "/api/projects", { headers: { cookie } })).json();
 	const save = (body: object, cookie = a.cookie) => access(origin, "/api/projects", body, cookie);
 	const remove = ({ id, revision }: Project) => access(origin, "/api/projects/delete", { id, revision }, a.cookie);
@@ -74,20 +73,16 @@ test("project links stay within one workspace and concurrent edits never overwri
 	assert.deepEqual([info.width, info.depth, info.height], [30, 20, 10]);
 	assert.deepEqual(await (await upload("board.STP", fixture)).json(), info);
 	const mesh = (cookie: string) => fetch(origin + "/api/projects/reference/" + info.mesh + ".stl", { headers: { cookie } });
-	assert.equal((await mesh(b.cookie)).status, 404);
 	const bytes = new Uint8Array(await (await mesh(a.cookie)).arrayBuffer());
 	assert.equal(createHash("sha256").update(bytes).digest("hex"), info.mesh);
 	const vertices = stlCorners(bytes);
 	for (let i = 0; i < 3; i++) assert.equal(Math.min(...vertices.filter((_, n) => n % 3 === i)), 0);
 	const imported = (width = info.width) => ({ ...project, parts: [{ ...part, reference: { ...part.reference, ...info, width } }] });
-	assert.equal((await save(imported(), b.cookie)).status, 400);
 	assert.equal((await save(imported(25))).status, 400);
 	assert.deepEqual(await (await fetch(origin + "/api/designs", { headers: { cookie: a.cookie } })).json(), []);
 	const first: Project = await (await save(imported())).json();
 	assert.equal(first.revision, 1);
 	assert.ok(first.id);
-	assert.deepEqual(await list(b.cookie), []);
-	assert.equal((await save({ ...first, parts: [] }, b.cookie)).status, 409);
 	assert.deepEqual(await list(a.cookie), [first]);
 	const responses = await Promise.all(["Case", "Screen"].map((name) => save({ ...first, name })));
 	assert.deepEqual(
@@ -174,7 +169,7 @@ test(
 	async (t) => {
 		const data = await mkdtemp(join(tmpdir(), "brozzle-delete-"));
 		const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-			env: { PATH: process.env.PATH, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, OPEN_REGISTRATION: "1" },
+			env: { PATH: process.env.PATH, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data },
 		});
 		t.after(async () => {
 			const exit = once(server, "exit");

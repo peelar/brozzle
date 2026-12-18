@@ -2,8 +2,6 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { emailOTP } from "better-auth/plugins/email-otp";
-import { sendCode } from "./mail.ts";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
@@ -26,7 +24,6 @@ export const db = new DatabaseSync(join(root, "accounts.sqlite"), { timeout: 500
 db.exec(`
 	PRAGMA journal_mode = WAL;
 	CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, owner TEXT UNIQUE NOT NULL);
-	CREATE TABLE IF NOT EXISTS invitations (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 	CREATE TABLE IF NOT EXISTS login_codes (digest TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL);
 	CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, design TEXT NOT NULL,
 		version INTEGER NOT NULL, title TEXT NOT NULL, expires INTEGER, created INTEGER NOT NULL);
@@ -34,12 +31,6 @@ db.exec(`
 // A link shows one version, a whole design or a project. Links from before kinds were all of one version.
 if (!db.prepare("SELECT 1 FROM pragma_table_info('shares') WHERE name='kind'").get())
 	db.exec("ALTER TABLE shares ADD COLUMN kind TEXT NOT NULL DEFAULT 'version'");
-
-export function invite() {
-	const code = randomBytes(24).toString("base64url");
-	db.prepare("INSERT INTO invitations VALUES (?, ?)").run(digest(code), Date.now() + 86400000);
-	return code;
-}
 
 export function workspaceFor(owner: string) {
 	db.prepare("INSERT OR IGNORE INTO workspaces VALUES (?, ?)").run(randomUUID(), owner);
@@ -66,9 +57,6 @@ export function redeem(code: string) {
 /** Codes that weren't used yet stop working. A device that is signed out may have made one to come back with. */
 export const dropCodes = (owner: string) => void db.prepare("DELETE FROM login_codes WHERE owner = ?").run(owner);
 
-/** Whether an account has a password. The one the Mac app makes has none. */
-export const hasPassword = (owner: string) => !!db.prepare("SELECT 1 FROM account WHERE userId = ? AND password IS NOT NULL").get(owner);
-
 /** These have no path, and Better Auth's own routes aren't served. */
 const loginCodes = {
 	id: "login-codes",
@@ -88,44 +76,24 @@ const loginCodes = {
 	},
 } satisfies BetterAuthPlugin;
 
-/** The account of whoever set the studio up. */
+/**
+ * The studio's one owner, as in t3code: every pairing signs a device in as them. In a studio that had email accounts it is the
+ * first one, whoever set the studio up, so their workspace and signed-in devices carry on.
+ */
 export const firstUser = () => db.prepare("SELECT id FROM user ORDER BY createdAt LIMIT 1").get()?.id as string | undefined;
-/** The same for the Mac app, which makes it when there is none. */
+/** The owner, made on the first pairing when there is none. */
 let adding: Promise<string> | undefined;
 export const owner = async (api: Awaited<ReturnType<typeof accounts>>) => firstUser() ?? (adding ??= api.addOwner().finally(() => (adding = undefined)));
 
-export async function accounts(origin: string, recovery?: (token: string) => void) {
+export async function accounts(origin: string) {
 	const auth = betterAuth({
 		baseURL: origin,
 		secret,
 		database: db,
 		trustedOrigins: [origin],
 		advanced: { cookiePrefix: "brozzle-" + digest(secret).slice(0, 12), defaultCookieAttributes: { sameSite: "lax", httpOnly: true } },
-		emailAndPassword: {
-			enabled: true,
-			minPasswordLength: 12,
-			revokeSessionsOnPasswordReset: true,
-			onPasswordReset: async ({ user }) => dropCodes(user.id),
-			sendResetPassword: async ({ token, user }) => {
-				if (recovery) recovery(token);
-				else if (user.emailVerified) await sendCode(origin, user.email, "recover", token);
-			},
-		},
 		session: { expiresIn: STAYS_FOR, updateAge: 86400 },
-		plugins: [
-			loginCodes,
-			emailOTP({
-				otpLength: 8,
-				expiresIn: 600,
-				storeOTP: "hashed",
-				disableSignUp: true,
-				sendVerificationOTP: async ({ email, otp, type }) => {
-					if (type !== "email-verification") throw new Error("Unsupported email request");
-					await sendCode(origin, email, "verify", otp);
-				},
-			}),
-			apiKey({ defaultPrefix: "brz_", rateLimit: { enabled: true, timeWindow: 60000, maxRequests: 180 } }),
-		],
+		plugins: [loginCodes, apiKey({ defaultPrefix: "brz_", rateLimit: { enabled: true, timeWindow: 60000, maxRequests: 180 } })],
 	});
 	await (await getMigrations(auth.options)).runMigrations();
 	return auth.api;

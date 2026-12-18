@@ -9,7 +9,7 @@ import { chatEntry } from "./chat-entry.ts";
 import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
-import { hasAccount, workspace } from "./account-panel.ts";
+import { workspace } from "./account-panel.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
@@ -483,7 +483,7 @@ const StudioNoDeps = StudioDef.make({
 									h.footer.children(
 										h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead"),
 										h.a.attr("href", AppRoute.Prints.href()).children(Icon(h, "prints"), "Printing"),
-										document.documentElement.dataset.workspace && h.a.attrs({ href: "/account", rel: "external" }).children("Settings"),
+										document.documentElement.dataset.workspace && h.a.attrs({ href: "/devices", rel: "external" }).children("Settings"),
 									),
 							),
 					);
@@ -560,7 +560,7 @@ const StudioNoDeps = StudioDef.make({
 				Open: open,
 				Slicing: ({ search }) => slicingPage(search),
 				Prints: () => (setup ? printsView(h, model) : h.main.class("page").attr("aria-busy", "true")),
-				Account: () => (hasAccount() ? settingsView(h, model, setup, "Account") : settingsView(h, model, setup, "Devices", AppRoute.Devices.href())),
+				Account: () => settingsView(h, model, setup, "Devices", AppRoute.Devices.href()),
 				Devices: () => settingsView(h, model, setup, "Devices"),
 				Connect: () => settingsView(h, model, setup, "Devices", AppRoute.Connect.href()),
 				Agents: () => settingsView(h, model, setup, "Agents"),

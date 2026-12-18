@@ -41,9 +41,6 @@ it("the agent's Bambuddy tools can't start a print, change a queued job, or move
 		[],
 	);
 });
-it("only mail.ts has the Cloudflare credentials", () => {
-	assert.deepEqual(having(/CLOUDFLARE_/), ["src/mail.ts"]);
-});
 it("the image's web build gets every module the browser shares with the studio", () => {
 	const copied = /^COPY (src\/.*) \.\.\/src\/$/m.exec(readFileSync(new URL("../Dockerfile", import.meta.url), "utf8"))![1]!.split(" ");
 	// The browser's shared modules are listed once, for the brozzle/boundaries lint rule.

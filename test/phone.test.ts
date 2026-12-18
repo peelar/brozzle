@@ -6,7 +6,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { access, invitation, register, signInOwner } from "./access.ts";
+import { access, paired, signInOwner } from "./access.ts";
 import { until } from "./driver.ts";
 import { fakeTailscale, HOST } from "./tailscale.ts";
 
@@ -112,13 +112,13 @@ test("a phone reaches the studio through Tailscale, beside another app's address
 	assert.equal((await fromPhone(studio.port, "/login")).status, 403);
 });
 
-test("only the owner shares the studio, and an HTTPS studio uses its own address", { timeout: 60000 }, async (t) => {
+test("an HTTPS studio uses its own address", { timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "phone-"));
 	const tailscale = fakeTailscale(data);
 	const start = async (env: NodeJS.ProcessEnv) => {
 		const server = fork(new URL("../src/server.ts", import.meta.url), [], {
 			silent: true,
-			env: { ...process.env, DATA_DIR: data, OPEN_REGISTRATION: "1", TAILSCALE: tailscale.command, ...env },
+			env: { ...process.env, DATA_DIR: data, TAILSCALE: tailscale.command, ...env },
 		});
 		t.after(() => server.kill());
 		return server;
@@ -126,10 +126,7 @@ test("only the owner shares the studio, and an HTTPS studio uses its own address
 	const server = await start({ PORT: "0", BROZZLE_DESKTOP: "1" });
 	const port = (await once(server, "message"))[0];
 	const origin = "http://127.0.0.1:" + port;
-	await register(origin, invitation(data));
-	const guest = await register(origin, "");
-	assert.equal((await access(origin, "/access/phone", { on: true }, guest.cookie)).status, 403);
-	assert.deepEqual(await (await fetch(origin + "/phone", { headers: { cookie: guest.cookie } })).json(), {});
+	await signInOwner(paired(data), origin);
 	const exit = once(server, "exit");
 	server.kill();
 	await exit;
@@ -139,7 +136,7 @@ test("only the owner shares the studio, and an HTTPS studio uses its own address
 	const hosted = await start({ PORT: String(port), ORIGIN: "https://brozzle.example.com" });
 	await once(hosted.stdout!, "data");
 	const host = "brozzle.example.com";
-	const login = await fromPhone(port, "/access/login", { host, body: guest.credentials });
+	const login = await fromPhone(port, "/access/use-code", { host, body: { code: paired(data) } });
 	const cookie = login.cookies.map((entry) => entry.split(";")[0]).join("; ");
 	assert.deepEqual(JSON.parse((await fromPhone(port, "/phone", { host, cookie })).text), { address: "https://" + host });
 	const { link } = JSON.parse((await fromPhone(port, "/access/new-code", { host, cookie, body: {} })).text);

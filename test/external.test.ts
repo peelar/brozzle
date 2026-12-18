@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { access, register, signInOwner } from "./access.ts";
+import { access, signInOwner } from "./access.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -140,7 +140,7 @@ for (const connected of [false, true])
 test("MCP workspace access is opt-in, keeps chat links private and cannot choose a fit or start a print", { skip: !hasCad, timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "mcp-projects-"));
 	const child = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, PORT: "0", DATA_DIR: data, BROZZLE_DESKTOP: "1", OPEN_REGISTRATION: "1" },
+		env: { PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, PORT: "0", DATA_DIR: data, BROZZLE_DESKTOP: "1" },
 	});
 	t.after(async () => {
 		const exit = once(child, "exit");
@@ -253,7 +253,7 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	assert.equal(stored.name, "New name");
 	await save(current, true);
 	await run(check, true);
-	const other = await connect((await register(origin, "")).cookie, { workspace: "on" });
-	assert.deepEqual(await other.run("return await projects.list()"), { projects: [] });
-	await other.run('return await projects.list({id:"' + first.id + '"})', true);
+	// A form's checkbox sends "on".
+	const other = await connect(cookie, { workspace: "on" });
+	assert.equal((await other.run("return await projects.list()")).projects.length, 1);
 });

@@ -12,4 +12,4 @@ services:
     health: /api/health
     portal:
       title: Studio
-      description: Sign in with an invitation from `npm run access -- invite`.
+      description: Sign in with the link from `npm run access -- pair`.

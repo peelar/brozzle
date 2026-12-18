@@ -1,7 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { accounts, db, digest, dropCodes, firstUser, hasPassword, loginCode, owner, redeem, root, workspaceFor } from "./accounts.ts";
-import { mailEnabled, sendCode } from "./mail.ts";
+import { accounts, dropCodes, firstUser, loginCode, owner, redeem, root, workspaceFor } from "./accounts.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { PAGE, serveWeb } from "./web.ts";
 import { dictate, prepareSpeech, speechAvailable } from "./speech.ts";
@@ -31,20 +30,6 @@ async function setPhone(next: string | undefined) {
 const reachable = () => (phone ? phoneOrigin : home.origin);
 const attempts = new Map<string, number>();
 setInterval(() => attempts.clear(), 60000).unref();
-const sent = new Map<string, number>();
-function limited(key: string) {
-	const now = Date.now();
-	for (const [id, at] of sent) if (now - at >= 60000) sent.delete(id);
-	if (sent.has(key)) return true;
-	sent.set(key, now);
-	return false;
-}
-// Better Auth catches errors from its delivery hook. Send here so Settings can report a rejected message.
-async function verifyAddress({ origin, api }: Address, email: string) {
-	const code = await api.createVerificationOTP({ body: { email, type: "email-verification" } });
-	await sendCode(origin, email, "verify", code);
-}
-const mailFailure = () => console.error("Could not send account email. Check Cloudflare Email Sending and the studio mail settings.");
 const activeAgents = new Map<ServerResponse, string>();
 const streams = new Map<ServerResponse, { id: string; headers: Headers; api: Address["api"] }>();
 async function checkStreams() {
@@ -86,7 +71,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		if (Number(req.headers["content-length"]) > 1024 * 1024) return error(res, 413, "Request too large");
 		const key = /^Bearer ([\w-]{16,256})$/.exec(req.headers.authorization ?? "")?.[1];
 		const v = key && (await api.verifyApiKey({ body: { key } }));
-		if (!v || !v.valid || !v.key || !v.key.permissions?.studio?.includes("model")) return error(res, 401, "Invalid or expired agent key");
+		if (!v || !v.valid || !v.key || !v.key.permissions?.studio?.includes("model") || v.key.referenceId !== firstUser())
+			return error(res, 401, "Invalid or expired agent key");
 		activeAgents.set(res, v.key.id);
 		res.once("close", () => activeAgents.delete(res));
 		return forward(req, res, origin, workspaceFor(v.key.referenceId), "", {
@@ -108,23 +94,19 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		return serveWeb(path, req, res);
 
 	const headers = new Headers({ cookie: req.headers.cookie ?? "", origin });
-	const { response: session, headers: renewed } = await api.getSession({ headers, returnHeaders: true });
+	const { response: found, headers: renewed } = await api.getSession({ headers, returnHeaders: true });
+	// The studio has one owner. Other accounts, from when studios had passwords, keep their data but no longer sign in.
+	const session = found?.user.id === firstUser() ? found : null;
 	for (const cookie of renewed.getSetCookie()) res.appendHeader("set-cookie", cookie);
 	const user = session?.user;
 	const workspace = user && workspaceFor(user.id);
 	if (!post && path === "/access")
 		return json(res, {
-			mail: mailEnabled,
-			verified: !!user?.emailVerified,
-			name: user?.name,
-			email: user?.email,
 			workspace,
+			// The Mac app's studio makes sign-in links in the app, not with a command.
+			mac: desktop,
 			// The Mac app's own window signs itself in, so signing it out does nothing.
 			app: desktop && /Electron\//.test(req.headers["user-agent"] ?? ""),
-			password: !!user && hasPassword(user.id),
-			// A studio made by the Mac app has no passwords at all, so a login form would only mislead.
-			passwords: !db.prepare("SELECT 1 FROM user LIMIT 1").get() || !!db.prepare("SELECT 1 FROM account WHERE password IS NOT NULL LIMIT 1").get(),
-			open: process.env.OPEN_REGISTRATION === "1" && !!db.prepare("SELECT id FROM user LIMIT 1").get(),
 		});
 	if (post && path.startsWith("/access/")) {
 		const from = req.socket.remoteAddress ?? "";
@@ -136,28 +118,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		req.setEncoding("utf8");
 		for await (const chunk of req) raw += chunk;
 		const data = JSON.parse(raw);
-		const email = String(data.email ?? "")
-			.trim()
-			.toLowerCase();
-		const password = String(data.password ?? "");
-		if (path === "/access/signup" || path === "/access/login") {
-			const signup = path.endsWith("signup");
-			const required = signup && (process.env.OPEN_REGISTRATION !== "1" || !db.prepare("SELECT id FROM user LIMIT 1").get());
-			const code = digest(String(data.code ?? "").trim());
-			if (required && !db.prepare("DELETE FROM invitations WHERE digest=? AND expires>?").run(code, Date.now()).changes)
-				return error(res, 403, "Enter a valid invitation from the studio host.");
-			try {
-				const result = signup
-					? await api.signUpEmail({ body: { email, password, name: String(data.name || email.split("@")[0]).slice(0, 80) }, returnHeaders: true })
-					: await api.signInEmail({ body: { email, password }, returnHeaders: true });
-				if (signup && mailEnabled) void api.sendVerificationOTP({ body: { email, type: "email-verification" } }).catch(mailFailure);
-				res.setHeader("set-cookie", result.headers.getSetCookie());
-				return json(res, { workspace: workspaceFor(result.response.user.id) });
-			} catch {
-				if (required) db.prepare("INSERT OR IGNORE INTO invitations VALUES (?,?)").run(code, Date.now() + 600000);
-				return error(res, 400, signup ? "Couldn’t create account. Check the email and use at least 12 password characters." : "Check your email and password.");
-			}
-		}
 		if (path === "/access/use-code") {
 			const account = redeem(String(data.code ?? ""));
 			if (!account) return error(res, 403, "This code was used or ran out. Make a new one.");
@@ -169,48 +129,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 			res.setHeader("set-cookie", set.getSetCookie());
 			return json(res, {});
 		}
-		if (mailEnabled && path === "/access/forgot") {
-			// Return the same response without waiting for the provider or revealing membership.
-			if (email.length <= 254 && db.prepare("SELECT 1 FROM user WHERE email = ? AND emailVerified = 1").get(email) && !limited("recover:" + email))
-				void api.requestPasswordReset({ body: { email } }).catch(mailFailure);
-			return json(res, {});
-		}
-		if (path === "/access/reset") {
-			await api.resetPassword({ body: { token: String(data.code), newPassword: password } });
-			await checkStreams();
-			return json(res, {});
-		}
 		if (!session || !user) return error(res, 401, "Sign in first.");
 		switch (path) {
-			case "/access/send-verification":
-				if (!mailEnabled || user.emailVerified) return error(res, 400, "Email verification is unavailable.");
-				if (limited("verify:" + user.id)) return error(res, 429, "Wait a minute before requesting another code.");
-				try {
-					await verifyAddress(address, user.email);
-				} catch {
-					mailFailure();
-					return error(res, 502, "Couldn’t send the code. Contact your studio host.");
-				}
-				break;
-			case "/access/verify":
-				if (!mailEnabled || user.emailVerified) return error(res, 400, "Email verification is unavailable.");
-				try {
-					await api.verifyEmailOTP({ body: { email: user.email, otp: String(data.code ?? "").trim() } });
-				} catch {
-					return error(res, 400, "Invalid or expired verification code. Request a new code.");
-				}
-				break;
 			case "/access/logout": {
 				dropCodes(user.id);
 				const result = await api.signOut({ headers, returnHeaders: true });
 				res.setHeader("set-cookie", result.headers.getSetCookie());
 				break;
 			}
-			case "/access/password":
-				await api.changePassword({ headers, body: { currentPassword: String(data.current), newPassword: password, revokeOtherSessions: false } });
-				await api.revokeSessions({ headers });
-				dropCodes(user.id);
-				break;
 			case "/access/revoke": {
 				const match = (await api.listSessions({ headers })).find((s) => s.id === data.id);
 				if (!match) return error(res, 404, "Session not found");
@@ -219,7 +145,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				break;
 			}
 			case "/access/phone": {
-				if (!phone || user.id !== firstUser()) return error(res, 403, "Only the owner can change this.");
+				if (!phone) return error(res, 403, "This studio has an address of its own.");
 				try {
 					await (data.on ? phone.turnOn() : phone.turnOff());
 				} catch (failure) {
@@ -279,7 +205,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		});
 	}
 	if (!post && path === "/phone") {
-		const tailscale = phone && user!.id === firstUser() ? await phone.refresh().catch(() => "signed-out") : undefined;
+		const tailscale = phone ? await phone.refresh().catch(() => "signed-out") : undefined;
 		return json(res, { address: reachable(), tailscale });
 	}
 	if (!post && path === "/welcome") return res.writeHead(302, { location: "/" }).end();
@@ -292,7 +218,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		return forward(req, res, origin, workspace, session.session.id);
 	}
 	if (post) return error(res, 404, "Not found");
-	return serveWeb(path, req, res, workspace, hasPassword(session.user.id));
+	return serveWeb(path, req, res, workspace);
 }
 
 const server = createServer(

@@ -152,7 +152,7 @@ export async function run([command, argument]: string[]) {
 		for (const { id, name, model, host } of printerList()) console.log(`${id}  ${name} (${model}) at ${host}`);
 		if (!printerList().length) console.log("No printer is connected directly.");
 	} else if (command === "remove" && removePrinter(Number(argument))) console.log("Removed. A print it has running goes on.");
-	else fail("Use: npm run connect -- <email> [list | remove <id> | bambuddy]");
+	else fail("Use: npm run connect -- [list | remove <id> | bambuddy]");
 	process.exit();
 }
 if (import.meta.main) await run(process.argv.slice(2));
