@@ -1028,18 +1028,63 @@ code {
 	border: 0;
 	border-top: 2px solid var(--line);
 }
+/* A table too wide for the chat scrolls in its own box, which fades at the side that has more. */
+@property --table-left {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+@property --table-right {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
 .table {
+	container-type: inline-size;
 	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	mask-image: linear-gradient(to right, transparent, #000 var(--table-left), #000 calc(100% - var(--table-right)), transparent);
+	/* A box that doesn't scroll has no timeline, so no fade. */
+	animation: table-edges linear both;
+	animation-timeline: scroll(self inline);
+}
+@keyframes table-edges {
+	from {
+		--table-left: 0px;
+		--table-right: 40px;
+	}
+	8% {
+		--table-left: 40px;
+	}
+	92% {
+		--table-right: 40px;
+	}
+	to {
+		--table-left: 40px;
+		--table-right: 0px;
+	}
 }
 .prose table {
 	border-collapse: collapse;
 	font-variant-numeric: tabular-nums;
 }
+/* Cells break between words only, so a column is never narrower than its longest word. */
 .prose th,
 .prose td {
-	padding: 6px 20px 6px 0;
+	padding: 6px 16px 6px 0;
 	border-bottom: 1px solid var(--line);
 	text-align: left;
+	vertical-align: top;
+	overflow-wrap: normal;
+}
+.prose :is(th, td):last-child {
+	padding-right: 0;
+}
+/* On a phone the long column needs the room more. */
+@container (min-width: 480px) {
+	.prose .short {
+		white-space: nowrap;
+	}
 }
 
 .call {
@@ -2186,6 +2231,10 @@ button.design-version[aria-expanded="true"] {
 		animation-duration: 0s !important;
 		animation-iteration-count: 1 !important;
 		transition-duration: 0s !important;
+	}
+	/* Follows the scroll, so it isn't motion; 0s would leave it stuck at the end. */
+	.table {
+		animation-duration: auto !important;
 	}
 }
 

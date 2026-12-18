@@ -111,6 +111,12 @@ const markdown = (h: H, text: string) =>
 			Image: (h, { url, alt }) =>
 				isLocal(url) ? h.img.attrs({ src: url, alt }) : h.a.attrs({ href: url, target: "_blank", rel: "noopener noreferrer" }).children(alt || url),
 			Table: (h, node, header, rows) => h.div.class("table").children(Markdown.defaultViews.Table(h, node, header, rows)),
+			// A short cell, such as a name or a place, stays on one line where the table has room, so the long column wraps instead.
+			TableCell: (h, cell, content, alignment, isHeader) =>
+				(isHeader ? h.th : h.td)
+					.class(plain(cell.content).length <= 20 && "short")
+					.style({ textAlign: alignment === "None" ? undefined : alignment.toLowerCase() })
+					.children(content),
 		},
 	}).class("prose");
 

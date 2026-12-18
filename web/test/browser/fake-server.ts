@@ -505,14 +505,18 @@ function answer(chat: Talk, text: string) {
 	all();
 	// A question about a named part gets what web search finds, with its sources.
 	const sourced = `The 2.13" e-Paper HAT board is **65 x 30.2 mm**, and the display's active area is 48.55 x 23.71 mm ([Waveshare wiki](https://www.waveshare.com/wiki/2.13inch_e-Paper_HAT)).\n\nI'll give the case 0.4 mm of clearance around the board. It costs about $15 at [Waveshare's shop](https://www.waveshare.com/2.13inch-e-paper-hat.htm).`;
+	// Short columns next to a long one, as on a parts list.
+	const placed = `Here is where each sensor sits:\n\n| Position | Part | Why there |\n| --- | --- | --- |\n| Back right | [Sensirion SPS30](https://sensirion.com/products/catalog/SPS30) | Its fan pulls air in through the side vents and out at the back, away from the other sensors, so it never measures its own exhaust. |\n| Front left | [Adafruit SHT45 breakout #5665](https://www.adafruit.com/product/5665) | Farthest from the Pico W and the fan, which both warm the air, so the temperature reads true. |\n| Top centre | SCD41 | Under the vent in the lid, where fresh air reaches it first. |`;
 	const words = (
 		/e-paper/i.test(text)
 			? sourced
-			: text.startsWith("Measured: ")
-				? `Thanks. I'll size it from those measurements and mark the photo estimates as approximate, so check those fits by hand first.`
-				: /^About .* \(.*\): /.test(text)
-					? `I see where you drew. I'll open up the lip there by 0.4 mm in version 4 and keep the rest as it is.`
-					: `Right. The hook **clears** the desk by 0.3 mm on each side, so it should slide on without sanding.\n\n1. Print it on its side\n2. Let the plate cool before you pull it off\n3. Try it on the desk\n\nIf it wobbles, I'll take 0.1 mm off the clearance and cut version 4.`
+			: /sensor/i.test(text)
+				? placed
+				: text.startsWith("Measured: ")
+					? `Thanks. I'll size it from those measurements and mark the photo estimates as approximate, so check those fits by hand first.`
+					: /^About .* \(.*\): /.test(text)
+						? `I see where you drew. I'll open up the lip there by 0.4 mm in version 4 and keep the rest as it is.`
+						: `Right. The hook **clears** the desk by 0.3 mm on each side, so it should slide on without sanding.\n\n1. Print it on its side\n2. Let the plate cool before you pull it off\n3. Try it on the desk\n\nIf it wobbles, I'll take 0.1 mm off the clearance and cut version 4.`
 	).split(" ");
 	if (/fail/.test(text))
 		return soon(600, () => {

@@ -148,6 +148,36 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.locator(".entry.user").count(), 1);
 		});
 
+		it("lays out a table in an answer without breaking a word", async () => {
+			await start("/", "reset?empty=1");
+			await box.fill("Where do the sensors go?");
+			await send.click();
+			const table = page.locator(".prose table");
+			await table.getByRole("link", { name: "Adafruit SHT45 breakout #5665" }).waitFor({ timeout: 9000 });
+			await page.getByText("Working…").waitFor({ state: "detached", timeout: 9000 });
+			// A word that spans two lines was broken in it.
+			const broken = await table.evaluate((table) =>
+				[...table.querySelectorAll("th, td")].flatMap((cell) => {
+					const words = [];
+					const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+					for (let node = walker.nextNode(); node; node = walker.nextNode())
+						for (const { 0: word, index } of node.textContent!.matchAll(/\S+/g)) {
+							const range = document.createRange();
+							range.setStart(node, index);
+							range.setEnd(node, index + word.length);
+							if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) words.push(word);
+						}
+					return words;
+				}),
+			);
+			assert.deepEqual(broken, []);
+			// The long column wraps instead of pushing the table wider than the chat.
+			const { width, scroll } = await page.locator(".prose .table").evaluate((box) => ({ width: box.clientWidth, scroll: box.scrollWidth }));
+			assert.ok(scroll <= width + 1, `the table is ${scroll - width}px too wide`);
+			await table.scrollIntoViewIfNeeded();
+			await shot("table");
+		});
+
 		it("keeps the place of a reader who scrolled up", async () => {
 			await start();
 			await box.fill("more");
