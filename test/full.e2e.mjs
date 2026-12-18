@@ -105,18 +105,17 @@ test("from pairing and code mode to a human approval and a shared copy", { timeo
 		await cad.command("solid.box",{length:20,width:20,height:5});
 		const volume=(await cad.measure()).total.volume_mm3;
 		await cad.screenshot({view:"iso"});
-		return {volume,saved:await designs.save("Workbench clamp – adjustable mounting plate","First version")};
+		return {volume};
 	`);
 	assert.equal(parts[1].type, "image");
-	const { volume, saved } = JSON.parse(parts[0].text);
-	assert.equal(volume, 2000);
-	await page.goto(origin + "/mcp");
-	await page.locator('img[alt="Current model"]').waitFor();
-	await page
-		.locator("img.preview")
-		.first()
-		.evaluate((img) => img.decode());
-	await page.getByText("See saved version").click();
+	assert.equal(JSON.parse(parts[0].text).volume, 2000);
+	// Designs shows the agent's draft while it is unsaved, with its picture, and the version once it is saved.
+	await page.goto(origin + "/designs");
+	const draft = page.locator(".gallery-draft", { hasText: "Workbench clamp" });
+	await draft.getByText("By Test agent", { exact: true }).waitFor();
+	assert.ok(await draft.locator("img").evaluate((img) => img.decode().then(() => img.naturalWidth > 0)));
+	const { saved } = JSON.parse((await run(`return {saved:await designs.save("Workbench clamp – adjustable mounting plate","First version")}`))[0].text);
+	await page.getByRole("link", { name: /Workbench clamp/ }).click();
 	await page.getByText("v1", { exact: true }).waitFor();
 	await page.evaluate(() => document.fonts.ready);
 	assert.ok((await page.locator(".design .bar").boundingBox()).height <= 64);
