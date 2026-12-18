@@ -236,7 +236,8 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 			await win.loadURL(address.href);
 			connected = true;
 		} catch (error) {
-			if (win.isDestroyed() || error.code === "ERR_ABORTED") return;
+			// Cancelling the redirect to the login page, to sign the window in instead, fails the load (ERR_FAILED).
+			if (win.isDestroyed() || error.code === "ERR_ABORTED" || performance.now() - loggedInAt < 10_000) return;
 			const { response } = await dialog.showMessageBox(win, {
 				type: "warning",
 				message: "Brozzle couldn’t open your studio",

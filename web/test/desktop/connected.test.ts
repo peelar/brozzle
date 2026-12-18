@@ -76,11 +76,22 @@ it("starts locally, shares a saved design with the browser and recovers when its
 	const tab = await browser.newPage();
 	try {
 		instance = await launchDesktop(clean);
+		const warnings = () =>
+			instance!.evaluate(({ dialog }) => {
+				const shown = ((globalThis as { warnings?: string[] }).warnings ??= []);
+				dialog.showMessageBox = async (...args: unknown[]) => {
+					shown.push((args.at(-1) as { message: string }).message);
+					return { response: 0, checkboxChecked: false };
+				};
+				return shown;
+			});
+		await warnings();
 		// The first time, the person chooses where the studio runs.
 		const started = instance.waitForEvent("window");
 		await (await instance.firstWindow()).getByRole("button", { name: "Use this Mac" }).click();
 		const first = await started;
 		await first.getByText("Step 1 of 2").waitFor();
+		assert.deepEqual(await warnings(), []);
 		const origin = new URL(first.url()).origin;
 		assert.equal(new URL(origin).hostname, "127.0.0.1");
 		assert.equal(await first.locator(".shell").count(), 0);
