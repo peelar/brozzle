@@ -24,7 +24,7 @@ deps() {
 	echo "$sha" >"$stamp"
 }
 
-# The print tests need solidcraft-cli at the version the Dockerfile pins, and espeak-ng.
+# The print tests need solidcraft-cli at the version the Dockerfile pins. test/compose.e2e.mjs needs espeak-ng.
 solidcraft() {
 	local version sha
 	version=$(sed -n 's/^ARG SOLIDCRAFT=//p' Dockerfile)

@@ -67,14 +67,14 @@ npm run engines   # the slicer, local dictation and SolidCraft's editor for the 
 npm start
 ```
 
-Open `http://localhost:8080` and [sign in](#sign-in), or run `npm run access -- invite`, choose **Create account** and enter the invitation, which works once within 24 hours. On a computer of its own, set `ORIGIN` to its exact HTTPS origin without a trailing slash, and run `tailscale serve --bg http://127.0.0.1:8080` or your own reverse proxy. Without an HTTPS `ORIGIN`, **Connect a device** sets up Tailscale itself, as on the Mac ([Use it from another device](devices.md)). [Settings](settings.md) lists every variable and its default. Then [connect a printer](printers.md).
+Open `http://localhost:8080` and [sign in](#sign-in), or run `npm run access -- invite`, choose **Create account** and enter the invitation, which works once within 24 hours. On a computer of its own, set `ORIGIN` to its exact HTTPS origin without a trailing slash, and run `tailscale serve --bg http://127.0.0.1:8080` or your own reverse proxy. Without an HTTPS `ORIGIN`, **Connect a device** sets up Tailscale itself, as on the Mac ([Use it from another device](devices.md)). [Settings](settings.md) lists every setting and its default. Then [connect a printer](printers.md).
 
 ## Accounts
 
 Brozzle uses Better Auth with email and a password of at least 12 characters. Each user gets one workspace. Chats, printer setup, AI credentials, agent keys, drafts, saved designs and queues belong to that workspace. Only invite people you trust with access to the studio host's network and compute resources. Email delivery is optional. Without it, email is a login name and the host provides recovery codes.
 
 - Run `npm run access -- invite` for each additional account. Leave open registration off on shared networks.
-- **Settings → Account** lists sessions and lets you revoke them or change your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
+- **Settings → Devices** lists sessions and lets you revoke them. **Settings → Account** changes your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
 - To recover access, verify the person's identity, run `npm run access -- recover ACCOUNT_EMAIL` on the host and give them the single-use code privately. They choose **Forgot password?** on the login screen.
 - Stop the studio before backing up all of `DATA_DIR`. Keep the account database, session secret and workspace folders together and private. Use `npm run access -- workspace ACCOUNT_EMAIL` to find the folder ID.
 

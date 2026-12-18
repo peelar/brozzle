@@ -16,7 +16,7 @@ The site once offered usernames, each selecting a separate library in the browse
 
 ## Build and test
 
-Use Node 24.22 or a newer supported LTS. From the repository root, install the app and build the three engines once. The CAD build needs Rustup, Git and about 4 GB of free space.
+Use Node 24.22 or a newer supported LTS. From the repository root, install the app and build the engines once. The CAD build needs Rustup, Git and about 4 GB of free space.
 
 ```sh
 npm ci
@@ -31,7 +31,7 @@ npm test
 
 Run `npm run dev` to start the Alchemy stack locally without a Cloudflare login.
 
-The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. It checks the downloadable cup mesh, the phone's Get started screen, API isolation, all three WASM binaries, caching, the Mac install command, the browser printer settings and a Chromium edit, save, reload and slice, and moving designs from an old account library into the one library. The manual Browser engines workflow runs this check without deploying.
+The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. It checks the downloadable cup mesh, the phone's Get started screen, API isolation, the WASM binaries, caching, the Mac install command, the browser printer settings and a Chromium edit, save, reload and slice, and moving designs from an old account library into the one library. The manual Browser engines workflow runs this check without deploying.
 
 Cloudflare [limits individual assets to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). The packer splits compressed files into content-addressed 20 MiB pieces. The Worker streams each piece in order with the original MIME type and content security policy. The client can revalidate unchanged files by ETag. Every request runs the Worker, so the Cloudflare account's request limits apply.
 

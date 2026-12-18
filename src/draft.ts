@@ -251,7 +251,7 @@ export async function takeNews(chat: string): Promise<string | undefined> {
 const CAD_TOOLS = ["find_commands", "call_command", "batch", "inspect_design", "measure", "body_topology", "screenshot", "skill_reference"];
 const CHANGING = new Set(["call_command", "batch"]);
 
-/** The design a designer has open. Nothing once another designer took over in its chat. */
+/** The design a designer has open. Throws once another designer took over in its chat. */
 function sessionOf(designer: ConversationId): Session {
 	const session = [...sessions.values()].find((session) => session.designer === designer);
 	if (!session) throw new Error("This design is no longer open");

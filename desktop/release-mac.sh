@@ -16,7 +16,7 @@ codesign --force --sign - --timestamp=none "$app/Contents/Resources/studio/solid
 
 codesign --force --sign - --timestamp=none "$app/Contents/Resources/studio/bin/swap"
 
-# Follow Imp's ad-hoc signing and preserve the app bundle's symlinks.
+# Sign the whole bundle ad hoc, keeping its symlinks.
 codesign --force --deep --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 mkdir -p "$out"

@@ -1,6 +1,6 @@
 // Installs the engines the browser runs into engines/, from the addresses and checksums in src/engines.json.
 // They stay out of git and out of the web app's bundle. Each is a program of its own, with its own license.
-//   npm run engines              both
+//   npm run engines              all of them
 //   npm run engines -- slicer    one
 // The CAD engine isn't published anywhere. `npm run cad` builds it.
 import { createHash } from "node:crypto";

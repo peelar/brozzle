@@ -20,7 +20,7 @@ The app is ad-hoc signed, not notarized by Apple. macOS checks only apps downloa
 
 ## Where it keeps things
 
-The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac's loopback interface and remembers its port when available. **Open Page in Browser** signs that browser in with a code that works once. **Settings → Account → Devices** signs it out again. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway.
+The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac's loopback interface and remembers its port when available. **Open Page in Browser** signs that browser in with a code that works once. **Settings → Devices** signs it out again. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway.
 
 **Studio → Change Studio…** switches between **Use this Mac** and a [studio on another computer](server.md): paste its HTTPS address or a sign-in link from it. Switching keeps each studio's data separate. **Studio → Export This Mac’s Studio…** packs this Mac's studio into one file that [the other computer moves in](server.md#move-the-studio-from-your-mac).
 

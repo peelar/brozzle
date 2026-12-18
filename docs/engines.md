@@ -24,7 +24,7 @@ The engine isn't in the Docker image, because its first build takes about 15 min
 
 The slicer is the single-threaded build of Bambu Studio's engine from gantry3d. The threaded one needs `SharedArrayBuffer`, and so HTTPS and headers that a static host may not send. A small part takes 0.1 to 0.3 s in Node.
 
-What the browser slices is an estimate with layers and G-code to download. What gets printed is sliced on the server, with the same engine in a process of its own, or by Bambuddy when the studio prints through it. A print starts only from the card in the chat.
+What the browser slices is an estimate with layers and G-code to download. What gets printed is sliced on the server, with the same engine in a process of its own, or by Bambuddy when the studio prints through it. A print starts only when a person approves it on its card.
 
 ## Third-party engines and licenses
 

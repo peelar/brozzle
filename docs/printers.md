@@ -11,7 +11,7 @@ On a [server](server.md), `npm run connect -- ACCOUNT_EMAIL` does the same on th
 
 brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the printer, and the ones it opens for an upload. It only talks to a device with a certificate from Bambu Lab for that printer's serial number.
 
-What it can't do yet: print in more than one filament, print on printers with two nozzles, look through the camera of an X1, P2S, A2L or H2S, and open MakerWorld links.
+With printers connected directly, it can't print in more than one filament, print on printers with two nozzles, or open MakerWorld links, and only a P1 or A1 sends camera pictures.
 
 ## Why an agent can't start your printer
 
@@ -33,4 +33,4 @@ brozzle can also print through [Bambuddy](https://github.com/maziggy/bambuddy) 1
 | Agent | `printers:read`, `printers:control`, `camera:view`, `queue:read_all`, `queue:create`, `queue:update_own`, `queue:delete_own`, `queue:reorder`, `library:read_all`, `library:upload`, `library:update_own`, `library:delete_own`, `archives:read_all`, `filaments:read`, `inventory:read`, `inventory:view_assignments`, `settings:read`, `makerworld:view`, `makerworld:import` |
 | Approver | `printers:read`, `printers:clear_plate`, `queue:read_all`, `queue:update_all` |
 
-A user also needs `api_keys:create` while making the key. Take it away afterwards. brozzle refuses an agent key that may start prints (`queue:start_unreviewed` or `queue:update_all`).
+A user also needs `api_keys:create` while making the key. Take it away afterwards. brozzle refuses an agent key that may start prints: an admin's, or one with `queue:start_unreviewed` or `queue:update_all`.

@@ -7,7 +7,7 @@
 export type Events = {
 	/** The chat the connection asked for, or null when there is no such chat. Sent at once, then on every change. */
 	chat: ChatUpdate | null;
-	/** Every chat, the one written to last first. Always the whole list. */
+	/** Every chat of the studio's own, not those of external agents, the one written to last first. Always the whole list. */
 	chats: Chat[];
 	/** Every print that was put up for approval, by job id. Always the whole record. */
 	prints: Record<string, Print>;
@@ -387,11 +387,12 @@ export type Engine = {
 };
 
 /**
- * Posts answer 200 with `{}` unless said otherwise, or an error status with `{ error: string }` to show the user.
+ * Posts answer 200 with `{}` unless said otherwise, or an error status with `{ error: string }` to show the user. These
+ * are the chat and design posts; `post` in workspace.ts serves the rest.
  *
  * - `POST /api/messages`: multipart form with `id` (a UUID made once per message, kept when retrying), `text`, any
- *   number of `files` (STL, STEP, 3MF or images, 100 MB in all) and `chat`. Without a chat it starts one. Answers
- *   `MessageAnswer`.
+ *   number of `files` (STL, STEP, 3MF or images, 100 MB in all; text, Markdown, CSV or JSON, 64 KB in all) and `chat`.
+ *   Without a chat it starts one. Answers `MessageAnswer`.
  * - `POST /api/decisions`: `DecisionRequest`.
  * - `POST /api/stop`: `StopRequest`. Stops the answer being written in a chat. Prints go on.
  * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its link comes as an `account` event.
