@@ -71,6 +71,8 @@ export type Chat = {
 	/** When the last message was sent, in epoch milliseconds. */
 	at: number;
 	busy: boolean;
+	/** Hidden from the list until the person brings it back or writes in it again. It goes on working. */
+	archived: boolean;
 };
 
 export type DimensionRequest = {
@@ -390,6 +392,7 @@ export type Engine = {
  *   Without a chat it starts one. Answers `MessageAnswer`.
  * - `POST /api/decisions`: `DecisionRequest`.
  * - `POST /api/stop`: `StopRequest`. Stops the answer being written in a chat. Prints go on.
+ * - `POST /api/chats/archive`: `ArchiveRequest`. Hides a chat from the list or brings it back. Its messages and designs stay.
  * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its link comes as an `account` event.
  * - `POST /api/sign-in/finish`: `{ address }`, the one ChatGPT sent the browser to. Only needed on another computer than the studio's.
  * - `POST /api/connection`: checks the way to the printer again. The answer comes as a `connection` event.
@@ -399,6 +402,7 @@ export type Engine = {
  */
 export type DecisionRequest = { job: string; allow: boolean };
 export type StopRequest = { chat: string };
+export type ArchiveRequest = { chat: string; archived: boolean };
 export type MessageAnswer = { chat: string };
 export type DraftRequest = { chat: string; revision: number } & ({ parameters: Record<string, string> } | { step: "undo" | "redo" });
 

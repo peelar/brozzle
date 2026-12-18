@@ -10,7 +10,7 @@ import { AppRoute, ChangeDraft, Decide, draftOf, Message, ReadPairing, ReloadDes
 
 const route = (id: string) => AppRoute.Chat({ params: { id } });
 const open = (at: typeof AppRoute.Type) =>
-	Story.start(Studio, { route: at }).resolve(ReadPairing, Component.noop).loaded("setup", { connected: true, engines: {} }).loaded("designs", []);
+	Story.start(Studio, { route: at, undo: null }).resolve(ReadPairing, Component.noop).loaded("setup", { connected: true, engines: {} }).loaded("designs", []);
 const start = () => open(route("7"));
 
 const entry = (id: string): ChatEntry => ({ id, type: "event", text: id });

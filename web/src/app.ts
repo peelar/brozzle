@@ -1,6 +1,6 @@
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
@@ -23,6 +23,7 @@ import { printsView } from "./prints.ts";
 import { running, slicingView } from "./slicing-page.ts";
 import {
 	AppRoute,
+	Archive,
 	CHANGED,
 	ChangeDraft,
 	Check,
@@ -36,6 +37,7 @@ import {
 	Prints,
 	QueuePrinters,
 	Whereabouts,
+	Undo,
 	QueueRequest,
 	PutPrinterOff,
 	ReadPairing,
@@ -256,6 +258,7 @@ const StudioNoDeps = StudioDef.make({
 			...openChat(chatOf($.props.route) ?? null),
 			chats: null,
 			menu: false,
+			showArchived: false,
 			settingsMenu: false,
 			lost: false,
 			account: null,
@@ -277,6 +280,7 @@ const StudioNoDeps = StudioDef.make({
 			sliceSettings: { profile: PRINTER, mode: "standard", filament: "PLA", supports: false, ...defaults },
 		}).run(ReadPairing.make());
 	},
+	onPropsChange: ({ undo }, previous) => (undo && undo !== previous.undo ? Message.ClickedArchive({ chat: undo.chat, archived: false }) : undefined),
 	update: {
 		ChangedRoute: ($, { route }) => {
 			const chat = chatOf(route);
@@ -425,6 +429,30 @@ const StudioNoDeps = StudioDef.make({
 			$.evolve({ decided: (jobs) => jobs.filter((other) => other !== job) }).send(ToastProvider, complain("Your answer didn't get through", reason)),
 
 		ClickedStop: ($) => ($.model.chat === null ? $.model : $.run(Stop.make({ chat: $.model.chat }))),
+		ClickedArchive: ($, { chat, archived }) => {
+			const { chats, route } = $.model;
+			const shown = (chats ?? []).filter((other) => !other.archived);
+			const next = $.evolve({ chats: (chats ?? []).map((other) => (other.id === chat ? { ...other, archived } : other)) }).run(
+				Archive.make({ chat, archived }),
+			);
+			// With the last one back, the next one archived doesn't show the archived ones at once.
+			if (!archived) return chats?.some((other) => other.archived && other.id !== chat) ? next : next.evolve({ showArchived: false });
+			const toasted = next.send(ToastProvider, {
+				_tag: "RequestedAdd",
+				toast: { id: ARCHIVED + chat, title: "Chat archived", description: chats?.find(({ id }) => id === chat)?.title, type: "archived", timeout: 8000 },
+			});
+			if ((route._tag !== "Chat" && route._tag !== "Draft") || route.params.id !== chat) return toasted;
+			// The one below takes its place, as in a mail app.
+			const at = shown.findIndex(({ id }) => id === chat);
+			const to = shown[at + 1] ?? shown[at - 1];
+			return toasted.run((to ? Navigation.Chat.replace({ params: { id: to.id } }) : Navigation.NewChat.replace()).pipe(Command.asNoop));
+		},
+		FailedArchive: ($, { chat, archived, reason }) =>
+			$.evolve({ chats: (chats) => chats?.map((other) => (other.id === chat ? { ...other, archived: !archived } : other)) ?? null }).send(
+				ToastProvider,
+				complain(archived ? "The chat wasn't archived" : "The chat stays archived", reason),
+			),
+		ToggledArchived: ($) => $.evolve({ showArchived: (shown) => !shown }),
 		FailedPost: ($, { reason }) => $.send(ToastProvider, complain("That didn't work", reason)),
 		Paired: ($, { device }) =>
 			$.send(ToastProvider, {
@@ -603,39 +631,47 @@ export const Studio = StudioNoDeps.pipe(
 	),
 );
 
-/** The toasts wrap the studio because a component can only send to a provider above it. */
+/** An archived chat's toast, by the chat's id after it. */
+const ARCHIVED = "archived:";
+
+const AppMessage = UiSchema.TaggedEnum({ ClickedUndoArchive: { chat: Schema.String } });
+
+/** The toasts wrap the studio because a component can only send to a provider above it. Their actions go to the studio as props. */
 export const App = Html.component({
 	name: "App",
 	props: Schema.Struct({ route: AppRoute }),
-	model: Schema.Null,
-	message: Schema.Never,
+	model: Schema.Struct({ undo: Undo }),
+	message: AppMessage,
 }).make({
-	init: () => null,
-	update: ($) => $.model,
-	view: (h) =>
+	init: () => ({ undo: null }),
+	update: {
+		ClickedUndoArchive: ($, { chat }) => $.evolve({ undo: { chat, n: ($.model.undo?.n ?? 0) + 1 } }),
+	},
+	view: (h, model) =>
 		ToastProvider(h, {
 			props: { swipeDirections: ["down", "right"] },
 			view: (toasts) =>
-				h.div
-					.class("contents")
-					.children(
-						Studio(h, { props: { route: h.props.route } }),
-						toasts
-							.viewport(h.div.class("toasts"))
-							.children(
-								toasts.toasts.map((toast) =>
-									toasts
-										.root({ element: h.div.class("toast"), toast })
-										.children(
-											h.span.class("toast-mark").children(Icon(h, toast.type === "success" ? "check" : "alert")),
-											h.div(
-												toasts.title({ element: h.strong, toast }).children(toast.title),
-												toasts.description({ element: h.p, toast }).children(toast.description),
-											),
-											toasts.close({ element: h.button.class("icon-button").attr("aria-label", "Dismiss"), toast }).children(Icon(h, "close")),
-										),
+				h.div.class("contents").children(
+					Studio(h, { props: { route: h.props.route, undo: model.undo } }),
+					toasts.viewport(h.div.class("toasts")).children(
+						toasts.toasts.map((toast) =>
+							toasts.root({ element: h.div.class("toast"), toast }).children(
+								h.span.class("toast-mark").children(Icon(h, toast.type === "archived" ? "archive" : toast.type === "success" ? "check" : "alert")),
+								h.div(
+									toasts.title({ element: h.strong, toast }).children(toast.title),
+									toasts.description({ element: h.p, toast }).children(toast.description),
 								),
+								toast.id.startsWith(ARCHIVED) &&
+									toasts
+										.close({
+											element: h.button.class("text-button").on("click", () => AppMessage.ClickedUndoArchive({ chat: toast.id.slice(ARCHIVED.length) })),
+											toast,
+										})
+										.children("Undo"),
+								toasts.close({ element: h.button.class("icon-button").attr("aria-label", "Dismiss"), toast }).children(Icon(h, "close")),
 							),
+						),
 					),
+				),
 		}),
 });

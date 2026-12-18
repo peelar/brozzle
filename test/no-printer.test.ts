@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import type { Design, MessageAnswer, Rebuilt, SaveRequest } from "../src/api.ts";
+import type { Chat, ChatEntry, Design, MessageAnswer, Rebuilt, SaveRequest } from "../src/api.ts";
 
 const PORT = 8131;
 const URL_ = `http://localhost:${PORT}`;
@@ -114,5 +114,45 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 		assert.equal((await fetch(`${URL_}/api/draft/${chat}/1/model.stl`)).status, 404);
 		assert.equal((await post("draft", { chat, revision: 1, step: "undo" })).status, 400);
 		assert.equal((await post("draft", { chat: "999", revision: 1, step: "undo" })).status, 400);
+	});
+
+	it("archives a chat without losing it, and brings it back when it is written in", async () => {
+		const send = async (text: string, chat?: string) => {
+			const form = new FormData();
+			form.set("id", crypto.randomUUID());
+			form.set("text", text);
+			if (chat) form.set("chat", chat);
+			return ((await (await fetch(`${URL_}/api/messages`, { method: "POST", headers: { origin: URL_ }, body: form })).json()) as MessageAnswer).chat;
+		};
+		const heard = async (path: string, event: string) => {
+			const events = (await fetch(`${URL_}/api/${path}`)).body!.pipeThrough(new TextDecoderStream()).getReader();
+			let text = "";
+			const pattern = new RegExp(`event: ${event}\\ndata: (.*)\\n`);
+			while (!pattern.test(text)) text += (await events.read()).value ?? "";
+			await events.cancel();
+			return JSON.parse(pattern.exec(text)![1]!);
+		};
+		const archived = async (chat: string) => (await heard("events", "chats")).find(({ id }: Chat) => id === chat).archived;
+		const chat = await send("A shelf");
+		const other = await send("A clip");
+		assert.equal(await archived(chat), false);
+
+		assert.equal((await post("chats/archive", { chat, archived: true })).status, 200);
+		assert.equal(await archived(chat), true);
+		assert.equal(await archived(other), false);
+		const { entries } = await heard(`events?chat=${chat}`, "chat");
+		assert.ok(
+			entries.some(({ type, text }: ChatEntry & { text?: string }) => type === "user" && text === "A shelf"),
+			"its messages stay",
+		);
+
+		assert.equal((await post("chats/archive", { chat, archived: false })).status, 200);
+		assert.equal(await archived(chat), false);
+		assert.equal((await post("chats/archive", { chat, archived: true })).status, 200);
+		await send("Make it wider", chat);
+		assert.equal(await archived(chat), false);
+
+		assert.equal((await post("chats/archive", { chat: "999", archived: true })).status, 400);
+		assert.equal((await post("chats/archive", { chat })).status, 400);
 	});
 });

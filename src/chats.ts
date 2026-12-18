@@ -17,6 +17,7 @@ type Stored = Pick<Chat, "title" | "at"> & {
 	messageId: string | null;
 	external?: boolean;
 	author?: string;
+	archived?: boolean;
 };
 
 /** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
@@ -38,7 +39,7 @@ export function listChats(stored: Readonly<Record<string, Stored>>, { tasks }: T
 	const busy = new Set(Object.values(tasks).flatMap(({ background, conversationId }) => (background ? [] : [String(conversationId)])));
 	return Object.entries(stored)
 		.filter(([, chat]) => !chat.external)
-		.map(([id, { title, at }]) => ({ id, title, at, busy: busy.has(id) }))
+		.map(([id, { title, at, archived }]) => ({ id, title, at, busy: busy.has(id), archived: !!archived }))
 		.sort((a, b) => b.at - a.at);
 }
 
@@ -67,10 +68,22 @@ export function createChats(harness: Harness, agent: (chatModel?: string) => Age
 			return (await harness.conversation(id, context))!;
 		},
 
+		/** Writing in an archived chat brings it back. */
 		send(chat: Conversation, input: InputSubmissionDraft): Promise<SubmissionId> {
 			return chat.commit(async (tx) => {
-				(await tx.doc(ChatsDoc)).chats[String(chat.id)]!.at = Date.now();
+				const stored = (await tx.doc(ChatsDoc)).chats[String(chat.id)]!;
+				stored.at = Date.now();
+				delete stored.archived;
 				return chat.admit(tx, input);
+			}, context);
+		},
+
+		/** Only hides it: its messages, designs and any work still running stay. */
+		async archive(chat: Conversation, archived: boolean): Promise<void> {
+			await chat.commit(async (tx) => {
+				const stored = (await tx.doc(ChatsDoc)).chats[String(chat.id)]!;
+				if (archived) stored.archived = true;
+				else delete stored.archived;
 			}, context);
 		},
 

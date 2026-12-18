@@ -483,8 +483,121 @@ code {
 .side-chats .eyebrow {
 	font-weight: 400;
 }
-.side nav > .chat-list {
-	gap: 0;
+.side .chat-list {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+}
+/* A chat's archive button lies over the end of its row on hover or focus, so the row keeps its size and the name only fades under it. */
+.chat-row {
+	position: relative;
+}
+.side .chat-row .chat-link {
+	transition:
+		transform 90ms ease-out,
+		translate 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+		background-color 150ms ease,
+		color 150ms ease;
+}
+@media (hover: hover) {
+	.side .chat-row:hover .chat-link:not([aria-current]),
+	.archived-toggle:hover {
+		background: rgb(241 238 228 / 0.1);
+		color: var(--paper);
+	}
+}
+.chat-archive {
+	position: absolute;
+	top: 0;
+	right: 0;
+	opacity: 0;
+}
+.side .chat-row .chat-archive {
+	color: var(--dust);
+}
+.side .chat-row .chat-archive:hover:not(:disabled) {
+	background: rgb(241 238 228 / 0.14);
+	color: var(--paper);
+}
+.chat-row:is(:hover, :focus-within) .chat-archive {
+	opacity: 1;
+}
+.chat-row:is(:hover, :focus-within) .chat-link :is(.sticker, .rattle) {
+	visibility: hidden;
+}
+.chat-row:is(:hover, :focus-within) .chat-name {
+	mask-image: linear-gradient(to left, transparent 34px, #000 60px);
+}
+/* Without hover it is there for a keyboard or a screen reader only. A finger pulls the row instead. */
+@media (hover: none) {
+	.chat-row .chat-archive:not(:focus-visible) {
+		opacity: 0;
+		pointer-events: none;
+	}
+	.chat-row:not(:has(.chat-archive:focus-visible)) .chat-name {
+		mask-image: none;
+	}
+	.chat-row:not(:has(.chat-archive:focus-visible)) .chat-link :is(.sticker, .rattle) {
+		visibility: visible;
+	}
+}
+/* What a pulled row uncovers. */
+.chat-pulled {
+	position: absolute;
+	inset: 0;
+	display: none;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+	padding-right: 18px;
+	border-radius: var(--radius);
+	background: var(--accent);
+	color: var(--ink);
+	font-weight: 700;
+}
+.chat-pulled .icon {
+	scale: calc(0.8 + 0.3 * var(--pull, 0));
+}
+.chat-row[data-pulling] .chat-pulled {
+	display: flex;
+}
+.side .chat-row[data-pulling] .chat-link {
+	background: var(--charcoal);
+	color: var(--paper);
+}
+.archived-toggle {
+	gap: 8px;
+	width: 100%;
+	margin-top: 6px;
+	padding: 0 10px;
+	border-radius: var(--radius);
+	color: var(--dust);
+	font-weight: 500;
+	text-decoration: none;
+}
+.archived-toggle .icon {
+	width: 18px;
+	height: 18px;
+}
+.archived-toggle .count {
+	margin-left: auto;
+	font-variant-numeric: tabular-nums;
+}
+.archived-toggle::after {
+	content: "";
+	width: 7px;
+	height: 7px;
+	margin: 0 4px 3px;
+	border: solid currentColor;
+	border-width: 0 2px 2px 0;
+	rotate: 45deg;
+	transition: rotate 140ms ease;
+}
+.archived-toggle[aria-expanded="true"]::after {
+	margin-bottom: -3px;
+	rotate: -135deg;
+}
+.chat-list.archived .chat-link {
+	color: color-mix(in srgb, var(--dust) 75%, transparent);
 }
 .side .chat-link {
 	min-height: 44px;
@@ -1788,6 +1901,11 @@ button.design-version[aria-expanded="true"] {
 .toast .icon-button {
 	margin: -6px 0;
 }
+.toast .text-button {
+	align-self: center;
+	margin: -10px 0;
+	padding: 0 8px;
+}
 @media (min-width: 900px) {
 	.toasts {
 		margin-right: calc(24px + var(--safe-right));
@@ -2369,8 +2487,7 @@ button.design-version[aria-expanded="true"] {
 	.rail .eyebrow {
 		padding: 0 20px 6px;
 	}
-	.rail .chat-list {
-		display: block;
+	.rail .chat-lists {
 		overflow-y: auto;
 		padding: 0 14px 22px;
 		scrollbar-width: thin;

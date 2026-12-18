@@ -382,6 +382,60 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await box.inputValue(), "Another thought");
 		});
 
+		it("archives a chat from the list, takes it back with Undo, and brings it back from Archived", async () => {
+			await start("/chats/5");
+			if (mobile) await openMenu(page);
+			const rows = page.locator(".chat-list:not(.archived) .chat-row:visible");
+			const titles = await rows.locator(".chat-name").allInnerTexts();
+			const open = await page.locator(".chat-link[aria-current]:visible").innerText();
+			const other = titles.find((title) => title !== open)!;
+			const row = rows.filter({ hasText: other });
+			if (mobile) {
+				// A phone has no hover: a finger pulls the row to the left.
+				const { x, y, width, height } = (await row.boundingBox())!;
+				const cdp = await page.context().newCDPSession(page);
+				const touch = (type: "touchStart" | "touchMove" | "touchEnd", dx = 0) =>
+					cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: x + width - 20 - dx, y: y + height / 2 }] });
+				await touch("touchStart");
+				for (let dx = 10; dx <= 160; dx += 10) await touch("touchMove", dx);
+				await touch("touchEnd");
+				assert.ok(await page.locator(".menu").isVisible(), "pulling a row leaves the menu open");
+			} else {
+				await row.hover();
+				const button = row.getByRole("button", { name: `Archive “${other}”` });
+				assert.equal(await button.getAttribute("title"), "Archive");
+				await button.click();
+			}
+			await page.locator(".toast").getByText("Chat archived").waitFor();
+			assert.equal(new URL(page.url()).pathname, "/chats/5", "the open chat stays open");
+			assert.deepEqual(
+				await rows.locator(".chat-name").allInnerTexts(),
+				titles.filter((title) => title !== other),
+			);
+			assert.ok((await log()).includes("POST /api/chats/archive"));
+			await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+			await page.locator(".toast").waitFor({ state: "detached" });
+			await page.waitForFunction((n) => document.querySelectorAll(".chat-list:not(.archived) .chat-row").length >= n, titles.length);
+			assert.deepEqual(await rows.locator(".chat-name").allInnerTexts(), titles);
+
+			// The open one: the chat below takes its place.
+			const current = page.locator(".chat-row:visible").filter({ has: page.locator("[aria-current]") });
+			if (!mobile) await current.hover();
+			await current.locator(".chat-archive").dispatchEvent("click");
+			const next = titles[titles.indexOf(open) + 1] ?? titles[titles.indexOf(open) - 1];
+			await page.waitForFunction((title) => document.querySelector(".chat-title")?.textContent === title, next);
+			if (mobile) {
+				await page.locator(".menu").waitFor({ state: "detached" });
+				await openMenu(page);
+			}
+			await page.locator(".archived-toggle:visible").click();
+			const archived = page.locator(".chat-list.archived .chat-row:visible");
+			assert.deepEqual(await archived.locator(".chat-name").allInnerTexts(), [open]);
+			await archived.locator(".chat-archive").dispatchEvent("click");
+			await page.locator(".archived-toggle").waitFor({ state: "detached" });
+			assert.deepEqual(await rows.locator(".chat-name").allInnerTexts(), titles);
+		});
+
 		it("shows a print in the chat that asked for it, and points there from the others", async () => {
 			await start("/chats/5");
 			await page.locator(".entry.user").waitFor();

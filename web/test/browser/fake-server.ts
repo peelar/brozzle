@@ -30,6 +30,7 @@ type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 	id: string;
 	title: string;
 	at: number;
+	archived?: boolean;
 	startedBy: string | undefined;
 	entries: ChatEntry[];
 	open: Draft | null;
@@ -471,7 +472,7 @@ function update(client: Client) {
 	const { draft, busy, progress, failure, queued, dimensions } = chat;
 	emit(client, "chat", { entries, draft, busy, ...(dimensions && { dimensions }), ...(progress && { progress }), ...(failure && { failure }), queued });
 }
-const list = (): Chat[] => s.chats.map(({ id, title, at, busy }) => ({ id, title, at, busy })).sort((a, b) => b.at - a.at);
+const list = (): Chat[] => s.chats.map(({ id, title, at, busy, archived = false }) => ({ id, title, at, busy, archived })).sort((a, b) => b.at - a.at);
 const all = () =>
 	clients.forEach((client) => {
 		update(client);
@@ -800,6 +801,7 @@ const server = createServer(async (request, response) => {
 			let chat = s.chats.find(({ id, ...chat }) => (form.has("chat") ? id === form.get("chat") : chat.startedBy === startedBy));
 			if (!chat) s.chats.push((chat = { ...talk(String(n++), text || files.map((file) => file.name).join(", ")), startedBy }));
 			chat.at = Date.now();
+			chat.archived = false;
 			chat.entries.push({
 				id: id(),
 				type: "user",
@@ -892,6 +894,10 @@ const server = createServer(async (request, response) => {
 			return json(200, project);
 		}
 		if (name === "decisions") decide(data.job, data.allow);
+		if (name === "chats/archive") {
+			s.chats.find(({ id }) => id === data.chat)!.archived = data.archived;
+			all();
+		}
 		if (name === "stop") {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;
 			for (const timer of chat.timers) clearTimeout(timer);

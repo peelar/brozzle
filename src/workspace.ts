@@ -22,6 +22,7 @@ import { apiSettings, checkToken, studioModel } from "./api-provider.ts";
 import { createAccount } from "./account.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import type {
+	ArchiveRequest,
 	AssistantPart,
 	Chat,
 	ChatEntry,
@@ -582,6 +583,11 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return rebuild((await body.json()) as RebuildRequest);
 		case "/api/stop":
 			return (await chatOf(((await body.json()) as StopRequest).chat)).abort(context);
+		case "/api/chats/archive": {
+			const { chat, archived } = ((await body.json().catch(() => null)) ?? {}) as Partial<ArchiveRequest>;
+			if (typeof archived !== "boolean") throw new BadRequest("Say whether to archive the chat");
+			return chats.archive(await chatOf(chat), archived);
+		}
 		case "/api/sign-in":
 			if (checkingToken) throw new Refused("Another sign-in is in progress.");
 			if (!browserId(request)) throw new Refused("Enable cookies and reload the studio to sign in.");

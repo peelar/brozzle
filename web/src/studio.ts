@@ -5,6 +5,7 @@ import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type {
+	ArchiveRequest,
 	Project,
 	Account,
 	Board,
@@ -146,6 +147,8 @@ const StudioModel = Schema.Struct({
 	chats: Schema.NullOr(wire<readonly Chat[]>()),
 	/** The navigation is open, which a phone keeps in a drawer. */
 	menu: Schema.Boolean,
+	/** The archived chats show below the others. */
+	showArchived: Schema.Boolean,
 	settingsMenu: Schema.Boolean,
 	lost: Schema.Boolean,
 	/** Each connection starts with the whole history, so its first update replaces what is here. */
@@ -242,6 +245,9 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedDecision: { job: Schema.String, allow: Schema.Boolean },
 	FailedDecide: { job: Schema.String, reason: Schema.String },
 	ClickedStop: {},
+	ClickedArchive: { chat: Schema.String, archived: Schema.Boolean },
+	FailedArchive: { chat: Schema.String, archived: Schema.Boolean, reason: Schema.String },
+	ToggledArchived: {},
 	FailedPost: { reason: Schema.String },
 	/** This browser was just signed in with a pairing link. */
 	Paired: { device: Schema.String },
@@ -326,6 +332,11 @@ export const Decide = Command.make("Decide", { args: { job: Schema.String, allow
 const send = (path: string, body: object) =>
 	request(path, body).pipe(Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedPost({ reason }) }));
 export const Stop = Command.make("Stop", { args: { chat: Schema.String } }, (stop) => send("stop", stop satisfies StopRequest));
+export const Archive = Command.make("Archive", { args: { chat: Schema.String, archived: Schema.Boolean } }, (change) =>
+	request("chats/archive", change satisfies ArchiveRequest).pipe(
+		Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedArchive({ ...change, reason }) }),
+	),
+);
 export const Disconnect = Command.make("Disconnect", {}, () => send("disconnect", {}));
 export const SignIn = Command.make("SignIn", { args: { another: Schema.Boolean } }, ({ another }) => send("sign-in", { another }));
 
@@ -556,9 +567,12 @@ export const slicing = ({ id, stl, settings }: OwnSlice) =>
 export const isRunning = (prints: StudioModel["prints"]) =>
 	Object.values(prints).some(({ status }) => status === "starting" || status === "waiting" || status === "printing");
 
+/** The archived chat a toast's Undo brings back. `n` counts the presses, so a second one for the same chat is new. */
+export const Undo = Schema.NullOr(Schema.Struct({ chat: Schema.String, n: Schema.Number }));
+
 export const StudioDef = Html.component({
 	name: "Studio",
-	props: Schema.Struct({ route: AppRoute }),
+	props: Schema.Struct({ route: AppRoute, undo: Undo }),
 	model: StudioModel,
 	message: Message,
 	restore: false,
