@@ -11,7 +11,7 @@ body {
 main {
 	max-width: 32rem;
 	margin: auto;
-	padding: 3rem 2rem;
+	padding: 2.25rem 2rem;
 }
 h1 {
 	margin: 0;
@@ -25,7 +25,6 @@ p {
 form {
 	display: grid;
 	gap: 0.6rem;
-	margin-bottom: 1.5rem;
 }
 label {
 	font-weight: 650;
@@ -67,7 +66,7 @@ a {
 	color: #962e2e;
 }
 h2 {
-	margin: 2rem 0 0;
+	margin: 1.75rem 0 0;
 	font-size: 1.15rem;
 }
 h2 + p {

@@ -118,8 +118,10 @@ function showSetup(address = "", error = "") {
 	if (setupWindow) return setupWindow.focus();
 	const win = new BrowserWindow({
 		title: "Set up Brozzle",
+		// Tall enough for the page with an error on it, below the title bar.
+		useContentSize: true,
 		width: 580,
-		height: 760,
+		height: 740,
 		minWidth: 420,
 		minHeight: 450,
 		backgroundColor: "#f6f3e9",
