@@ -477,11 +477,11 @@ const StudioNoDeps = StudioDef.make({
 		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom }),
 		ClickedLatest: ($) => $.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
 
-		ClickedDiscuss: ($, { text, files = [] }) => {
-			const draft = draftOf($.model, null);
+		ClickedDiscuss: ($, { text, files = [], chat = null }) => {
+			const draft = draftOf($.model, chat);
 			return $.evolve(
-				withDraft($.model, null, { ...CHANGED, text: [draft.text.trim(), text].filter(Boolean).join("\n\n"), files: [...draft.files, ...files] }),
-			).run(Navigation.NewChat.push().pipe(Command.asNoop));
+				withDraft($.model, chat, { ...CHANGED, text: [draft.text.trim(), text].filter(Boolean).join("\n\n"), files: [...draft.files, ...files] }),
+			).run((chat === null ? Navigation.NewChat.push() : Navigation.Chat.push({ params: { id: chat } })).pipe(Command.asNoop));
 		},
 		ClickedNewDesign: ($) =>
 			$.evolve(withDraft($.model, null, { ...CHANGED, text: draftOf($.model, null).text || "Design " })).run(Navigation.NewChat.push().pipe(Command.asNoop)),
@@ -603,7 +603,16 @@ const StudioNoDeps = StudioDef.make({
 				Project: ({ params, search }) => projectsView(h, model, params.id, search),
 				Remix: ({ search }) => remixPage(h, setup?.connected, search.design, search.v),
 				Designs: () => designsView(h, model, setup),
-				Design: ({ params, search }) => designView(h, "show", params.id, search.v, setup, printer),
+				Design: ({ params, search }) =>
+					designView(
+						h,
+						"show",
+						params.id,
+						search.v,
+						setup,
+						printer,
+						model.chats?.find(({ id }) => id === search.chat),
+					),
 				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup, printer),
 				Editor: ({ params, search }) => designView(h, "editor", params.id, search.v, setup, printer),
 				Instructions: ({ params }) => instructionsView(h, params.id, params.guide),

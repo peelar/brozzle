@@ -54,7 +54,8 @@ export const AppRoute = Route.union({
 	}),
 	Remix: Route.make("/remix", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int) } }),
 	Designs: Route.make("/designs"),
-	Design: Route.make("/designs/:id", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
+	/** `chat` is the chat it was opened from, where talking about it goes back to. */
+	Design: Route.make("/designs/:id", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int), chat: Schema.optional(Schema.String) } }),
 	/** Parameters in 3D. */
 	Adjust: Route.make("/designs/:id/adjust", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
 	/** How to put the bodies of a version together. */
@@ -258,8 +259,8 @@ export const Message = UiSchema.TaggedEnum({
 	Paired: { device: Schema.String },
 	ScrolledLog: { atBottom: Schema.Boolean },
 	ClickedLatest: {},
-	/** Starts a message in a new chat, with what to attach. */
-	ClickedDiscuss: { text: Schema.String, files: Schema.optional(Files) },
+	/** Starts a message in `chat`, else in a new one, with what to attach. */
+	ClickedDiscuss: { text: Schema.String, files: Schema.optional(Files), chat: Schema.optional(Schema.String) },
 	ClickedNewDesign: {},
 	ClickedReload: {},
 	ToggledColumn: { column: wire<Column>() },

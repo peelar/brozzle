@@ -232,12 +232,18 @@ const jobLink = (h: H, { icon, title, meta, href, progress }: { icon: IconName; 
 				}),
 		);
 
-const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["saved"]>) =>
-	jobLink(h, { icon: "designs", title: `Saved v${v}`, meta: size(mm), href: AppRoute.Design.href({ params: { id: design }, search: { v } }) });
+/** The design page sends talk about it back to `chat`. */
+const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["saved"]>, chat: string | null) =>
+	jobLink(h, {
+		icon: "designs",
+		title: `Saved v${v}`,
+		meta: size(mm),
+		href: AppRoute.Design.href({ params: { id: design }, search: { v, ...(chat !== null && { chat }) } }),
+	});
 
-const outcome = (h: H, { id, name }: Call, result: Result | undefined) => {
+const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: string | null) => {
 	if (!result) return false;
-	if (result.saved) return savedLink(h, result.saved);
+	if (result.saved) return savedLink(h, result.saved, chat);
 	if (result.isError || (name !== "save_version" && name !== "slice_model")) return false;
 	let made: Record<string, unknown>;
 	try {
@@ -248,7 +254,7 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined) => {
 	if (name === "save_version") {
 		const { design_id: design, version: v, size_mm: mm } = made;
 		if (typeof design !== "string" || typeof v !== "number" || !Array.isArray(mm)) return false;
-		return savedLink(h, { design, version: v, size: mm as number[] });
+		return savedLink(h, { design, version: v, size: mm as number[] }, chat);
 	}
 	const { print_time_minutes: minutes, filament_grams: grams } = made;
 	if (typeof minutes !== "number" || typeof grams !== "number") return false;
@@ -282,7 +288,14 @@ const sliceLink = (h: H, { id, file, stage, progress }: Slice) =>
 		progress,
 	}).key(id);
 
-const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioModel["results"], designs: readonly Design[], progress?: Step) =>
+const assistantParts = (
+	h: H,
+	chat: string | null,
+	parts: readonly AssistantPart[],
+	results: StudioModel["results"],
+	designs: readonly Design[],
+	progress?: Step,
+) =>
 	parts.map((part, index) => {
 		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
 		const result = results[part.id];
@@ -329,7 +342,7 @@ const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioMo
 			const test = design.fits?.find((f) => f.id === visual.id);
 			return test
 				? Fit(h, { key: part.id, props: { test, latest: design.versions[0]!.number } })
-				: savedLink(h, { design: design.id, version: version.number, size: version.size });
+				: savedLink(h, { design: design.id, version: version.number, size: version.size }, chat);
 		}
 		if (part.name === "remember_preference" && !result?.isError) {
 			return (
@@ -349,7 +362,7 @@ const assistantParts = (h: H, parts: readonly AssistantPart[], results: StudioMo
 		}
 		const now = !result && progress?.callId === part.id ? progress : undefined;
 		const stopped = result && failure(part, result);
-		const made = outcome(h, part, result);
+		const made = outcome(h, part, result, chat);
 		const shown = result ? pictures(h, result.pictures) : now?.picture && pictures(h, [now.picture]);
 		return (
 			(stopped || made || shown) &&
@@ -369,13 +382,13 @@ const userMessage = (h: H, text: string, files: readonly string[], urls: readonl
 			pictures(h, urls),
 		);
 
-const entryView = (h: H, entry: ChatEntry, results: StudioModel["results"], designs: readonly Design[], progress?: Step) => {
+const entryView = (h: H, chat: string | null, entry: ChatEntry, results: StudioModel["results"], designs: readonly Design[], progress?: Step) => {
 	const row = h.li.key(entry.id).class(`entry ${entry.type}`);
 	switch (entry.type) {
 		case "user":
 			return row.children(userMessage(h, entry.text, entry.files, entry.pictures));
 		case "assistant":
-			return row.children(assistantParts(h, entry.parts, results, designs, progress), entry.error && h.p.class("note-error").children(entry.error));
+			return row.children(assistantParts(h, chat, entry.parts, results, designs, progress), entry.error && h.p.class("note-error").children(entry.error));
 		case "event":
 			return row.children(Icon(h, "prints"), h.span(entry.text));
 		case "topic":
@@ -553,7 +566,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					isBlank && welcome(h, model),
 					h.ol.class("entries").children(
 						// Only the last answer can have a call that runs, so the others needn't be drawn again.
-						entries.map((entry, index) => h.lazy(entryView, entry, model.results, designs, index === lastAnswer ? progress : undefined)),
+						entries.map((entry, index) => h.lazy(entryView, model.chat, entry, model.results, designs, index === lastAnswer ? progress : undefined)),
 					),
 					model.live.dimensions && model.chat && dimensionForm(h, model.chat, model.live.dimensions),
 					busy &&
@@ -562,7 +575,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 							.class("entry assistant")
 							.attr("aria-live", "off")
 							.children(
-								assistantParts(h, draft, model.results, designs),
+								assistantParts(h, model.chat, draft, model.results, designs),
 								h.p
 									.class("working")
 									.children(

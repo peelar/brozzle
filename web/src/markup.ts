@@ -59,7 +59,8 @@ const Compose = Command.make("ComposeMarkup", { args: { still: Still, strokes: S
 
 export const MarkUp = Html.component({
 	name: "MarkUp",
-	props: Schema.Struct({ still: Still, name: Schema.String }),
+	/** `chat` is the title of the chat it goes to. Null is a new one. */
+	props: Schema.Struct({ still: Still, name: Schema.String, chat: Schema.NullOr(Schema.String) }),
 	model: Schema.Struct({ strokes: Schema.Array(Stroke), drawing: Schema.Boolean, composing: Schema.Boolean, failed: Schema.Boolean }),
 	message: MarkMessage,
 	events: MarkEvents,
@@ -80,7 +81,7 @@ export const MarkUp = Html.component({
 		Cancelled: ($) => $.emit(MarkEvents.Closed()),
 	},
 	view: (h, model) => {
-		const { still } = h.props;
+		const { still, chat } = h.props;
 		return h.section
 			.class("markup")
 			.attr("aria-label", "Mark up")
@@ -95,12 +96,12 @@ export const MarkUp = Html.component({
 				})
 					.style({ width: "100%", height: "auto" })
 					.attrs({ role: "img", "aria-label": "Draw on the design", "data-strokes": String(model.strokes.length) }),
-				h.p.class("meta").children("Draw on it with a finger or the mouse, then say what you mean in the chat."),
+				h.p.class("meta").children(`Draw on it with a finger or the mouse, then say what you mean ${chat === null ? "in a new chat." : `back in “${chat}”`}`),
 				model.failed && h.p.class("note-error").attr("role", "alert").children("The picture couldn't be made. Try again."),
 				h.div.class("markup-actions").children(
 					Button(h, { onPress: MarkMessage.Finished(), props: { disabled: model.composing || model.strokes.length === 0 } })
 						.class("button primary")
-						.children(model.composing ? h.span.class("spinner") : Icon(h, "chat"), "Discuss in chat"),
+						.children(model.composing ? h.span.class("spinner") : Icon(h, "chat"), chat === null ? "Discuss in a new chat" : "Add to the chat"),
 					IconButton(h, { icon: "undo", label: "Undo", disabled: model.strokes.length === 0, onPress: MarkMessage.Undid() }),
 					h.span.class("gap"),
 					Button(h, { onPress: MarkMessage.Cancelled() }).class("text-button").children("Cancel"),

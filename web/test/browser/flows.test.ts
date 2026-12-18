@@ -667,26 +667,30 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Dead end").waitFor();
 		});
 
-		it("shows a design in 3D, and takes a view of it marked up to the chat", async () => {
-			await start("/designs/headphone-hook");
+		/** Marks up the design's view and takes it to the chat, with the button that says where it goes. */
+		async function markUp(name: string, button: string, hint: string) {
 			await page.locator(".stage canvas[data-triangles]").waitFor();
 			assert.equal(await page.getByLabel("View in 3D").getAttribute("aria-pressed"), "true");
 			await page.getByRole("button", { name: "Mark up" }).click();
 			const pad = page.getByRole("img", { name: "Draw on the design" });
 			await pad.waitFor();
-			const discuss = page.getByRole("button", { name: "Discuss in chat" });
+			await page.getByText(hint).waitFor();
+			// Drawing has the one primary: the design's own buttons step aside.
+			assert.equal(await page.locator(".design .button.primary").count(), 1);
+			for (const other of ["Download STL", "Adjust", "Prepare"]) assert.equal(await page.getByRole("link", { name: other }).count(), 0, other);
+			const discuss = page.getByRole("button", { name: button });
 			assert.ok(await discuss.isDisabled());
 			const { x, y, width, height } = (await pad.boundingBox())!;
 			await page.mouse.move(x + width * 0.2, y + height * 0.8);
 			await page.mouse.down();
 			await page.mouse.move(x + width * 0.4, y + height * 0.9, { steps: 8 });
 			await page.mouse.up();
-			await shot("markup");
+			await shot(name);
 			await discuss.click();
-			await page.waitForURL(`${url}/`);
-			assert.equal(await box.inputValue(), "About Headphone hook v3 (headphone-hook): ");
-			// The picture is the model as it was turned, with the line over it.
-			const seen = await page.locator(".attachments img").evaluate(async (image: HTMLImageElement) => {
+		}
+		/** The picture is the model as it was turned, with the line over it. */
+		const attached = () =>
+			page.locator(".attachments img").evaluate(async (image: HTMLImageElement) => {
 				await image.decode();
 				const canvas = document.createElement("canvas");
 				canvas.width = image.naturalWidth;
@@ -703,7 +707,36 @@ for (const [label, viewport, mobile] of [
 				}
 				return { ink: ink > 100, model: model > 1000, opaque: data[3] === 255 };
 			});
-			assert.deepEqual(seen, { ink: true, model: true, opaque: true });
+
+		it("shows a design in 3D, and takes a view of it marked up to a new chat", async () => {
+			await start("/designs/headphone-hook");
+			await markUp("markup", "Discuss in a new chat", "then say what you mean in a new chat");
+			await page.waitForURL(`${url}/`);
+			assert.equal(await box.inputValue(), "About Headphone hook v3 (headphone-hook): ");
+			assert.deepEqual(await attached(), { ink: true, model: true, opaque: true });
+			await page.waitForTimeout(300);
+			await shot("markup-new-chat");
+		});
+
+		it("takes a marked up view back to the chat the design was opened from", async () => {
+			await start("/chats/7");
+			await box.fill("The lip again.");
+			await page.locator(".job-link").filter({ hasText: "Saved v3" }).click();
+			await page.waitForURL(/\/designs\/headphone-hook\?v=3&chat=7$/);
+			// Another version still goes back to that chat.
+			await page.getByRole("button", { name: "Design version v3" }).click();
+			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: /^v2/ }).click();
+			await page.waitForURL(/v=2&chat=7$/);
+			await markUp("markup-from-chat", "Add to the chat", "then say what you mean back in “I want a hook for my headphones");
+			await page.waitForURL(`${url}/chats/7`);
+			assert.equal(await box.inputValue(), "The lip again.\n\nAbout Headphone hook v2 (headphone-hook): ");
+			assert.deepEqual(await attached(), { ink: true, model: true, opaque: true });
+			await page.locator(".entries .entry").first().waitFor();
+			await page.waitForTimeout(300);
+			await shot("markup-back-in-chat");
+			// Back is the design, where it was.
+			await page.goBack();
+			await page.waitForURL(/v=2&chat=7$/);
 		});
 
 		it("takes a print to the chat and says when the board can't be loaded", async () => {

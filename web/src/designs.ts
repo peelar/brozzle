@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
-import type { Design, DirectPrinter } from "../../src/api.ts";
+import type { Chat, Design, DirectPrinter } from "../../src/api.ts";
 import { portable } from "../../src/portable.ts";
 import { workspace } from "./account-panel.ts";
 import { Bench } from "./bench.ts";
@@ -103,7 +103,14 @@ const FindDestinations = Command.make("FindDestinations", { args: { version: Sch
 
 const DesignPage = Html.component({
 	name: "DesignPage",
-	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
+	props: Schema.Struct({
+		design: wire<Design>(),
+		version: Schema.optional(Schema.Number),
+		setup: Schema.UndefinedOr(wire<Setup>()),
+		printer: Schema.Boolean,
+		/** The title of the chat it was opened from, where talking about it goes. Else it goes to a new chat. */
+		chat: Schema.optional(Schema.String),
+	}),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
 	model: Schema.Struct({
 		/** Null is the model in 3D. */
@@ -360,7 +367,7 @@ const DesignPage = Html.component({
 				model.marking
 					? MarkUp(h, {
 							key: model.marking.src,
-							props: { still: model.marking, name: `${design.id}-v${version.number}-marked.png` },
+							props: { still: model.marking, name: `${design.id}-v${version.number}-marked.png`, chat: h.props.chat ?? null },
 							onEmit: { Done: ({ file }) => PageMessage.MarkedUp({ file }), Closed: () => PageMessage.ClosedMarkUp() },
 						})
 					: h.div.class("stage-view").children(
@@ -424,22 +431,23 @@ const DesignPage = Html.component({
 				.class("version")
 				.attr("aria-label", "Selected version")
 				.children(
-					// The primary first: sending when a printer takes it, else the file.
-					h.div.class("next-steps").children(
-						canSend &&
-							Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } })
-								.class("button primary send-print")
-								.children(Icon(h, "prints"), "Send to printer"),
-						!canSend && stl,
-						setup &&
-							cadFor(setup) &&
-							h.a
-								.class("button")
-								.attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } }))
-								.children(Icon(h, "adjust"), "Adjust"),
-						!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Prepare"),
-						canSend && stl,
-					),
+					// The primary first: sending when a printer takes it, else the file. Marking up has its own.
+					!model.marking &&
+						h.div.class("next-steps").children(
+							canSend &&
+								Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } })
+									.class("button primary send-print")
+									.children(Icon(h, "prints"), "Send to printer"),
+							!canSend && stl,
+							setup &&
+								cadFor(setup) &&
+								h.a
+									.class("button")
+									.attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } }))
+									.children(Icon(h, "adjust"), "Adjust"),
+							!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Prepare"),
+							canSend && stl,
+						),
 					h.p.class("version-note").children(version.note),
 					h.p
 						.class("meta")
@@ -619,7 +627,7 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 );
 
 export const designView = StudioDef.fragment(
-	(h, view: "show" | "adjust" | "editor", id: string, version: number | undefined, setup: Setup | undefined, printer: boolean) =>
+	(h, view: "show" | "adjust" | "editor", id: string, version: number | undefined, setup: Setup | undefined, printer: boolean, chat?: Chat) =>
 		AsyncResult.match(h.queries.designs, {
 			onInitial: () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }),
 			onFailure: () => h.main.class("page").children(Failed(h, "The design couldn't be loaded.", Message.ClickedReload())),
@@ -634,10 +642,10 @@ export const designView = StudioDef.fragment(
 				return design
 					? DesignPage(h, {
 							key: id,
-							props: { design, setup, printer, ...(version !== undefined && { version }) },
+							props: { design, setup, printer, ...(version !== undefined && { version }), ...(chat && { chat: chat.title }) },
 							onEmit: {
 								Target: ({ printer }) => Message.SelectedTarget({ printer }),
-								Discussed: (discussed) => Message.ClickedDiscuss(discussed),
+								Discussed: (discussed) => Message.ClickedDiscuss({ ...discussed, ...(chat && { chat: chat.id }) }),
 								Deleted: () => Message.DeletedDesign(),
 							},
 						})
