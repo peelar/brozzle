@@ -3,7 +3,7 @@
 // needs comes as arguments and flags, it says what is wrong when it fails, and --json prints what an agent reads.
 // In Docker it runs in the studio's container (server/install.sh puts a `brozzle` on the host that runs it there). On a
 // Mac it comes with the app, which `brozzle install` puts on PATH, and works on the app's own studio.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
 	appendFileSync,
 	chmodSync,
@@ -389,6 +389,7 @@ async function status() {
 	const isBambuddy = !!workspace && hasBambuddy();
 	const hasAi = !!workspace && (await new FileCredentialStore().list()).length > 0;
 	const hasSlicer = (await import("../src/profiles.ts")).hasSlicer();
+	const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"], { timeout: 10000 }).status === 0;
 
 	const app = isMac ? await askApp({ command: "status" }).catch(() => undefined) : undefined;
 	const uses = app ? (app.uses ?? null) : readText(PREFERENCE) || null;
@@ -430,6 +431,7 @@ async function status() {
 		if (!printers.length && !isBambuddy)
 			next.push({ who: "person", step: `${ON_THE_PRINTER}\nThen: brozzle printer add --host <IP address> --code <access code>` });
 		if (!hasSlicer) next.push({ who: "agent", step: "Install the slicer: npm run engines -- slicer" });
+		if (!hasCad) next.push({ who: "agent", step: "Install solidcraft-cli 0.63.0 for the designer to model, or set SOLIDCRAFT to its path." });
 	}
 
 	// Which studio brozzle pair makes a link for, and whether it can now.
@@ -442,6 +444,7 @@ async function status() {
 		pair: pairing,
 		workspace: owner ? { printers, bambuddy: isBambuddy, ai: hasAi } : null,
 		slicer: hasSlicer,
+		cad: hasCad,
 		...(mac ? { mac } : {}),
 		next,
 	};
@@ -451,6 +454,7 @@ async function status() {
 		`AI         ${hasAi ? "connected" : "not connected"}`,
 		`Printers   ${printers.length ? printers.map(({ id, name, model }) => `${id} ${name} (${model})`).join(", ") : isBambuddy ? "through Bambuddy" : "none"}`,
 		`Slicer     ${hasSlicer ? "installed" : "missing"}`,
+		`CAD        ${hasCad ? "installed" : "missing"}`,
 		`Pair       links for ${pairing.studio}${remote ? ", through the Mac app" : ""}${pairing.ready ? "" : remote ? ", once Brozzle shows it" : ", once it runs"}`,
 		...(mac ? [`Mac app    ${mac.app}, uses ${uses ?? "this Mac’s studio"}`, `Command    ${mac.command ?? "not on PATH. Run brozzle install"}`] : []),
 		...(next.length

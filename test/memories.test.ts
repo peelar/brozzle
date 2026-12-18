@@ -16,6 +16,16 @@ test("memories are short, bounded and deduplicated", () => {
 	assert.throws(() => add("One more"));
 });
 
+test("a studio without SolidCraft still starts and shows memories", { timeout: 30000 }, async (t) => {
+	const { ask, open, kill, data } = createStudio();
+	t.after(async () => {
+		await kill();
+		rmSync(data, { recursive: true, force: true });
+	});
+	await open({ BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "", SOLIDCRAFT: "/nonexistent/solidcraft-cli" });
+	assert.deepEqual(await ask("memories"), { enabled: true, memories: [] });
+});
+
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 test("studio and designer see current preferences across chats and restarts, unless paused", { timeout: 30000, skip: !hasCad }, async (t) => {
 	const { ask, open, kill, data } = createStudio();

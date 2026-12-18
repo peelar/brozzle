@@ -260,8 +260,12 @@ const change = <T>(designer: ConversationId, work: (client: Client, session: Ses
 		return work(await cad(session), session);
 	});
 
+/** Without SolidCraft the studio still runs, without modelling. `brozzle status` says it is missing. */
 export async function designTools(): Promise<Tool[]> {
-	const client = await startProgram();
+	const client = await startProgram().catch((error: Error) => {
+		console.error(`SolidCraft didn't start (${error.message}), so the designer can't model. Install solidcraft-cli 0.63.0, or set SOLIDCRAFT.`);
+	});
+	if (!client) return [listDesignsTool];
 	const tools = await mcpTools(client, CAD_TOOLS, async (name, args, signal, designer) => {
 		if (!CHANGING.has(name)) return callMcp(await cad(sessionOf(designer)), name, args, signal);
 		return change(designer, async (client, session) => {
