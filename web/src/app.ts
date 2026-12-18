@@ -352,6 +352,7 @@ const StudioNoDeps = StudioDef.make({
 		SettledQueueAction: ($, { error }) => {
 			const { queueAction: action, route } = $.model;
 			const next = $.evolve({ queueAction: null, queueError: error });
+			if (!error && (action?.kind === "cancel-pause" || action?.kind === "resume")) return next.run(ReloadPrints.make());
 			if (!error && action?.kind === "add") {
 				const updated = next.evolve({ column: "planned" }).run(ReloadPrints.make());
 				return route._tag === "Slicing" && route.search.job === action.slice ? updated.run(Navigation.Prints.push().pipe(Command.asNoop)) : updated;

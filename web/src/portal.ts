@@ -3,7 +3,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import type { Print } from "../../src/api.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
-import { IconLink, Preflight } from "./ui.ts";
+import { IconLink, Preflight, swapPause } from "./ui.ts";
 import css from "./portal.css?inline";
 
 // Built with the app's, so that both share buttons.css.
@@ -215,6 +215,11 @@ function review(h: H, card: Review, busy: boolean) {
 		Layer: f.layer,
 		Time: f.minutes && f.minutes + " min",
 		Material: f.grams && f.grams + " g",
+		...(f.pauses?.length && {
+			"Filament swap": f.pauses
+				.map(({ layer, minutes }) => swapPause(layer, card.status === "awaiting_approval" ? Date.now() + minutes * 60_000 : null))
+				.join(". "),
+		}),
 	};
 	return h.section.children(
 		h.small("PRINT REQUEST · " + (card.agent || "Studio")),

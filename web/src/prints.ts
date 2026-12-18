@@ -7,7 +7,7 @@ import { outcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
 import { needsAttention, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { date, duration, Failed, Icon, IconButton, Picture, weight } from "./ui.ts";
+import { date, duration, Failed, Icon, IconButton, Picture, swapPause, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -67,6 +67,31 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					!["held", "queued", "printing"].includes(item.state) && h.span(date(item.at)),
 				),
 				item.note && h.p.class("item-note").children(item.note),
+				item.halted === "swap" &&
+					item.printerId !== undefined &&
+					Button(h, {
+						props: { disabled: model.queueAction !== null },
+						onPress: Message.RequestedQueueAction({ action: { kind: "resume", printer: item.printerId } }),
+					})
+						.class("button primary resume-print")
+						.children(model.queueAction?.kind === "resume" ? "Resuming…" : "Resume"),
+				item.pauses?.map(({ layer, at, id }) =>
+					h.p
+						.key(`pause-${id ?? "sliced"}-${layer}`)
+						.class("item-pause")
+						.children(
+							Icon(h, "palette"),
+							h.span(swapPause(layer, at)),
+							id !== undefined &&
+								Button(h, {
+									props: { disabled: model.queueAction !== null },
+									onPress: Message.RequestedQueueAction({ action: { kind: "cancel-pause", pause: id } }),
+								})
+									.class("text-button")
+									.attr("aria-label", `Cancel the pause at layer ${layer}`)
+									.children("Cancel"),
+						),
+				),
 				item.state === "held" &&
 					Button(h, {
 						props: { disabled: model.queueAction !== null },

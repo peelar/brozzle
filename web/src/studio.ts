@@ -106,7 +106,9 @@ export type QueueAction =
 			supports: boolean;
 	  }
 	| { kind: "add"; request: string; slice: string; tray?: number }
-	| { kind: "review"; queueItemId: number };
+	| { kind: "review"; queueItemId: number }
+	| { kind: "cancel-pause"; pause: number }
+	| { kind: "resume"; printer: number };
 
 export type Column = "planned" | "printing" | "done";
 

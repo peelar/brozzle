@@ -73,6 +73,26 @@ describe("a phone hears what happens on the printer", () => {
 		assert.deepEqual(titles(), ["Big one ran out of filament", "Big one paused hook-v2"]);
 	});
 
+	it("when it waits at a filament swap the person scheduled, once", async () => {
+		await printer.say({ layer_num: 5, total_layer_num: 45, mc_remaining_time: 80 });
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		const scheduled = await studio.ask<{ text: string; isError: boolean }>("use", { tool: "schedule_pause", args: { printer_id: 1, layer: 10 } });
+		assert.equal(scheduled.isError, false, scheduled.text);
+		await printer.say({ layer_num: 10 });
+		await until("the studio pauses it", async () => printer.commands.includes("pause"));
+		await printer.say({ gcode_state: "PAUSE" });
+		const swap = await heard(/filament swap/);
+		assert.deepEqual(
+			[swap.title, swap.body, swap.urgency],
+			["Big one waits for a filament swap", "Paused before layer 10. Load the new filament, then resume.", "high"],
+		);
+		await printer.say({ mc_percent: 51 });
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		assert.deepEqual(titles(), ["Big one waits for a filament swap"]);
+		assert.ok(!printer.commands.includes("resume"));
+		await printer.say({ gcode_state: "RUNNING", layer_num: 11 });
+	});
+
 	it("not after the device signed out, or its push service forgot it", async () => {
 		service.status = 410;
 		await printer.say({ gcode_state: "FINISH" });

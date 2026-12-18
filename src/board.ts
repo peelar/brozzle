@@ -2,9 +2,11 @@ import type { Board, BoardItem, Design, Printer } from "./api.ts";
 import { api, printerState, type PrinterStatus, type QueueItem } from "./bambuddy.ts";
 import { hasPrinter } from "./backend.ts";
 import { designOf } from "./designs.ts";
-import { getFile, type Job, listJobs } from "./library.ts";
+import { SWAP } from "./lan-print.ts";
+import { getFile, type Job, type LibraryFile, listJobs, listPauses } from "./library.ts";
+import { minutesTo, printOf, swapLayer } from "./pauses.ts";
 import { archiveKey } from "./print-job.ts";
-import { hasOwnPrinters, ownPrinter, ownPrinters } from "./printers.ts";
+import { hasOwnPrinters, type Known, ownPrinter, ownPrinters } from "./printers.ts";
 
 type Archive = {
 	id: number;
@@ -35,6 +37,27 @@ const ENDED: Record<string, BoardItem["state"]> = {
 /** Whether the printer stopped the print it is on. A problem stops it too, as on the Printing page's printer panel. */
 const halted = ({ job, problem }: Pick<Printer, "job" | "problem">): Pick<BoardItem, "halted"> =>
 	!job ? {} : problem ? { halted: "error" } : job.paused ? { halted: "paused" } : {};
+
+/** What a print on the studio's own printer adds: a filament swap it waits for, and the swaps still ahead. */
+function swaps({ id, status }: Known, file?: LibraryFile): Partial<BoardItem> {
+	if (!status) return {};
+	const at = (layer: number, minutes: number | null) => {
+		const until = minutesTo(status, layer, minutes, file?.facts?.minutes ?? null);
+		return until === null ? null : new Date(Date.now() + until * 60_000).toISOString();
+	};
+	const pauses = [
+		// The printer reports a sliced pause's layer while it waits there, and goes on with that layer after.
+		...(file?.facts?.pauses ?? []).filter(({ layer }) => layer > (status.layer ?? 0)).map(({ layer, minutes }) => ({ layer, at: at(layer, minutes) })),
+		...listPauses({ printerId: id, print: printOf(status) })
+			.filter(({ state }) => state === "waiting")
+			.map(({ id, layer, minutes }) => ({ layer, at: at(layer, minutes), id })),
+	].sort((a, b) => a.layer - b.layer);
+	return {
+		printerId: id,
+		...(swapLayer(id, status) !== undefined && { halted: "swap", note: SWAP }),
+		...(pauses.length && { pauses }),
+	};
+}
 
 /** The print a printer is on that it didn't get from here, such as one started on its screen. Only its status tells of it. */
 function outside(printer: Printer, designs: Design[]): BoardItem {
@@ -72,6 +95,7 @@ function ownBoard(designs: Design[]): Board {
 			filament: file?.facts?.filamentType ?? null,
 			progress: status?.progress ?? null,
 			...(printer ? halted(printer) : {}),
+			...(printer ? swaps(printer, file) : {}),
 			picture: null,
 			at: job.endedAt ?? job.createdAt,
 			design: designOf(file?.name, designs),
@@ -86,7 +110,7 @@ function ownBoard(designs: Design[]): Board {
 			...printing.map(item),
 			...ownPrinters()
 				.filter(({ id, job }) => job && !printing.some(({ printerId }) => printerId === id))
-				.map((printer) => outside(printer, designs)),
+				.map((printer) => ({ ...outside(printer, designs), ...swaps(printer) })),
 		],
 		done: jobs
 			.filter((job) => job.state !== "held" && !isPrinting(job))

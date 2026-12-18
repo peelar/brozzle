@@ -1261,6 +1261,19 @@ code {
 .warning .icon {
 	margin-top: 1px;
 }
+/* A pause the person has to come back for, so it stands out from the facts above it. */
+.approval-pause {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 14px;
+	padding: 10px 12px;
+	border: 2px solid var(--ink);
+	border-radius: 4px;
+	background: var(--secondary);
+	font-weight: 700;
+	line-height: 1.35;
+}
 /* Buttons and progress share a height, so an answer doesn't move the chat. */
 .approval-foot {
 	display: grid;
@@ -1857,6 +1870,15 @@ button.design-version[aria-expanded="true"] {
 	inset: 0 44px 0 0;
 }
 .item-note {
+	margin-top: 4px;
+	font-size: 15px;
+	line-height: 1.4;
+}
+.item-pause {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: 8px;
 	margin-top: 4px;
 	font-size: 15px;
 	line-height: 1.4;
@@ -3129,10 +3151,15 @@ button.design-version[aria-expanded="true"] {
 .page.wide .previews {
 	margin-top: 24px;
 }
-.item .review-print {
+.item .review-print,
+.item .resume-print {
 	position: relative;
 	margin-top: 12px;
 	padding-inline: 12px;
+}
+/* Above the link that covers the item. */
+.item .item-pause .text-button {
+	position: relative;
 }
 
 .slice-form {

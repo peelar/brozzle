@@ -61,6 +61,7 @@ function database(): DatabaseSync {
 		CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sha256 TEXT NOT NULL, facts TEXT, createdAt TEXT NOT NULL);
 		CREATE TABLE IF NOT EXISTS prepared (slice TEXT PRIMARY KEY, backend TEXT NOT NULL, settings TEXT NOT NULL, fileId INTEGER NOT NULL, sha256 TEXT NOT NULL, request TEXT UNIQUE, job INTEGER);
 		CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, fileId INTEGER NOT NULL REFERENCES files, printerId INTEGER NOT NULL, printerName TEXT NOT NULL, tray INTEGER NOT NULL, trayName TEXT NOT NULL, state TEXT NOT NULL, note TEXT, dispatch TEXT UNIQUE, createdAt TEXT NOT NULL, sentAt TEXT, endedAt TEXT);
+		CREATE TABLE IF NOT EXISTS pauses (id INTEGER PRIMARY KEY AUTOINCREMENT, printerId INTEGER NOT NULL, print TEXT NOT NULL, layer INTEGER NOT NULL, height REAL, minutes REAL, state TEXT NOT NULL, note TEXT, createdAt TEXT NOT NULL, sentAt TEXT, sentLayer INTEGER);
 		INSERT INTO sqlite_sequence (name, seq) SELECT name, ${FIRST} FROM (SELECT 'files' AS name UNION SELECT 'jobs') WHERE name NOT IN (SELECT name FROM sqlite_sequence);
 	`);
 	return (opened = db);
@@ -151,6 +152,44 @@ export function setJob(id: number, dispatch: string, state: Exclude<JobState, "h
 		.prepare("UPDATE jobs SET state = ?, note = ?, endedAt = ? WHERE id = ? AND dispatch = ? AND state IN ('sending', 'printing')")
 		.run(state, note, state === "printing" ? null : now(), id, dispatch);
 }
+
+/**
+ * A pause a person asked for in a print that runs, at the start of a layer. `print` names that print on its printer,
+ * and `minutes` is the sliced file's estimate from the start of the print to the layer, when the file is known.
+ */
+export type ScheduledPause = {
+	id: number;
+	printerId: number;
+	print: string;
+	layer: number;
+	height: number | null;
+	minutes: number | null;
+	/** `sent` once, before the command goes out; `ended` when the print ended or changed before the layer. */
+	state: "waiting" | "sent" | "cancelled" | "ended";
+	note: string | null;
+	createdAt: string;
+	sentAt: string | null;
+	sentLayer: number | null;
+};
+export function addPause({ printerId, print, layer, height, minutes }: Pick<ScheduledPause, "printerId" | "print" | "layer" | "height" | "minutes">) {
+	const { lastInsertRowid } = database()
+		.prepare("INSERT INTO pauses (printerId, print, layer, height, minutes, state, createdAt) VALUES (?, ?, ?, ?, ?, 'waiting', ?)")
+		.run(printerId, print, layer, height, minutes, now());
+	return Number(lastInsertRowid);
+}
+/** The pauses of a print, or those still waiting on any printer, by layer. */
+export const listPauses = (where: { printerId: number; print: string } | "waiting") =>
+	(where === "waiting"
+		? database().prepare("SELECT * FROM pauses WHERE state = 'waiting' ORDER BY layer").all()
+		: database().prepare("SELECT * FROM pauses WHERE printerId = ? AND print = ? ORDER BY layer").all(where.printerId, where.print)) as ScheduledPause[];
+export const cancelPause = (id: number) => database().prepare("UPDATE pauses SET state = 'cancelled' WHERE id = ? AND state = 'waiting'").run(id).changes === 1;
+/** Takes a waiting pause for its one command. Succeeds once, also across crashes. */
+export const claimPause = (id: number, layer: number, note: string | null = null) =>
+	database().prepare("UPDATE pauses SET state = 'sent', sentAt = ?, sentLayer = ?, note = ? WHERE id = ? AND state = 'waiting'").run(now(), layer, note, id)
+		.changes === 1;
+export const notePause = (id: number, note: string) => void database().prepare("UPDATE pauses SET note = ? WHERE id = ?").run(note, id);
+export const endPause = (id: number, note: string) =>
+	void database().prepare("UPDATE pauses SET state = 'ended', note = ? WHERE id = ? AND state = 'waiting'").run(note, id);
 
 /** A server preview and its one queue submission. The client never chooses a library file. */
 type Prepared = { slice: string; backend: string; settings: string; fileId: number; sha256: string; request: string | null; job: number | null };

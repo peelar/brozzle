@@ -157,9 +157,14 @@ export type Presets = {
 	filamentType: string;
 	plate: string;
 	settings: Record<string, string>;
+	/** Heights in mm to pause at, before the layer there, as Bambu Studio's "Add pause" does. The engine writes the printer's pause G-code. */
+	pauses?: number[];
 };
 
-export function pack(stl: Uint8Array, { printer, model, nozzle, space, process, filament, filamentType, plate, settings }: Presets): Uint8Array<ArrayBuffer> {
+export function pack(
+	stl: Uint8Array,
+	{ printer, model, nozzle, space, process, filament, filamentType, plate, settings, pauses = [] }: Presets,
+): Uint8Array<ArrayBuffer> {
 	const config = {
 		printer_model: model,
 		printer_settings_id: printer,
@@ -177,6 +182,12 @@ export function pack(stl: Uint8Array, { printer, model, nozzle, space, process, 
 		"3D/3dmodel.model": `${XML}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.08.02.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources><object id="1" type="model">${mesh(stlCorners(stl), space)}</object><object id="2" type="model"><components><component objectid="1"/></components></object></resources><build><item objectid="2" printable="1"/></build></model>`,
 		"Metadata/model_settings.config": `${XML}<config><object id="2"><metadata key="name" value="Part"/><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"><metadata key="name" value="Part"/></part></object><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/><metadata key="locked" value="false"/><model_instance><metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/></model_instance></plate></config>`,
 		"Metadata/project_settings.config": JSON.stringify(config),
+		// Type 1 is a pause. Bambu Studio writes the same, and the engine puts the printer profile's pause G-code there.
+		...(pauses.length && {
+			"Metadata/custom_gcode_per_layer.xml": `${XML}<custom_gcodes_per_layer><plate><plate_info id="1"/>${pauses
+				.map((z) => `<layer top_z="${z}" type="1" extruder="1" color="" extra="" gcode=""/>`)
+				.join("")}<mode value="SingleExtruder"/></plate></custom_gcodes_per_layer>`,
+		}),
 	});
 }
 

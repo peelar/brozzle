@@ -169,3 +169,9 @@ export const size = (mm: readonly number[]) => `${mm.map((side) => +side.toFixed
 
 const dates = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const date = (at: string | number) => dates.format(new Date(at));
+const times = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+/** A time of day, such as 18:30, on the reader's own clock. */
+export const clock = (at: string | number) => times.format(new Date(at));
+/** What a pause for a filament swap says, with when it comes when that is known. */
+export const swapPause = (layer: number, at: string | number | null) =>
+	`Pauses at layer ${layer}${at === null ? "" : ` (about ${clock(at)})`} for a filament swap`;

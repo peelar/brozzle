@@ -803,6 +803,21 @@ const server = createServer(async (request, response) => {
 		case "/fake/drop":
 			disconnect();
 			return json(200, {});
+		/** Pauses for a filament swap: one sliced into the card's file, one scheduled in the print that runs, and with `?swap` that print waits for its swap. */
+		case "/fake/pauses": {
+			s.prints[41]!.facts.pauses = [{ layer: 42, minutes: 96 }];
+			const [running] = s.board.printing;
+			Object.assign(
+				running!,
+				searchParams.has("swap")
+					? { halted: "swap", note: "Paused for a filament swap. Load the new filament, then Resume", printerId: 1, pauses: undefined }
+					: { printerId: 1, pauses: [{ layer: 61, at: new Date(Date.now() + 38 * 60_000).toISOString(), id: 7 }] },
+			);
+			if (searchParams.has("swap"))
+				s.connection.printers[0] = { ...s.connection.printers[0]!, state: "busy", job: { name: "Shelf bracket", paused: true, progress: 62, minutesLeft: 47 } };
+			prints();
+			return json(200, {});
+		}
 		case "/fake/fail":
 			fails[searchParams.get("path")!] = true;
 			return json(200, {});
@@ -958,6 +973,12 @@ const server = createServer(async (request, response) => {
 		// A saved version's STL is the same box as its download.
 		const mesh = () => (data.stl ? Buffer.from(data.stl, "base64") : box([30, 20, 4]));
 		if (name === "remix/inspect") return json(200, analyse(mesh()).report);
+		if (name === "queue/cancel-pause" || name === "queue/resume") {
+			const [running] = s.board.printing;
+			if (name === "queue/resume") Object.assign(running!, { halted: undefined, note: "47 min left" });
+			else running!.pauses = (running!.pauses ?? []).filter(({ id }) => id !== data.pause);
+			return json(200, {});
+		}
 		if (name === "remix/preview")
 			return later(120, () =>
 				json(200, { stl: mesh().toString("base64"), hash: "a".repeat(64), report: analyse(mesh()).report, note: "Repaired mesh from imported STL." }),

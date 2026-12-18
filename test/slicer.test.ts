@@ -76,6 +76,32 @@ describe("slicing without another server", { skip: !hasSlicer() && "the slicer i
 		}
 	});
 
+	it("pauses before the layers asked for, with the printer profile's pause G-code, as Bambu Studio's Add pause does", async () => {
+		// The block is 10 mm of 0.2 mm layers: layer 12 tops out at 2.4 mm, and 2.5 mm is first reached by layer 13 at 2.6 mm.
+		const { file, facts } = await slice(block, "block", { ...job, pauses: [{ height_mm: 2.5 }, { layer: 12 }, { layer: 12 }] });
+		const gcode = open(file)["Metadata/plate_1.gcode"]!;
+		assert.deepEqual(
+			facts.pauses?.map(({ layer, height }) => [layer, height]),
+			[
+				[12, 2.4],
+				[13, 2.6],
+			],
+		);
+		for (const layer of [12, 13])
+			assert.match(gcode, new RegExp(`^M73 L${layer}\\nM991 S0 P${layer - 1} ;notify layer change\\n; PAUSE_PRINTING\\nM400 U1$`, "m"));
+		assert.equal(gcode.match(/^M400 U1$/gm)?.length, 2);
+		const [twelve, thirteen] = facts.pauses!;
+		assert.ok(0 < twelve!.minutes && twelve!.minutes <= thirteen!.minutes && thirteen!.minutes < facts.minutes, JSON.stringify(facts));
+
+		// A time goes to the first layer that starts at or after it.
+		const late = (await slice(block, "block", { ...job, pauses: [{ after_minutes: thirteen!.minutes + 1 }] })).facts.pauses!;
+		assert.ok(late[0]!.layer > 13 && late[0]!.minutes >= thirteen!.minutes + 1, JSON.stringify(late));
+
+		await assert.rejects(slice(block, "block", { ...job, pauses: [{ layer: 1 }] }), /before the first layer/);
+		await assert.rejects(slice(block, "block", { ...job, pauses: [{ height_mm: 11 }] }), /50 layers up to 10 mm/);
+		await assert.rejects(slice(block, "block", { ...job, pauses: [{ layer: 5, height_mm: 1 }] }), /one of layer/);
+	});
+
 	it("refuses what doesn't fit, isn't known or would put G-code of its own into the print", async () => {
 		const wide = Buffer.from(block);
 		for (let at = 84 + 12; at < wide.length; at += 50)

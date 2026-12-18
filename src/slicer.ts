@@ -52,7 +52,13 @@ export type PrintFacts = {
 	filament: string;
 	layer: string;
 	plate: string;
+	/** Where the file pauses for a filament swap, read from its G-code. */
+	pauses?: Pause[];
 };
+/** A pause before a layer starts. `height` is that layer's top in mm, `minutes` the estimate from the start of the print to it. */
+export type Pause = { layer: number; height: number; minutes: number };
+/** Where to pause, said one way: a layer, a height in mm, minutes after the start, or a clock time (HH:MM) for a print that starts now. */
+export type PauseAt = { layer?: number | undefined; height_mm?: number | undefined; after_minutes?: number | undefined; at?: string | undefined };
 export type SliceJob = {
 	verification?: Verification | undefined;
 	printer: string;
@@ -61,7 +67,62 @@ export type SliceJob = {
 	process?: string | undefined;
 	settings?: Record<string, string> | undefined;
 	plate: string;
+	pauses?: PauseAt[] | undefined;
 };
+
+/** The layers in Bambu's G-code with the estimated minutes from the start of the print to each, and the layers it pauses before. */
+export function layersOf(gcode: string): { layers: Pause[]; pauses: number[] } {
+	const layers: Pause[] = [];
+	const pauses: number[] = [];
+	let total: number | undefined;
+	let left = 0;
+	let height = 0;
+	for (const line of gcode.split("\n")) {
+		if (line.startsWith("M73 ")) {
+			const remaining = /^M73 P\d+ R(\d+)/.exec(line)?.[1];
+			if (remaining) left = Number(remaining);
+			if (remaining) total ??= left;
+			const layer = Number(/^M73 L(\d+)/.exec(line)?.[1]);
+			if (layer > layers.length) layers.push({ layer, height, minutes: (total ?? 0) - left });
+		} else if (line.startsWith("; Z_HEIGHT: ")) height = Number(line.slice(12));
+		else if (line === "; PAUSE_PRINTING" && layers.length) pauses.push(layers.length);
+	}
+	return { layers, pauses };
+}
+
+/** Minutes from now until the next time the studio's clock shows this time. */
+export function minutesUntil(clock: string, now = new Date()): number {
+	const [, hours, minutes] = /^(\d{1,2}):(\d{2})$/.exec(clock.trim()) ?? [];
+	if (!hours) throw new Error(`Give the time as HH:MM, such as 18:30, not ${JSON.stringify(clock)}`);
+	const then = new Date(now);
+	then.setHours(Number(hours), Number(minutes), 0, 0);
+	if (then <= now) then.setDate(then.getDate() + 1);
+	return Math.round((then.getTime() - now.getTime()) / 60_000);
+}
+/** The studio's clock so many minutes from now, such as `18:30`. */
+export const clockIn = (minutes: number) => new Date(Date.now() + minutes * 60_000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/**
+ * The layer a pause asks for. A time counts from `since`, the minutes the print has been going. A height goes to the
+ * first layer that reaches it, as in Bambu Studio.
+ */
+export function pauseLayer(at: PauseAt, layers: Pause[], since = 0): number {
+	const said = [at.layer, at.height_mm, at.after_minutes, at.at].filter((value) => value !== undefined);
+	if (said.length !== 1) throw new Error("Give each pause one of layer, height_mm, after_minutes or at");
+	const found =
+		at.layer !== undefined
+			? layers.find(({ layer }) => layer === at.layer)
+			: at.height_mm !== undefined
+				? layers.find(({ height }) => height >= at.height_mm! - 0.001)
+				: layers.find(({ minutes }) => minutes >= since + (at.after_minutes ?? minutesUntil(at.at!)));
+	const last = layers.at(-1);
+	if (!found || !last)
+		throw new Error(
+			`There is no such point in the print: it has ${layers.length} layers up to ${last?.height ?? 0} mm, and reaches the last one after about ${last?.minutes ?? 0} min.`,
+		);
+	if (found.layer === 1) throw new Error("A pause before the first layer changes nothing. Load that filament before the print instead.");
+	return found.layer;
+}
 export type Sliced = { file: Buffer; facts: PrintFacts; process: string };
 
 /** The process preset of a mode. Not every printer has Bambu's thickest one. */
@@ -119,7 +180,7 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 	const unknown = Object.keys(settings).filter((name) => !processSettings().has(name));
 	if (unknown.length) throw new Error(`Unknown process settings: ${unknown.join(", ")}. All settings: ${[...processSettings()].join(", ")}`);
 
-	const input = pack(stl, {
+	const presets = {
 		printer: job.printer,
 		model: machine.model,
 		nozzle: machine.nozzle,
@@ -129,8 +190,20 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		filamentType: filamentOf(filament).type,
 		plate: job.plate,
 		settings,
-	});
-	const { gcode, info, error } = await run(input, onProgress, signal);
+	};
+	// A pause goes before a layer, so the layers come first: from the same slice without pauses.
+	let wanted: Pause[] = [];
+	if (job.pauses?.length) {
+		const plain = await run(pack(stl, presets), (percent, stage) => onProgress(percent / 2, stage), signal);
+		if (plain.error || !plain.gcode) throw new Error(plain.error?.trim() ?? "The slicer made no print of this model");
+		const { layers } = layersOf(Buffer.from(plain.gcode).toString());
+		wanted = [...new Set(job.pauses.map((at) => pauseLayer(at, layers)))].sort((a, b) => a - b).map((layer) => layers[layer - 1]!);
+	}
+	const { gcode, info, error } = await run(
+		pack(stl, { ...presets, pauses: wanted.map(({ height }) => height) }),
+		wanted.length ? (percent, stage) => onProgress(50 + percent / 2, stage) : onProgress,
+		signal,
+	);
 	if (error || !gcode || !info) throw new Error(error?.trim() ?? "The slicer made no print of this model");
 	if (info.outside) throw new Error("The model doesn't fit on the plate");
 	const grams = Number(info.weight);
@@ -140,6 +213,10 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 	const config = configOf(bytes);
 	const ignored = Object.keys(settings).filter((name) => !config.has(name));
 	if (ignored.length) throw new Error(`The slicer doesn't know these settings: ${ignored.join(", ")}`);
+	// What the card shows comes from the G-code, not from what was asked.
+	const { layers, pauses } = layersOf(bytes.toString());
+	if (pauses.join() !== wanted.map(({ layer }) => layer).join()) throw new Error("The slicer didn't put the pauses where they were asked for");
+	if (pauses.length && !config.get("machine_pause_gcode")?.trim()) throw new Error(`The ${machine.model} profile has no pause G-code`);
 	const facts: PrintFacts = {
 		model: config.get("printer_model") ?? "",
 		nozzle: config.get("nozzle_diameter") ?? "",
@@ -150,6 +227,7 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		filament,
 		layer: `${config.get("layer_height")} mm`,
 		plate: config.get("curr_bed_type") ?? "",
+		...(pauses.length ? { pauses: pauses.map((layer) => layers[layer - 1]!) } : {}),
 	};
 	if (facts.model !== machine.model || facts.nozzle !== machine.nozzle || !facts.filamentType) throw new Error("The slicer made a file for another printer");
 	const warnings = preflight(bytes, config, info, job.verification);

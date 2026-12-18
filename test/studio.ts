@@ -4,6 +4,7 @@ import { getCurrentSystemPrompt } from "@earendil-works/pi-ai/utils/transcript";
 import { createModels } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { checkConnection, context, openStudio } from "../src/agent.ts";
+import { board } from "../src/board.ts";
 import { ChatsDoc, listChats } from "../src/chats.ts";
 import { listDesigns } from "../src/designs.ts";
 import type { Draft } from "../src/api.ts";
@@ -12,6 +13,7 @@ import { requestQueueReview } from "../src/external.ts";
 import { addFile } from "../src/library.ts";
 import { changeMemories, MemoriesDoc } from "../src/memories.ts";
 import { recordOutcome } from "../src/outcomes.ts";
+import { cancelScheduledPause, resumeAfterSwap } from "../src/pauses.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 import { photo } from "../src/printers.ts";
 import { followPrinters } from "../src/notices.ts";
@@ -164,6 +166,10 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			const pictures = result.content.filter((part) => "data" in part);
 			return { text: result.content.map(({ text }) => text ?? "").join("\n"), isError: result.isError, ...(pictures.length && { pictures }) };
 		},
+		/** What the Printing page shows, and its buttons for a filament swap. */
+		board: async () => board(await listDesigns()),
+		cancelPause: () => (async () => cancelScheduledPause(args))().catch((error: Error) => ({ error: error.message })),
+		resume: () => resumeAfterSwap(args).catch((error: Error) => ({ error: error.message })),
 		/** Puts a file into the studio's own library, print-ready when it has facts. */
 		file: async () => addFile(args.name, args.path ? readFileSync(args.path) : Buffer.from(args.data), args.facts ?? null).id,
 		saved: listDesigns,

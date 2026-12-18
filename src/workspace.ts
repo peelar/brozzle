@@ -49,6 +49,7 @@ import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, p
 import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
+import { cancelScheduledPause, resumeAfterSwap } from "./pauses.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
 import {
 	askChoice,
@@ -643,6 +644,10 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return enqueuePrint(getConnection(), await body.json().catch(() => null));
 		case "/api/queue/review":
 			return requestQueueReview(await body.json().catch(() => null), chats, harness);
+		case "/api/queue/cancel-pause":
+			return cancelScheduledPause(await body.json().catch(() => null));
+		case "/api/queue/resume":
+			return resumeAfterSwap(await body.json().catch(() => null));
 		case "/api/messages":
 			return message(await body.formData());
 		case "/api/projects/reference":

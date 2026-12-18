@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import type { BoardItem } from "../src/api.ts";
 import type { LibraryFile } from "../src/library.ts";
+import { hasSlicer } from "../src/profiles.ts";
+import { unzip, zipEntries } from "../src/zip.ts";
 import type { PrintFacts } from "../src/slicer.ts";
 import { createStudio, until } from "./driver.ts";
 import { createPrinter, type Simulated } from "./printer.ts";
@@ -60,6 +63,22 @@ describe("a print on the studio's own printer needs one approval and starts once
 	const state = async (item: number): Promise<string> =>
 		JSON.parse((await use("queue_overview")).text).find((job: { queue_item_id: number }) => job.queue_item_id === item)?.state;
 	const HELD = "waits for request_print";
+	const SWAP = "Paused for a filament swap. Load the new filament, then Resume";
+	const printing = async () => (await ask<{ printing: BoardItem[] }>("board")).printing[0];
+	const count = (command: string, one = printer) => one.commands.filter((sent) => sent === command).length;
+	/** A print started on the printer itself: 45 layers, and 80 minutes left from layer 5. */
+	const outside = () =>
+		printer.say({ gcode_state: "RUNNING", subtask_id: "77", subtask_name: "vase", layer_num: 5, total_layer_num: 45, mc_remaining_time: 80 });
+	const schedule = async (args: object) => {
+		const { text, isError } = await use("schedule_pause", { printer_id: 1, ...args });
+		assert.equal(isError, false, text);
+		return JSON.parse(text) as { pause_id: number; layer: number; minutes_from_now?: number; studio_clock?: string };
+	};
+	/** Lets the studio hear of a layer, and gives it time to act on it. */
+	const reach = async (layer: number, change: object = {}) => {
+		await printer.say({ layer_num: layer, ...change });
+		await wait(300);
+	};
 
 	before(async () => {
 		[printer, mini] = await Promise.all([createPrinter("01P00A000000001"), createPrinter("03000A000000002")]);
@@ -78,6 +97,9 @@ describe("a print on the studio's own printer needs one approval and starts once
 				subtask_id: "0",
 				subtask_name: "",
 				mc_percent: 0,
+				mc_remaining_time: 0,
+				layer_num: 0,
+				total_layer_num: 0,
 				print_error: 0,
 				fun: "0",
 				sdcard: true,
@@ -551,6 +573,121 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"preview_remix",
 			"save_remix",
 		]);
+	});
+
+	it(
+		"slices a pause in, shows it on the card, and waits at that layer for the person to resume",
+		{ skip: !hasSlicer() && "the slicer isn't installed" },
+		async () => {
+			const model = await ask<number>("file", { name: "tag.stl", path: new URL("../web/verify/fixtures/block.stl", import.meta.url).pathname });
+			// 10 mm of 0.2 mm layers: 2.5 mm is first reached by layer 13.
+			const sliced = await use("slice_model", {
+				file_id: model,
+				mode: "standard",
+				filament_presets: ["Generic PLA"],
+				printer: "Bambu Lab P1S 0.4 nozzle",
+				pauses: [{ height_mm: 2.5 }],
+			});
+			assert.equal(sliced.isError, false, sliced.text);
+			const { library_file_id, pauses_for_filament_swap: pauses } = JSON.parse(sliced.text);
+			assert.deepEqual(
+				pauses.map(({ layer, height_mm }: { layer: number; height_mm: number }) => [layer, height_mm]),
+				[[13, 2.6]],
+			);
+			const queued = await use("add_to_queue", { library_file_id, printer_id: 1 });
+			const item = JSON.parse(queued.text).queue_item_id;
+			const job = await request(item);
+			assert.deepEqual((await card(item)).facts.pauses, [{ layer: 13, minutes: pauses[0].minutes_after_start }]);
+			await ask("decide", { job, allow: true });
+			await status(item, "printing");
+			const sent = zipEntries(printer.files.get(printer.starts[0]!.file)!).find(({ name }) => name === "Metadata/plate_1.gcode")!;
+			assert.match(unzip(sent).toString(), /^M73 L13\n.*\n; PAUSE_PRINTING\nM400 U1$/m);
+
+			await printer.say({ layer_num: 11, total_layer_num: 50, mc_remaining_time: 9 });
+			await until("the Printing page shows the pause ahead", async () => (await printing())?.pauses?.[0]?.layer === 13);
+			assert.equal((await printing())!.pauses![0]!.id, undefined, "a sliced pause can't be cancelled");
+			assert.match((await ask<{ error: string }>("resume", { printer: 1 })).error, /isn't waiting for a filament swap/);
+
+			// What the printer does at the pause G-code: it has started layer 13 and waits.
+			await printer.say({ gcode_state: "PAUSE", layer_num: 13 });
+			await until("the card says why it paused", async () => (await card(item)).note === SWAP);
+			const swap = (await printing())!;
+			assert.deepEqual([swap.halted, swap.note, swap.printerId, swap.pauses], ["swap", SWAP, 1, undefined]);
+			await until("the chat hears of the swap", async () => (await ask<string[]>("events")).some((text) => /before layer 13 for the filament swap/.test(text)));
+			await wait(500);
+			assert.equal(count("resume"), 0, "nothing resumes by itself");
+			assert.deepEqual(await ask("resume", { printer: 1 }), {});
+			assert.equal(count("resume"), 1);
+			assert.equal(count("pause"), 0, "the file paused itself");
+			assert.equal(printer.starts.length, 1);
+		},
+	);
+
+	it("pauses a running print once when it reaches a scheduled layer, and lets the page cancel another", async () => {
+		await outside();
+		await until("the studio sees the print", async () => (await printing())?.title === "vase");
+		const first = await schedule({ layer: 9 });
+		const second = await schedule({ layer: 12 });
+		assert.equal(first.layer, 9);
+		// Without the file, the 80 minutes left are spread over the 40 layers left.
+		assert.equal(first.minutes_from_now, 8);
+		assert.match(first.studio_clock!, /^\d\d:\d\d$/);
+		assert.deepEqual(
+			(await printing())!.pauses!.map(({ layer, id }) => [layer, id]),
+			[
+				[9, first.pause_id],
+				[12, second.pause_id],
+			],
+		);
+		assert.deepEqual(await ask("cancelPause", { pause: second.pause_id }), {});
+		assert.match((await ask<{ error: string }>("cancelPause", { pause: second.pause_id })).error, /isn't waiting/);
+
+		await reach(8);
+		assert.equal(count("pause"), 0);
+		await reach(9);
+		await until("the printer is told to pause", async () => count("pause") === 1);
+		// The printer goes on reporting layers before its pause shows, and a person may resume and go on.
+		await reach(9);
+		await reach(10);
+		await reach(12);
+		await reach(13);
+		assert.equal(count("pause"), 1, "it pauses once, and not for the cancelled one");
+		await reach(9, { gcode_state: "PAUSE" });
+		await until("the page shows the swap", async () => (await printing())?.halted === "swap");
+		assert.equal(count("resume"), 0);
+		assert.equal(printer.starts.length, 0);
+	});
+
+	it("turns a time into a layer, and keeps a scheduled pause across a restart without sending it twice", async () => {
+		await outside();
+		await until("the studio sees the print", async () => (await printing())?.title === "vase");
+		// 30 minutes are 15 of the 40 layers left.
+		const { layer } = await schedule({ after_minutes: 30 });
+		assert.equal(layer, 20);
+		assert.match((await use("schedule_pause", { printer_id: 1, layer: 4 })).text, /on layer 5 already/);
+		assert.match((await use("schedule_pause", { printer_id: 1, layer: 50 })).text, /45 layers/);
+
+		await kill();
+		await reach(20);
+		await open();
+		await until("the restarted studio pauses it", async () => count("pause") === 1);
+		await kill();
+		await open();
+		await reach(21);
+		await wait(1_000);
+		assert.equal(count("pause"), 1, "a restart doesn't send it again");
+		assert.equal(count("resume"), 0);
+	});
+
+	it("drops a scheduled pause when its print ends, so the next print isn't paused", async () => {
+		await outside();
+		await until("the studio sees the print", async () => (await printing())?.title === "vase");
+		await schedule({ layer: 20 });
+		await reach(19, { gcode_state: "FINISH" });
+		await printer.say({ gcode_state: "RUNNING", subtask_id: "78", subtask_name: "cup", layer_num: 25 });
+		await wait(1_000);
+		assert.equal(count("pause"), 0);
+		assert.equal((await printing())?.pauses, undefined);
 	});
 
 	it("controls the printer without an approval, but can't start it", async () => {

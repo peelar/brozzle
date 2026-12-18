@@ -937,6 +937,39 @@ for (const [label, viewport, mobile] of [
 			assert.ok(!(await log()).includes("POST /api/messages"));
 		});
 
+		it("shows a filament swap on the approval card and the Printing page, and only a tap cancels or resumes it", async () => {
+			const at = String.raw`\(about \d\d:\d\d(?: [AP]M)?\)`;
+			await start();
+			await fake("pauses");
+			const card = page.getByRole("region", { name: /^Print headphone-hook/ });
+			await card.getByText(new RegExp(`^Pauses at layer 42 ${at} for a filament swap$`)).waitFor();
+			await card.scrollIntoViewIfNeeded();
+			await shot("approval-pause");
+
+			await page.goto(`${url}/prints`);
+			if (mobile) await page.locator(".column-picker button", { hasText: "Printing" }).click();
+			const item = page.getByRole("region", { name: "Printing", exact: true }).locator(".item", { hasText: "Shelf bracket" });
+			const scheduled = item.getByText(new RegExp(`^Pauses at layer 61 ${at} for a filament swap$`));
+			await scheduled.waitFor();
+			await page.waitForTimeout(600);
+			await shot("scheduled-pause");
+			await item.getByRole("button", { name: "Cancel the pause at layer 61" }).click();
+			await scheduled.waitFor({ state: "detached" });
+			assert.equal((await log()).filter((line) => line === "POST /api/queue/cancel-pause").length, 1);
+
+			await fake("pauses?swap");
+			await page.reload();
+			if (mobile) await page.locator(".column-picker button", { hasText: "Printing" }).click();
+			const swap = item.getByText("Paused for a filament swap. Load the new filament, then Resume");
+			await swap.waitFor();
+			await page.waitForTimeout(600);
+			await shot("swap");
+			assert.ok(!(await log()).includes("POST /api/queue/resume"), "only the person resumes");
+			await item.getByRole("button", { name: "Resume", exact: true }).click();
+			await swap.waitFor({ state: "detached" });
+			assert.equal((await log()).filter((line) => line === "POST /api/queue/resume").length, 1);
+		});
+
 		it("takes a print to the chat and says when the board can't be loaded", async () => {
 			await start("/prints");
 			await shot("prints");
