@@ -8,7 +8,7 @@ import { Dictate } from "./dictation.ts";
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
-import { Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
+import { Button, type ButtonElement, Collapsible, Dialog, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
 import type { AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { awaiting } from "./chats.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
@@ -95,16 +95,52 @@ const markdown = (h: H, text: string) =>
 		},
 	}).class("prose");
 
+const ZoomMessage = UiSchema.TaggedEnum({ Requested: { open: Schema.Boolean } });
+
+/** A picture in the chat opens larger over it, in the page, so that the Mac app has nothing to send to a browser. */
+const ChatPicture = Html.component({
+	name: "ChatPicture",
+	props: Schema.Struct({ src: Schema.String, label: Schema.String }),
+	model: Schema.Struct({ open: Schema.Boolean }),
+	message: ZoomMessage,
+	restore: false,
+}).make({
+	init: () => ({ open: false }),
+	update: { Requested: ($, { open }) => $.evolve({ open }) },
+	view: (h, { open }) =>
+		Dialog(h, {
+			props: { open },
+			onEmit: {
+				RequestedOpen: () => ZoomMessage.Requested({ open: true }),
+				RequestedClose: () => ZoomMessage.Requested({ open: false }),
+				Settled: () => undefined,
+			},
+			view: (dialog) =>
+				h.div.children(
+					dialog.trigger(h.button.class("picture-thumb").attr("aria-label", h.props.label)).children(h.img.attrs({ src: h.props.src, alt: "" })),
+					dialog
+						.portal(h.div)
+						?.children(
+							dialog.backdrop(h.div.class("backdrop dark")),
+							dialog
+								.viewport(h.div.class("viewport"))
+								.children(
+									dialog
+										.popup(h.div.class("zoom"))
+										.children(
+											dialog.title(h.h2.class("hidden")).children(h.props.label),
+											h.img.class("picture").attrs({ src: h.props.src, alt: "" }),
+											dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
+										),
+								),
+						),
+				),
+		}),
+});
+
 const pictures = (h: H, urls: readonly string[]) =>
 	urls.length > 0 &&
-	h.div.class("pictures").children(
-		urls.map((url, index) =>
-			h.a
-				.key(`${index}`)
-				.attrs({ href: url, target: "_blank", rel: "noopener", "aria-label": `Open picture ${index + 1}` })
-				.children(h.img.attrs({ src: url, alt: "" })),
-		),
-	);
+	h.div.class("pictures").children(urls.map((src, index) => ChatPicture(h, { key: `${index}-${src}`, props: { src, label: `Enlarge picture ${index + 1}` } })));
 
 const pretty = (text: string) => {
 	try {

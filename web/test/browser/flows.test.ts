@@ -290,6 +290,18 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.getByText("Created and saved").count(), 0);
 			await page.waitForTimeout(300);
 			await shot("designed");
+			// The picture opens larger in the page, not in another window: the Mac app would send that to the browser.
+			const pages = page.context().pages().length;
+			await page
+				.locator(".call")
+				.filter({ has: page.locator(".job-link") })
+				.getByRole("button", { name: "Enlarge picture 1" })
+				.click();
+			await page.locator(".zoom").waitFor();
+			assert.ok((await page.locator(".zoom img").getAttribute("src"))!.endsWith("/b"));
+			assert.equal(page.context().pages().length, pages);
+			await page.keyboard.press("Escape");
+			await page.locator(".zoom").waitFor({ state: "detached" });
 		});
 
 		it("says in plain words that a design stopped, with the details one tap away", async () => {
