@@ -259,12 +259,16 @@ it("keeps the renderer sandboxed and opens the studio file picker from the deskt
 	await app.waitForURL(`${url}/`);
 	assert.deepEqual(await app.evaluate(() => [typeof window.require, typeof window.process]), ["undefined", "undefined"]);
 	assert.equal(await app.evaluate(() => window.open("data:text/html,another-window") === null), true);
-	// A page of the studio the app uses opens in the app, with no offer of the browser.
-	const opened = desktopApp.waitForEvent("window");
+	// The studio keeps its own links in the page, so a new window, even for one of its pages, is only offered to the browser.
+	await desktopApp.evaluate(({ dialog }) => {
+		const shown = dialog.showMessageBox;
+		(globalThis as { offered?: unknown }).offered = shown;
+		dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as never;
+	});
 	await app.evaluate((address) => void window.open(address, "_blank", "noopener"), `${url}${design}`);
-	const child = await opened;
-	await child.waitForURL(`${url}${design}`);
-	await child.close();
+	await app.waitForTimeout(500);
+	assert.equal(desktopApp.windows().length, 1);
+	await desktopApp.evaluate(({ dialog }) => void (dialog.showMessageBox = (globalThis as { offered?: never }).offered!));
 	await desktopApp.evaluate(({ Menu, BrowserWindow }) => {
 		const menu = Menu.getApplicationMenu()?.items.find(({ label }: { label: string }) => label === "Studio")?.submenu;
 		const item = menu?.items.find(({ label }: { label: string }) => label === "Open a Design…");

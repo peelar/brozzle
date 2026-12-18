@@ -202,6 +202,8 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 		if (onStudio(event.url) || (!event.isMainFrame && event.url === "about:blank")) return;
 		event.preventDefault();
 	};
+	contents.on("will-frame-navigate", restrictNavigation);
+	contents.on("will-redirect", restrictNavigation);
 
 	const permitted = (source, permission, address, audioOnly) =>
 		source === contents && onStudio(address) && (permission === "clipboard-sanitized-write" || (permission === "media" && audioOnly));
@@ -237,23 +239,11 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 			externalPrompt = false;
 		}
 	}
-	/** Keeps a window on the studio. A page of the studio it opens is another window of this app, which closes with this one; anything else is the browser's. */
-	const contain = (target) => {
-		target.on("will-frame-navigate", restrictNavigation);
-		target.on("will-redirect", restrictNavigation);
-		target.setWindowOpenHandler(({ url }) => {
-			if (onStudio(url)) return { action: "allow", overrideBrowserWindowOptions: { width: 1100, height: 800, webPreferences: sandbox } };
-			void offerBrowser(url).catch((error) => console.error(error.message));
-			return { action: "deny" };
-		});
-		target.on("did-create-window", (child) => {
-			contain(child.webContents);
-			const close = () => child.isDestroyed() || child.close();
-			win.once("closed", close);
-			child.once("closed", () => win.off("closed", close));
-		});
-	};
-	contain(contents);
+	// The studio opens its pictures, pages and files in this window, so a new window is only ever another site's, or an older studio's.
+	contents.setWindowOpenHandler(({ url }) => {
+		void offerBrowser(url).catch((error) => console.error(error.message));
+		return { action: "deny" };
+	});
 
 	let connected = checked;
 	const show = async (path) => {
