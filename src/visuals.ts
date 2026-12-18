@@ -15,7 +15,7 @@ const target = {
 
 export const showChecks = defineTool({
 	name: "show_checks",
-	description: "Display the automatic geometry checks of a saved revision and read its fit test results.",
+	description: "Show the automatic geometry checks of a saved version, its editable widths and its fit test results.",
 	parameters: obj(target),
 	replay: "safe",
 	execute: async ({ design, version }) => {

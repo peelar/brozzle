@@ -156,7 +156,7 @@ const workspaceMethods: Record<string, Capability> = {
 	"projects.check": checkAssemblyTool,
 	"designs.checks": {
 		...showChecks,
-		description: "Read automatic geometry checks, editable widths and fit proposals on a saved revision. Fit decisions stay in the studio.",
+		description: "Read the automatic geometry checks, editable widths and fit proposals of a saved version. Fit decisions stay in the studio.",
 	},
 	"fits.propose": proposeFit,
 	"remix.inspect": inspectMesh,
