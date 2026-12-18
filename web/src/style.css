@@ -264,9 +264,12 @@ code {
 	user-select: all;
 	-webkit-user-select: all;
 }
-.page:has(> .empty-library) {
+.page:has(> .design-gallery > .empty-library) {
 	display: flex;
 	flex-direction: column;
+}
+.design-gallery:has(> .empty-library) {
+	margin-block: auto;
 }
 .empty-library {
 	margin-block: auto;
@@ -1350,7 +1353,7 @@ code {
 }
 .gallery :is(a, .gallery-draft) {
 	display: grid;
-	grid-template-columns: 1fr auto;
+	grid-template-columns: minmax(0, 1fr) auto;
 	gap: 8px;
 	text-decoration: none;
 }
@@ -1377,6 +1380,9 @@ code {
 	line-height: 1.3;
 	overflow-wrap: anywhere;
 }
+.design-author {
+	overflow-wrap: anywhere;
+}
 .gallery .stencil {
 	align-self: start;
 	padding: 3px 6px;
@@ -1386,13 +1392,6 @@ code {
 	color: var(--accent);
 	font-size: 15px;
 	line-height: 1.15;
-}
-.agent-drafts {
-	margin-bottom: 24px;
-}
-.agent-drafts h2 {
-	margin: 0 0 12px;
-	font-size: 17px;
 }
 .stage-picture {
 	display: block;

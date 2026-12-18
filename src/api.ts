@@ -260,6 +260,8 @@ export type Instructions = {
 };
 
 export type DesignVersion = {
+	/** Agent that saved this version, when recorded. */
+	author?: string;
 	verification?: Verification;
 	parameters?: { name: string; value: number }[];
 	number: number;

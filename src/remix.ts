@@ -90,7 +90,7 @@ function holesFor(input: RemixRequest, report: MeshReport): Hole[] {
 	return holes.map((h, i) => (i === hole ? next : h));
 }
 
-async function build(input: RemixRequest, save?: RemixSave): Promise<RemixPreview | SavedVersion> {
+async function build(input: RemixRequest, save?: RemixSave, author?: string): Promise<RemixPreview | SavedVersion> {
 	const { operation, percent } = input;
 	if (operation !== "hole" && [input.hole, input.x, input.y, input.diameter].some((v) => v !== undefined))
 		throw new Refused("Only hole edits take hole measurements.");
@@ -164,7 +164,7 @@ async function build(input: RemixRequest, save?: RemixSave): Promise<RemixPrevie
 					return { design: id, version: 1 };
 				}
 			}
-			const { design, version } = await writeVersion(client, { design: null, name, kind: "one-off", note, request });
+			const { design, version } = await writeVersion(client, { design: null, name, kind: "one-off", note, request, author });
 			return { design, version };
 		});
 	});
@@ -175,9 +175,9 @@ export async function previewRemix(input: unknown): Promise<RemixPreview> {
 	return queue(async () => (await build(input)) as RemixPreview);
 }
 
-export async function saveRemix(input: unknown): Promise<SavedVersion> {
+export async function saveRemix(input: unknown, author?: string): Promise<SavedVersion> {
 	if (!save[0].check(input) && !save[1].check(input)) throw new Refused("Preview first and supply the hash, name and a unique request id.");
-	return queue(async () => (await build(input, input)) as SavedVersion);
+	return queue(async () => (await build(input, input, author)) as SavedVersion);
 }
 
 async function response(action: () => Promise<unknown>) {
@@ -216,5 +216,5 @@ export const saveMesh = defineTool({
 	parameters: obj({ ...saved, ...edit, ...copy }),
 	replay: "unsafe",
 	executionMode: "sequential",
-	execute: (input) => response(() => saveRemix(input)),
+	execute: (input, tool) => response(() => saveRemix(input, "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle")),
 });

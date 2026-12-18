@@ -362,6 +362,7 @@ const DesignPage = Html.component({
 						.children(
 							h.span(size(version.size)),
 							h.span(date(version.createdAt)),
+							version.author && h.span.class("design-author").children(`By ${version.author}`),
 							h.span(KIND[design.kind]),
 							h.a
 								.class("text-button source-download")
@@ -416,7 +417,7 @@ const openCard = (h: Html.H<typeof Message.Type>, { chat, openDesign: design, li
 			Icon(h, "next"),
 		);
 
-const emptyDesigns = (h: Html.H<typeof Message.Type>, local: boolean) =>
+const emptyDesigns = <M>(h: Html.H<M>, local: boolean) =>
 	h.figure.class("empty-library").children(
 		h.div
 			.class("sketch-versions")
@@ -436,7 +437,7 @@ const emptyDesigns = (h: Html.H<typeof Message.Type>, local: boolean) =>
 		),
 	);
 
-type AgentDraft = { id: string; revision: number; name: string; agent: string; base: { id: string; version: number } | null };
+type AgentDraft = { id: string; revision: number; name: string; author: string };
 const DraftsLoaded = UiSchema.TaggedEnum({ Loaded: { drafts: wire<AgentDraft[]>() } });
 // A restarting studio may drop a poll. Stop polling when Designs closes.
 const AgentPreviews = Mount.makeStream("AgentPreviews", {}, () =>
@@ -448,35 +449,60 @@ const AgentPreviews = Mount.makeStream("AgentPreviews", {}, () =>
 	).pipe(Stream.repeat(Schedule.spaced(4000))),
 );
 
-const AgentDrafts = Html.component({
-	name: "AgentDrafts",
+const DesignGallery = Html.component({
+	name: "DesignGallery",
+	props: Schema.Struct({ designs: wire<readonly Design[]>(), connected: Schema.Boolean, canOpen: Schema.Boolean }),
 	model: Schema.Struct({ drafts: wire<AgentDraft[]>() }),
 	message: DraftsLoaded,
 	restore: false,
 }).make({
 	init: () => ({ drafts: [] }),
 	update: { Loaded: ($, { drafts }) => $.evolve({ drafts }) },
-	view: (h, { drafts }) =>
-		h.div.onMount(AgentPreviews()).children(
-			drafts.length > 0 &&
-				h.section.attrs({ class: "agent-drafts", "aria-labelledby": "agent-drafts-title" }).children(
-					h.h2.attr("id", "agent-drafts-title").children("Agent drafts"),
-					h.ul.class("gallery").children(
-						drafts.map((draft) => {
-							const picture = Picture(h, `/api/draft/${draft.id}/${draft.revision}/preview.png`);
-							const caption = h.div.children(h.div.class("gallery-name").children(draft.name || "New design"), h.div.class("meta").children(draft.agent));
-							const href = draft.base && AppRoute.Design.href({ params: { id: draft.base.id }, search: { v: draft.base.version } });
+	view: (h, { drafts }) => {
+		const { designs, connected, canOpen } = h.props;
+		const gallery = h.div.class("design-gallery");
+		return (connected ? gallery.onMount(AgentPreviews()) : gallery).children(
+			designs.length || drafts.length
+				? h.ul.class("gallery").children(
+						designs.map((design) => {
+							const version = design.versions[0]!;
 							return h.li
-								.key(draft.id)
+								.key(design.id)
 								.children(
-									href
-										? h.a.attr("href", href).children(picture, h.div.children(caption, h.span.class("meta").children("See saved version")))
-										: h.div.class("gallery-draft").children(picture, caption),
+									h.a
+										.attr("href", AppRoute.Design.href({ params: { id: design.id } }))
+										.children(
+											Picture(h, version.pictures[0]),
+											h.div.children(
+												h.div.class("gallery-name").children(design.name),
+												version.author && h.div.class("meta design-author").children(`By ${version.author}`),
+											),
+											h.span.class("stencil").children(`v${version.number}`),
+										),
 								);
 						}),
-					),
-				),
-		),
+						drafts.map((draft) =>
+							h.li
+								.key(`draft/${draft.id}`)
+								.children(
+									h.div
+										.class("gallery-draft")
+										.children(
+											Picture(h, `/api/draft/${draft.id}/${draft.revision}/preview.png`),
+											h.div.children(
+												h.div.class("gallery-name").children(draft.name || "New design"),
+												h.div.class("meta design-author").children(`By ${draft.author}`),
+											),
+											h.span.class("stencil").children("Draft"),
+										),
+								),
+						),
+					)
+				: !connected && !canOpen
+					? Blank(h, "No designs yet", "This page has no CAD engine, so it can't open designs.")
+					: emptyDesigns(h, !connected),
+		);
+	},
 });
 
 export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined) =>
@@ -490,32 +516,14 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 				setup?.connected !== false && Button(h, { onPress: Message.ClickedNewDesign() }).class("button primary").children(Icon(h, "plus"), "New design"),
 			),
 		openCard(h, model),
-		setup?.connected && AgentDrafts(h, {}),
 		AsyncResult.match(h.queries.designs, {
 			onInitial: () => h.ul.class("gallery").attrs({ "aria-busy": "true", "aria-label": "Loading designs" }),
 			onFailure: () => Failed(h, "The designs couldn't be loaded.", Message.ClickedReload()),
 			onSuccess: ({ value }) =>
-				value.length === 0
-					? setup?.connected === false && !cadFor(setup)
-						? Blank(h, "No designs yet", "This page has no CAD engine, so it can't open designs.")
-						: emptyDesigns(h, setup?.connected === false)
-					: h.ul
-							.class("gallery")
-							.children(
-								value.map((design) =>
-									h.li
-										.key(design.id)
-										.children(
-											h.a
-												.attr("href", AppRoute.Design.href({ params: { id: design.id } }))
-												.children(
-													Picture(h, design.versions[0]!.pictures[0]),
-													h.span.class("gallery-name").children(design.name),
-													h.span.class("stencil").children(`v${design.versions[0]!.number}`),
-												),
-										),
-								),
-							),
+				DesignGallery(h, {
+					key: String(setup?.connected),
+					props: { designs: value, connected: setup?.connected !== false, canOpen: !!(setup && cadFor(setup)) },
+				}),
 		}),
 	),
 );

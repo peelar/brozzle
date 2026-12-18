@@ -351,8 +351,8 @@ const saveVersion = defineTool({
 		targets: opt(targets),
 		despite_newer: opt(bool({ description: "Save although someone saved a newer version than the one you opened" })),
 	}),
-	execute: ({ design_id, name, kind, note, targets, despite_newer }, { conversationId }) =>
-		change(conversationId, async (client, session) => {
+	execute: ({ design_id, name, kind, note, targets, despite_newer }, tool) =>
+		change(tool.conversationId, async (client, session) => {
 			const { base } = session.notes.draft;
 			const saved = await oneAtATime(async () => {
 				const newest = design_id ? (await versionNumbers(design_id))[0] : undefined;
@@ -361,7 +361,14 @@ const saveVersion = defineTool({
 						`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer if yours should replace them.`,
 					);
 				}
-				return writeVersion(client, { design: design_id ?? null, name, kind, note, targets });
+				return writeVersion(client, {
+					design: design_id ?? null,
+					name,
+					kind,
+					note,
+					targets,
+					author: "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
+				});
 			}).finally(() => run(client, "save", { path: fileOf(session.designer), overwrite: true }));
 			const { design, version, size, libraryFileId } = saved;
 			await keep(session, client, { id: design, version });

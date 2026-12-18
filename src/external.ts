@@ -435,11 +435,11 @@ export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin
 			if (params.name === "search") result = await search(String(args.query));
 			else if (params.name === "upload_url") result = text(createUpload(agent.id, origin));
 			else if (params.name === "import_design") {
-				const saved = await importDesign(agent.id, args as ImportInput);
+				const saved = await importDesign(agent, args as ImportInput);
 				result = text({ ...saved, url: origin + "/designs/" + saved.design_id + "?v=" + saved.version });
 			} else {
 				const doc = typeof args.document === "string" ? args.document : "main";
-				const owner = await chats.start(agent.id + "/" + doc, agent.name + " · " + doc, true);
+				const owner = await chats.start(agent.id + "/" + doc, agent.name + " · " + doc, true, agent.name);
 				if (params.name === "execute") result = await runProgram(owner, doc, String(args.request_id), String(args.code), signal);
 				else {
 					const ask = printerTools().find((t) => t.name === "request_print");

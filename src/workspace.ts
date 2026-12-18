@@ -486,7 +486,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 			200,
 			Object.entries(chats).flatMap(([id, owner]) => {
 				const draft = owner.external && getDraft(id);
-				return draft && draft.bodies ? [{ id, agent: owner.title, ...draft }] : [];
+				return draft && draft.bodies && !draft.base ? [{ id, author: owner.author ?? owner.title, ...draft }] : [];
 			}),
 		);
 	}

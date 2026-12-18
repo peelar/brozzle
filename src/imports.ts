@@ -131,7 +131,10 @@ export type ImportInput = {
 };
 
 /** Saves the file as a new design, or as the next version of `design`. A retry with the same request id answers the first import. */
-export function importDesign(agent: string, input: ImportInput): Promise<{ design_id: string; version: number; name: string; size_mm?: number[] }> {
+export function importDesign(
+	agent: { id: string; name: string },
+	input: ImportInput,
+): Promise<{ design_id: string; version: number; name: string; size_mm?: number[] }> {
 	const fileName = cleanText(input.file_name.split(/[\\/]/).at(-1), 200);
 	if ("upload_id" in input === "content_base64" in input) throw new Refused("Pass either upload_id or content_base64.");
 	const request = "import:" + input.request_id;
@@ -143,7 +146,7 @@ export function importDesign(agent: string, input: ImportInput): Promise<{ desig
 		let bytes: Buffer;
 		if (input.upload_id !== undefined) {
 			const slot = slots.get(input.upload_id);
-			if (!slot || slot.agent !== agent || slot.expires <= Date.now())
+			if (!slot || slot.agent !== agent.id || slot.expires <= Date.now())
 				throw new Refused("That upload expired, was imported already, or belongs to another key. Ask upload_url for a new one.");
 			if (slot.state !== "received") throw new Refused("Nothing was uploaded to that URL yet. PUT the file there first.");
 			bytes = await readFile(pathOf(input.upload_id));
@@ -197,7 +200,7 @@ export function importDesign(agent: string, input: ImportInput): Promise<{ desig
 				source = portable(await readJson(exported));
 			}
 			await openSource(client, folder, source);
-			return writeVersion(client, { design: target?.id ?? null, name, kind, note, request });
+			return writeVersion(client, { design: target?.id ?? null, name, kind, note, request, author: agent.name });
 		});
 		if (input.upload_id !== undefined) forget(input.upload_id);
 		return { design_id: saved.design, version: saved.version, name, size_mm: saved.size };

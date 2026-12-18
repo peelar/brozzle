@@ -16,6 +16,7 @@ type Stored = Pick<Chat, "title" | "at"> & {
 	/** The message that started it. */
 	messageId: string | null;
 	external?: boolean;
+	author?: string;
 };
 
 /** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
@@ -50,14 +51,17 @@ export function createChats(harness: Harness, agent: (chatModel?: string) => Age
 		},
 
 		/** A first message that is sent again finds the chat it started. */
-		async start(messageId: string, title: string, external = false): Promise<Conversation> {
+		async start(messageId: string, title: string, external = false, author?: string): Promise<Conversation> {
 			const id = await harness.commit(async (tx) => {
 				const { chats, chatModel } = await tx.doc(ChatsDoc);
 				const started = Object.keys(chats).find((id) => chats[id]!.messageId === messageId && !!chats[id]!.external === external);
-				if (started) return conversationOf(started);
+				if (started) {
+					if (author !== undefined && chats[started]!.author !== author) chats[started]!.author = author;
+					return conversationOf(started);
+				}
 				const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
 				await configure(tx, id, agent(chatModel));
-				chats[String(id)] = { title, at: Date.now(), messageId, ...(external ? { external } : {}) };
+				chats[String(id)] = { title, at: Date.now(), messageId, ...(author !== undefined ? { author } : {}), ...(external ? { external } : {}) };
 				return id;
 			}, context);
 			return (await harness.conversation(id, context))!;
