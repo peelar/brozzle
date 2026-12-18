@@ -477,7 +477,7 @@ const DesignGallery = Html.component({
 												h.div.class("gallery-name").children(design.name),
 												version.author && h.div.class("meta design-author").children(`By ${version.author}`),
 											),
-											h.span.class("stencil").children(`v${version.number}`),
+											h.span.class("stencil gallery-version").children(`v${version.number}`),
 										),
 								);
 						}),
