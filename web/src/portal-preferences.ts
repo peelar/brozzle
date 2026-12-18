@@ -184,8 +184,8 @@ export const Memories = Html.component({
 						.class("meta")
 						.children(
 							enabled
-								? "Brozzle can remember preferences from chat. Your AI provider can see these preferences and relevant print outcomes."
-								: "Learning and recall are paused. Your saved memories stay here.",
+								? "Brozzle remembers your preferences and can search past chats, including archived ones. Your AI provider can see relevant messages, pictures and print outcomes."
+								: "Brozzle won’t save preferences or look up past chats and prints. Your history stays here.",
 						),
 				),
 				h.button

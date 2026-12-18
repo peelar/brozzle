@@ -1936,14 +1936,11 @@ button.design-version[aria-expanded="true"] {
 .entry.event:has(.print-feedback) {
 	align-items: start;
 }
-.workshop {
+.past-prints {
 	margin-top: 24px;
+	max-width: 440px;
 }
-.workshop h2 {
-	font-size: 18px;
-	margin-bottom: 10px;
-}
-.workshop li {
+.past-prints li {
 	display: grid;
 	gap: 6px;
 	margin-bottom: 18px;

@@ -72,6 +72,18 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		assert.deepEqual(record.outcome, outcome);
 		assert.deepEqual(record.source, { design: design!.id, version: 1 });
 		assert.deepEqual([record.material, record.nozzle, record.mode, record.fileId], ["PLA", "0.4", "prototype", sliced.library_file_id]);
+		const history = async (tool: string, args: object) => {
+			const result = await studio.ask<{ text: string; isError: boolean }>("use", { chat: "second", tool, args });
+			assert.equal(result.isError, false, result.text);
+			return JSON.parse(result.text);
+		};
+		const filter = { query: "lid slides", design_id: design!.id, printer: "Mini", material: "PLA" };
+		const [hit] = (await history("search_threads", filter)).threads;
+		assert.equal(hit.thread_id, record.thread_id);
+		assert.equal((await history("search_threads", { ...filter, material: "PETG" })).total, 0);
+		const exchange = async () => (await history("read_thread", { thread_id: hit.thread_id, entry_id: hit.entry_id })).entries;
+		assert.deepEqual((await exchange()).find((entry: { print?: Print }) => entry.print).print.outcome, outcome);
+		assert.match(JSON.stringify(await history("read_thread", { thread_id: hit.thread_id })), /enable_support/);
 		assert.equal((await use("print_history", { result: "failed" })).total, 0);
 		await studio.ask("memories", { action: "toggle", enabled: false });
 		assert.deepEqual(await recall(), { isError: true, text: "Workshop recall is off." });
@@ -80,8 +92,11 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		await studio.ask("outcome", { job, previous: outcome, outcome: changed });
 		assert.match(await studio.ask<string>("outcome", { job, previous: outcome, outcome: null }), /changed/);
 		assert.deepEqual(JSON.parse((await recall()).text).prints[0].outcome, changed);
+		assert.equal((await history("search_threads", filter)).total, 0);
+		assert.match(JSON.stringify(await exchange()), /Lid catches/);
 		await studio.ask("outcome", { job, previous: changed, outcome: null });
 		assert.equal(JSON.parse((await recall()).text).total, 0);
+		assert.doesNotMatch(JSON.stringify(await exchange()), /Lid catches/);
 		assert.equal(printer.starts.length, 1);
 
 		const name = `${design!.id}-v1.stl`;

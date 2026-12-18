@@ -14,8 +14,8 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 - **Slices for the purpose.** Prototype to check the fit, standard for one-offs, production for the finished product.
 - **Lets you step in.** Change a design's named dimensions, edit it in SolidCraft, or look through the layers of a slicing. The chat and these tabs show the same job.
 - **Asks first.** Every print gets a card with its time, filament and plate. Only the button on that card starts it.
-- **Several chats.** Each has its own memory, and they can work at the same time.
+- **Several chats.** Each has its own conversation, and they can work at the same time.
 - **Keeps going.** Close the browser or restart the server, and it picks up where it was.
 - **Keeps a record.** Designs by version, and a board of planned, running and finished prints.
-- **Remembers what worked.** Mark a finished print in Done or chat and leave a note about the fit. Brozzle can look it up in later chats. In Memories you can edit or forget an outcome, or turn off recall.
+- **Remembers what worked.** Tell Brozzle how a part fit in chat, or mark a print in Done. Brozzle can look up the original exchange, including archived chats, and link back to it. Edit or forget print outcomes on the print itself. Turn off **Settings → Memories → Use memories** to pause recall and learning. Your AI provider can see retrieved messages, pictures and print results.
 - **Shares designs.** A link or file holds the shape and its dimensions, and nothing about your studio. Whoever opens it can change them.

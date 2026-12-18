@@ -32,6 +32,7 @@ import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryP
 import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProjectTool } from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
 import { afterInspection, type PrinterTools } from "./printer-tools.ts";
+import { readThread, searchThreads } from "./threads.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
 import { upgrade } from "./upgrade.ts";
 import { webSearch } from "./web-search.ts";
@@ -122,6 +123,8 @@ const studio = (printerTools: Tool[] = []) =>
 			design,
 			askDimensions,
 			rememberPreference,
+			searchThreads,
+			readThread,
 			printHistory,
 			showChecks,
 			proposeFit,

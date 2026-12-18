@@ -26,6 +26,67 @@ test("a studio without SolidCraft still starts and shows memories", { timeout: 3
 	assert.deepEqual(await ask("memories"), { enabled: true, memories: [] });
 });
 
+test("finds the original exchange, not model-only data, private agents or copies of earlier lookups", { timeout: 30000 }, async (t) => {
+	const { ask, open, kill, data } = createStudio();
+	t.after(async () => {
+		await kill();
+		rmSync(data, { recursive: true, force: true });
+	});
+	const settings = { BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" };
+	await open(settings);
+	const chat = "Enclosure";
+	const thread_id = await ask<string>("chat", { chat });
+	const other = await ask<string>("chat", { chat, external: true });
+	await ask("say", { chat, external: true, text: "Private jig" });
+	const picture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+	await ask("say", { chat, text: "Hidden upload path", userText: "The lid won’t close.", files: ["corner.png"], picture });
+	await ask("say", { chat, text: "0.35 mm worked with M3 inserts in PETG on the A1." });
+	for (let i = 0; i < 14; i++) await ask("say", { chat, text: `Trial ${i}` });
+	await ask("archive", { chat });
+	await ask("say", { chat: "Shaft", text: "0.35 mm with M30, or 0.3 mm with M3" });
+	await kill();
+	await open(settings);
+	const use = (tool: string, args: object, external = false) =>
+		ask<{ text: string; isError: boolean; pictures?: { data: string }[] }>("use", { chat: "New", userText: "What worked?", tool, args, external });
+	const search = async (query: string, filters: object = {}) => {
+		const result = await use("search_threads", { query, ...filters });
+		assert.equal(result.isError, false, result.text);
+		return JSON.parse(result.text);
+	};
+	const result = await search("insufficient clearance", { alternatives: ["lid won't close"] });
+	assert.equal(result.total, 1);
+	const [hit] = result.threads;
+	assert.equal(hit.thread_id, thread_id);
+	assert.equal(hit.archived, true);
+	assert.equal((await search("corner.png")).total, 1);
+	assert.equal((await search("private jig")).total, 0);
+	assert.equal((await search("hidden upload")).total, 0);
+	assert.equal((await search("M3 inserts 0.35 mm", { since: hit.date, until: hit.date })).total, 1);
+	assert.equal((await search("", { printer: "A1", material: "PETG" })).threads[0].thread_id, thread_id);
+	assert.equal((await search("M30 inserts")).total, 0);
+	assert.equal((await search("M3 inserts 0.3")).total, 0);
+	assert.equal((await search("M3", { until: "2000-01-01" })).total, 0);
+	const at = { thread_id, entry_id: hit.entry_id };
+	const read = await use("read_thread", at);
+	assert.equal(read.isError, false, read.text);
+	assert.doesNotMatch(read.text, /Hidden upload|iVBOR/);
+	const first = JSON.parse(read.text);
+	assert.equal(first.entries[0].pictures, 1);
+	assert.match(first.entries[2].text, /0.35 mm worked/);
+	assert.ok(first.newer);
+	assert.ok(JSON.parse((await use("read_thread", { thread_id })).text).older);
+	assert.equal((await use("read_thread", { ...at, picture: 1 })).pictures?.length, 1);
+	assert.ok((await use("read_thread", { ...at, picture: 2 })).isError);
+	assert.ok((await use("read_thread", { thread_id: other })).isError);
+	assert.ok((await use("read_thread", at, true)).isError);
+	assert.ok((await use("search_threads", {}, true)).isError);
+	const third = await ask<{ text: string }>("use", { chat: "Third", tool: "search_threads", args: { query: "inserts" } });
+	assert.equal(JSON.parse(third.text).total, 1);
+	await ask("memories", { action: "toggle", enabled: false });
+	assert.ok((await use("read_thread", at)).isError);
+	assert.ok((await use("search_threads", {})).isError);
+});
+
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 test("studio and designer see current preferences across chats and restarts, unless paused", { timeout: 30000, skip: !hasCad }, async (t) => {
 	const { ask, open, kill, data } = createStudio();

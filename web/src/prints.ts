@@ -1,7 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
-import type { BoardItem, Design, Printer } from "../../src/api.ts";
+import type { BoardItem, Design, Print, Printer } from "../../src/api.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { outcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
@@ -34,6 +34,7 @@ const title = (h: H, text: string, design: BoardItem["design"]) =>
 	h.h3.children(design ? h.a.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } })).children(text) : text);
 
 const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[], job?: string) => {
+	const print = job ? model.prints[job] : undefined;
 	const design = item.design && designs.find((d) => d.id === item.design?.id);
 	const version = design?.versions.find((v) => v.number === item.design?.version);
 	const queueItemId = Number(item.id.replace(/^queue-/, ""));
@@ -61,6 +62,8 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					item.minutes !== null && !item.halted && h.span(item.state === "printing" ? `${duration(item.minutes)} left` : duration(item.minutes)),
 					item.grams !== null && h.span(weight(item.grams)),
 					item.filament && h.span(item.filament),
+					print?.local && h.span(`${print.local.nozzle} mm nozzle`),
+					print?.local?.mode && h.span(print.local.mode),
 					!["held", "queued", "printing"].includes(item.state) && h.span(date(item.at)),
 				),
 				item.note && h.p.class("item-note").children(item.note),
@@ -88,9 +91,36 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					? `About the print "${item.title}" that ${item.printer} is on, started outside Brozzle: `
 					: `About the print "${item.title}" (${item.id}): `,
 			),
-			job && outcomeCard(h, job, model.prints[job]!),
+			job && print && feedback(h, model, job, print),
 		);
 };
+
+const feedback = (h: H, model: StudioModel, job: string, print: Print) => outcomeCard(h, job, print, model.chats?.find(({ id }) => id === print.chat)?.id);
+
+const boardKey = (print: Print) => (print.local ? `queue-${print.queueItemId}` : print.finished?.archive);
+
+// Feedback stays editable even after a printer is disconnected or a print leaves Bambuddy's recent archives.
+const pastPrints = StudioDef.fragment((h, model: StudioModel) => {
+	const board = AsyncResult.getOrElse(h.queries.board, () => null);
+	const shown = new Set(board?.done.map((item) => item.archive ?? item.id));
+	const past = Object.entries(model.prints).filter(([, print]) => print.finished && !shown.has(boardKey(print) ?? ""));
+	if (!past.length) return false;
+	return h.details.class("past-prints").children(
+		h.summary.class("text-button").children(`Other finished prints (${past.length})`),
+		h.ul.children(
+			past.reverse().map(([job, print]) => {
+				const { facts, local, finished } = print;
+				return h.li
+					.key(job)
+					.children(
+						title(h, facts.file, local?.source ? { id: local.source.design, version: local.source.version } : null),
+						h.p.class("meta").children([facts.printer, local?.material ?? facts.filament, date(finished!.at)].join(" · ")),
+						feedback(h, model, job, print),
+					);
+			}),
+		),
+	);
+});
 
 /** One word for what a printer does, and the sticker colour of the board's prints that matches it. Red for those that turn the menu's dot. */
 const doing = (printer: Printer): [string, string?] => {
@@ -182,7 +212,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 						const finished = new Map<string, string>();
 						for (const [job, print] of Object.entries(model.prints)) {
 							if (!print.finished) continue;
-							const key = print.local ? `queue-${print.queueItemId}` : print.finished.archive;
+							const key = boardKey(print);
 							if (key) finished.set(key, job);
 						}
 						const items: Record<Column, ReturnType<typeof printItem>[]> = {
@@ -220,6 +250,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 						);
 					},
 				}),
+		pastPrints(h, model),
 		previews(h, model),
 	),
 );

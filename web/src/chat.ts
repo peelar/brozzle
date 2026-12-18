@@ -189,6 +189,8 @@ const TOOLS: Record<string, { doing: string; stopped: string }> = {
 	camera_snapshot: { doing: "Looking through the camera", stopped: "The camera picture didn’t come through." },
 	get_printer_status: { doing: "Checking the printer", stopped: "Checking the printer stopped before it finished." },
 	print_history: { doing: "Checking past prints", stopped: "Couldn’t look up past prints." },
+	search_threads: { doing: "Searching past chats", stopped: "Couldn’t search past chats." },
+	read_thread: { doing: "Reading a past chat", stopped: "Couldn’t read that chat." },
 	make_instructions: { doing: "Making instructions", stopped: "The instructions stopped before they were finished." },
 	check_assembly: { doing: "Checking the fit", stopped: "The fit check stopped before it finished." },
 	inspect_mesh: { doing: "Inspecting the model", stopped: "Inspecting the model stopped before it finished." },
@@ -275,12 +277,17 @@ const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["s
 const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: string | null) => {
 	if (!result) return false;
 	if (result.saved) return savedLink(h, result.saved, chat);
-	if (result.isError || (name !== "save_version" && name !== "slice_model")) return false;
+	if (result.isError || (name !== "save_version" && name !== "slice_model" && name !== "read_thread")) return false;
 	let made: Record<string, unknown>;
 	try {
 		made = JSON.parse(result.text) as Record<string, unknown>;
 	} catch {
 		return false;
+	}
+	if (name === "read_thread") {
+		const { thread_id: id, title } = made;
+		if (typeof id !== "string" || id === chat || typeof title !== "string") return false;
+		return jobLink(h, { icon: "chat", title, meta: "Read past chat", href: AppRoute.Chat.href({ params: { id } }) });
 	}
 	if (name === "save_version") {
 		const { design_id: design, version: v, size_mm: mm } = made;

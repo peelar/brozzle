@@ -443,8 +443,32 @@ function reset(empty = false) {
 			? []
 			: [
 					talk("7", "I want a hook for my headphones that slides over the edge of a 25 mm desk. No screws.", history()),
-					talk("5", "Drawer dividers for the workshop", [{ id: "g1", type: "user", text: "Drawer dividers for the workshop", files: [], pictures: [] }], 1),
-					talk("3", "What is the printer doing?", [{ id: "f1", type: "user", text: "What is the printer doing?", files: [], pictures: [] }], 4),
+					talk(
+						"5",
+						"Drawer dividers for the workshop",
+						[{ id: "g1", type: "user", text: "The drawer dividers slid right in with 0.35 mm clearance on each side in PETG.", files: [], pictures: [] }],
+						1,
+					),
+					talk(
+						"3",
+						"What is the printer doing?",
+						[
+							{ id: "f1", type: "user", text: "What is the printer doing?", files: [], pictures: [] },
+							{ id: "f2", type: "assistant", parts: [{ type: "text", text: "The P1S is idle with PETG loaded." }] },
+							{ id: "f3", type: "user", text: "What clearance worked for my dividers last time?", files: [], pictures: [] },
+							{ id: "f4", type: "assistant", parts: [{ type: "call", name: "read_thread", id: "past", args: { thread_id: "5" } }] },
+							{
+								id: "f5",
+								type: "result",
+								callId: "past",
+								isError: false,
+								text: JSON.stringify({ thread_id: "5", title: "Drawer dividers for the workshop" }),
+								pictures: [],
+							},
+							{ id: "f6", type: "assistant", parts: [{ type: "text", text: "**0.35 mm on each side.** You said the PETG dividers slid right in." }] },
+						],
+						4,
+					),
 				],
 		designs: empty ? [] : designs(),
 		board: empty ? { planned: [], printing: [], done: [] } : board(),

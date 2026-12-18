@@ -879,6 +879,14 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await offer.count(), 0);
 		});
 
+		it("opens the original chat behind a recalled observation", async () => {
+			await start("/chats/3");
+			await page.getByRole("link", { name: /Drawer dividers for the workshop Read past chat/ }).click();
+			await page.waitForURL(`${url}/chats/5`);
+			await page.getByText(/dividers slid right in with 0.35 mm/).waitFor();
+			assert.ok(!(await log()).includes("POST /api/messages"));
+		});
+
 		it("shares a print outcome between Done and chat without sending a message", async () => {
 			await start("/prints");
 			if (mobile) await page.locator(".column-picker button", { hasText: "Done" }).click();
@@ -892,7 +900,9 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await note.inputValue(), "Cable slips out");
 			await card.getByText("Save outcome").click();
 			await card.getByText("Cable slips out").waitFor();
-			await page.goto(`${url}/chats/7`);
+			await card.getByText("Discuss").click();
+			await page.waitForURL(`${url}/chats/7`);
+			assert.match(await box.inputValue(), /Cable slips out/);
 			await card.getByText("Edit").click();
 			assert.equal(await note.inputValue(), "Cable slips out");
 			await note.fill("Reduce the gap by 1 mm");
@@ -915,6 +925,8 @@ for (const [label, viewport, mobile] of [
 			await fake("fail?path=board");
 			await page.goto(`${url}/prints`);
 			await page.getByText("couldn't be loaded").waitFor();
+			await page.getByText("Other finished prints (1)").click();
+			await page.getByText("How did it turn out?").waitFor();
 			await shot("board-error");
 		});
 

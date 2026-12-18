@@ -1,0 +1,225 @@
+import type { Context } from "@earendil-works/chord/context";
+import type { ImageContent } from "@earendil-works/pi-ai";
+import { type ConversationId, type Cursor, defineTool, type EntryId, type EntryRecord, type ToolExecutionApi } from "@earendil-works/pi-durable";
+import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
+import type { Print, Slice } from "./api.ts";
+import type { DesignDetails } from "./designer.ts";
+import { text } from "./mcp.ts";
+import { recallChats } from "./memories.ts";
+import { printRecord } from "./outcomes.ts";
+import { PrintsDoc } from "./print-job.ts";
+import { getSlices } from "./slices.ts";
+
+type Passage = {
+	entry_id: string;
+	at?: string;
+	role: string;
+	text: string;
+	files?: string[];
+	pictures?: ImageContent[];
+	saved?: DesignDetails["saved"];
+	print?: ReturnType<typeof printRecord>;
+	slice?: Pick<Slice, "file" | "profile" | "filament" | "mode" | "minutes" | "grams">;
+};
+
+// Only the visible conversation. In particular, don't search model-only upload paths, reasoning,
+// provider errors, or old retrieval results (which would bring back forgotten outcomes).
+function passage(entry: EntryRecord, prints: Readonly<Record<string, Print>>): Passage | undefined {
+	const message = entry.model?.[0];
+	const content = Array.isArray(message?.content) ? message.content : [];
+	const pictures = content.filter((part) => part.type === "image");
+	const words = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+	const base = { entry_id: String(entry.id), at: message && new Date(message.timestamp).toISOString() };
+	if (entry.kind === "studio.message") {
+		const { text, files } = entry.data as { text: string; files: string[] };
+		return { ...base, role: "user", text, files, pictures };
+	}
+	if (entry.kind === "studio.event") {
+		const { text, job } = entry.data as { text: string; job?: string };
+		const print = job && prints[job];
+		return { ...base, role: "studio", text, print: print && print.chat === String(entry.conversationId) ? printRecord(print) : undefined };
+	}
+	if (entry.kind === "pi.reset") return { ...base, role: "studio", text: "New topic" };
+	if (message?.role === "assistant" && words) return { ...base, role: "assistant", text: words };
+	if (message?.role !== "toolResult" || message.isError) return;
+	if (["ask_dimensions", "ask_choice", "ask_markup"].includes(message.toolName)) return { ...base, role: message.toolName, text: words, pictures };
+	if (message.toolName === "design") {
+		const saved = (message.details as DesignDetails | undefined)?.saved;
+		if (saved) return { ...base, role: "design", text: `${saved.design} v${saved.version}`, saved, pictures };
+	}
+	if (message.toolName === "slice_model") {
+		const slice = getSlices().find((s) => s.id === message.toolCallId && s.chat === String(entry.conversationId));
+		const result = { ...base, role: "slice", text: words };
+		if (!slice) return result;
+		const { file, profile, filament, mode, minutes, grams } = slice;
+		return { ...result, slice: { file, profile, filament, mode, minutes, grams } };
+	}
+}
+
+async function* passages(tool: ToolExecutionApi, context: Context, thread: string, prints: Readonly<Record<string, Print>>, start?: EntryId, forward = false) {
+	const conversationId = Number(thread) as ConversationId;
+	let cursor: Cursor | undefined;
+	do {
+		const page = await tool.commit(
+			(tx) => tx.scanEntries(forward ? { conversationId, order: "ascending", minEntryId: start } : { conversationId, maxEntryId: start }, 24, cursor),
+			context,
+		);
+		for (const entry of page.items) {
+			const item = passage(entry, prints);
+			if (item) yield item;
+		}
+		cursor = page.next;
+	} while (cursor);
+}
+
+// Keep dimensions and hardware sizes intact: M3 isn't M30 and 0.3 isn't 0.35.
+const tokens = (value: string): string[] =>
+	value
+		.toLowerCase()
+		.replaceAll("’", "'")
+		.match(/\d+(?:\.\d+)?|\p{L}+[\p{L}\d']*/gu) ?? [];
+function matchTerms(value: string, groups: string[][]) {
+	const words = new Set(tokens(value));
+	return groups.findIndex((group) => group.every((word) => words.has(word)));
+}
+
+function searchable({ text, files, print, slice }: Passage) {
+	return [
+		text,
+		files?.join(" "),
+		print?.file,
+		print?.printer,
+		print?.material,
+		print?.filament,
+		print?.outcome?.result,
+		print?.outcome?.note,
+		slice?.file,
+		slice?.filament,
+	]
+		.filter(Boolean)
+		.join(" ");
+}
+
+const day = str({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Inclusive UTC date (YYYY-MM-DD) of last chat activity" });
+
+export const searchThreads = defineTool({
+	name: "search_threads",
+	description:
+		"Find earlier studio chats, including archived ones, by title, conversation, file name or print feedback. Returns the best passage per chat, up to 10 chats. Read the surrounding exchange with read_thread. Filters combine; omit query to browse.",
+	parameters: obj({
+		query: opt(str({ maxLength: 200, description: "Exact terms together in one passage, e.g. M3 0.35 mm" })),
+		alternatives: opt(
+			arr(str({ minLength: 1, maxLength: 200 }), {
+				maxItems: 5,
+				description:
+					'For a concept, supply likely ways the user described it in their language, e.g. for insufficient clearance: ["lid won\'t close", "too tight", "doesn\'t fit"]. Each alternative can match on its own.',
+			}),
+		),
+		design_id: opt(str({ description: "Exact saved design or verified print source" })),
+		printer: opt(str({ description: "Printer name or profile in a print, slicing or user message" })),
+		material: opt(str({ description: "Filament or material in a print, slicing or user message, e.g. PETG" })),
+		since: opt(day),
+		until: opt(day),
+	}),
+	replay: "safe",
+	execute: async ({ query, alternatives = [], design_id, printer, material, since, until }, tool, context) => {
+		const chats = await recallChats(tool, context);
+		if (!chats) return text("Workshop recall is off.", true);
+		const { prints } = (await tool.snapshot(PrintsDoc, context))!;
+		const terms = [query ?? "", ...alternatives].map(tokens).filter((words) => words.length);
+		const printers = printer && [tokens(printer)];
+		const materials = material && [tokens(material)];
+		const matches = [];
+		for (const [thread_id, { title, at, archived }] of chats) {
+			const date = new Date(at).toISOString().slice(0, 10);
+			if (thread_id === String(tool.conversationId) || (since && date < since) || (until && date > until)) continue;
+			const titleHit = matchTerms(title, terms) >= 0;
+			let filterMatches = !design_id && !printer && !material;
+			let best;
+			for await (const item of passages(tool, context, thread_id, prints)) {
+				const { print, slice, saved } = item;
+				const observation = item.role === "user" ? item.text : "";
+				// Don't combine the material of one attempt with the printer or design of another.
+				const matchesHere =
+					(!design_id || (saved?.design ?? print?.source?.design) === design_id) &&
+					(!printers || matchTerms(print?.printer ?? slice?.profile ?? observation, printers) >= 0) &&
+					(!materials || matchTerms([print?.material, print?.filament, slice?.filament, observation].join(" "), materials) >= 0);
+				filterMatches ||= matchesHere;
+				if (!terms.length && !matchesHere) continue;
+				if ((print || slice) && !matchesHere) continue;
+				const body = searchable(item);
+				const hit = matchTerms(body, terms);
+				if (hit < 0 && terms.length && !titleHit) continue;
+				// Newest first within each rank. Prefer literal hits, then paraphrases, then title alone.
+				const score = (hit === 0 ? 4 : hit > 0 ? 2 : 0) + Number(item.role === "user" || !!print?.outcome);
+				if (best && best.score >= score) continue;
+				const start = Math.max(0, body.toLowerCase().indexOf(terms[hit]?.[0] ?? "") - 80);
+				best = { score, entry_id: item.entry_id, role: item.role, snippet: body.slice(start, start + 320) };
+				if (filterMatches && (score === 5 || !terms.length)) break;
+			}
+			if (!best || !filterMatches) continue;
+			const { score, ...excerpt } = best;
+			matches.push({ score: terms.length ? score : 0, at, thread: { thread_id, title, archived: !!archived, date, ...excerpt } });
+		}
+		matches.sort((a, b) => b.score - a.score || b.at - a.at);
+		return text({ total: matches.length, threads: matches.slice(0, 10).map(({ thread }) => thread) });
+	},
+});
+
+export const readThread = defineTool({
+	name: "read_thread",
+	description:
+		"Read a studio chat in order around a search hit, or its latest exchanges. Pass older or newer as entry_id to continue. Includes saved versions, slices and the current outcome beside its print. Attachment names are listed; request a picture only when needed.",
+	parameters: obj({
+		thread_id: str({ pattern: "^[0-9]+$" }),
+		entry_id: opt(str({ pattern: "^[0-9]+$" })),
+		picture: opt(int({ minimum: 1, description: "One-based picture number within entry_id" })),
+	}),
+	replay: "safe",
+	execute: async ({ thread_id, entry_id, picture }, tool, context) => {
+		const chats = await recallChats(tool, context);
+		if (!chats) return text("Workshop recall is off.", true);
+		const info = chats.get(thread_id);
+		if (!info || !Number.isSafeInteger(Number(entry_id ?? 0))) return text("No such studio chat or entry.", true);
+		const { prints } = (await tool.snapshot(PrintsDoc, context))!;
+		const start = entry_id ? (Number(entry_id) as EntryId) : undefined;
+		const entries: Passage[] = [];
+		let older, newer;
+		for await (const item of passages(tool, context, thread_id, prints, start)) {
+			if (entries.length === (entry_id ? 6 : 12)) {
+				older = item.entry_id;
+				break;
+			}
+			entries.unshift(item);
+		}
+		const anchor = entries.at(-1);
+		if (entry_id && anchor?.entry_id !== entry_id) return text("No such entry in this chat.", true);
+		if (picture) {
+			const image = entry_id && anchor?.pictures?.[picture - 1];
+			if (!image) return text("Choose a listed picture and its entry_id.", true);
+			const result = text({ thread_id, title: info.title, entry_id, picture });
+			result.output.push(image);
+			return result;
+		}
+		if (entry_id)
+			for await (const item of passages(tool, context, thread_id, prints, start, true)) {
+				if (item.entry_id === entry_id) continue;
+				if (entries.length === 12) {
+					newer = item.entry_id;
+					break;
+				}
+				entries.push(item);
+			}
+		return text({
+			thread_id,
+			title: info.title,
+			older,
+			newer,
+			entries: entries.map(({ pictures, text, ...item }) => ({
+				...item,
+				text: text.length > 1800 ? text.slice(0, 1800) + "… [cut]" : text,
+				pictures: pictures?.length || undefined,
+			})),
+		});
+	},
+});

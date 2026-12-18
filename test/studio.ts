@@ -102,12 +102,22 @@ onDraftChanged(
 );
 
 /** Chats are called by name. The name stands for the first message, so a name finds its chat again, also after a crash. */
-const open = (name = "first") => chats.start(name, name);
+const open = (name = "first", external = false) => chats.start(name, name, external);
 
 process.on("message", async ({ id, name, args }: { id: number; name: string; args: any }) => {
-	const chat = await open(args.chat);
+	const chat = await open(args.chat, args.external);
 	const say = (text: string) =>
-		chats.send(chat, { type: "input", content: text, entry: { kind: "studio.message", data: { text: args.userText ?? text, files: [] } }, whenBusy: "steer" });
+		chats.send(chat, {
+			type: "input",
+			content: args.picture
+				? [
+						{ type: "text", text },
+						{ type: "image", data: args.picture, mimeType: "image/png" },
+					]
+				: text,
+			entry: { kind: "studio.message", data: { text: args.userText ?? text, files: args.files ?? [] } },
+			whenBusy: "steer",
+		});
 	const read = async () => (await chat.entries({}, 200, undefined, context)).items;
 	const commands: Record<string, () => Promise<unknown>> = {
 		say: async () => (await (await harness.submission(await say(args.text), context))!.wait(context)).status,
@@ -118,6 +128,7 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		idle: () => chat.waitForIdle(context),
 		reset: () => chat.reset(undefined, context),
 		chat: async () => String(chat.id),
+		archive: () => chats.archive(chat, true),
 		chats: async () => listChats((await harness.snapshot(ChatsDoc, context))!.chats, (await harness.watchTaskGraph(context)).value),
 		prompts: async () => prompts,
 		designedWith: async () => designedWith,
@@ -146,7 +157,8 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		use: async () => {
 			await (await harness.submission(await say(`use ${args.tool} ${JSON.stringify(args.args ?? {})}`), context))!.wait(context);
 			const result = (await read()).find(({ model }) => model?.[0]?.role === "toolResult")?.model?.[0] as { content: { text?: string }[]; isError: boolean };
-			return { text: result.content.map(({ text }) => text ?? "").join("\n"), isError: result.isError };
+			const pictures = result.content.filter((part) => "data" in part);
+			return { text: result.content.map(({ text }) => text ?? "").join("\n"), isError: result.isError, ...(pictures.length && { pictures }) };
 		},
 		/** Puts a file into the studio's own library, print-ready when it has facts. */
 		file: async () => addFile(args.name, args.path ? readFileSync(args.path) : Buffer.from(args.data), args.facts ?? null).id,
