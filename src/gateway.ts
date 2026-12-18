@@ -108,7 +108,7 @@ export async function forward(req: IncomingMessage, res: ServerResponse, origin:
 		if (typeof value === "string") headers[key] = value;
 	}
 	if (agent) headers["x-brozzle-agent"] = Buffer.from(JSON.stringify(agent)).toString("base64url");
-	const stream = request({ socketPath, path: agent ? "/mcp" : path.pathname + path.search, method: req.method, headers, agent: false }, (upstream) => {
+	const stream = request({ socketPath, path: agent ? path.pathname : path.pathname + path.search, method: req.method, headers, agent: false }, (upstream) => {
 		res.writeHead(upstream.statusCode!, { ...upstream.headers, "cache-control": "private, no-store" });
 		upstream.on("error", () => res.destroy()).pipe(res);
 	});

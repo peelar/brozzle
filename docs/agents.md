@@ -2,7 +2,7 @@
 
 Use the Streamable HTTP URL and key from **Settings → MCP**. The client runs the model. Brozzle stores the editable document and performs CAD, slicing and printer operations. No model connection on the server is required for this workflow.
 
-Give each client a separate key. A design key can read and change the workspace library and slice models. Enabling printer access adds printer status, held jobs and print requests. The separate workspace permission adds projects, checks, fit proposals and saved mesh edits. No key can manage accounts, create sharing links or approve a job. Download and review URLs require the owner's browser session.
+Give each client a separate key. A design key can read and change the workspace library, import design files and slice models. Enabling printer access adds printer status, held jobs and print requests. The separate workspace permission adds projects, checks, fit proposals and saved mesh edits. No key can manage accounts, create sharing links or approve a job. Download and review URLs require the owner's browser session.
 
 ## Connect a client
 
@@ -53,6 +53,20 @@ return await slicer.estimate(candidate, {
 
 The temporary candidate is consumed by the estimate and expires when the program ends. For a permanent slice, use the saved version’s library file ID or obtain it from `designs.file("sample",1)`. Check actual profiles and loaded filament before choosing a preset.
 
+## Bring design files in
+
+Any key can import STEP (`.step`, `.stp`), STL, 3MF, SolidCraft (`.sc`, `.json`) and Brozzle share (`.brozzle.json`) files with the MCP tools `upload_url` and `import_design`. The client usually runs on another machine, so the file travels with the call. Brozzle checks it as the studio's Open page does: the extension must match the content, and every body must be a closed solid. Each import makes a new design, or the next version of the design you name, and returns its `design_id` and `version`.
+
+For each file on disk, ask `upload_url` for a single-use URL. It accepts one file up to 64 MB within 15 minutes, sent with the same key.
+
+```sh
+curl --fail -T bracket.step -H "Authorization: Bearer $BROZZLE_MCP_TOKEN" "$URL"
+```
+
+Then call `import_design` with `{"file_name":"bracket.step","upload_id":"…","request_id":"<new UUID>"}`. Add `design` to make it the next version of an existing design, and `name`, `note` or `kind` to describe it. A file you have in memory and that is up to 512 KB can go inline as `content_base64` instead. Retry a call that timed out with the same `request_id`: it answers with the first import rather than making another.
+
+To move a folder of designs in, import its files one at a time, keeping each returned id. With workspace access, then pin them with `projects.save`, as `{design, version, requirement}` entries in a new or existing project. Imports only add to the library; they can't slice, queue or print anything.
+
 ## Projects and mesh edits
 
 With workspace access, use `projects.list()` and `projects.list({id})`. Pass the complete current project to `projects.save`, preserving its revision and unrelated entries. Use `projects.check({id,revision,design,version})` for assembly checks. Call `designs.checks({design,version})` before `fits.propose`. Private chat links and the fit result record stay in the studio.
@@ -64,7 +78,7 @@ const edit = {design:"plate", version:1, operation:"hole", hole:0, diameter:5}
 return await remix.preview(edit)
 ```
 
-Review the report and note. To keep the result, call `remix.save` with the same fields plus the returned `hash`, a new design `name` and a unique `request` string (a UUID works). Reuse it for retries. For a uniform scale use `operation:"scale", percent:110`. For face repairs use `operation:"repair"`. Raw STL uploads go through the studio.
+Review the report and note. To keep the result, call `remix.save` with the same fields plus the returned `hash`, a new design `name` and a unique `request` string (a UUID works). Reuse it for retries. For a uniform scale use `operation:"scale", percent:110`. For face repairs use `operation:"repair"`. Import a raw STL first, as below; a mesh that isn't closed can only be repaired from the studio's Open page.
 
 ## Request approval
 

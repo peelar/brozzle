@@ -58,7 +58,7 @@ for (const connected of [false, true])
 			assert.deepEqual(await (await fetch(origin + "/api/health")).json(), { signedIn: false });
 			await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
 			const { tools } = await client.listTools();
-			assert.deepEqual(tools.map((t) => t.name).sort(), ["execute", "request_print", "search"]);
+			assert.deepEqual(tools.map((t) => t.name).sort(), ["execute", "import_design", "request_print", "search", "upload_url"]);
 			const call = async (name: string, args: object = {}, error = false) => {
 				const result = await client.callTool({ name, arguments: { ...args } });
 				const parts = result.content as { text?: string }[];
@@ -171,7 +171,7 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	await previous.run("return await projects.list()", true);
 	await previous.run("return await remix.inspect({design:'case',version:1})", true);
 	const { client, run, call, search, headers } = await connect(cookie, { workspace: true, print: false });
-	assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), ["execute", "search"]);
+	assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), ["execute", "import_design", "search", "upload_url"]);
 	assert.equal((await fetch(origin + "/api/projects", { headers })).status, 403);
 	await call("request_print", { queue_item_id: 1 }, true);
 	const overview = await search("api");
@@ -256,4 +256,33 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	// A form's checkbox sends "on".
 	const other = await connect(cookie, { workspace: "on" });
 	assert.equal((await other.run("return await projects.list()")).projects.length, 1);
+
+	// A client on another machine brings files in itself: small ones in the call, others by a single-use upload URL with its own key.
+	const stl = Buffer.from(await (await fetch(origin + "/api/designs/case/v1/model.stl", { headers: { cookie } })).arrayBuffer());
+	const imported = { file_name: "bracket.stl", request_id: crypto.randomUUID(), content_base64: stl.toString("base64") };
+	const bracket = await call("import_design", imported);
+	assert.deepEqual([bracket.design_id, bracket.version, bracket.size_mm], ["bracket", 1, [30, 2.4, 22]]);
+	assert.deepEqual((await call("import_design", imported)).version, 1);
+	const { upload_id, url } = await call("upload_url", {});
+	const put = (key: Record<string, string> = headers) => fetch(url, { method: "PUT", headers: key, body: stl });
+	assert.equal((await put({})).status, 401);
+	assert.equal((await put(other.headers)).status, 404);
+	assert.equal((await put()).status, 200);
+	assert.equal((await put()).status, 409);
+	const next = { file_name: "bracket.stl", request_id: crypto.randomUUID(), upload_id, design: "bracket" };
+	assert.equal((await call("import_design", next)).version, 2);
+	await call("import_design", { ...next, request_id: crypto.randomUUID() }, true);
+	const sheet = Buffer.alloc(134);
+	sheet.writeUInt32LE(1, 80);
+	sheet.writeFloatLE(10, 108);
+	sheet.writeFloatLE(10, 124);
+	assert.match(
+		await call("import_design", { file_name: "sheet.stl", request_id: crypto.randomUUID(), content_base64: sheet.toString("base64") }, true),
+		/not closed/,
+	);
+	assert.match(
+		await call("import_design", { file_name: "case.step", request_id: crypto.randomUUID(), content_base64: stl.toString("base64") }, true),
+		/isn't a STEP/,
+	);
+	assert.equal((await run("return await designs.list()")).filter((d: { design_id: string }) => d.design_id.startsWith("bracket")).length, 1);
 });

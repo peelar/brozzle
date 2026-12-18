@@ -50,6 +50,7 @@ import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
 import { askDimensions, Measurements } from "./dimensions.ts";
 import { images } from "./images.ts";
+import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
@@ -630,6 +631,12 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	// The gateway checked which of the studio's addresses this is for. Nothing else reaches this socket.
 	const home = String(request.headers["x-brozzle-origin"] ?? ORIGIN);
 	const url = new URL(request.url ?? "/", home);
+	const upload = /^\/mcp\/uploads\/([a-f0-9-]{36})$/.exec(url.pathname)?.[1];
+	if (upload) {
+		const agent = request.headers["x-brozzle-agent"];
+		if (typeof agent !== "string") return json(response, 401, { error: "Use the MCP key" });
+		return receiveUpload(request, response, JSON.parse(Buffer.from(agent, "base64url").toString()).id, upload);
+	}
 	if (url.pathname === "/mcp") {
 		if (request.headers.origin && request.headers.origin !== home) return json(response, 403, { error: "Unexpected origin" });
 		if (request.method !== "POST") return json(response, 405, { error: "Use POST" });

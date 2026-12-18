@@ -8,6 +8,8 @@ export type DesignSource = { format: string; name?: string; params?: { name: str
 export class Refused extends Error {}
 
 export const MAX_SOURCE = 16 * 1024 * 1024;
+/** A design file an MCP client uploads for import. Larger STEP files are rarely printable parts and take SolidCraft minutes. */
+export const MAX_UPLOAD = 64 * 1024 * 1024;
 
 /**
  * The parts of a design file that make its shape. Everything else stays behind: plugin data, file metadata, reference

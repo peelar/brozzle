@@ -261,7 +261,7 @@ export function saveFromBrowser(save: SaveRequest): Promise<SavedVersion> {
 	});
 }
 
-async function openSource(client: Client, folder: string, source: object): Promise<void> {
+export async function openSource(client: Client, folder: string, source: object): Promise<void> {
 	const path = join(folder, "design.json");
 	await writeFile(path, JSON.stringify(source));
 	await run(client, "open", { path });

@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile } from "node:fs/promises";
 import { accounts, dropCodes, firstUser, loginCode, owner, redeem, root, workspaceFor } from "./accounts.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
+import { MAX_UPLOAD } from "./portable.ts";
 import { PAGE, serveWeb } from "./web.ts";
 import { dictate, prepareSpeech, speechAvailable } from "./speech.ts";
 import { shares } from "./shares.ts";
@@ -63,12 +64,16 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	const path = url.pathname;
 	const post = req.method === "POST";
 	if (url.origin !== origin || path.startsWith("//")) return error(res, 403, "Unexpected studio host");
-	if (!post && req.method !== "GET") return error(res, 405, "Use GET or POST");
+	// An MCP client sends a design file to the single-use URL upload_url gave it, with its own key.
+	const upload = /^\/mcp\/uploads\/[a-f0-9-]{36}$/.test(path);
+	if (!post && req.method !== "GET" && !(upload && req.method === "PUT")) return error(res, 405, "Use GET or POST");
 	if (post && req.headers.origin !== origin && (path !== "/mcp" || req.headers.origin !== undefined)) return error(res, 403, "Unexpected origin");
 	// A browser opens the MCP settings page at /mcp. A client's stream request still learns that only POST works.
-	if (path === "/mcp" && (post || req.headers.authorization || req.headers.accept?.includes("text/event-stream"))) {
-		if (!post) return error(res, 405, "Use POST");
-		if (Number(req.headers["content-length"]) > 1024 * 1024) return error(res, 413, "Request too large");
+	if (upload || (path === "/mcp" && (post || req.headers.authorization || req.headers.accept?.includes("text/event-stream")))) {
+		if (upload ? req.method !== "PUT" || req.headers.origin !== undefined : !post)
+			return error(res, 405, upload ? "PUT the file without a browser" : "Use POST");
+		if (Number(req.headers["content-length"]) > (upload ? MAX_UPLOAD : 1024 * 1024))
+			return error(res, 413, upload ? "Send a file up to 64 MB" : "Request too large");
 		const key = /^Bearer ([\w-]{16,256})$/.exec(req.headers.authorization ?? "")?.[1];
 		const v = key && (await api.verifyApiKey({ body: { key } }));
 		if (!v || !v.valid || !v.key || !v.key.permissions?.studio?.includes("model") || v.key.referenceId !== firstUser())
