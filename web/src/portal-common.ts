@@ -32,9 +32,17 @@ export async function request<T>(signal: AbortSignal, url: string, data?: unknow
 				}
 			: { signal },
 	);
-	const result = await response.json();
-	if (!response.ok) throw Error(result.error || "Something went wrong. Try again.");
-	return result;
+	// A proxy in front of the studio, such as Tailscale while the studio restarts, may answer with an empty or HTML page.
+	const text = await response.text();
+	let result: { error?: unknown } | undefined;
+	try {
+		result = JSON.parse(text);
+	} catch {}
+	if (!response.ok || result === undefined) {
+		const error = typeof result?.error === "string" && result.error;
+		throw Error(error || `The studio didn’t answer (${response.status}${response.statusText ? ` ${response.statusText}` : ""}). Try again in a moment.`);
+	}
+	return result as T;
 }
 
 export const attempt = <A, E>(run: (signal: AbortSignal) => Promise<A>, failed: (error: { reason: string }) => E) =>
