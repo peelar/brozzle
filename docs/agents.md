@@ -12,7 +12,7 @@ Sign in to Brozzle, open **Settings → MCP**, name the client and choose an exp
 codex mcp add brozzle --url http://localhost:8080/mcp --bearer-token-env-var BROZZLE_MCP_TOKEN
 ```
 
-Other clients use Streamable HTTP at `/mcp` with `Authorization: Bearer <key>`. The MCP page has setup snippets, live draft previews, last-use times and revocation. A key works only on MCP. Keep keys out of prompts and source control.
+Other clients use Streamable HTTP at `/mcp` with `Authorization: Bearer <key>`. The MCP page has setup snippets, last-use times and revocation. Live previews of agent drafts appear in **Designs**. A key works only on MCP. Keep keys out of prompts and source control.
 
 ## Discover the available operations
 

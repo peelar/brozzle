@@ -1348,7 +1348,7 @@ code {
 	grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr));
 	gap: 22px 14px;
 }
-.gallery a {
+.gallery :is(a, .gallery-draft) {
 	display: grid;
 	grid-template-columns: 1fr auto;
 	gap: 8px;
@@ -1386,6 +1386,13 @@ code {
 	color: var(--accent);
 	font-size: 15px;
 	line-height: 1.15;
+}
+.agent-drafts {
+	margin-bottom: 24px;
+}
+.agent-drafts h2 {
+	margin: 0 0 12px;
+	font-size: 17px;
 }
 .stage-picture {
 	display: block;

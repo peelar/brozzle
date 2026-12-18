@@ -1,14 +1,12 @@
-import { Effect, Schedule, Schema, Stream } from "effect";
-import { Command, Component, Mount, UiSchema } from "effect/ui";
+import { Effect, Schema } from "effect";
+import { Command, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { attempt, date, notice, request, submit, wire } from "./portal-common.ts";
 
 type Key = { id: string; name: string; permissions?: { studio?: string[] }; expiresAt?: string; lastRequest?: string };
-type Draft = { id: string; revision: number; name: string; agent: string; base?: { id: string; version: number } };
 const KeyForm = Schema.Struct({ name: Schema.String, days: Schema.String, workspace: Schema.Boolean, print: Schema.Boolean });
 const Message = UiSchema.TaggedEnum({
 	Loaded: { keys: wire<Key[]>() },
-	Drafts: { drafts: wire<Draft[]>() },
 	Create: { form: KeyForm },
 	Created: {},
 	Revoke: { id: Schema.String },
@@ -25,16 +23,6 @@ const Keys = Command.make("AgentKeys", { args: { revoke: Schema.NullOr(Schema.St
 		return Message.Loaded({ keys });
 	}, Message.Failed),
 );
-// A restarting workspace may drop a poll. Stop polling when the previews leave the page.
-const Previews = Mount.makeStream("AgentPreviews", {}, () =>
-	Stream.fromEffect(
-		attempt(
-			async (signal) => Message.Drafts({ drafts: await request<Draft[]>(signal, "/api/agent-drafts") }),
-			() => Component.noop,
-		),
-	).pipe(Stream.repeat(Schedule.spaced(4000))),
-);
-
 function keyAccess(key: Key) {
 	const permissions = key.permissions?.studio ?? [];
 	return ["Design", permissions.includes("workspace") && "Projects, checks and remixes", permissions.includes("print") && "Print requests"]
@@ -93,14 +81,13 @@ export function Agents() {
 		name: "AgentKeys",
 		message: Message,
 		restore: false,
-		model: Schema.Struct({ keys: Schema.NullOr(wire<Key[]>()), drafts: wire<Draft[]>(), setup: Schema.Boolean, busy: Schema.Boolean, status: Schema.String }),
+		model: Schema.Struct({ keys: Schema.NullOr(wire<Key[]>()), setup: Schema.Boolean, busy: Schema.Boolean, status: Schema.String }),
 	}).make({
-		init: ($) => $.set({ keys: null, drafts: [], setup: false, busy: false, status: "" }).run(Keys.make({ revoke: null })),
+		init: ($) => $.set({ keys: null, setup: false, busy: false, status: "" }).run(Keys.make({ revoke: null })),
 		update: {
 			Loaded: ($, { keys }) => $.evolve({ keys, busy: false }),
-			Drafts: ($, { drafts }) => $.evolve({ drafts }),
 			Create: ($, { form }) => ($.model.busy ? $.model : $.evolve({ busy: true, status: "" }).run(Create.make({ form }))),
-			Created: ($) => $.evolve({ setup: true, busy: false, drafts: [] }),
+			Created: ($) => $.evolve({ setup: true, busy: false }),
 			Revoke: ($, { id }) => ($.model.busy ? $.model : $.evolve({ busy: true, status: "" }).run(Keys.make({ revoke: id }))),
 			Done: ($) => $.evolve({ setup: false, busy: true, status: "" }).run(Keys.make({ revoke: null })),
 			Copy: ($, { client }) => $.evolve({ busy: true, status: "" }).run(Copy.make({ client })),
@@ -108,7 +95,7 @@ export function Agents() {
 			Status: ($, { text }) => $.evolve({ busy: false, status: text }),
 			Failed: ($, { reason }) => $.evolve({ busy: false, status: reason }),
 		},
-		view: (h, { setup, keys, drafts, busy, status }) => {
+		view: (h, { setup, keys, busy, status }) => {
 			const button = (label: string, message: typeof Message.Type, level = "button") =>
 				h.button.class(level).disabled(busy).on("click", message).children(label);
 			if (setup)
@@ -168,21 +155,6 @@ export function Agents() {
 							submit(h, "Create key", busy),
 						),
 				),
-				h.div
-					.attr("id", "drafts")
-					.onMount(Previews())
-					.children(
-						drafts.map((d) =>
-							h.section
-								.key(d.id)
-								.children(
-									h.small(d.agent),
-									h.h2(d.name),
-									h.img.class("preview").attrs({ alt: "Current model", src: `/api/draft/${d.id}/${d.revision}/preview.png` }),
-									d.base ? h.a.class("button").attr("href", `/designs/${d.base.id}?v=${d.base.version}`).children("See saved version") : "Work in progress",
-								),
-						),
-					),
 				h.section.children(
 					h.h2("Agent keys"),
 					keys.length

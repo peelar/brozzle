@@ -1,6 +1,6 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Router, UiSchema } from "effect/ui";
+import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
 import type { Design, DirectPrinter } from "../../src/api.ts";
@@ -13,6 +13,7 @@ import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
+import { attempt, request } from "./portal-common.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -435,6 +436,49 @@ const emptyDesigns = (h: Html.H<typeof Message.Type>, local: boolean) =>
 		),
 	);
 
+type AgentDraft = { id: string; revision: number; name: string; agent: string; base: { id: string; version: number } | null };
+const DraftsLoaded = UiSchema.TaggedEnum({ Loaded: { drafts: wire<AgentDraft[]>() } });
+// A restarting studio may drop a poll. Stop polling when Designs closes.
+const AgentPreviews = Mount.makeStream("AgentPreviews", {}, () =>
+	Stream.fromEffect(
+		attempt(
+			async (signal) => DraftsLoaded.Loaded({ drafts: await request<AgentDraft[]>(signal, "/api/agent-drafts") }),
+			() => Component.noop,
+		),
+	).pipe(Stream.repeat(Schedule.spaced(4000))),
+);
+
+const AgentDrafts = Html.component({
+	name: "AgentDrafts",
+	model: Schema.Struct({ drafts: wire<AgentDraft[]>() }),
+	message: DraftsLoaded,
+	restore: false,
+}).make({
+	init: () => ({ drafts: [] }),
+	update: { Loaded: ($, { drafts }) => $.evolve({ drafts }) },
+	view: (h, { drafts }) =>
+		h.div.onMount(AgentPreviews()).children(
+			drafts.length > 0 &&
+				h.section.attrs({ class: "agent-drafts", "aria-labelledby": "agent-drafts-title" }).children(
+					h.h2.attr("id", "agent-drafts-title").children("Agent drafts"),
+					h.ul.class("gallery").children(
+						drafts.map((draft) => {
+							const picture = Picture(h, `/api/draft/${draft.id}/${draft.revision}/preview.png`);
+							const caption = h.div.children(h.div.class("gallery-name").children(draft.name || "New design"), h.div.class("meta").children(draft.agent));
+							const href = draft.base && AppRoute.Design.href({ params: { id: draft.base.id }, search: { v: draft.base.version } });
+							return h.li
+								.key(draft.id)
+								.children(
+									href
+										? h.a.attr("href", href).children(picture, h.div.children(caption, h.span.class("meta").children("See saved version")))
+										: h.div.class("gallery-draft").children(picture, caption),
+								);
+						}),
+					),
+				),
+		),
+});
+
 export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined) =>
 	h.main.class("page").children(
 		h.header
@@ -446,6 +490,7 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 				setup?.connected !== false && Button(h, { onPress: Message.ClickedNewDesign() }).class("button primary").children(Icon(h, "plus"), "New design"),
 			),
 		openCard(h, model),
+		setup?.connected && AgentDrafts(h, {}),
 		AsyncResult.match(h.queries.designs, {
 			onInitial: () => h.ul.class("gallery").attrs({ "aria-busy": "true", "aria-label": "Loading designs" }),
 			onFailure: () => Failed(h, "The designs couldn't be loaded.", Message.ClickedReload()),
