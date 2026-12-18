@@ -26,8 +26,12 @@ async function ask(request: RebuildRequest): Promise<Model> {
 	});
 	const answer = (await response.json().catch(() => ({}))) as Rebuilt & { error?: string };
 	if (!response.ok) throw new Error(answer.error ?? `The studio answered with an error (${response.status}).`);
-	return { ...answer, source: portable(answer.source), stl: Uint8Array.from(atob(answer.stl), (letter) => letter.charCodeAt(0)) };
+	return { ...answer, source: portable(answer.source), stl: fromBase64(answer.stl) };
 }
+
+/** A large model took a tenth of a second to decode letter by letter. Browsers from 2025 on decode it at once. */
+const fromBase64 = (text: string): Uint8Array<ArrayBuffer> =>
+	typeof Uint8Array.fromBase64 === "function" ? Uint8Array.fromBase64(text) : Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
 
 export const base64 = (data: Uint8Array<ArrayBuffer>) =>
 	new Promise<string>((resolve, reject) => {
