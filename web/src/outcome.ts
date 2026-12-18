@@ -13,16 +13,16 @@ const Action = UiSchema.TaggedEnum({
 	Close: {},
 	Save: { outcome: Outcome },
 	Failed: { error: Schema.String },
-	Discuss: {},
+	Discuss: { pickPhotos: Schema.optional(Schema.Boolean) },
 });
-const Events = UiSchema.TaggedEnum({ Discuss: {} });
+const Events = UiSchema.TaggedEnum({ Discuss: { pickPhotos: Schema.optional(Schema.Boolean) } });
 const Save = Command.make("RecordOutcome", { args: { job: Schema.String, previous: Outcome, outcome: Outcome } }, (body) =>
 	request("outcomes", body).pipe(Effect.match({ onSuccess: () => Action.Close(), onFailure: (error) => Action.Failed({ error }) })),
 );
 
 const Card = Html.component({
 	name: "PrintOutcome",
-	props: Schema.Struct({ job: Schema.String, saved: Outcome }),
+	props: Schema.Struct({ job: Schema.String, saved: Outcome, troubleshoot: Schema.Boolean }),
 	model: Schema.Struct({ draft: Outcome, previous: Outcome, busy: Schema.Boolean, error: Schema.String }),
 	message: Action,
 	events: Events,
@@ -37,22 +37,33 @@ const Card = Html.component({
 		Save: ($, { outcome }) =>
 			$.model.busy ? $.model : $.evolve({ busy: true, error: "" }).run(Save.make({ job: $.props.job, previous: $.model.previous, outcome })),
 		Failed: ($, { error }) => $.evolve({ busy: false, error }),
-		Discuss: ($) => $.emit(Events.Discuss()),
+		Discuss: ($, { pickPhotos }) => $.emit(Events.Discuss({ pickPhotos })),
 	},
 	view: (h, { draft, previous, busy, error }) => {
-		const saved = h.props.saved;
+		const { saved, troubleshoot } = h.props;
+		const help =
+			troubleshoot &&
+			!draft &&
+			h.div.class("actions").children(
+				h.button.class("button").on("click", Action.Discuss({})).children("Troubleshoot"),
+				h.button
+					.class("text-button")
+					.on("click", Action.Discuss({ pickPhotos: true }))
+					.children("With photo"),
+			);
 		const card = h.div.class("outcome").attr("role", "group").attr("aria-label", "Print outcome");
 		if (saved && !draft)
 			return card.children(
 				h.div.class("outcome-summary").children(
 					h.strong.attr("data-result", saved.result).children(choices[saved.result]),
-					h.button.class("text-button").on("click", Action.Discuss()).children("Discuss"),
+					!troubleshoot && h.button.class("text-button").on("click", Action.Discuss({})).children("Discuss"),
 					h.button
 						.class("text-button")
 						.on("click", Action.Pick({ result: saved.result }))
 						.children("Edit"),
 				),
 				saved.note && h.p(saved.note),
+				help,
 			);
 		return card.children(
 			h.strong("How did it turn out?"),
@@ -67,6 +78,7 @@ const Card = Html.component({
 						.children(choices[result]),
 				),
 			),
+			help,
 			draft && [
 				h.textarea
 					.attrs({ rows: "2", maxlength: "500", "aria-label": "Outcome note", placeholder: hints[draft.result] + " (optional)" })
@@ -98,15 +110,15 @@ export function outcomeCard(h: Html.H<typeof Message.Type>, job: string, print: 
 	const saved = print.finished?.outcome ?? null;
 	const source = print.local?.source;
 	const part = source ? `${source.design} v${source.version}` : print.facts.file;
+	const troubleshoot = saved ? saved.result === "failed" : print.finished?.state === "failed";
+	const text = troubleshoot
+		? `Help me troubleshoot print job ${job}: ${part} on ${print.facts.printer}. ${saved?.note || "What should I check first?"}`
+		: `About my print of ${part} on ${print.facts.printer} (queue-${print.queueItemId}): ${saved ? `${choices[saved.result]}. ${saved.note}` : ""}`;
 	return Card(h, {
 		key: job,
-		props: { job, saved },
+		props: { job, saved, troubleshoot },
 		onEmit: {
-			Discuss: () =>
-				Message.ClickedDiscuss({
-					chat,
-					text: `About my print of ${part} on ${print.facts.printer} (queue-${print.queueItemId}): ${choices[saved!.result]}. ${saved!.note}`,
-				}),
+			Discuss: ({ pickPhotos }) => Message.ClickedDiscuss({ chat, text, pickPhotos }),
 		},
 	});
 }

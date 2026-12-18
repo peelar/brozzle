@@ -497,7 +497,14 @@ const StudioNoDeps = StudioDef.make({
 			});
 		},
 
-		ClickedDiscuss: ($, { text, files = [], chat = null }) => {
+		ClickedDiscuss: ($, { text, files = [], chat = null, pickPhotos }) => {
+			if (pickPhotos)
+				return $.run(
+					HtmlFiles.pick(({ files }) => (files.length ? Message.ClickedDiscuss({ text, chat: chat ?? undefined, files }) : Component.noop), {
+						accept: PHOTOS,
+						multiple: true,
+					}),
+				);
 			const draft = draftOf($.model, chat);
 			const next = $.evolve(
 				withDraft($.model, chat, { ...CHANGED, text: [draft.text.trim(), text].filter(Boolean).join("\n\n"), files: [...draft.files, ...files] }),

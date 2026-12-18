@@ -73,10 +73,10 @@ function processOf(mode: Mode, printer: string): string {
 }
 
 /** The settings the G-code was made with, which the engine writes into it. */
-function configOf(gcode: string): Map<string, string> {
+function configOf(gcode: Buffer): Map<string, string> {
 	const start = gcode.indexOf("; CONFIG_BLOCK_START");
 	const end = gcode.indexOf("; CONFIG_BLOCK_END", start);
-	const lines = start < 0 || end < 0 ? [] : gcode.slice(start, end).split("\n");
+	const lines = start < 0 || end < 0 ? [] : gcode.toString("utf8", start, end).split("\n");
 	return new Map(
 		lines.flatMap((line): [string, string][] => {
 			const [, name, value] = /^; (\w+) = (.*)$/.exec(line) ?? [];
@@ -110,7 +110,7 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 	const grams = Number(info.weight);
 	if (!grams) throw new Error("The sliced file reports no filament use, so its filament preset is wrong");
 
-	const config = configOf(Buffer.from(gcode).toString("utf8"));
+	const config = configOf(Buffer.from(gcode));
 	const ignored = Object.keys(settings).filter((name) => !config.has(name));
 	if (ignored.length) throw new Error(`The slicer doesn't know these settings: ${ignored.join(", ")}`);
 	const facts: PrintFacts = {
@@ -151,6 +151,42 @@ const PLATE_IDS: Record<string, string> = {
 	"Cool Plate": "cool_plate",
 	"Supertack Plate": "supertack_plate",
 };
+
+/** Only diagnostic settings from the slice. The config also contains scripts and temperatures for other plates. */
+export function diagnosticSettings(gcode: Buffer) {
+	const config = configOf(gcode);
+	const plate = PLATE_IDS[config.get("curr_bed_type") ?? ""];
+	const keys = [
+		"printer_model",
+		"layer_height",
+		"initial_layer_print_height",
+		"initial_layer_line_width",
+		"initial_layer_speed",
+		"initial_layer_infill_speed",
+		"brim_type",
+		"brim_width",
+		"brim_object_gap",
+		"nozzle_temperature_initial_layer",
+		"nozzle_temperature",
+		...(plate ? [`${plate}_temp_initial_layer`, `${plate}_temp`] : []),
+		"filament_flow_ratio",
+		"close_fan_the_first_x_layers",
+		"fan_min_speed",
+		"fan_max_speed",
+		"retraction_length",
+		"retraction_speed",
+		"outer_wall_speed",
+		"bridge_speed",
+		"wall_loops",
+		"top_shell_layers",
+		"sparse_infill_density",
+		"sparse_infill_pattern",
+		"enable_support",
+		...(config.get("enable_support") === "1" ? ["support_type", "support_threshold_angle", "support_top_z_distance", "support_on_build_plate_only"] : []),
+	];
+	const settings = [...config].filter(([key]) => keys.includes(key));
+	return settings.length ? Object.fromEntries(settings) : null;
+}
 
 /** The `.gcode.3mf` the printer opens, with the same parts Bambu Studio puts into one. The model itself stays out. */
 function printFile(gcode: Uint8Array, info: SliceInfo, facts: PrintFacts, name: string): Buffer {

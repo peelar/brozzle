@@ -273,7 +273,7 @@ export const Message = UiSchema.TaggedEnum({
 	/** What a tool made goes into the message, and `tool` stays open. */
 	MadeWithTool: { text: Schema.String, files: Files, tool: wire<ChatTool | null>() },
 	/** Starts a message in `chat`, else in a new one, with what to attach. */
-	ClickedDiscuss: { text: Schema.String, files: Schema.optional(Files), chat: Schema.optional(Schema.String) },
+	ClickedDiscuss: { text: Schema.String, files: Schema.optional(Files), chat: Schema.optional(Schema.String), pickPhotos: Schema.optional(Schema.Boolean) },
 	ClickedNewDesign: {},
 	ClickedReload: {},
 	ToggledColumn: { column: wire<Column>() },

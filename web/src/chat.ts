@@ -189,6 +189,7 @@ const TOOLS: Record<string, { doing: string; stopped: string }> = {
 	camera_snapshot: { doing: "Looking through the camera", stopped: "The camera picture didn’t come through." },
 	get_printer_status: { doing: "Checking the printer", stopped: "Checking the printer stopped before it finished." },
 	print_history: { doing: "Checking past prints", stopped: "Couldn’t look up past prints." },
+	inspect_print: { doing: "Checking the print and its settings", stopped: "Couldn’t inspect that print." },
 	search_threads: { doing: "Searching past chats", stopped: "Couldn’t search past chats." },
 	read_thread: { doing: "Reading a past chat", stopped: "Couldn’t read that chat." },
 	make_instructions: { doing: "Making instructions", stopped: "The instructions stopped before they were finished." },

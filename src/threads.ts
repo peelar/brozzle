@@ -46,8 +46,8 @@ async function passage(entry: EntryRecord, prints: Readonly<Record<string, Print
 	}
 	if (entry.kind === "studio.event") {
 		const { text, job } = entry.data as { text: string; job?: string };
-		const print = job && prints[job];
-		return { ...base, role: "studio", text, print: print && print.chat === String(entry.conversationId) ? printRecord(print) : undefined };
+		const print = job && prints[job]?.chat === String(entry.conversationId) ? printRecord(job, prints[job]) : undefined;
+		return { ...base, role: "studio", text, print };
 	}
 	if (entry.kind === "pi.reset") return { ...base, role: "studio", text: "New topic" };
 	if (message?.role === "assistant" && words) return { ...base, role: "assistant", text: words };

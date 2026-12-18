@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Design, Print, Slice } from "../src/api.ts";
 import { hasSlicer } from "../src/profiles.ts";
-import { unzip, zipEntries } from "../src/zip.ts";
+import { unzip, zipEntries, zipFiles } from "../src/zip.ts";
 import { createStudio, until } from "./driver.ts";
 import { createPrinter, type Simulated } from "./printer.ts";
 
@@ -36,7 +36,12 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		const [{ trays, profile }] = await use("get_printer_status");
 		assert.equal(profile, "Bambu Lab A1 mini 0.4 nozzle");
 		assert.match(trays[0].preset, /^Bambu PLA Basic @BBL A1M/);
-		const sliced = await use("slice_model", { file_id: model, mode: "prototype", filament_presets: [trays[0].preset], settings: { enable_support: true } });
+		const sliced = await use("slice_model", {
+			file_id: model,
+			mode: "prototype",
+			filament_presets: [trays[0].preset],
+			settings: { enable_support: true, initial_layer_speed: 23 },
+		});
 		assert.ok(sliced.print_time_minutes > 0 && sliced.filament_grams > 0);
 		const queued = await use("add_to_queue", { library_file_id: sliced.library_file_id });
 		assert.equal(queued.tray, "AMS A1");
@@ -82,11 +87,23 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		assert.equal(hit.thread_id, record.thread_id);
 		assert.equal((await history("search_threads", { ...filter, material: "PETG" })).total, 0);
 		const exchange = async () => (await history("read_thread", { thread_id: hit.thread_id, entry_id: hit.entry_id })).entries;
-		assert.deepEqual((await exchange()).find((entry: { print?: Print }) => entry.print).print.outcome, outcome);
+		const recalled = (await exchange()).find((entry: { print?: Print }) => entry.print).print;
+		assert.deepEqual(recalled.outcome, outcome);
+		assert.equal(recalled.job_id, job);
+		assert.equal(record.job_id, job);
+		const inspect = () => history("inspect_print", { job_id: job });
+		const { slice_settings: settings } = await inspect();
+		assert.equal(settings.initial_layer_speed, "23");
+		assert.equal(settings.enable_support, "1");
+		assert.equal(settings.textured_plate_temp_initial_layer, /^; textured_plate_temp_initial_layer = (\d+)$/m.exec(text)![1]);
+		assert.ok(!("hot_plate_temp" in settings) && !("machine_start_gcode" in settings));
+		const denied = (external: boolean) => studio.ask("use", { chat: external ? "visitor" : "second", external, tool: "inspect_print", args: { job_id: job } });
+		assert.deepEqual(await denied(true), { isError: true, text: "Workshop recall is off." });
 		assert.match(JSON.stringify(await history("read_thread", { thread_id: hit.thread_id })), /enable_support/);
 		assert.equal((await use("print_history", { result: "failed" })).total, 0);
 		await studio.ask("memories", { action: "toggle", enabled: false });
 		assert.deepEqual(await recall(), { isError: true, text: "Workshop recall is off." });
+		assert.deepEqual(await denied(false), { isError: true, text: "Workshop recall is off." });
 		await studio.ask("memories", { action: "toggle", enabled: true });
 		const changed = { result: "change", note: "Lid catches at the end" };
 		await studio.ask("outcome", { job, previous: outcome, outcome: changed });
@@ -97,6 +114,12 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		await studio.ask("outcome", { job, previous: changed, outcome: null });
 		assert.equal(JSON.parse((await recall()).text).total, 0);
 		assert.doesNotMatch(JSON.stringify(await exchange()), /Lid catches/);
+		const swapped = zipFiles({ "Metadata/plate_1.gcode": text.replace("initial_layer_speed = 23", "initial_layer_speed = 90") });
+		writeFileSync(join(studio.data, "library", `${record.fileId}.3mf`), swapped);
+		const damaged = await inspect();
+		assert.equal(damaged.slice_settings, null);
+		assert.equal(damaged.material, "PLA");
+		assert.equal(damaged.outcome, undefined);
 		assert.equal(printer.starts.length, 1);
 
 		const name = `${design!.id}-v1.stl`;

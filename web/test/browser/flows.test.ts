@@ -915,6 +915,25 @@ for (const [label, viewport, mobile] of [
 			assert.ok(!(await log()).includes("POST /api/messages"));
 		});
 
+		it("troubleshoots the exact failed print with or without photos, leaving the message for review", async () => {
+			await start("/prints");
+			if (mobile) await page.locator(".column-picker button", { hasText: "Done" }).click();
+			const card = page.getByRole("group", { name: "Print outcome" });
+			await card.getByText("Print failed").click();
+			await card.getByLabel("Outcome note").fill("One corner lifted");
+			await card.getByText("Save outcome").click();
+			const [chooser] = await Promise.all([page.waitForEvent("filechooser"), card.getByText("With photo").click()]);
+			await chooser.setFiles({ name: "corner.jpg", mimeType: "image/jpeg", buffer: Buffer.from(await (await fetch(`${url}/api/pictures/a`)).arrayBuffer()) });
+			await page.waitForURL(`${url}/chats/7`);
+			await page.getByText("corner.jpg").waitFor();
+			assert.match(await box.inputValue(), /troubleshoot print job 40: Cable clip on P1S.*One corner lifted/);
+			await box.fill("It started on layer three.");
+			await card.getByText("Troubleshoot").click();
+			assert.match(await box.inputValue(), /^It started on layer three\.\n\nHelp me troubleshoot print job 40/);
+			assert.equal(await page.locator(".attachments li").count(), 1);
+			assert.ok(!(await log()).includes("POST /api/messages"));
+		});
+
 		it("takes a print to the chat and says when the board can't be loaded", async () => {
 			await start("/prints");
 			await shot("prints");

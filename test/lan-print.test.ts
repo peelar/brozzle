@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import type { LibraryFile } from "../src/library.ts";
 import type { PrintFacts } from "../src/slicer.ts";
 import { createStudio, until } from "./driver.ts";
 import { createPrinter, type Simulated } from "./printer.ts";
@@ -39,7 +40,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 
 	let files = 0;
 	/** Queues a file of its own, on the red PLA. */
-	async function queue(facts: Partial<PrintFacts> = {}, args: object = { printer_id: 1 }): Promise<number> {
+	async function queue(facts: Partial<NonNullable<LibraryFile["facts"]>> = {}, args: object = { printer_id: 1 }): Promise<number> {
 		const id = await ask<number>("file", { name: `hook-v${++files}.gcode.3mf`, data: `file ${files}`, facts: { ...P1S, ...facts } });
 		const { text, isError } = await use("add_to_queue", { library_file_id: id, ...args });
 		assert.equal(isError, false, text);
@@ -322,14 +323,47 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.equal(await state(big), "printing");
 		const outcome = { result: "failed", note: "Detached from the plate" };
 		assert.match(await ask<string>("outcome", { job: (await card(small)).job, outcome }), /finished print/);
-		await printer.say({ gcode_state: "FAILED" });
+		assert.ok((await use("inspect_print", { job_id: (await card(small)).job })).isError);
+		const job_id = (await card(big)).job;
+		assert.ok((await use("inspect_print", { job_id })).isError);
+		await printer.say({ gcode_state: "FAILED", print_error: 0x0300800a });
 		await status(big, "done");
-		await ask("outcome", { job: (await card(big)).job, outcome });
+		const report = JSON.parse((await use("inspect_print", { job_id })).text);
+		assert.equal(report.state, "failed");
+		assert.match(report.printer_report, /0300800A/);
+		assert.equal(report.outcome, undefined);
+		assert.equal(report.slice_settings, null);
+		await ask("outcome", { job: job_id, outcome });
 		const { prints } = JSON.parse((await use("print_history", { result: "failed" })).text);
 		assert.deepEqual(
 			prints.map((p: { queue_item_id: number }) => p.queue_item_id),
 			[big],
 		);
+	});
+
+	it("compares a bad part with earlier attempts on the same design, even when the printer finished normally", async () => {
+		const attempt = async (design: string, version: number) => {
+			const item = await queue({ source: { design, version } });
+			await approve(item);
+			await status(item, "printing");
+			await printer.say({ gcode_state: "FINISH", mc_percent: 100 });
+			await status(item, "done");
+			const { job } = await card(item);
+			await ask("outcome", { job, outcome: { result: version === 1 ? "worked" : "failed", note: "" } });
+			return job;
+		};
+		const first = await attempt("hook", 1);
+		await attempt("clip", 1);
+		const last = await attempt("hook", 2);
+		const report = JSON.parse((await use("inspect_print", { job_id: last })).text);
+		assert.equal(report.state, "completed");
+		assert.equal(report.outcome.result, "failed");
+		assert.deepEqual(
+			report.earlier.map((item: { job_id: string }) => item.job_id),
+			[first],
+		);
+		assert.equal(report.earlier[0].outcome.result, "worked");
+		assert.equal(printer.starts.length, 3);
 	});
 
 	it("doesn't start on another spool than the person approved", async () => {
@@ -428,6 +462,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"search_threads",
 			"read_thread",
 			"print_history",
+			"inspect_print",
 			"show_checks",
 			"propose_fit_test",
 			"ask_fit_test",
@@ -454,6 +489,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"search_threads",
 			"read_thread",
 			"print_history",
+			"inspect_print",
 			"show_checks",
 			"propose_fit_test",
 			"ask_fit_test",

@@ -225,12 +225,10 @@ export const LanPrint = defineTask<Input, State, null>({
 				return end("completed", "Finished printing", `${name} finished printing. Tell the user${printer.hasPhotos ? ", with a camera snapshot" : ""}.`);
 			if (status.state === "FAILED" && CANCELLED.has(status.error))
 				return end("cancelled", "Was cancelled", `${name} was cancelled on the printer. Tell the user.`);
-			if (status.state === "FAILED")
-				return end(
-					"failed",
-					"Failed",
-					`${name} failed${status.error ? ` with the printer's error ${status.error.toString(16).padStart(8, "0").toUpperCase()}` : ""}. Tell the user.`,
-				);
+			if (status.state === "FAILED") {
+				const error = status.error ? ` with printer error ${status.error.toString(16).padStart(8, "0").toUpperCase()}` : "";
+				return end("failed", `Failed${error}`, `${name} failed${error}. Tell the user.`);
+			}
 			return end(
 				"unknown",
 				"Not known how it ended",
