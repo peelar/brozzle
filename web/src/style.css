@@ -3432,6 +3432,142 @@ button.design-version[aria-expanded="true"] {
 	width: 100%;
 	margin-top: 6px;
 }
+/* Settings → Devices: the studio in the middle, what reaches it on the left, what it reaches on the right. */
+.setup-map {
+	margin: 0 0 24px;
+}
+.setup-lead {
+	margin: 0;
+	font-weight: 650;
+}
+.setup-hint {
+	margin: 4px 0 0;
+	font-size: 14px;
+	color: var(--dust);
+}
+.setup-hint code {
+	font: 13px var(--mono);
+}
+.setup-graph {
+	--wire: color-mix(in srgb, var(--line) 45%, transparent);
+	display: grid;
+	grid-template-columns: 1fr minmax(0, 1.1fr) 1fr;
+	align-items: center;
+	gap: 28px;
+	margin-top: 14px;
+}
+.setup-group {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	position: relative;
+}
+/* A line from each side's column to the studio. */
+.setup-group::after {
+	content: "";
+	position: absolute;
+	top: 50%;
+	width: 28px;
+	border-top: 1.5px dashed var(--wire);
+}
+.setup-devices::after {
+	right: -28px;
+}
+.setup-things::after {
+	left: -28px;
+}
+.setup-group li {
+	position: relative;
+	min-width: 0;
+}
+.setup-node {
+	display: grid;
+	gap: 1px;
+	min-width: 0;
+	padding: 8px 10px;
+	border: 1.5px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--paper);
+	color: var(--ink);
+	text-decoration: none;
+	line-height: 1.3;
+}
+.setup-node strong {
+	font-size: 15px;
+	overflow-wrap: anywhere;
+}
+.setup-node small {
+	font-size: 13px;
+	color: var(--dust);
+	overflow-wrap: anywhere;
+}
+.setup-node .setup-kind {
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+a.setup-node:hover {
+	box-shadow: 2px 2px var(--line);
+}
+.setup-off {
+	border-style: dashed;
+	background: transparent;
+}
+.setup-node[data-mark="current"] {
+	box-shadow: inset 4px 0 var(--accent);
+}
+.setup-node[data-mark="studio"] {
+	padding: 14px;
+	border-width: 2px;
+	background: var(--accent);
+	box-shadow: 3px 3px var(--line);
+}
+.setup-node[data-mark="studio"] strong {
+	font-size: 18px;
+}
+.setup-node[data-mark="studio"] small {
+	color: var(--ink);
+}
+.setup-node[data-mark="ready"] small:last-child::before,
+.setup-node[data-mark="busy"] small:last-child::before,
+.setup-node[data-mark="offline"] small:last-child::before {
+	content: "● ";
+	color: var(--green);
+}
+.setup-node[data-mark="busy"] small:last-child::before {
+	color: var(--accent);
+}
+.setup-node[data-mark="offline"] small:last-child::before {
+	color: var(--red);
+}
+/* A phone stacks them: devices, then the studio, then what it reaches, joined by short lines. */
+@media (max-width: 640px) {
+	.setup-graph {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 22px;
+	}
+	.setup-group::after {
+		top: auto;
+		left: 50%;
+		right: auto;
+		width: 0;
+		height: 22px;
+		border-top: 0;
+		border-left: 1.5px dashed var(--wire);
+	}
+	.setup-devices::after {
+		bottom: -22px;
+	}
+	.setup-things::after {
+		top: -22px;
+	}
+	.setup-group {
+		grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+	}
+}
 
 @media (max-width: 560px) {
 	.settings-tabs:has(.settings-more) {

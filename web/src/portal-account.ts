@@ -1,16 +1,9 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { type Access, attempt, date, notice, request, wire } from "./portal-common.ts";
+import { type Access, attempt, date, device, notice, request, type Session, wire } from "./portal-common.ts";
 
-type Session = { id: string; current: boolean; userAgent?: string; createdAt: string };
 type Reach = { address?: string; tailscale?: "missing" | "signed-out" | "no-https" | "ready" };
-const device = (agent = "") => {
-	const named = (names: Record<string, RegExp>) => Object.entries(names).find(([, mark]) => mark.test(agent))?.[0];
-	const app = named({ "Brozzle app": /Electron\//, Edge: /Edg/, Firefox: /Firefox|FxiOS/, Chrome: /Chrome|CriOS/, Safari: /Safari/ });
-	const on = named({ iPhone: /iPhone/, iPad: /iPad/, Android: /Android/, Mac: /Macintosh/, Windows: /Windows/, Linux: /Linux/ });
-	return [app ?? "Browser", on].filter(Boolean).join(" · ");
-};
 const blocked = {
 	missing: [
 		"Install Tailscale on this computer and on the other device. Sign in to both with the same account.",

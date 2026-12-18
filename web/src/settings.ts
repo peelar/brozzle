@@ -2,7 +2,9 @@ import { Popover } from "effect/ui/kit";
 import { AccountPanel, workspace } from "./account-panel.ts";
 import type { Html } from "effect/ui/html";
 import { agentsView, printerView } from "./connections.ts";
-import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
+import { device } from "./portal-common.ts";
+import { AppRoute, Message, type Place, type Setup, StudioDef, type StudioModel } from "./studio.ts";
+import { AsyncResult } from "effect/reactivity";
 import { Icon, IconLink } from "./ui.ts";
 
 const tabs = {
@@ -61,6 +63,98 @@ const more = (h: Html.H<typeof Message.Type>, model: StudioModel, tab: Tab) =>
 			),
 	});
 
+type H = Html.H<typeof Message.Type>;
+const PRINTER_STATE = { ready: "Ready", busy: "Busy", offline: "Offline" };
+/** The Mac app's window. Its preload says so, also on a studio elsewhere. */
+const inMacApp = () => typeof window !== "undefined" && "brozzleDesktop" in window;
+
+const node = (
+	h: H,
+	kind: string,
+	title: string,
+	detail: string | false | readonly string[],
+	{ href, mark, off }: { href?: string; mark?: string | undefined; off?: boolean } = {},
+) =>
+	(href ? h.a.attr("href", href) : h.div)
+		.class("setup-node", off && "setup-off")
+		.attr("data-mark", mark)
+		.children(
+			h.small.class("setup-kind").children(kind),
+			h.strong(title),
+			detail && (typeof detail === "string" ? [detail] : detail).map((line) => h.small(line)),
+		);
+
+/** The studio in the middle, with the devices signed in to it on one side and its printers and AI on the other. */
+const setupMap = (h: H, model: StudioModel, { sessions, studio }: Place) => {
+	const { mac, here, name, address } = studio;
+	const where = here ? (mac ? "On this Mac" : "On this computer") : name;
+	const lead = inMacApp()
+		? here
+			? "This Mac runs its own studio."
+			: `This Mac uses the studio on ${name}. Its own studio is off.`
+		: here
+			? `The studio runs ${mac ? "in the Brozzle app on this Mac" : "on this computer"}.`
+			: `This device uses the studio on ${name}.`;
+	const { account, connection } = model;
+	const printers = connection?.printers ?? [];
+	return h.figure.class("setup-map").children(
+		h.figcaption.children(
+			h.p.class("setup-lead").children(lead),
+			inMacApp() &&
+				!here &&
+				h.p.class("setup-hint").children("To go back to it, choose Studio → Change Studio… → Use this Mac, or run ", h.code("brozzle use mac"), "."),
+		),
+		h.div.class("setup-graph").children(
+			h.ul
+				.class("setup-group", "setup-devices")
+				.attr("aria-label", "Signed-in devices")
+				.children(
+					sessions.map((s) =>
+						h.li.key(s.id).children(node(h, "Device", device(s.userAgent), s.current && "This device", { mark: s.current ? "current" : undefined })),
+					),
+				),
+			h.div
+				.class("setup-studio")
+				.children(
+					node(
+						h,
+						"Studio",
+						where,
+						here
+							? [name, ...(/^(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(address) ? [] : [address])]
+							: [mac ? "In the Brozzle app on another Mac" : "A separate computer", ...(address.startsWith(name) ? [] : [address])],
+						{ mark: "studio" },
+					),
+				),
+			h.ul
+				.class("setup-group", "setup-things")
+				.attr("aria-label", "Printers and AI")
+				.children(
+					printers.length
+						? printers.map((p) =>
+								h.li
+									.key(`printer-${p.id}`)
+									.children(node(h, "Printer", p.name, PRINTER_STATE[p.state], { href: AppRoute.Printer.href(), mark: p.problem ? "offline" : p.state })),
+							)
+						: h.li.key("printer").children(node(h, "Printer", connection ? "None yet" : "Checking…", false, { href: AppRoute.Printer.href(), off: true })),
+					h.li.key("ai").children(
+						account?.signedIn
+							? node(
+									h,
+									"AI",
+									account.usingToken ? "API token" : "ChatGPT",
+									account.usingToken ? URL.parse(account.api?.baseUrl ?? "")?.host || false : account.email || false,
+									{
+										href: AppRoute.Agents.href(),
+									},
+								)
+							: node(h, "AI", account ? "Not connected" : "Checking…", false, { href: AppRoute.Agents.href(), off: true }),
+					),
+				),
+		),
+	);
+};
+
 /** `path` is the address the account's panel is shown for, when it isn't the tab's own. */
 export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined, tab: Tab, path: string = AppRoute[tab].href()) =>
 	h.main.class("page settings").children(
@@ -79,6 +173,9 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 						.attr("aria-label", "Settings tabs")
 						.children(local.map((key) => tabLink(h, key, tab))),
 		workspace() && overflow.includes(tab) && h.h2.class("settings-subtitle").children(tabs[tab]),
+		tab === "Devices" &&
+			workspace() &&
+			AsyncResult.match(h.queries.place, { onInitial: () => null, onFailure: () => null, onSuccess: ({ value }) => setupMap(h, model, value) }),
 		tab === "Agents"
 			? agentsView(h, model)
 			: tab === "Printer" || !workspace()

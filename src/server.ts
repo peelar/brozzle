@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { accounts, dropCodes, firstUser, loginCode, owner, redeem, root, workspaceFor } from "./accounts.ts";
 import { forward, resume, shutdown } from "./gateway.ts";
 import { MAX_UPLOAD } from "./portable.ts";
@@ -29,6 +31,22 @@ async function setPhone(next: string | undefined) {
 	if (phoneOrigin === next) addresses.set(new URL(next).host, address);
 }
 const reachable = () => (phone ? phoneOrigin : home.origin);
+/**
+ * The computer's name, as t3code labels a host: the Mac's own name, else its name in Tailscale, else the address it was given.
+ * In Docker the hostname is the container's, so it comes last.
+ */
+const computer = new Promise<string>((done) => {
+	const given = URL.parse(process.env.ORIGIN ?? "")?.hostname;
+	const named = /^([\w-]+)\.[\w-]+\.ts\.net$/.exec(given ?? "")?.[1] ?? (given && !["localhost", "127.0.0.1", "[::1]"].includes(given) ? given : undefined);
+	const host = () => hostname().replace(/\.local$/, "");
+	if (process.platform !== "darwin") return done(named ?? host());
+	execFile("/usr/sbin/scutil", ["--get", "ComputerName"], { timeout: 3000 }, (_, name) => done(name?.trim() || named || host()));
+});
+/** Where this studio runs, for a device to tell whether it is that computer. */
+async function whereabouts(address: Address) {
+	const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(address.origin).hostname);
+	return { mac: desktop, here: loopback, name: await computer, address: new URL(reachable() ?? address.origin).host };
+}
 const attempts = new Map<string, number>();
 setInterval(() => attempts.clear(), 60000).unref();
 const activeAgents = new Map<ServerResponse, string>();
@@ -207,6 +225,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 				userAgent,
 				current: session.session.id === id,
 			})),
+			studio: await whereabouts(address),
 		});
 	}
 	if (!post && path === "/phone") {

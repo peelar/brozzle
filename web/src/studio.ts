@@ -1,4 +1,5 @@
-import { endSession } from "./account-panel.ts";
+import { endSession, workspace } from "./account-panel.ts";
+import type { Session } from "./portal-common.ts";
 import type { Voice } from "./dictation.ts";
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
@@ -387,7 +388,7 @@ export class Surroundings extends Query.Service<Surroundings>()("Surroundings", 
 const load = <T>(path: string) =>
 	Effect.tryPromise({
 		try: async (signal) => {
-			const response = await fetch(`/api/${path}`, { signal });
+			const response = await fetch(path, { signal });
 			if (!response.ok) throw new Error(String(response.status));
 			return (await response.json()) as T;
 		},
@@ -399,7 +400,7 @@ export class Projects extends Query.Service<Projects>()("Projects", {
 	error: Schema.String,
 	staleTime: Duration.infinity,
 }) {
-	static readonly layer = this.toLayer(() => load<readonly Project[]>("projects"));
+	static readonly layer = this.toLayer(() => load<readonly Project[]>("/api/projects"));
 }
 
 export class ReloadProjects extends Command.Service<ReloadProjects>()("ReloadProjects", { invalidates: () => [Projects] }) {
@@ -413,7 +414,7 @@ export class Designs extends Query.Service<Designs>()("Designs", {
 }) {
 	static readonly layer = this.toLayer(() =>
 		Effect.promise(loadSetup).pipe(
-			Effect.flatMap(({ connected }) => (connected ? load<readonly Design[]>("designs") : Effect.succeed([]))),
+			Effect.flatMap(({ connected }) => (connected ? load<readonly Design[]>("/api/designs") : Effect.succeed([]))),
 			Effect.zipWith(Effect.promise(localDesigns), (studio, local) =>
 				[...local, ...studio].sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt)),
 			),
@@ -421,7 +422,7 @@ export class Designs extends Query.Service<Designs>()("Designs", {
 	);
 }
 
-export const availablePrinters = () => load<readonly DirectPrinter[]>("queue/printers");
+export const availablePrinters = () => load<readonly DirectPrinter[]>("/api/queue/printers");
 
 export class QueuePrinters extends Query.Service<QueuePrinters>()("QueuePrinters", {
 	success: wire<readonly DirectPrinter[]>(),
@@ -432,6 +433,19 @@ export class QueuePrinters extends Query.Service<QueuePrinters>()("QueuePrinters
 	static readonly layer = this.toLayer(availablePrinters);
 }
 
+/** Where the studio runs, and the devices signed in to it. */
+export type Place = { sessions: readonly Session[]; studio: { mac: boolean; here: boolean; name: string; address: string } };
+
+export class Whereabouts extends Query.Service<Whereabouts>()("Whereabouts", {
+	success: wire<Place>(),
+	error: Schema.String,
+	staleTime: "2 seconds",
+	// The devices panel signs devices in and out beside it.
+	refetchInterval: "5 seconds",
+}) {
+	static readonly layer = this.toLayer(() => load<Place>("/settings"));
+}
+
 export class Prints extends Query.Service<Prints>()("Prints", {
 	success: wire<Board>(),
 	error: Schema.String,
@@ -440,7 +454,7 @@ export class Prints extends Query.Service<Prints>()("Prints", {
 }) {
 	static readonly layer = this.toLayer(() =>
 		Effect.promise(loadSetup).pipe(
-			Effect.flatMap(({ connected }) => (connected ? load<Board>("board") : Effect.succeed<Board>({ planned: [], printing: [], done: [] }))),
+			Effect.flatMap(({ connected }) => (connected ? load<Board>("/api/board") : Effect.succeed<Board>({ planned: [], printing: [], done: [] }))),
 		),
 	);
 }
@@ -552,6 +566,11 @@ export const StudioDef = Html.component({
 		targets: {
 			query: QueuePrinters,
 			args: ({ model }) => (model.route._tag === "Slicing" && printerCapabilities(model.connection?.step).listTargets ? {} : undefined),
+			restore: false,
+		},
+		place: {
+			query: Whereabouts,
+			args: ({ model }) => (workspace() && ["Devices", "Connect", "Account"].includes(model.route._tag) ? {} : undefined),
 			restore: false,
 		},
 		board: {
