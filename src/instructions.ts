@@ -333,7 +333,7 @@ export const designBodiesTool = defineTool({
 export const makeInstructionsTool = defineTool({
 	name: "make_instructions",
 	description:
-		"Make step-by-step assembly instructions with an animation from the bodies of a saved version. Place every body where it sits when assembled; CAD refuses overlaps and parts that float, and warns when a part runs into another on its way in. Shows the instructions to the person.",
+		"Make step-by-step assembly instructions with an animation from the bodies of a saved version, and show them to the person. The bodies lie as saved for printing: give each its quarter turns and where it sits when assembled, from design_bodies' sizes. Order the steps as a person builds it, the base first and set down where it is, and give each later step the side its parts come from. CAD refuses overlaps and parts that float, and warns when a part runs into another on its way in; either means another position, side or order.",
 	parameters,
 	replay: "safe",
 	executionMode: "sequential",
