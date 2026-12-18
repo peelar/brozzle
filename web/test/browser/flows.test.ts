@@ -667,6 +667,45 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Dead end").waitFor();
 		});
 
+		it("shows a design in 3D, and takes a view of it marked up to the chat", async () => {
+			await start("/designs/headphone-hook");
+			await page.locator(".stage canvas[data-triangles]").waitFor();
+			assert.equal(await page.getByLabel("View in 3D").getAttribute("aria-pressed"), "true");
+			await page.getByRole("button", { name: "Mark up" }).click();
+			const pad = page.getByRole("img", { name: "Draw on the design" });
+			await pad.waitFor();
+			const discuss = page.getByRole("button", { name: "Discuss in chat" });
+			assert.ok(await discuss.isDisabled());
+			const { x, y, width, height } = (await pad.boundingBox())!;
+			await page.mouse.move(x + width * 0.2, y + height * 0.8);
+			await page.mouse.down();
+			await page.mouse.move(x + width * 0.4, y + height * 0.9, { steps: 8 });
+			await page.mouse.up();
+			await shot("markup");
+			await discuss.click();
+			await page.waitForURL(`${url}/`);
+			assert.equal(await box.inputValue(), "About Headphone hook v3 (headphone-hook): ");
+			// The picture is the model as it was turned, with the line over it.
+			const seen = await page.locator(".attachments img").evaluate(async (image: HTMLImageElement) => {
+				await image.decode();
+				const canvas = document.createElement("canvas");
+				canvas.width = image.naturalWidth;
+				canvas.height = image.naturalHeight;
+				const context = canvas.getContext("2d")!;
+				context.drawImage(image, 0, 0);
+				const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+				let ink = 0;
+				let model = 0;
+				for (let i = 0; i < data.length; i += 4) {
+					const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+					if (r > 200 && g < 90 && b > 70) ink++;
+					if (r > 180 && g > 150 && b < 90) model++;
+				}
+				return { ink: ink > 100, model: model > 1000, opaque: data[3] === 255 };
+			});
+			assert.deepEqual(seen, { ink: true, model: true, opaque: true });
+		});
+
 		it("takes a print to the chat and says when the board can't be loaded", async () => {
 			await start("/prints");
 			await shot("prints");

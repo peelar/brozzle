@@ -258,7 +258,8 @@ export const Message = UiSchema.TaggedEnum({
 	Paired: { device: Schema.String },
 	ScrolledLog: { atBottom: Schema.Boolean },
 	ClickedLatest: {},
-	ClickedDiscuss: { text: Schema.String },
+	/** Starts a message in a new chat, with what to attach. */
+	ClickedDiscuss: { text: Schema.String, files: Schema.optional(Files) },
 	ClickedNewDesign: {},
 	ClickedReload: {},
 	ToggledColumn: { column: wire<Column>() },

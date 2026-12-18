@@ -477,10 +477,12 @@ const StudioNoDeps = StudioDef.make({
 		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom }),
 		ClickedLatest: ($) => $.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
 
-		ClickedDiscuss: ($, { text }) =>
-			$.evolve(withDraft($.model, null, { ...CHANGED, text: [draftOf($.model, null).text.trim(), text].filter(Boolean).join("\n\n") })).run(
-				Navigation.NewChat.push().pipe(Command.asNoop),
-			),
+		ClickedDiscuss: ($, { text, files = [] }) => {
+			const draft = draftOf($.model, null);
+			return $.evolve(
+				withDraft($.model, null, { ...CHANGED, text: [draft.text.trim(), text].filter(Boolean).join("\n\n"), files: [...draft.files, ...files] }),
+			).run(Navigation.NewChat.push().pipe(Command.asNoop));
+		},
 		ClickedNewDesign: ($) =>
 			$.evolve(withDraft($.model, null, { ...CHANGED, text: draftOf($.model, null).text || "Design " })).run(Navigation.NewChat.push().pipe(Command.asNoop)),
 		ClickedReload: ($) => $.run(ReloadDesigns.make(), ReloadPrints.make(), ReloadProjects.make()),

@@ -25,6 +25,10 @@ export async function pictureOf(stl: Uint8Array): Promise<Blob | null> {
 	}
 }
 
+const shown = new WeakMap<HTMLCanvasElement, { snapshot(): Promise<Blob | null> }>();
+/** What a model view shows now, from where the person turned it. Null before it shows anything. */
+export const snapshotOf = (canvas: HTMLCanvasElement) => (canvas.dataset.triangles ? (shown.get(canvas)?.snapshot() ?? null) : null);
+
 /** How long each shape of a design that grows stays, and the most that all of them take. */
 const STEP_MS = 450;
 const ALL_STEPS_MS = 6_000;
@@ -51,6 +55,7 @@ const ShowModel = Mount.make(
 				(viewer) => Effect.sync(() => viewer.close()),
 			);
 			canvas.ondblclick = () => viewer.fit();
+			shown.set(canvas, viewer);
 			let last: string | undefined;
 			/** Changes that came while another one was playing. */
 			let waiting = 0;

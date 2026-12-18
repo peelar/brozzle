@@ -13,7 +13,8 @@ import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
-import { ModelView } from "./model-view.ts";
+import { MarkUp, Still } from "./markup.ts";
+import { ModelView, snapshotOf } from "./model-view.ts";
 import { attempt, request } from "./portal-common.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
@@ -28,6 +29,10 @@ const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
 	/** Null is the model in 3D. */
 	SelectedPicture: { index: Schema.NullOr(Schema.Number) },
+	ClickedMarkUp: { picture: Schema.NullOr(Schema.String), fallback: Schema.NullOr(Schema.String) },
+	TookStill: { still: Schema.NullOr(Still) },
+	MarkedUp: { file: Schema.instanceOf(File) },
+	ClosedMarkUp: {},
 	RequestedMenu: { menu: Schema.NullOr(Menu) },
 	RequestedShare: { open: Schema.Boolean },
 	SelectTarget: { printer: Schema.Number },
@@ -41,7 +46,45 @@ const PageMessage = UiSchema.TaggedEnum({
 	DeleteFailed: { reason: Schema.String },
 	Removed: {},
 });
-const PageEvents = UiSchema.TaggedEnum({ Target: { printer: Schema.Number }, Discussed: { text: Schema.String }, Deleted: {} });
+const PageEvents = UiSchema.TaggedEnum({
+	Target: { printer: Schema.Number },
+	Discussed: { text: Schema.String, files: Schema.Array(Schema.instanceOf(File)) },
+	Deleted: {},
+});
+
+/** What the stage shows now: the 3D view as the person turned it, else the picture, else the first picture when there's no 3D. */
+const TakeStill = Command.make(
+	"TakeStill",
+	{ args: { picture: Schema.NullOr(Schema.String), fallback: Schema.NullOr(Schema.String) } },
+	({ picture, fallback }) =>
+		Effect.tryPromise(async () => {
+			const view = document.querySelector<HTMLCanvasElement>(".stage .model-view canvas");
+			const blob = picture === null && view ? await snapshotOf(view) : null;
+			if (!blob) {
+				const src = picture ?? fallback;
+				if (!src) return PageMessage.TookStill({ still: null });
+				const image = new Image();
+				image.src = src;
+				await image.decode();
+				return PageMessage.TookStill({ still: { src, width: image.naturalWidth, height: image.naturalHeight } });
+			}
+			// The 3D view is see-through where there's no model, so it gets its background.
+			const shot = await createImageBitmap(blob);
+			const canvas = new OffscreenCanvas(shot.width, shot.height);
+			const context = canvas.getContext("2d")!;
+			context.fillStyle = getComputedStyle(view!.parentElement!).backgroundColor;
+			context.fillRect(0, 0, canvas.width, canvas.height);
+			context.drawImage(shot, 0, 0);
+			const still = await canvas.convertToBlob({ type: "image/png" });
+			return PageMessage.TookStill({ still: { src: URL.createObjectURL(still), width: canvas.width, height: canvas.height } });
+		}).pipe(Effect.orElseSucceed(() => PageMessage.TookStill({ still: null }))),
+);
+const Forget = Command.make("ForgetStill", { args: { src: Schema.String } }, ({ src }) =>
+	Effect.sync(() => {
+		if (src.startsWith("blob:")) URL.revokeObjectURL(src);
+		return Component.noop;
+	}),
+);
 
 const Remove = Command.make("RemoveDesign", { args: { design: Schema.String } }, ({ design }) =>
 	Effect.tryPromise({
@@ -65,6 +108,8 @@ const DesignPage = Html.component({
 	model: Schema.Struct({
 		/** Null is the model in 3D. */
 		picture: Schema.NullOr(Schema.Number),
+		/** What is being drawn on. */
+		marking: Schema.NullOr(Still),
 		menu: Schema.NullOr(Menu),
 		zoomed: Schema.Boolean,
 		sending: Schema.Boolean,
@@ -81,6 +126,7 @@ const DesignPage = Html.component({
 }).make({
 	init: () => ({
 		picture: null,
+		marking: null,
 		menu: null,
 		zoomed: false,
 		sending: false,
@@ -97,6 +143,17 @@ const DesignPage = Html.component({
 				Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop),
 			),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
+		ClickedMarkUp: ($, args) => $.run(TakeStill.make(args)),
+		TookStill: ($, { still }) => $.evolve({ marking: still }),
+		ClosedMarkUp: ($) => ($.model.marking ? $.evolve({ marking: null }).run(Forget.make({ src: $.model.marking.src })) : $.model),
+		MarkedUp: ($, { file }) => {
+			const { design, version } = $.props;
+			const number = version ?? design.versions[0]!.number;
+			const forget = $.model.marking ? [Forget.make({ src: $.model.marking.src })] : [];
+			return $.evolve({ marking: null })
+				.run(...forget)
+				.emit(PageEvents.Discussed({ text: about(design, number), files: [file] }));
+		},
 		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
 		// The dialogs stand outside the menu, so the menu can close behind them.
 		RequestedShare: ($, { open }) => $.evolve({ sharing: open, menu: null }),
@@ -113,7 +170,7 @@ const DesignPage = Html.component({
 		SelectTarget: ($, { printer }) => $.evolve({ sending: false }).emit(PageEvents.Target({ printer })),
 		RequestedSend: ($, { open }) => $.evolve({ sending: open, menu: null }),
 		RequestedZoom: ($, { open }) => $.evolve({ zoomed: open }),
-		Asked: ($, { text }) => $.emit(PageEvents.Discussed({ text })),
+		Asked: ($, { text }) => $.emit(PageEvents.Discussed({ text, files: [] })),
 		RequestedDelete: ($, { open }) => ($.model.removing ? $.model : $.evolve({ deleting: open, deleteError: null, menu: null })),
 		ConfirmedDelete: ($) => ($.model.removing ? $.model : $.evolve({ removing: true, deleteError: null }).run(Remove.make({ design: $.props.design.id }))),
 		DeleteFailed: ($, { reason }) => $.evolve({ removing: false, deleteError: reason }),
@@ -146,7 +203,7 @@ const DesignPage = Html.component({
 			.children(Icon(h, "download"), "STL");
 		const actions = () => [
 			!isOwn &&
-				Button(h, { onPress: PageMessage.Asked({ text: `About ${design.name} v${version.number} (${design.id}): ` }) })
+				Button(h, { onPress: PageMessage.Asked({ text: about(design, version.number) }) })
 					.class("design-action")
 					.children(Icon(h, "chat"), "Discuss in chat"),
 			Button(h, { onPress: PageMessage.RequestedShare({ open: true }) })
@@ -300,43 +357,52 @@ const DesignPage = Html.component({
 					) ?? h.div.class("hidden"),
 			}),
 			h.div.class("stage").children(
-				h.div.class("stage-view").children(
-					picture === undefined
-						? ModelView(h, { stl: version.stl, view: design.id, label: `${design.name} v${version.number} in 3D` }, [])
-						: Dialog(h, {
-								props: { open: model.zoomed },
-								onEmit: {
-									RequestedOpen: () => PageMessage.RequestedZoom({ open: true }),
-									RequestedClose: () => PageMessage.RequestedZoom({ open: false }),
-									Settled: () => undefined,
-								},
-								view: (dialog) =>
-									h.div.children(
-										dialog.trigger(h.button.class("stage-picture").attr("aria-label", "Enlarge the picture")).children(Picture(h, picture)),
-										dialog
-											.portal(h.div)
-											?.children(
-												dialog.backdrop(h.div.class("backdrop dark")),
+				model.marking
+					? MarkUp(h, {
+							key: model.marking.src,
+							props: { still: model.marking, name: `${design.id}-v${version.number}-marked.png` },
+							onEmit: { Done: ({ file }) => PageMessage.MarkedUp({ file }), Closed: () => PageMessage.ClosedMarkUp() },
+						})
+					: h.div.class("stage-view").children(
+							picture === undefined
+								? ModelView(h, { stl: version.stl, view: design.id, label: `${design.name} v${version.number} in 3D` }, [])
+								: Dialog(h, {
+										props: { open: model.zoomed },
+										onEmit: {
+											RequestedOpen: () => PageMessage.RequestedZoom({ open: true }),
+											RequestedClose: () => PageMessage.RequestedZoom({ open: false }),
+											Settled: () => undefined,
+										},
+										view: (dialog) =>
+											h.div.children(
+												dialog.trigger(h.button.class("stage-picture").attr("aria-label", "Enlarge the picture")).children(Picture(h, picture)),
 												dialog
-													.viewport(h.div.class("viewport"))
-													.children(
+													.portal(h.div)
+													?.children(
+														dialog.backdrop(h.div.class("backdrop dark")),
 														dialog
-															.popup(h.div.class("zoom"))
+															.viewport(h.div.class("viewport"))
 															.children(
-																dialog.title(h.h2.class("hidden")).children(`${design.name} v${version.number}`),
-																Picture(h, picture),
-																dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
+																dialog
+																	.popup(h.div.class("zoom"))
+																	.children(
+																		dialog.title(h.h2.class("hidden")).children(`${design.name} v${version.number}`),
+																		Picture(h, picture),
+																		dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
+																	),
 															),
 													),
 											),
-									),
-							}),
-				),
+									}),
+							Button(h, { onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: version.pictures[0] ?? null }) })
+								.class("button stage-markup")
+								.children(Icon(h, "markup"), "Mark up"),
+						),
 				h.div.class("thumbs").children(
 					h.button
 						.key("3d")
 						.class("thumb thumb-3d")
-						.attrs({ type: "button", "aria-label": "View in 3D", "aria-pressed": `${index === null}` })
+						.attrs({ type: "button", "aria-label": "View in 3D", "aria-pressed": `${index === null}`, disabled: model.marking ? "" : undefined })
 						.on("click", PageMessage.SelectedPicture({ index: null }))
 						.children(Icon(h, "designs"), h.span.class("stencil").children("3D")),
 					version.pictures.map((src, i) =>
@@ -347,6 +413,7 @@ const DesignPage = Html.component({
 								type: "button",
 								"aria-label": `View ${i + 1} of ${version.pictures.length}`,
 								"aria-pressed": `${i === index}`,
+								disabled: model.marking ? "" : undefined,
 							})
 							.on("click", PageMessage.SelectedPicture({ index: i }))
 							.children(h.img.attrs({ src, alt: "" })),
@@ -414,6 +481,8 @@ const DesignPage = Html.component({
 		);
 	},
 });
+
+const about = (design: Design, version: number) => `About ${design.name} v${version} (${design.id}): `;
 
 /** What the open chat has open comes first. */
 const openCard = (h: Html.H<typeof Message.Type>, { chat, openDesign: design, live }: StudioModel) =>
@@ -568,7 +637,7 @@ export const designView = StudioDef.fragment(
 							props: { design, setup, printer, ...(version !== undefined && { version }) },
 							onEmit: {
 								Target: ({ printer }) => Message.SelectedTarget({ printer }),
-								Discussed: ({ text }) => Message.ClickedDiscuss({ text }),
+								Discussed: (discussed) => Message.ClickedDiscuss(discussed),
 								Deleted: () => Message.DeletedDesign(),
 							},
 						})
