@@ -190,7 +190,7 @@ function accountHelp(h: H, account: Account | null) {
 	if (account.usingToken) return "Chat and design use the studio’s API token.";
 	return [
 		account.email ? `Signed in as ${account.email}. Brozzle uses your ChatGPT plan. ` : "Brozzle uses your ChatGPT plan. ",
-		outside(h, USAGE, "Manage usage"),
+		outside(h, USAGE, "Manage usage").class("text-button"),
 	];
 }
 
