@@ -612,7 +612,7 @@ export const App = Html.component({
 	update: ($) => $.model,
 	view: (h) =>
 		ToastProvider(h, {
-			props: { swipeDirections: ["up", "right"] },
+			props: { swipeDirections: ["down", "right"] },
 			view: (toasts) =>
 				h.div
 					.class("contents")
@@ -625,6 +625,7 @@ export const App = Html.component({
 									toasts
 										.root({ element: h.div.class("toast"), toast })
 										.children(
+											h.span.class("toast-mark").children(Icon(h, toast.type === "success" ? "check" : "alert")),
 											h.div(
 												toasts.title({ element: h.strong, toast }).children(toast.title),
 												toasts.description({ element: h.p, toast }).children(toast.description),

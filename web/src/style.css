@@ -1797,8 +1797,21 @@ button.design-version[aria-expanded="true"] {
 	right: 4px;
 	background: var(--wall-dark);
 }
+/* Toasts sit at the bottom, above the chat's composer or a page's footer when there is one, and above the home indicator. */
+.composer,
+.project-editor footer {
+	anchor-name: --toast-floor;
+}
+/* While one shows, the end of a chat can scroll out from under it, as an approval to answer again. */
+:root:has(.toast) .log-content {
+	padding-bottom: 160px;
+}
 .toasts {
-	inset: calc(8px + var(--safe-top)) 0 auto;
+	inset: auto 0 calc(12px + var(--home));
+	bottom: calc(anchor(--toast-floor top, 0px) + 12px + var(--home));
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
 	width: min(calc(100% - 2 * var(--gutter)), 420px);
 	margin: 0 auto;
 	padding: 0;
@@ -1809,29 +1822,67 @@ button.design-version[aria-expanded="true"] {
 .toast {
 	display: flex;
 	align-items: start;
-	justify-content: space-between;
-	gap: 8px;
-	margin-top: 8px;
-	padding: 12px 6px 12px 14px;
-	border-left: 6px solid var(--red);
-	border-radius: 0 6px 6px 0;
-	background: var(--wall-dark);
-	color: var(--chalk);
-	box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+	gap: 12px;
+	padding: 12px 6px 12px 12px;
+	border: 2px solid var(--ink);
+	border-radius: 10px;
+	background: var(--paper);
+	color: var(--ink);
+	box-shadow: 3px 4px var(--ink);
 	translate: var(--toast-swipe-movement-x, 0) var(--toast-swipe-movement-y, 0);
 	transition:
 		opacity 0.2s,
 		translate 0.2s;
 }
-.toast[data-type="success"] {
-	border-left-color: var(--green);
+.toast > div {
+	flex: 1;
+	min-width: 0;
+	padding-top: 2px;
+}
+.toast strong {
+	font-weight: 750;
+	letter-spacing: -0.01em;
+}
+.toast p {
+	color: var(--dust);
+	line-height: 1.4;
+}
+/* A small sticker, as on prints: yellow when something worked, red when it didn't. */
+.toast-mark {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 30px;
+	height: 30px;
+	border: 1.5px solid var(--ink);
+	border-radius: 5px;
+	background: var(--accent);
+	rotate: -3deg;
+}
+.toast-mark .icon {
+	width: 18px;
+	height: 18px;
+	stroke-width: 2.6;
+}
+.toast[data-type="error"] .toast-mark {
+	background: var(--red);
+	color: var(--paper);
+	rotate: 3deg;
 }
 .toast[data-starting-style],
 .toast[data-ending-style] {
 	opacity: 0;
 }
+.toast[data-starting-style] {
+	translate: 0 12px;
+}
 .toast .icon-button {
 	margin: -6px 0;
+}
+@media (min-width: 900px) {
+	.toasts {
+		margin-right: calc(24px + var(--safe-right));
+	}
 }
 
 @media (max-width: 899px) {
@@ -1907,9 +1958,6 @@ button.design-version[aria-expanded="true"] {
 	}
 	.notice + .menu-place + .page .bar {
 		padding-top: 14px;
-	}
-	.toasts {
-		inset: 16px 16px auto auto;
 	}
 	.notice {
 		grid-column: 2;
