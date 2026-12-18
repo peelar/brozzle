@@ -30,6 +30,7 @@ import { PrintJob, PrintsDoc, requestPrint, usePrinterSettings } from "./print-j
 import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryPrinters, usePrinters } from "./printers.ts";
 import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProjectTool } from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
+import { afterInspection, type PrinterTools } from "./printer-tools.ts";
 import { bambuddyTools, customTools } from "./tools.ts";
 import { upgrade } from "./upgrade.ts";
 
@@ -130,17 +131,15 @@ onPrintersChanged(() => {
 	if (hasOwnPrinters() && connection.through === "lan") setConnection(ownConnection(connection.slicer === true));
 });
 
-/** What is behind the printer's tools: a connection to Bambuddy, or the studio's own printers. Undefined while the agent has none. */
-let printer: Client | "lan" | undefined;
-let available: Tool[] = [];
-export const printerTools = (): readonly Tool[] => available;
+let printer: PrinterTools = { kind: "none", tools: [] };
+export const printerTools = (): readonly Tool[] => printer.tools;
 /** Gives the agent the printer's tools, or takes them away. Designing stays. */
-function usePrinter(next?: Client | "lan", tools: Tool[] = []): void {
+function usePrinter(next: PrinterTools): void {
 	const before = printer;
+	if (before.kind === "none" && next.kind === "none") return;
+	registry.install(studio(next.tools));
 	printer = next;
-	available = tools;
-	registry.install(studio(tools));
-	if (before !== "lan") void before?.close().catch(() => undefined);
+	if (before.kind === "bambuddy") void before.client.close().catch(() => undefined);
 }
 
 let checking: Promise<void> | undefined;
@@ -159,27 +158,33 @@ export const checkConnection = () =>
 			usePrinters();
 			isOwn = hasOwnPrinters();
 			if (isOwn) {
-				if (printer !== "lan") usePrinter("lan", [...lanTools, requestLanPrint]);
+				if (printer.kind !== "lan") usePrinter({ kind: "lan", tools: [...lanTools, requestLanPrint] });
 				retryPrinters();
 				await readyPrinters(3_000);
 				setConnection(ownConnection(hasSlicer()));
 				return;
 			}
-			if (printer === "lan") usePrinter();
-			const isChanged = usePrinterSettings();
+			// Never run old tools with new settings while their permissions are still being checked.
+			if (usePrinterSettings() || printer.kind === "lan") usePrinter({ kind: "none", tools: [] });
 			({ connection: next, client } = await inspectConnection());
-			if (client && (!printer || isChanged)) {
-				usePrinter(client, [...(await bambuddyTools(client)), ...customTools, requestPrint]);
-			} else if (client) {
-				await client.close();
-			} else if (printer && (isChanged || next.step !== "unreachable")) {
-				// Out of reach for a moment says nothing about the keys, so the tools stay and fail until it is back.
-				usePrinter();
+			const transition = afterInspection(printer.kind, next.step, client);
+			switch (transition.action) {
+				case "install":
+					usePrinter({ kind: "bambuddy", client: transition.client, tools: [...(await bambuddyTools(transition.client)), ...customTools, requestPrint] });
+					break;
+				case "reuse":
+					await transition.client.close();
+					break;
+				case "remove":
+					usePrinter({ kind: "none", tools: [] });
+					break;
+				case "retain":
+					break;
 			}
 		} catch (error) {
 			console.error("The printer connection couldn't be checked:", error);
-			if (client !== printer) await client?.close().catch(() => undefined);
-			if (printer) usePrinter();
+			await client?.close().catch(() => undefined);
+			usePrinter({ kind: "none", tools: [] });
 			next = isOwn ? { through: "lan", step: "unreachable", problem: "The saved printers can't be read. Delete printers.json where the studio keeps its data, and connect them again.", printers: [], slicer: null } : { step: "mcp", problem: "This Bambuddy doesn't offer what the studio needs. Version 1.4.0 does.", printers: [], slicer: null };
 		}
 		setConnection(next);
