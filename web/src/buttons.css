@@ -9,7 +9,9 @@
  *                    `.text-button.danger` and `.design-action.danger` only colour the words.
  *   .icon-button     An icon alone, 44 × 44. It needs a label: IconButton and IconLink in ui.ts add aria-label and title.
  *
- * One size: every button is at least 44 px tall, and as wide, so that a finger hits it.
+ * One size: every button is at least 44 px tall, and as wide, so that a finger hits it. Every bordered level has the same
+ * border and ink shadow, so buttons side by side look the same size whatever their level; a group doesn't restyle them.
+ * Each level shows when it is pointed at, focused from the keyboard and pressed, and only by colour when motion is reduced.
  * A group (.actions) puts the primary first, then the secondaries, then text buttons.
  * Two equal bordered buttons side by side are a smell: decide which one matters and demote the other.
  * The browser tests check that no group has two primaries or a primary after another button.
@@ -30,12 +32,20 @@ button:disabled {
 .icon-button {
 	text-decoration: none;
 	transition:
+		translate 90ms ease-out,
 		transform 90ms ease-out,
+		box-shadow 90ms ease-out,
 		background-color 140ms ease,
 		border-color 140ms ease,
 		color 140ms ease,
+		text-decoration-color 140ms ease,
 		opacity 140ms ease;
 }
+/*
+ * Every bordered button, whatever its level, is the same box: 2 px of ink around it and its ink shadow below and to the right,
+ * so a yellow primary and the paper secondaries next to it look the same size. Pointing lifts it off its shadow, pressing
+ * pushes it down onto it. Only the colours tell the levels apart.
+ */
 .button {
 	display: inline-flex;
 	align-items: center;
@@ -44,25 +54,41 @@ button:disabled {
 	min-height: 44px;
 	min-width: 44px;
 	padding: 8px 16px;
-	border: 2px solid currentColor;
+	border: 2px solid var(--ink);
 	border-radius: var(--radius);
+	background: var(--slab);
+	color: var(--ink);
+	box-shadow: 3px 4px var(--ink);
 	font-weight: 650;
 	line-height: 1.2;
 }
-.button:active:not(:disabled) {
-	transform: translateY(1px) scale(0.985);
-}
 .button.primary {
-	border-color: var(--ink);
 	background: var(--accent);
-	color: var(--ink);
-	box-shadow: 3px 4px var(--ink);
 }
 .button.danger {
-	border-color: var(--ink);
 	background: var(--red);
 	color: white;
-	box-shadow: 3px 4px var(--ink);
+}
+@media (hover: hover) {
+	.button:hover:not(:disabled) {
+		translate: -1px -1px;
+		box-shadow: 4px 5px var(--ink);
+		background: color-mix(in srgb, var(--accent) 22%, var(--slab));
+	}
+	.button.primary:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--accent), white 25%);
+	}
+	.button.danger:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--red), white 14%);
+	}
+}
+.button:active:not(:disabled) {
+	translate: 3px 4px;
+	box-shadow: 0 0 var(--ink);
+}
+.button:focus-visible {
+	outline: 3px solid var(--ink);
+	outline-offset: 3px;
 }
 .button:disabled {
 	opacity: 0.45;
@@ -75,15 +101,38 @@ button:disabled {
 	min-height: 44px;
 	min-width: 44px;
 	font-weight: 650;
-	text-decoration: underline;
+	text-decoration: underline 1.5px;
 	text-underline-offset: 3px;
+	text-decoration-skip-ink: none;
 	cursor: pointer;
+}
+/* Pointing marks the words as a highlighter would. */
+@media (hover: hover) {
+	.text-button:hover:not(:disabled) {
+		text-decoration-color: var(--accent);
+		text-decoration-thickness: 0.45em;
+		text-underline-offset: -0.2em;
+	}
+}
+.text-button:focus-visible {
+	outline: 3px solid var(--ink);
+	outline-offset: 2px;
+	border-radius: 2px;
+}
+.text-button:active:not(:disabled) {
+	translate: 0 1px;
+	opacity: 0.7;
 }
 .text-button:disabled {
 	opacity: 0.45;
 }
 .danger:is(.text-button, .design-action) {
 	color: var(--red);
+}
+@media (hover: hover) {
+	.text-button.danger:hover:not(:disabled) {
+		text-decoration-color: color-mix(in srgb, var(--red) 28%, transparent);
+	}
 }
 /* As a summary, a chevron shows it opens. */
 summary.text-button {
@@ -114,14 +163,44 @@ details[open] > summary.text-button::after {
 	border-radius: 6px;
 	color: var(--chalk);
 }
-.icon-button:hover:not(:disabled) {
-	background: var(--slab);
+/* A tint of its own colour, so that it shows on paper and on the dark menu alike. */
+@media (hover: hover) {
+	.icon-button:hover:not(:disabled) {
+		background: color-mix(in srgb, currentColor 10%, transparent);
+	}
 }
 .icon-button:active:not(:disabled) {
+	background: color-mix(in srgb, currentColor 18%, transparent);
 	transform: scale(0.93);
+}
+.icon-button:focus-visible {
+	outline: 3px solid currentColor;
+	outline-offset: 0;
 }
 .icon-button:disabled {
 	opacity: 0.35;
+}
+/* Without motion, the states change colour and shadow only. */
+@media (prefers-reduced-motion: reduce) {
+	.button,
+	.text-button,
+	.icon-button {
+		transition: none;
+	}
+	.button:hover:not(:disabled) {
+		translate: none;
+		box-shadow: 3px 4px var(--ink);
+	}
+	.text-button:active:not(:disabled) {
+		translate: none;
+	}
+	.icon-button:active:not(:disabled) {
+		transform: none;
+	}
+	.button:active:not(:disabled) {
+		translate: none;
+		box-shadow: 1px 1px var(--ink);
+	}
 }
 .actions {
 	display: flex;

@@ -1222,22 +1222,6 @@ code {
 	padding-inline: 12px;
 	border-radius: 7px;
 }
-.approval .button:not(.primary) {
-	border-color: rgb(28 28 26 / 0.48);
-	background: rgb(28 28 26 / 0.05);
-}
-.approval .button:not(.primary):hover:not(:disabled) {
-	border-color: var(--ink);
-	background: rgb(28 28 26 / 0.1);
-}
-.approval .button.primary {
-	border-color: var(--ink);
-	box-shadow: 0 2px 0 var(--ink);
-}
-.approval .button.primary:active:not(:disabled) {
-	box-shadow: none;
-	transform: translateY(2px);
-}
 .approval :focus-visible {
 	outline-color: var(--ink);
 }
@@ -2387,10 +2371,6 @@ button.design-version[aria-expanded="true"] {
 	margin-left: auto;
 	color: var(--dust);
 	width: 16px;
-}
-.starters .button:hover {
-	transform: translateY(-3px);
-	border-color: var(--accent);
 }
 @media (max-height: 700px) and (max-width: 699px) {
 	.specimen {
