@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, it } from "node:test";
+import { createStudio } from "./driver.ts";
 
-const data = await mkdtemp(join(tmpdir(), "brozzle-fit-"));
+const { data, ask, open, kill } = createStudio();
 process.env.DATA_DIR = data;
 after(() => rm(data, { force: true, recursive: true }));
 
@@ -33,17 +33,21 @@ it("rejects foreign paths, impossible dimensions and indistinguishable labels", 
 	assert.deepEqual(await listFits(), []);
 });
 
-const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
-it("models three labelled openings in one strip and applies a single result to the original parameter", { skip: !hasCad }, async () => {
+async function saveCase(name: string) {
 	await oneAtATime(() =>
 		withCad(async (client) => {
 			await command(client, "parameters.change", { name: "opening", value: "12 mm" });
 			await command(client, "parameters.change", { name: "derived", value: "2 * opening" });
 			await command(client, "solid.box", { length: 30, width: 2.4, height: 22 });
 			await command(client, "solid.box", { corner: [5, -1, 5], length: "opening", width: 5, height: 8, operation: "cut" });
-			await writeVersion(client, { design: null, name: "Case", kind: "ongoing", note: "Original port" });
+			await writeVersion(client, { design: null, name, kind: "ongoing", note: "Original port" });
 		}),
 	);
+}
+
+const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
+it("models three labelled openings in one strip and applies a single result to the original parameter", { skip: !hasCad }, async () => {
+	await saveCase("Case");
 	assert.deepEqual(await fitParameters("case", 1), [{ name: "opening", value: 12 }]);
 	await assert.rejects(createFit({ ...request, parameter: "unknown" }), Refused);
 	await assert.rejects(createFit({ ...request, parameter: "derived" }), Refused);
@@ -97,4 +101,34 @@ it("models three labelled openings in one strip and applies a single result to t
 	assert.deepEqual(await answerFit(answer), saved);
 	assert.deepEqual(await readFile(join(data, "fits", test.id + ".stl")), strip);
 	assert.equal((await listDesigns())[0].versions.length, 2);
+});
+
+it("recalls the result on the original strip, not another test of the same opening", { skip: !hasCad }, async (t) => {
+	t.after(kill);
+	await saveCase("Radio");
+	await open({ BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" });
+	const use = async (chat: string, tool: string, args: object) => {
+		const result = await ask<{ text: string; isError: boolean }>("use", { chat, tool, args, userText: "Check the port." });
+		assert.equal(result.isError, false, result.text);
+		return JSON.parse(result.text);
+	};
+	const strip = () => use("Shell", "propose_fit_test", { ...request, design: "radio" });
+	const first = await strip();
+	const second = await strip();
+	await ask("archive", { chat: "Shell" });
+	const search = (query: string, filters = {}) => use("New", "search_threads", { design_id: "radio", query, ...filters });
+	assert.match((await search("fit test")).threads[0]?.snippet ?? "", /no result/i);
+	const missed = await answerFit({ id: first.id, choice: "narrow", printer: "Mini", material: "PETG" });
+	const saved = await answerFit({ id: second.id, choice: "B", printer: "Core", material: "PLA" });
+	assert.equal((await search("fit test", { printer: "Mini", material: "PLA" })).total, 0);
+	assert.equal((await search("too narrow", { material: "PLA" })).total, 0);
+	assert.match((await search("too narrow", { material: "PETG" })).threads[0].snippet, /Mini/);
+	const [hit] = (await search("opening 12.6 mm", { printer: "Core", material: "PLA" })).threads;
+	assert.ok(hit.archived);
+	assert.match(hit.snippet, /B fit.*12\.6 mm/);
+	const { entries } = await use("New", "read_thread", { thread_id: hit.thread_id, entry_id: hit.entry_id });
+	assert.deepEqual(
+		entries.flatMap(({ fit }: { fit?: typeof saved }) => fit ?? []),
+		[missed, saved],
+	);
 });

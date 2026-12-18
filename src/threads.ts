@@ -2,8 +2,9 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { type ConversationId, type Cursor, defineTool, type EntryId, type EntryRecord, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
-import type { Print, Slice } from "./api.ts";
+import type { FitTest, Print, Slice, Visual } from "./api.ts";
 import type { DesignDetails } from "./designer.ts";
+import { findFit } from "./fit.ts";
 import { text } from "./mcp.ts";
 import { recallChats } from "./memories.ts";
 import { printRecord } from "./outcomes.ts";
@@ -18,13 +19,22 @@ type Passage = {
 	files?: string[];
 	pictures?: ImageContent[];
 	saved?: DesignDetails["saved"];
+	fit?: FitTest;
 	print?: ReturnType<typeof printRecord>;
 	slice?: Pick<Slice, "file" | "profile" | "filament" | "mode" | "minutes" | "grams">;
 };
 
+function stripResult({ widths, result }: FitTest) {
+	if (!result) return `no result recorded for ${widths.join(", ")} mm`;
+	const { choice } = result;
+	if (choice === "A" || choice === "B" || choice === "C") return `${choice} fit at ${widths["ABC".indexOf(choice)]} mm, saved as v${result.version}`;
+	const misses = { narrow: "all too narrow", wide: "all too wide", short: "too short", other: "other problem" };
+	return `${misses[choice]} (${widths.join(", ")} mm)`;
+}
+
 // Only the visible conversation. In particular, don't search model-only upload paths, reasoning,
 // provider errors, or old retrieval results (which would bring back forgotten outcomes).
-function passage(entry: EntryRecord, prints: Readonly<Record<string, Print>>): Passage | undefined {
+async function passage(entry: EntryRecord, prints: Readonly<Record<string, Print>>): Promise<Passage | undefined> {
 	const message = entry.model?.[0];
 	const content = Array.isArray(message?.content) ? message.content : [];
 	const pictures = content.filter((part) => part.type === "image");
@@ -47,6 +57,14 @@ function passage(entry: EntryRecord, prints: Readonly<Record<string, Print>>): P
 		const saved = (message.details as DesignDetails | undefined)?.saved;
 		if (saved) return { ...base, role: "design", text: `${saved.design} v${saved.version}`, saved, pictures };
 	}
+	if (message.toolName === "propose_fit_test" || message.toolName === "ask_fit_test") {
+		// The person answers on the card, often long after the tool returned the unanswered strip.
+		const visual = (message.details as { visual?: Visual } | undefined)?.visual;
+		if (visual?.kind !== "fit") return;
+		const fit = await findFit(visual.id);
+		if (!fit || fit.design !== visual.design || fit.version !== visual.version) return;
+		return { ...base, role: "fit", text: `Fit test strip for ${fit.design} v${fit.version}, ${fit.parameter}: ${stripResult(fit)}`, fit };
+	}
 	if (message.toolName === "slice_model") {
 		const slice = getSlices().find((s) => s.id === message.toolCallId && s.chat === String(entry.conversationId));
 		const result = { ...base, role: "slice", text: words };
@@ -65,7 +83,7 @@ async function* passages(tool: ToolExecutionApi, context: Context, thread: strin
 			context,
 		);
 		for (const entry of page.items) {
-			const item = passage(entry, prints);
+			const item = await passage(entry, prints);
 			if (item) yield item;
 		}
 		cursor = page.next;
@@ -83,10 +101,12 @@ function matchTerms(value: string, groups: string[][]) {
 	return groups.findIndex((group) => group.every((word) => words.has(word)));
 }
 
-function searchable({ text, files, print, slice }: Passage) {
+function searchable({ text, files, fit, print, slice }: Passage) {
 	return [
 		text,
 		files?.join(" "),
+		fit?.result?.printer,
+		fit?.result?.material,
 		print?.file,
 		print?.printer,
 		print?.material,
@@ -105,7 +125,7 @@ const day = str({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Inclusive UTC
 export const searchThreads = defineTool({
 	name: "search_threads",
 	description:
-		"Find earlier studio chats, including archived ones, by title, conversation, file name or print feedback. Returns the best passage per chat, up to 10 chats. Read the surrounding exchange with read_thread. Filters combine; omit query to browse.",
+		"Find earlier studio chats, including archived ones, by title, conversation, file name, fit test or print feedback. Returns the best passage per chat, up to 10 chats. Read the surrounding exchange with read_thread. Filters combine; omit query to browse.",
 	parameters: obj({
 		query: opt(str({ maxLength: 200, description: "Exact terms together in one passage, e.g. M3 0.35 mm" })),
 		alternatives: opt(
@@ -115,9 +135,9 @@ export const searchThreads = defineTool({
 					'For a concept, supply likely ways the user described it in their language, e.g. for insufficient clearance: ["lid won\'t close", "too tight", "doesn\'t fit"]. Each alternative can match on its own.',
 			}),
 		),
-		design_id: opt(str({ description: "Exact saved design or verified print source" })),
-		printer: opt(str({ description: "Printer name or profile in a print, slicing or user message" })),
-		material: opt(str({ description: "Filament or material in a print, slicing or user message, e.g. PETG" })),
+		design_id: opt(str({ description: "Exact design id from a save, fit test or verified print source" })),
+		printer: opt(str({ description: "Printer name or profile in a print, fit result, slicing or user message" })),
+		material: opt(str({ description: "Filament or material in a print, fit result, slicing or user message, e.g. PETG" })),
 		since: opt(day),
 		until: opt(day),
 	}),
@@ -137,21 +157,20 @@ export const searchThreads = defineTool({
 			let filterMatches = !design_id && !printer && !material;
 			let best;
 			for await (const item of passages(tool, context, thread_id, prints)) {
-				const { print, slice, saved } = item;
+				const { print, slice, saved, fit } = item;
 				const observation = item.role === "user" ? item.text : "";
 				// Don't combine the material of one attempt with the printer or design of another.
 				const matchesHere =
-					(!design_id || (saved?.design ?? print?.source?.design) === design_id) &&
-					(!printers || matchTerms(print?.printer ?? slice?.profile ?? observation, printers) >= 0) &&
-					(!materials || matchTerms([print?.material, print?.filament, slice?.filament, observation].join(" "), materials) >= 0);
+					(!design_id || (saved?.design ?? print?.source?.design ?? fit?.design) === design_id) &&
+					(!printers || matchTerms(print?.printer ?? slice?.profile ?? fit?.result?.printer ?? observation, printers) >= 0) &&
+					(!materials || matchTerms([print?.material, print?.filament, slice?.filament, fit?.result?.material, observation].join(" "), materials) >= 0);
 				filterMatches ||= matchesHere;
-				if (!terms.length && !matchesHere) continue;
-				if ((print || slice) && !matchesHere) continue;
+				if ((!terms.length || print || slice || fit) && !matchesHere) continue;
 				const body = searchable(item);
 				const hit = matchTerms(body, terms);
 				if (hit < 0 && terms.length && !titleHit) continue;
 				// Newest first within each rank. Prefer literal hits, then paraphrases, then title alone.
-				const score = (hit === 0 ? 4 : hit > 0 ? 2 : 0) + Number(item.role === "user" || !!print?.outcome);
+				const score = (hit === 0 ? 4 : hit > 0 ? 2 : 0) + Number(item.role === "user" || !!print?.outcome || !!fit?.result);
 				if (best && best.score >= score) continue;
 				const start = Math.max(0, body.toLowerCase().indexOf(terms[hit]?.[0] ?? "") - 80);
 				best = { score, entry_id: item.entry_id, role: item.role, snippet: body.slice(start, start + 320) };
@@ -169,7 +188,7 @@ export const searchThreads = defineTool({
 export const readThread = defineTool({
 	name: "read_thread",
 	description:
-		"Read a studio chat in order around a search hit, or its latest exchanges. Pass older or newer as entry_id to continue. Includes saved versions, slices and the current outcome beside its print. Attachment names are listed; request a picture only when needed.",
+		"Read a studio chat around a search hit or its latest exchanges. Pass older or newer as entry_id to continue. Includes saves, slices, print outcomes and current fit tests. A strip result confirms only the sample opening, not the whole part. Request a listed picture only when needed.",
 	parameters: obj({
 		thread_id: str({ pattern: "^[0-9]+$" }),
 		entry_id: opt(str({ pattern: "^[0-9]+$" })),

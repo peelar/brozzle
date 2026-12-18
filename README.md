@@ -17,5 +17,5 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 - **Several chats.** Each has its own conversation, and they can work at the same time.
 - **Keeps going.** Close the browser or restart the server, and it picks up where it was.
 - **Keeps a record.** Designs by version, and a board of planned, running and finished prints.
-- **Remembers what worked.** Tell Brozzle how a part fit in chat, or mark a print in Done. Brozzle can look up the original exchange, including archived chats, and link back to it. Edit or forget print outcomes on the print itself. Turn off **Settings → Memories → Use memories** to pause recall and learning. Your AI provider can see retrieved messages, pictures and print results.
+- **Remembers what worked.** Tell Brozzle how a part fit, pick the opening that worked on a test strip, or mark a print in Done. Brozzle can look up the original chat, including the latest result on its fit card, and link back to it even after you archive it. Edit or forget print outcomes on the print itself. Turn off **Settings → Memories → Use memories** to pause recall and learning. Your AI provider can see retrieved messages, pictures, fit tests and print results.
 - **Shares designs.** A link or file holds the shape and its dimensions, and nothing about your studio. Whoever opens it can change them.

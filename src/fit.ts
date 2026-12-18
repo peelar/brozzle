@@ -68,7 +68,7 @@ async function save(test: FitTest) {
 	return test;
 }
 
-async function find(id: string): Promise<FitTest | undefined> {
+export async function findFit(id: string): Promise<FitTest | undefined> {
 	if (!isId(id)) throw new Refused("Invalid fit test.");
 	const test = await readJson<FitTest>(join(folder, id + ".json")).catch((error) => {
 		if (!missing(error)) throw error;
@@ -86,7 +86,7 @@ async function find(id: string): Promise<FitTest | undefined> {
 }
 
 export async function getFit(id: string): Promise<FitTest> {
-	const test = await find(id);
+	const test = await findFit(id);
 	if (!test) throw new Refused("No such fit test.");
 	return test;
 }
@@ -114,7 +114,7 @@ export async function createFit(input: unknown, taskId?: string): Promise<FitTes
 		.digest("hex")
 		.slice(0, 32);
 	return oneAtATime(async () => {
-		const existing = await find(id);
+		const existing = await findFit(id);
 		if (existing) return existing;
 		await current(request);
 		const params = await fitParameters(request.design, request.version);
