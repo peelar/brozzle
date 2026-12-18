@@ -13,8 +13,8 @@ import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
-import { MarkUp, Still } from "./markup.ts";
-import { ModelView, snapshotOf } from "./model-view.ts";
+import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
+import { ModelView } from "./model-view.ts";
 import { attempt, request } from "./portal-common.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
@@ -57,33 +57,12 @@ const TakeStill = Command.make(
 	"TakeStill",
 	{ args: { picture: Schema.NullOr(Schema.String), fallback: Schema.NullOr(Schema.String) } },
 	({ picture, fallback }) =>
-		Effect.tryPromise(async () => {
-			const view = document.querySelector<HTMLCanvasElement>(".stage .model-view canvas");
-			const blob = picture === null && view ? await snapshotOf(view) : null;
-			if (!blob) {
-				const src = picture ?? fallback;
-				if (!src) return PageMessage.TookStill({ still: null });
-				const image = new Image();
-				image.src = src;
-				await image.decode();
-				return PageMessage.TookStill({ still: { src, width: image.naturalWidth, height: image.naturalHeight } });
-			}
-			// The 3D view is see-through where there's no model, so it gets its background.
-			const shot = await createImageBitmap(blob);
-			const canvas = new OffscreenCanvas(shot.width, shot.height);
-			const context = canvas.getContext("2d")!;
-			context.fillStyle = getComputedStyle(view!.parentElement!).backgroundColor;
-			context.fillRect(0, 0, canvas.width, canvas.height);
-			context.drawImage(shot, 0, 0);
-			const still = await canvas.convertToBlob({ type: "image/png" });
-			return PageMessage.TookStill({ still: { src: URL.createObjectURL(still), width: canvas.width, height: canvas.height } });
-		}).pipe(Effect.orElseSucceed(() => PageMessage.TookStill({ still: null }))),
-);
-const Forget = Command.make("ForgetStill", { args: { src: Schema.String } }, ({ src }) =>
-	Effect.sync(() => {
-		if (src.startsWith("blob:")) URL.revokeObjectURL(src);
-		return Component.noop;
-	}),
+		Effect.tryPromise(() =>
+			takeStill(picture === null ? document.querySelector<HTMLCanvasElement>(".stage .model-view canvas") : null, picture ?? fallback),
+		).pipe(
+			Effect.map((still) => PageMessage.TookStill({ still })),
+			Effect.orElseSucceed(() => PageMessage.TookStill({ still: null })),
+		),
 );
 
 const Remove = Command.make("RemoveDesign", { args: { design: Schema.String } }, ({ design }) =>
@@ -367,7 +346,12 @@ const DesignPage = Html.component({
 				model.marking
 					? MarkUp(h, {
 							key: model.marking.src,
-							props: { still: model.marking, name: `${design.id}-v${version.number}-marked.png`, chat: h.props.chat ?? null },
+							props: {
+								still: model.marking,
+								name: `${design.id}-v${version.number}-marked.png`,
+								hint: `Draw on it with a finger or the mouse, then say what you mean ${h.props.chat === undefined ? "in a new chat." : `back in “${h.props.chat}”`}`,
+								action: h.props.chat === undefined ? "Discuss in a new chat" : "Add to the chat",
+							},
 							onEmit: { Done: ({ file }) => PageMessage.MarkedUp({ file }), Closed: () => PageMessage.ClosedMarkUp() },
 						})
 					: h.div.class("stage-view").children(
@@ -489,8 +473,6 @@ const DesignPage = Html.component({
 		);
 	},
 });
-
-const about = (design: Design, version: number) => `About ${design.name} v${version} (${design.id}): `;
 
 /** What the open chat has open comes first. */
 const openCard = (h: Html.H<typeof Message.Type>, { chat, openDesign: design, live }: StudioModel) =>

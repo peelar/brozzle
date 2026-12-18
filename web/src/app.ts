@@ -1,12 +1,12 @@
 import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { chatEntry } from "./chat-entry.ts";
-import { chatView, LogEnd } from "./chat.ts";
+import { ATTACHABLE, chatView, LogEnd, PHOTOS } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
 import { workspace } from "./account-panel.ts";
@@ -86,6 +86,7 @@ const openChat = (chat: string | null) => ({
 	entries: chat === null ? [] : null,
 	results: {},
 	live: { draft: [], busy: false, queued: [] },
+	tool: null,
 	openDesign: null,
 	changing: false,
 	atBottom: true,
@@ -262,6 +263,7 @@ const StudioNoDeps = StudioDef.make({
 			menu: false,
 			showArchived: false,
 			settingsMenu: false,
+			toolsMenu: false,
 			lost: false,
 			account: null,
 			connection: null,
@@ -291,6 +293,7 @@ const StudioNoDeps = StudioDef.make({
 				route,
 				menu: false,
 				settingsMenu: false,
+				toolsMenu: false,
 				voice: null,
 				queueError: null,
 				selectedTray: null,
@@ -476,6 +479,23 @@ const StudioNoDeps = StudioDef.make({
 
 		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom }),
 		ClickedLatest: ($) => $.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
+		ToggledTools: ($, { open }) => $.evolve({ toolsMenu: open }),
+		ClickedAttach: ($, { photos }) =>
+			$.evolve({ toolsMenu: false }).run(
+				HtmlFiles.pick(({ files }) => (files.length > 0 ? Message.AddedFiles({ files }) : Component.noop), {
+					accept: photos ? PHOTOS : ATTACHABLE,
+					multiple: true,
+				}),
+			),
+		OpenedTool: ($, { tool }) => $.evolve({ tool, toolsMenu: false }).run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
+		MadeWithTool: ($, { text, files, tool }) => {
+			const { chat } = $.model;
+			const draft = draftOf($.model, chat);
+			return $.evolve({
+				tool,
+				...withDraft($.model, chat, { ...CHANGED, text: [draft.text.trim(), text].filter(Boolean).join("\n\n"), files: [...draft.files, ...files] }),
+			});
+		},
 
 		ClickedDiscuss: ($, { text, files = [], chat = null }) => {
 			const draft = draftOf($.model, chat);

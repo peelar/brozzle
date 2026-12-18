@@ -110,6 +110,9 @@ export type QueueAction =
 
 export type Column = "planned" | "printing" | "done";
 
+/** What the person opened from the + menu of the message box. `test` is the fit test he made there. */
+export type ChatTool = { kind: "measure"; photo: boolean } | { kind: "markup"; design: string } | { kind: "fit"; design: string; test?: string };
+
 /** A slicing in this browser. The agent's come from the server as `Slice`. */
 export type OwnSlice = {
 	fit?: string;
@@ -151,6 +154,8 @@ const StudioModel = Schema.Struct({
 	/** The archived chats show below the others. */
 	showArchived: Schema.Boolean,
 	settingsMenu: Schema.Boolean,
+	/** The + menu of the message box is open. */
+	toolsMenu: Schema.Boolean,
 	lost: Schema.Boolean,
 	/** Each connection starts with the whole history, so its first update replaces what is here. */
 	fresh: Schema.Boolean,
@@ -160,6 +165,8 @@ const StudioModel = Schema.Struct({
 	entries: Schema.NullOr(wire<readonly ChatEntry[]>()),
 	results: wire<Readonly<Record<string, Result>>>(),
 	live: wire<Omit<ChatUpdate, "entries">>(),
+	/** Open in the chat, until it is done or closed. */
+	tool: Schema.NullOr(wire<ChatTool>()),
 	/** Null until the first update. */
 	account: Schema.NullOr(wire<Account>()),
 	/** Null until the first update. */
@@ -259,6 +266,12 @@ export const Message = UiSchema.TaggedEnum({
 	Paired: { device: Schema.String },
 	ScrolledLog: { atBottom: Schema.Boolean },
 	ClickedLatest: {},
+	ToggledTools: { open: Schema.Boolean },
+	/** Picks files for the message, only pictures with `photos`. */
+	ClickedAttach: { photos: Schema.Boolean },
+	OpenedTool: { tool: wire<ChatTool | null>() },
+	/** What a tool made goes into the message, and `tool` stays open. */
+	MadeWithTool: { text: Schema.String, files: Files, tool: wire<ChatTool | null>() },
 	/** Starts a message in `chat`, else in a new one, with what to attach. */
 	ClickedDiscuss: { text: Schema.String, files: Schema.optional(Files), chat: Schema.optional(Schema.String) },
 	ClickedNewDesign: {},

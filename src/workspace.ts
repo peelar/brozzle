@@ -29,7 +29,7 @@ import type {
 	ChatEntry,
 	ChatUpdate,
 	DecisionRequest,
-	DimensionRequest,
+	Ask,
 	DraftRequest,
 	Events,
 	Health,
@@ -50,7 +50,7 @@ import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
-import { askDimensions, Measurements } from "./dimensions.ts";
+import { askDimensions, askFitTest, askMarkup, Drawing, FitMade, Measurements } from "./asks.ts";
 import { images } from "./images.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
@@ -138,7 +138,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	if (message?.role === "toolResult") {
 		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 		const saved = message.toolName === design.name ? (message.details as DesignDetails | undefined)?.saved : undefined;
-		const visual = ["show_checks", "propose_fit_test", "save_project", "check_assembly", "make_instructions"].includes(message.toolName)
+		const visual = ["show_checks", "propose_fit_test", "ask_fit_test", "save_project", "check_assembly", "make_instructions"].includes(message.toolName)
 			? (message.details as { visual?: Visual } | undefined)?.visual
 			: undefined;
 		return { id, type: "result", ...(visual && { visual }), callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
@@ -154,9 +154,21 @@ type Live = {
 };
 const liveOf = (docs: ConversationView["docs"]) => docs["pi.live"] as unknown as Live | undefined;
 
-function pendingDimensions(live: Live | undefined) {
-	return live?.tools?.find((tool) => tool.name === askDimensions.name && tool.status !== "done" && tool.details)?.details as DimensionRequest | undefined;
+const ASKS: readonly string[] = [askDimensions.name, askMarkup.name, askFitTest.name];
+function pendingAsk(live: Live | undefined): Ask | undefined {
+	const tool = live?.tools?.find(({ name, status, details }) => ASKS.includes(name) && status !== "done" && details);
+	return tool && ({ ...(tool.details as object), tool: tool.name } as Ask);
 }
+
+/** What the paused tool `task` of `chat` asks, when it is still waiting for this answer. */
+async function asking<T extends Ask["tool"]>(chat: unknown, task: unknown, tool: T) {
+	const pending = pendingAsk(liveOf(await docsOf(await chatOf(chat))));
+	if (pending?.tool !== tool || pending.task !== task) throw new BadRequest("This is no longer waiting for an answer.");
+	return pending as Extract<Ask, { tool: T }>;
+}
+const answered = (result: string) => {
+	if (result !== "delivered") throw new BadRequest("This has already been answered.");
+};
 
 async function answerDimensions({
 	chat,
@@ -171,8 +183,7 @@ async function answerDimensions({
 	skip: boolean;
 	photoEstimates?: boolean[];
 }) {
-	const pending = pendingDimensions(liveOf(await docsOf(await chatOf(chat))));
-	if (!pending || pending.task !== task) throw new BadRequest("This form is no longer waiting for an answer.");
+	const pending = await asking(chat, task, "ask_dimensions");
 	if (
 		typeof skip !== "boolean" ||
 		!Array.isArray(values) ||
@@ -185,8 +196,32 @@ async function answerDimensions({
 		(!Array.isArray(photoEstimates) || photoEstimates.length !== values.length || photoEstimates.some((v) => typeof v !== "boolean"))
 	)
 		throw new BadRequest("Invalid photo measurements.");
-	const result = await harness.signal(task as never, Measurements, "fit", { skip, values, ...(photoEstimates && { photoEstimates }) }, context);
-	if (result !== "delivered") throw new BadRequest("This form has already been answered.");
+	answered(await harness.signal(task as never, Measurements, "fit", { skip, values, ...(photoEstimates && { photoEstimates }) }, context));
+}
+
+/** A drawing the agent asked for, fitted for the model like a picture in a message. No file closes it. */
+async function answerMarkup(form: FormData) {
+	const task = form.get("task");
+	await asking(form.get("chat"), task, "ask_markup");
+	const file = form.get("file");
+	let drawing = {};
+	if (file instanceof File) {
+		const active = studioModel(await chatModel());
+		const fitted = await fitImage(new Uint8Array(await file.arrayBuffer()), file.type, imageLimits(models.getModel(active.provider, active.modelId)), images);
+		if (fitted.kind !== "fitted") throw new BadRequest(fitted.note);
+		drawing = { data: fitted.image.data, mimeType: fitted.image.mimeType };
+	}
+	answered(await harness.signal(task as never, Drawing, "markup", { skip: !(file instanceof File), ...drawing }, context));
+}
+
+/** The strip of a fit test the agent asked for, made as the person chose it. Without widths it closes. */
+async function answerFitTest(input: { chat?: unknown; task?: unknown; skip?: unknown } | null) {
+	const { chat, task } = input ?? {};
+	const pending = await asking(chat, task, "ask_fit_test");
+	const skip = input?.skip === true;
+	const fit = skip ? undefined : await createFit({ ...input, design: pending.design, version: pending.version }, String(task));
+	answered(await harness.signal(task as never, FitMade, "fit-made", { skip, ...(fit && { id: fit.id }) }, context));
+	return fit;
 }
 
 async function docsOf(chat: Conversation): Promise<ConversationView["docs"]> {
@@ -255,9 +290,9 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 			live?.runFailure && live.runFailure.reason !== "aborted" ? (savedToken() ? apiFailure : (live.runFailure.detail ?? live.runFailure.reason)) : undefined;
 		// The sign-in may be what failed.
 		if (failure) void account.check();
-		const dimensions = pendingDimensions(live);
+		const ask = pendingAsk(live);
 		const update: ChatUpdate = {
-			...(dimensions && { dimensions }),
+			...(ask && { ask }),
 			entries: added.flatMap((entry) => chatEntry(entry) ?? []),
 			draft: assistantParts(live?.generation?.message?.content ?? []),
 			busy: live?.run !== undefined,
@@ -566,6 +601,10 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		}
 		case "/api/fits":
 			return createFit(await body.json().catch(() => null));
+		case "/api/fits/asked":
+			return answerFitTest(await body.json().catch(() => null));
+		case "/api/markup":
+			return answerMarkup(await body.formData());
 		case "/api/fits/parameters": {
 			const { design, version } = (await body.json().catch(() => null)) ?? {};
 			return fitParameters(design, version);

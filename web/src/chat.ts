@@ -1,20 +1,21 @@
 import { AsyncResult } from "effect/reactivity";
 import { projectLink } from "./project-editor.ts";
-import { Fit } from "./fit.ts";
+import { Fit, NewFit } from "./fit.ts";
 import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
-import { dimensionForm } from "./dimensions.ts";
+import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
+import { about, ChatMarkUp } from "./markup.ts";
 import { Dictate } from "./dictation.ts";
 import { Effect, Option, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
-import { Button, type ButtonElement, Collapsible, Dialog, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
-import type { AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
+import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboard } from "effect/ui/kit";
+import type { Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { awaiting } from "./chats.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
-import { AppRoute, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { AppRoute, type ChatTool, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
@@ -487,7 +488,7 @@ const openPrints = ({ chat, prints, decided }: StudioModel) =>
 		.sort(([a], [b]) => Number(a) - Number(b));
 
 /** Named one by one, so that an iPhone hands over a JPEG. The agent can't read its HEIC photos. */
-const PHOTOS = ["image/jpeg", "image/png", "image/webp"];
+export const PHOTOS = ["image/jpeg", "image/png", "image/webp"];
 
 const STARTERS = [
 	{ text: "Design a wall hook for headphones", icon: "designs" },
@@ -567,6 +568,77 @@ const lastError = (entries: readonly ChatEntry[]) => {
 	return last?.type === "assistant" ? last.error : undefined;
 };
 
+/** The saved designs the chat made or has open, the latest first. */
+const designsOf = (model: StudioModel, designs: readonly Design[]) => {
+	const ids = (model.entries ?? []).flatMap((entry) =>
+		entry.type !== "result" ? [] : (entry.saved?.design ?? (entry.visual && "design" in entry.visual ? entry.visual.design : [])),
+	);
+	return [...new Set([...ids.reverse(), model.openDesign?.base?.id])].flatMap((id) => designs.find((design) => design.id === id) ?? []);
+};
+/** An opening test needs a named width of 2 to 60 mm on the latest version. */
+const canTest = (design: Design) => design.versions[0]!.parameters?.some(({ value }) => value >= 2 && value <= 60) === true;
+
+const waitingFor = (h: H, key: string) => h.p.key(key).class("meta").children("Loading the design…");
+
+/** What a paused call of the agent asks the person to do. Answering it goes back to the call. */
+const asked = (h: H, chat: string, ask: Ask, designs: readonly Design[]) => {
+	if (ask.tool === "ask_dimensions") return dimensionForm(h, chat, ask);
+	const design = designs.find(({ id }) => id === ask.design);
+	const version = design?.versions.find(({ number }) => number === ask.version);
+	if (!design || !version) return waitingFor(h, ask.task);
+	const answer = { chat, task: ask.task };
+	return ask.tool === "ask_markup"
+		? ChatMarkUp(h, { key: ask.task, props: { design, version: ask.version, request: ask.request, asked: answer } })
+		: h.div
+				.key(ask.task)
+				.class("chat-tool")
+				.children(
+					NewFit(h, {
+						props: { design: design.id, version: { ...version, parameters: ask.lengths }, tests: design.fits ?? [], opened: true, asked: answer },
+					}),
+				);
+};
+
+/** What the person opened from the + menu. What it makes goes into his message. */
+const own = (h: H, tool: ChatTool, designs: readonly Design[]) => {
+	const close = () => Message.OpenedTool({ tool: null });
+	if (tool.kind === "measure")
+		return Dimensions(h, {
+			key: `measure-${tool.photo}`,
+			props: { chat: null, part: { ...OWN, title: tool.photo ? "Measure from a photo" : "Measure", photo: tool.photo } },
+			onEmit: { Done: ({ text }) => Message.MadeWithTool({ text, files: [], tool: null }), Closed: close },
+		});
+	const design = designs.find(({ id }) => id === tool.design);
+	if (!design) return waitingFor(h, `tool-${tool.design}`);
+	const version = design.versions[0]!;
+	if (tool.kind === "markup")
+		return ChatMarkUp(h, {
+			key: `markup-${design.id}`,
+			props: { design, version: version.number, request: null, asked: null },
+			onEmit: { Done: ({ file }) => Message.MadeWithTool({ text: about(design, version.number), files: [file], tool: null }), Closed: close },
+		});
+	const test = tool.test && design.fits?.find(({ id }) => id === tool.test);
+	return h.div
+		.key(`fit-${design.id}`)
+		.class("chat-tool")
+		.children(
+			test
+				? [Fit(h, { key: test.id, props: { test, latest: version.number } }), Button(h, { onPress: close() }).class("text-button").children("Close")]
+				: NewFit(h, {
+						props: { design: design.id, version, tests: design.fits ?? [], opened: true },
+						onEmit: {
+							Made: ({ test }) =>
+								Message.MadeWithTool({
+									text: `${about(design, test.version)}I made an opening test of ${test.parameter}: A ${test.widths[0]}, B ${test.widths[1]} and C ${test.widths[2]} mm, ${test.height} mm high in a ${test.wall} mm wall.`,
+									files: [],
+									tool: { ...tool, test: test.id },
+								}),
+							Closed: close,
+						},
+					}),
+		);
+};
+
 const log = StudioDef.fragment((h, model: StudioModel) => {
 	const { draft, busy, progress, failure, queued } = model.live;
 	const entries = model.entries ?? [];
@@ -590,9 +662,9 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 						// Only the last answer can have a call that runs, so the others needn't be drawn again.
 						entries.map((entry, index) => h.lazy(entryView, model.chat, entry, model.results, designs, index === lastAnswer ? progress : undefined)),
 					),
-					model.live.dimensions && model.chat && dimensionForm(h, model.chat, model.live.dimensions),
+					model.live.ask && model.chat && asked(h, model.chat, model.live.ask, designs),
 					busy &&
-						!model.live.dimensions &&
+						!model.live.ask &&
 						h.div
 							.class("entry assistant")
 							.attr("aria-live", "off")
@@ -614,6 +686,8 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					),
 					failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
 					cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
+					// What the person opened comes last, where the + menu that opened it is.
+					model.tool && own(h, model.tool, designsOf(model, designs)),
 					isSignedOut &&
 						!isBlank &&
 						model.account &&
@@ -624,10 +698,67 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	);
 });
 
+/** What the message box takes, dropped or picked. */
+export const ATTACHABLE = [".stl", ".step", ".stp", ".3mf", ".txt", ".md", ".csv", ".json", ...PHOTOS];
+/** The + menu of the message box: files, and the things the person makes in the chat for the agent. `designs` are the chat's, the latest first. */
+const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: boolean) => {
+	const item = (key: string, icon: IconName, label: string, press: typeof Message.Type, detail?: string) =>
+		Button(h, { onPress: press })
+			.key(key)
+			.class("design-action")
+			.children(Icon(h, icon), detail ? h.span.class("tool-label").children(label, h.span.class("meta").children(detail)) : label);
+	const testable = designs.find(canTest);
+	return Popover(h, {
+		props: { open, side: "top", align: "start", sideOffset: 6 },
+		onEmit: {
+			RequestedOpen: () => Message.ToggledTools({ open: true }),
+			RequestedClose: () => Message.ToggledTools({ open: false }),
+			Settled: () => undefined,
+		},
+		view: (popup) =>
+			h.div.class("chat-tools").children(
+				popup
+					.trigger({
+						element: h.button.class("icon-button").attrs({ "aria-label": "Add", title: "Attach, measure or mark up", disabled: disabled ? "" : undefined }),
+					})
+					.children(Icon(h, "plus")),
+				popup.portal(h.div)?.children(
+					popup.positioner(h.div).children(
+						popup.popup(h.div.class("design-actions chat-tools-menu")).children(
+							popup.title(h.h2.class("hidden")).children("Add to the chat"),
+							item("files", "attach", "Attach files", Message.ClickedAttach({ photos: false }), "Models, pictures, text"),
+							item("photos", "photo", "Add photos", Message.ClickedAttach({ photos: true })),
+							h.hr.key("tools-line"),
+							item("measure", "ruler", "Measure", Message.OpenedTool({ tool: { kind: "measure", photo: false } })),
+							item("photo-measure", "fit", "Measure from a photo", Message.OpenedTool({ tool: { kind: "measure", photo: true } }), "With a paper square"),
+							designs.map((design, index) =>
+								item(
+									`markup-${design.id}`,
+									"markup",
+									index === 0 ? "Mark up the design" : "Mark up",
+									Message.OpenedTool({ tool: { kind: "markup", design: design.id } }),
+									`${design.name} v${design.versions[0]!.number}`,
+								),
+							),
+							testable &&
+								item(
+									"fit",
+									"slicing",
+									"Test an opening",
+									Message.OpenedTool({ tool: { kind: "fit", design: testable.id } }),
+									`${testable.name} v${testable.versions[0]!.number}`,
+								),
+						),
+					),
+				),
+			),
+	});
+};
+
 /** Touch keyboards have no Shift+Enter, so there Enter stays a new line. */
 const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
-const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<typeof Message.Type>) => {
+const composer = (h: H, model: StudioModel, draft: Draft, designs: readonly Design[]) => {
 	const submit = () => Message.SubmittedMessage({ id: newId() });
 	const isSignedOut = model.account?.signedIn === false;
 	const { chat, voice } = model;
@@ -680,15 +811,7 @@ const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<
 							voice.phase === "recording" && h.button.class("button primary finish-dictation").attr("type", "button").children(Icon(h, "check"), "Done"),
 						)
 				: h.div.class("prompt").children(
-						attach.class("icon-button").attrs({ "aria-label": "Attach files", title: "Attach a CAD model, picture or text file" }).children(Icon(h, "attach")),
-						FileDrop(h, {
-							props: { accept: PHOTOS, multiple: true, disabled: draft.sending },
-							onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
-							view: (photo) =>
-								photo
-									.root(h.div.class("photo-picker"))
-									.children(photo.trigger(h.button).class("icon-button").attrs({ "aria-label": "Add photos", title: "Add photos" }).children(Icon(h, "photo"))),
-						}),
+						chatTools(h, model.toolsMenu, designsOf(model, designs), draft.sending),
 						h.div
 							.class("grow")
 							.attr("data-text", draft.text)
@@ -735,18 +858,18 @@ export const missingChat = (h: H, { missing }: StudioModel) =>
 			Blank(h, "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.NewChat.href()).children("New chat")]),
 		);
 
-/** A page with the message box of the open chat under it. The text and files are the same on each. */
-export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H, model: StudioModel, content: C) => {
+/** A page with the message box of the open chat under it. The text and files are the same on each. `designs` are all saved ones. */
+export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H, model: StudioModel, designs: readonly Design[], content: C) => {
 	const draft = draftOf(model, model.chat);
 	return FileDrop(h, {
-		props: { accept: [".stl", ".step", ".stp", ".3mf", ".txt", ".md", ".csv", ".json", ...PHOTOS], multiple: true, disabled: draft.sending },
+		props: { accept: ATTACHABLE, multiple: true, disabled: draft.sending },
 		onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
 		view: (drop) =>
 			drop
 				.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop))))
 				.children(
 					content,
-					composer(h, model, draft, drop.trigger(h.button)),
+					composer(h, model, draft, designs),
 					drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
 				),
 	});
@@ -758,29 +881,34 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 	const isAsking = awaiting(model).some(({ chat }) => chat === model.chat);
 	return (
 		missingChat(h, model) ||
-		withComposer(h, model, [
-			h.header
-				.key("bar")
-				.class("bar")
-				.children(
-					h.h1
-						.class("chat-title")
-						.attr("title", title)
-						.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title),
-					h.span.class("gap"),
-					!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
-				),
-			h.div
-				.key("log")
-				.class("log-frame")
-				.children(
-					log(h, model),
-					model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
-					!model.atBottom &&
-						Button(h, { onPress: Message.ClickedLatest() })
-							.class("button latest", isAsking && "primary")
-							.children(Icon(h, "down"), isAsking ? "A print needs your OK" : "Latest"),
-				),
-		])
+		withComposer(
+			h,
+			model,
+			AsyncResult.getOrElse(h.queries.designs, () => []),
+			[
+				h.header
+					.key("bar")
+					.class("bar")
+					.children(
+						h.h1
+							.class("chat-title")
+							.attr("title", title)
+							.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title),
+						h.span.class("gap"),
+						!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
+					),
+				h.div
+					.key("log")
+					.class("log-frame")
+					.children(
+						log(h, model),
+						model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
+						!model.atBottom &&
+							Button(h, { onPress: Message.ClickedLatest() })
+								.class("button latest", isAsking && "primary")
+								.children(Icon(h, "down"), isAsking ? "A print needs your OK" : "Latest"),
+					),
+			],
+		)
 	);
 });

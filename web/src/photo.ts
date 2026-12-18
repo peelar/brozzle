@@ -1,13 +1,13 @@
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
-import type { DimensionRequest } from "../../src/api.ts";
 import { findSquare } from "./photo-square.ts";
 import { type Point, squarePlane } from "./photo-scale.ts";
 import { Icon } from "./ui.ts";
 
 export const PhotoState = Schema.Struct({ step: Schema.String, result: Schema.String, points: Schema.Number, error: Schema.String });
 
-export const photoMeasure = <M>(h: Html.H<M>, part: DimensionRequest, pending: boolean, { step, result, points, error }: typeof PhotoState.Type) => [
+/** `sizes` names the sizes the estimate can go to. */
+export const photoMeasure = <M>(h: Html.H<M>, sizes: readonly string[], pending: boolean, { step, result, points, error }: typeof PhotoState.Type) => [
 	h.button.class("button photo-open").attr("type", "button").disabled(pending).children(Icon(h, "photo"), "Measure from photo"),
 	h.dialog
 		.class("photo-measure")
@@ -27,7 +27,7 @@ export const photoMeasure = <M>(h: Html.H<M>, part: DimensionRequest, pending: b
 				.class("photo-row")
 				.children(
 					h.label.children("Square side (mm)", h.input.attrs({ type: "number", form: "", step: "any", inputmode: "decimal", placeholder: "e.g. 50" })),
-					h.label.children("Dimension", h.select.children(part.fields.map(({ object, label }, i) => h.option.key(String(i)).children(`${object} · ${label}`)))),
+					h.label.children("Dimension", h.select.children(sizes.map((size, i) => h.option.key(String(i)).children(size)))),
 				),
 			h.div
 				.class("photo-work")
@@ -106,7 +106,14 @@ function annotate(canvas: HTMLCanvasElement, image: HTMLImageElement, points: Po
 	}
 }
 
-export function mountPhoto(form: HTMLFormElement, signal: AbortSignal, report: (state: typeof PhotoState.Type) => void, mark: (index: number) => void) {
+/** `open` opens the dialog at once. */
+export function mountPhoto(
+	form: HTMLFormElement,
+	signal: AbortSignal,
+	report: (state: typeof PhotoState.Type) => void,
+	mark: (index: number) => void,
+	open = false,
+) {
 	const dialog = form.querySelector("dialog")!;
 	const canvas = dialog.querySelector("canvas")!;
 	const side = dialog.querySelector<HTMLInputElement>("input[type=number]")!;
@@ -155,14 +162,12 @@ export function mountPhoto(form: HTMLFormElement, signal: AbortSignal, report: (
 		report({ step, result, points: n, error });
 	}
 
-	form.querySelector(".photo-open")!.addEventListener(
-		"click",
-		() => {
-			dialog.showModal();
-			update();
-		},
-		{ signal },
-	);
+	const show = () => {
+		dialog.showModal();
+		update();
+	};
+	form.querySelector(".photo-open")!.addEventListener("click", show, { signal });
+	if (open) show();
 	dialog.querySelector(".photo-close")!.addEventListener("click", () => dialog.close(), { signal });
 	side.addEventListener("input", update, { signal });
 	// Chat also accepts dropped files. A measurement photo belongs only to this dialog.

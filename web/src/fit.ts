@@ -236,17 +236,28 @@ const Create = UiSchema.TaggedEnum({
 	Choose: { name: Schema.String },
 	Change: { index: Schema.Number, value: Schema.String },
 	Submit: {},
+	Built: { test: wire<FitTest>() },
 	Failed: { reason: Schema.String },
 });
+const CreateEvents = UiSchema.TaggedEnum({ Made: { test: wire<FitTest>() }, Closed: {} });
+/** The agent's paused call `task` in `chat`, which the strip answers. */
+const Asked = Schema.Struct({ chat: Schema.String, task: Schema.String });
 
 const LoadLengths = Command.make("LoadLengths", { args: { design: Schema.String, version: Schema.Number } }, (body) =>
 	Effect.tryPromise({ try: (signal) => post<Lengths>("fits/parameters", body, signal), catch: (e) => (e as Error).message }).pipe(
 		Effect.match({ onSuccess: (lengths) => Create.Loaded({ lengths }), onFailure: (reason) => Create.Failed({ reason }) }),
 	),
 );
-const Build = Command.make("BuildStrip", { args: { input: wire<FitRequest>() } }, ({ input }) =>
-	Effect.tryPromise({ try: (signal) => post<FitTest>("fits", input, signal), catch: (e) => (e as Error).message }).pipe(
-		Effect.match({ onSuccess: () => Create.Close(), onFailure: (reason) => Create.Failed({ reason }) }),
+const Build = Command.make("BuildStrip", { args: { input: wire<FitRequest>(), asked: Schema.optional(Asked) } }, ({ input, asked }) =>
+	Effect.tryPromise({
+		try: (signal) => post<FitTest>(asked ? "fits/asked" : "fits", { ...input, ...asked }, signal),
+		catch: (e) => (e as Error).message,
+	}).pipe(Effect.match({ onSuccess: (test) => Create.Built({ test }), onFailure: (reason) => Create.Failed({ reason }) })),
+);
+/** Closing what the agent asked for answers it. */
+const Decline = Command.make("DeclineFit", { args: { asked: Asked } }, ({ asked }) =>
+	Effect.tryPromise({ try: (signal) => post("fits/asked", { ...asked, skip: true }, signal), catch: (e) => (e as Error).message }).pipe(
+		Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Create.Failed({ reason }) }),
 	),
 );
 const defaults = (value: number, last?: FitTest) => {
@@ -255,11 +266,20 @@ const defaults = (value: number, last?: FitTest) => {
 	return [start, start + 0.4, start + 0.8].map((w) => String(Number(w.toFixed(2))));
 };
 
-export const NewFitProps = Schema.Struct({ design: Schema.String, version: wire<DesignVersion>(), tests: wire<FitTest[]>() });
+/** `opened` shows the form without its button, in the chat. `asked` is the agent's call it answers. */
+export const NewFitProps = Schema.Struct({
+	design: Schema.String,
+	version: wire<DesignVersion>(),
+	tests: wire<FitTest[]>(),
+	opened: Schema.optional(Schema.Boolean),
+	asked: Schema.optional(Asked),
+});
+const lengthsOf = (version: DesignVersion) => version.parameters?.filter((p) => p.value >= 2 && p.value <= 60) ?? null;
 export const NewFit = Html.component({
 	name: "NewFit",
 	props: NewFitProps,
 	message: Create,
+	events: CreateEvents,
 	model: Schema.Struct({
 		open: Schema.Boolean,
 		pending: Schema.Boolean,
@@ -270,19 +290,35 @@ export const NewFit = Html.component({
 	}),
 	restore: false,
 }).make({
-	init: () => ({ open: false, pending: false, error: "", lengths: null, name: "", values: ["", "", "", "", ""] }),
+	init: ({ props }) => ({
+		open: props.opened === true,
+		pending: false,
+		error: "",
+		lengths: props.opened ? lengthsOf(props.version) : null,
+		name: "",
+		values: ["", "", "", "", ""],
+	}),
 	update: {
 		Open: ($) => {
 			const { design, version } = $.props;
 			const next = $.evolve({
 				open: true,
 				pending: !version.parameters,
-				lengths: version.parameters?.filter((p) => p.value >= 2 && p.value <= 60) ?? null,
+				lengths: lengthsOf(version),
 				error: "",
 			});
 			return version.parameters ? next : next.run(LoadLengths.make({ design, version: version.number }));
 		},
-		Close: ($) => $.evolve({ open: false, pending: false, error: "", name: "", values: ["", "", "", "", ""] }),
+		Close: ($) => {
+			const { opened, asked } = $.props;
+			if (asked) return $.model.pending ? $.model : $.evolve({ pending: true }).run(Decline.make({ asked }));
+			if (opened) return $.emit(CreateEvents.Closed());
+			return $.evolve({ open: false, pending: false, error: "", name: "", values: ["", "", "", "", ""] });
+		},
+		Built: ($, { test }) =>
+			$.props.opened
+				? $.evolve({ pending: false }).emit(CreateEvents.Made({ test }))
+				: $.evolve({ open: false, pending: false, error: "", name: "", values: ["", "", "", "", ""] }),
 		Loaded: ($, { lengths }) => $.evolve({ lengths, pending: false }),
 		Choose: ($, { name }) => {
 			const p = $.model.lengths?.find((row) => row.name === name);
@@ -296,6 +332,7 @@ export const NewFit = Html.component({
 			const { values, name } = $.model;
 			return $.evolve({ pending: true }).run(
 				Build.make({
+					...($.props.asked && { asked: $.props.asked }),
 					input: {
 						design: $.props.design,
 						version: $.props.version.number,
@@ -356,12 +393,14 @@ export const NewFit = Html.component({
 							error && h.p.class("note-error").attr("role", "alert").children(error),
 							pending
 								? h.p.attr("role", "status").children(name ? "Building strip…" : "Reading dimensions…")
-								: h.div
-										.class("actions")
-										.children(
-											name && h.button.class("button primary").attr("type", "submit").children("Make strip"),
-											h.button.class("button").attr("type", "button").on("click", Create.Close()).children("Cancel"),
-										),
+								: h.div.class("actions").children(
+										name && h.button.class("button primary").attr("type", "submit").children("Make strip"),
+										h.button
+											.class("button")
+											.attr("type", "button")
+											.on("click", Create.Close())
+											.children(h.props.asked ? "Skip" : "Cancel"),
+									),
 						),
 		);
 	},

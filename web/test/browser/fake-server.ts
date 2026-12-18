@@ -15,6 +15,7 @@ import type {
 	DesignVersion,
 	Draft,
 	Events,
+	FitTest,
 	Parameter,
 	Print,
 	Progress,
@@ -145,6 +146,7 @@ const history = (): ChatEntry[] => [
 		text: JSON.stringify({ design_id: "headphone-hook", version: 3, library_file_id: 81, size_mm: [62, 40, 48] }),
 		isError: false,
 		pictures: [B, A],
+		saved: { design: "headphone-hook", version: 3, size: [62, 40, 48] },
 	},
 	{
 		id: "h4",
@@ -210,7 +212,13 @@ const designs = (): Design[] => [
 		name: "Headphone hook",
 		kind: "one-off",
 		versions: [
-			version(3, "Thicker lip and rounded edges where the headband sits.", 0.1, [62, 40, 48], [B, A, B, A, B], "hh"),
+			{
+				...version(3, "Thicker lip and rounded edges where the headband sits.", 0.1, [62, 40, 48], [B, A, B, A, B], "hh"),
+				parameters: [
+					{ name: "deskGap", value: 25.3 },
+					{ name: "lip", value: 4 },
+				],
+			},
 			version(2, "Wider opening for the 25 mm desk, 0.3 mm clearance.", 0.5, [62, 40, 44], [A, B], "hh"),
 			version(1, "First shape.", 1, [60, 38, 40], [B], "hh"),
 		],
@@ -457,9 +465,10 @@ function disconnect() {
 reset();
 
 const emit = <K extends keyof Events>({ response }: Client, type: K, data: Events[K]) => response.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
-export function askDimensions(id: string, dimensions: NonNullable<ChatUpdate["dimensions"]>) {
+/** Pauses the chat on a call that asks the person, as `ask_dimensions` does. */
+export function ask(id: string, ask: NonNullable<ChatUpdate["ask"]>) {
 	const chat = s.chats.find((chat) => chat.id === id)!;
-	chat.dimensions = dimensions;
+	chat.ask = ask;
 	chat.busy = true;
 	all();
 }
@@ -469,8 +478,8 @@ function update(client: Client) {
 	if (!chat) return emit(client, "chat", null);
 	const entries = chat.entries.filter(({ id }) => !client.sent.has(id));
 	for (const { id } of entries) client.sent.add(id);
-	const { draft, busy, progress, failure, queued, dimensions } = chat;
-	emit(client, "chat", { entries, draft, busy, ...(dimensions && { dimensions }), ...(progress && { progress }), ...(failure && { failure }), queued });
+	const { draft, busy, progress, failure, queued, ask } = chat;
+	emit(client, "chat", { entries, draft, busy, ...(ask && { ask }), ...(progress && { progress }), ...(failure && { failure }), queued });
 }
 const list = (): Chat[] => s.chats.map(({ id, title, at, busy, archived = false }) => ({ id, title, at, busy, archived })).sort((a, b) => b.at - a.at);
 const all = () =>
@@ -499,7 +508,11 @@ function answer(chat: Talk, text: string) {
 	const words = (
 		/e-paper/i.test(text)
 			? sourced
-			: `Right. The hook **clears** the desk by 0.3 mm on each side, so it should slide on without sanding.\n\n1. Print it on its side\n2. Let the plate cool before you pull it off\n3. Try it on the desk\n\nIf it wobbles, I'll take 0.1 mm off the clearance and cut version 4.`
+			: text.startsWith("Measured: ")
+				? `Thanks. I'll size it from those measurements and mark the photo estimates as approximate, so check those fits by hand first.`
+				: /^About .* \(.*\): /.test(text)
+					? `I see where you drew. I'll open up the lip there by 0.4 mm in version 4 and keep the rest as it is.`
+					: `Right. The hook **clears** the desk by 0.3 mm on each side, so it should slide on without sanding.\n\n1. Print it on its side\n2. Let the plate cool before you pull it off\n3. Try it on the desk\n\nIf it wobbles, I'll take 0.1 mm off the clearance and cut version 4.`
 	).split(" ");
 	if (/fail/.test(text))
 		return soon(600, () => {
@@ -539,6 +552,31 @@ function answer(chat: Talk, text: string) {
 		chat.busy = false;
 		all();
 	});
+}
+/** The agent's paused call ends with `text`, then says `after`. */
+function answered(chat: Talk, text: string, after: string, rest: Partial<Extract<ChatEntry, { type: "result" }>> = {}) {
+	const ask = chat.ask!;
+	delete chat.ask;
+	chat.entries.push({ id: id(), type: "result", callId: ask.task, text, isError: false, pictures: [], ...rest });
+	all();
+	later(
+		600,
+		() => {
+			chat.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: after }] });
+			chat.busy = false;
+			all();
+		},
+		chat.timers,
+	);
+}
+/** Strip tests made in the chat, as the studio keeps them. */
+function makeFit(input: { design: string; version: number; parameter: string; widths: number[]; height: number; wall: number }): FitTest {
+	const design = s.designs.find(({ id }) => id === input.design)!;
+	const original = design.versions[0]!.parameters?.find(({ name }) => name === input.parameter)?.value ?? input.widths[1]!;
+	const test: FitTest = { ...input, id: id().padEnd(32, "0").slice(0, 32), original, createdAt: new Date().toISOString() };
+	design.fits = [test, ...(design.fits ?? [])];
+	clients.forEach((client) => emit(client, "designs", null));
+	return test;
 }
 /** One message through every step: a design, its slicing and the card that asks to print it. */
 function job(chat: Talk) {
@@ -677,6 +715,34 @@ const server = createServer(async (request, response) => {
 				parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")],
 			});
 			return json(200, {});
+		/** `/fake/ask?tool=ask_markup|ask_fit_test|ask_dimensions` pauses the chat on the agent asking for it. */
+		case "/fake/ask": {
+			const tool = searchParams.get("tool");
+			const task = id();
+			const args =
+				tool === "ask_markup"
+					? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+					: tool === "ask_fit_test"
+						? { design: "headphone-hook", version: 3 }
+						: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
+			chat!.entries.push({
+				id: id(),
+				type: "assistant",
+				parts: [
+					{ type: "text", text: searchParams.get("say") ?? "" },
+					{ type: "call", id: task, name: tool!, args },
+				],
+			});
+			ask(
+				chat!.id,
+				tool === "ask_markup"
+					? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+					: tool === "ask_fit_test"
+						? { tool, task, design: "headphone-hook", version: 3, lengths: [{ name: "deskGap", value: 25.3 }] }
+						: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
+			);
+			return json(200, {});
+		}
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
 			return json(200, {});
@@ -788,11 +854,25 @@ const server = createServer(async (request, response) => {
 	if (request.method === "POST") {
 		const body = new Response(Readable.toWeb(request) as ReadableStream, { headers: { "Content-Type": request.headers["content-type"] ?? "" } });
 		const name = pathname.slice("/api/".length);
-		const form = name === "messages" ? await body.formData() : undefined;
+		const form = name === "messages" || name === "markup" ? await body.formData() : undefined;
 		const data = form ? undefined : ((await body.json()) as any);
 		const startedBy = form?.get("id");
 		if (form && typeof startedBy === "string") log.push(`id ${startedBy}`);
 		if (failsNow(name)) return json(500, { error: "Bambuddy is restarting. Try again in a moment." });
+		if (form && name === "markup") {
+			const chat = s.chats.find(({ id }) => id === form.get("chat"))!;
+			const drew = form.get("file") instanceof File;
+			if (drew) attachments = [form.get("file") as File];
+			answered(
+				chat,
+				drew ? "The user's drawing on headphone-hook v3, in pink over the model as they turned it:" : "The user closed it without drawing.",
+				drew
+					? "Got it: the inside of the lip, where you drew. I'll widen the gap there by 0.4 mm in version 4."
+					: "All right. Tell me in words where it pinches.",
+				drew ? { pictures: [A] } : {},
+			);
+			return json(200, {});
+		}
 		if (form) {
 			const text = form.get("text") ?? "";
 			if (typeof text !== "string" || typeof startedBy !== "string") return json(400, { error: "Invalid message" });
@@ -894,6 +974,33 @@ const server = createServer(async (request, response) => {
 			return json(200, project);
 		}
 		if (name === "decisions") decide(data.job, data.allow);
+		if (name === "fits") return json(200, makeFit(data));
+		if (name === "fits/parameters") return json(200, s.designs.find(({ id }) => id === data.design)?.versions[0]?.parameters ?? []);
+		if (name === "fits/asked") {
+			const chat = s.chats.find(({ id }) => id === data.chat)!;
+			if (data.skip) {
+				answered(chat, "The user closed the opening test.", "No problem. Say when you want to test the opening.");
+				return json(200, {});
+			}
+			const test = makeFit(data);
+			answered(chat, JSON.stringify(test), `Print the strip and try ${test.parameter} in each opening, then pick the smallest that fits comfortably.`, {
+				visual: { kind: "fit", design: test.design, version: test.version, id: test.id },
+			});
+			return json(200, test);
+		}
+		if (name === "dimensions" && data.task) {
+			const chat = s.chats.find(({ id }) => id === data.chat)!;
+			if (chat.ask?.task === data.task)
+				answered(
+					chat,
+					data.skip
+						? "The user skipped measurements. Use editable estimates."
+						: `Desk thickness ${data.values[0]} mm${data.photoEstimates?.[0] ? " (photo estimate)" : ""}`,
+					data.skip
+						? "I'll use 25 mm, the usual desk."
+						: `I'll make the gap ${(data.values[0] + 0.3).toFixed(1)} mm. Check it on the desk, since it came from a photo.`,
+				);
+		}
 		if (name === "chats/archive") {
 			s.chats.find(({ id }) => id === data.chat)!.archived = data.archived;
 			all();

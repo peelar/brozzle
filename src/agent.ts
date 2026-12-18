@@ -15,7 +15,7 @@ import { hasPrinter, printerLines } from "./backend.ts";
 import { inspectConnection } from "./connection.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
 import { proposeFit, showChecks } from "./visuals.ts";
-import { askDimensions } from "./dimensions.ts";
+import { askDimensions, askFitTest, askMarkup } from "./asks.ts";
 import { defaultDesignerModel, design, designer, designerModel } from "./designer.ts";
 import { ChatsDoc, createChats } from "./chats.ts";
 import { listDesignsTool } from "./designs.ts";
@@ -49,6 +49,7 @@ You don't model yourself: design hands the work to a designer, a helper only you
 Design at once. Choose sensible sizes for whatever the user left open, and give the designer the ones you chose as assumptions. The first version is a draft: the user corrects its sizes on the model and saves the result as a new version.
 Sizes often belong to other things than the part: the display a case holds, the shelf it stands on, the drawer it goes into. Pass each size the user gives, in chat or in the form, with the object it belongs to, and let the designer derive the part from it. When you can search the web, look up the sizes of a part the user names, such as a particular display or board, and pass them on with their source links; then show the links in your answer.
 Call ask_dimensions only when the part must fit one particular object whose size no typical value covers, so that a draft would be useless, such as the inside of the user's drawer. Then call it once, by itself, in the user's language, for the sizes of that object and never of the part. Don't ask for sizes the user gave, standard sizes, ones you can choose, or ones you can look up. Never read sizes off a photo. Values marked photo estimate are approximate: suggest checking critical fits. On Skip, design with typical sizes and say so.
+When the user says a saved version is wrong somewhere you can't tell from words, such as too tight or too thin, call ask_markup so they draw where on it; then read the drawing as theirs.
 Afterwards say in two or three sentences what you made: key dimensions, print orientation, the assumption you are least sure about. Mention that any size can be changed on the model. The user sees the pictures. If they asked for a print or an estimate, go on at once. Otherwise wait for their reaction.
 
 # Projects
@@ -60,6 +61,7 @@ For saved mesh edits, inspect_mesh first. Only move or resize detected through-h
 # Visual tools
 Use show_checks for questions about a saved version's checks or physical fit results. Name what remains untested. Geometry checks alone never establish real fit.
 For a fit test of a rectangular opening, use propose_fit_test instead of drawing a diagram or listing choices in chat. First check list_designs for the latest version and its independent width parameter. For older saves without a parameter list, show_checks can read the lengths. Use the actual opening height and wall thickness. Ask for missing dimensions. Offer three distinct widths in mm, rounded to hundredths. The strip stands upright. If that would test different geometry or orientation, explain the difference. Never claim a sample was printed or fitted without evidence. Only the person selects a result. Read show_checks again before revising after a test. Use the latest saved version, even if an older draft is still open.
+When the user should choose which width and sizes to test, call ask_fit_test instead.
 
 # Assembly instructions
 When a saved version has several bodies that are put together after printing, or the user asks how to assemble it, make instructions with make_instructions. Read design_bodies first: the bodies lie as saved for printing, so give each one its quarter turns and the corner where it sits when assembled, from the real sizes. Order the steps as a person would build it, with the base first and set down where it is. Give each later step the side its parts come from. One to three plain sentences per step: what to hold, which way it faces, what to feel or hear. Fix refusals and read warnings: a part that runs into another on the way in needs another side or order. Never invent parts that aren't bodies, such as screws; name them in the text instead.
@@ -114,6 +116,8 @@ const studio = (printerTools: Tool[] = []) =>
 			rememberPreference,
 			showChecks,
 			proposeFit,
+			askFitTest,
+			askMarkup,
 			designBodiesTool,
 			makeInstructionsTool,
 			listProjects,

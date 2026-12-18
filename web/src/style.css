@@ -1259,7 +1259,7 @@ code {
 .prompt:focus-within {
 	border-color: var(--accent);
 }
-.photo-picker {
+.chat-tools {
 	display: flex;
 }
 .prompt.voice-bar {
@@ -1346,7 +1346,7 @@ code {
 		order: -1;
 		flex: 0 0 100%;
 	}
-	.prompt .photo-picker {
+	.prompt .chat-tools {
 		margin-right: auto;
 	}
 }
@@ -1541,9 +1541,13 @@ code {
 }
 .markup-actions {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 	margin-top: 10px;
+}
+.markup-actions .button {
+	white-space: nowrap;
 }
 .thumbs {
 	display: flex;
@@ -3834,4 +3838,59 @@ button.design-version[aria-expanded="true"] {
 	.viewer .bar {
 		top: 0;
 	}
+}
+
+/* What the person or the agent opens in the chat from the + menu: the same card as the measurements. */
+.chat-tool {
+	width: min(100%, 490px);
+	padding: 16px;
+	border: 2px solid var(--ink);
+	border-radius: 10px;
+	background: var(--slab);
+	box-shadow: 3px 3px var(--ink);
+	display: grid;
+	gap: 12px;
+	overflow-wrap: anywhere;
+}
+.chat-tool > .fit-section {
+	border-top: 0;
+	margin-top: 0;
+	padding-block: 0;
+}
+.chat-tool > .fit-test {
+	margin-top: 0;
+}
+.chat-tool h3,
+.chat-tool .eyebrow {
+	margin: 0;
+}
+.chat-markup .model-view {
+	aspect-ratio: 4 / 3;
+	height: auto;
+	border: 2px solid var(--ink);
+	border-radius: var(--radius);
+}
+.chat-tools-menu hr {
+	margin: 4px 8px;
+	border: 0;
+	border-top: 1px solid var(--line);
+}
+.tool-label {
+	display: grid;
+	text-align: left;
+	line-height: 1.25;
+}
+.tool-label .meta {
+	font-size: 13px;
+	font-weight: 500;
+}
+.measurements .sizes.own {
+	justify-items: start;
+}
+.own-size {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 110px;
+	gap: 10px;
+	width: 100%;
+	align-items: end;
 }

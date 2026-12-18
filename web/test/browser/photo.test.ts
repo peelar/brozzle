@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launch } from "./launch.ts";
-import { askDimensions, close, open } from "./fake-server.ts";
+import { ask, close, open } from "./fake-server.ts";
 import type { DimensionRequest } from "../../../src/api.ts";
 
 const dimensions: DimensionRequest = {
@@ -21,7 +21,7 @@ test("a local photo estimate fills one editable dimension and is never attached"
 	for (const mobile of [true, false]) {
 		const page = await browser.newPage({ viewport: mobile ? { width: 390, height: 844 } : { width: 1120, height: 840 }, isMobile: mobile, hasTouch: mobile });
 		page.setDefaultTimeout(5000);
-		askDimensions("5", dimensions);
+		ask("5", { tool: "ask_dimensions", ...dimensions });
 		await page.emulateMedia({ reducedMotion: "reduce" });
 		await page.goto(url + "/chats/5");
 		await page.getByRole("button", { name: "Measure from photo" }).click();

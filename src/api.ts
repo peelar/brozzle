@@ -82,10 +82,18 @@ export type DimensionRequest = {
 	title: string;
 	/** Sizes of the things the part must fit, each named after its object. */
 	fields: { object: string; label: string; suggested?: number }[];
+	/** Opens on measuring from a photo. */
+	photo?: boolean;
 };
 
+/** What a paused tool of the agent asks the person to do in the chat, named after the tool. `task` is where the answer goes. */
+export type Ask =
+	| ({ tool: "ask_dimensions" } & DimensionRequest)
+	| { tool: "ask_markup"; task: string; design: string; version: number; request: string }
+	| { tool: "ask_fit_test"; task: string; design: string; version: number; lengths: { name: string; value: number }[] };
+
 export type ChatUpdate = {
-	dimensions?: DimensionRequest;
+	ask?: Ask;
 	/** Entries that are new on this connection, oldest first. The first update has the whole history. */
 	entries: ChatEntry[];
 	/** The answer being written now. Replaced by an entry when it is complete. */

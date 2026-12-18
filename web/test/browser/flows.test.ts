@@ -202,7 +202,13 @@ for (const [label, viewport, mobile] of [
 			await start();
 			await fake("fail?path=messages");
 			await box.fill("Slice these");
-			const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("Attach files").click()]);
+			const [chooser] = await Promise.all([
+				page.waitForEvent("filechooser"),
+				(async () => (
+					await page.getByRole("button", { name: "Add", exact: true }).click(),
+					await page.getByRole("button", { name: /^Attach files/ }).click()
+				))(),
+			]);
 			await chooser.setFiles([
 				{ name: "a-rather-long-bracket-file-name-final-final.stl", mimeType: "model/stl", buffer: Buffer.from("solid") },
 				{ name: "desk.jpg", mimeType: "image/jpeg", buffer: Buffer.from(await (await fetch(`${url}/api/pictures/a`)).arrayBuffer()) },
@@ -761,6 +767,43 @@ for (const [label, viewport, mobile] of [
 			// Back is the design, where it was.
 			await page.goBack();
 			await page.waitForURL(/v=2&chat=7$/);
+		});
+
+		it("marks up the chat's design from the + menu, and answers the agent's ask for a drawing", async () => {
+			// A chat without a design offers only what needs none.
+			await start("/chats/5");
+			await page.getByRole("button", { name: "Add", exact: true }).click();
+			await page.getByRole("button", { name: /Measure from a photo/ }).waitFor();
+			assert.equal(await page.getByRole("button", { name: /Mark up|Test an opening/ }).count(), 0);
+			await page.keyboard.press("Escape");
+			await start("/chats/7");
+			await box.fill("The lip again.");
+			await page.getByRole("button", { name: "Add", exact: true }).click();
+			await page.getByRole("button", { name: /Test an opening.*Headphone hook v3/ }).waitFor();
+			await page.getByRole("button", { name: /Mark up the design.*Headphone hook v3/ }).click();
+			const draw = async (button: string) => {
+				await page.locator(".chat-markup canvas[data-triangles]").waitFor();
+				await page.getByRole("button", { name: "Draw on this view" }).click();
+				const pad = page.getByRole("img", { name: "Draw on the design" });
+				await pad.scrollIntoViewIfNeeded();
+				const { x, y, width, height } = (await pad.boundingBox())!;
+				await page.mouse.move(x + width * 0.2, y + height * 0.8);
+				await page.mouse.down();
+				await page.mouse.move(x + width * 0.4, y + height * 0.9, { steps: 8 });
+				await page.mouse.up();
+				await page.getByRole("button", { name: button }).click();
+			};
+			await draw("Add to the message");
+			await page.locator(".attachments img").waitFor();
+			assert.equal(await box.inputValue(), "The lip again.\n\nAbout Headphone hook v3 (headphone-hook): ");
+			assert.deepEqual(await attached(), { ink: true, model: true, opaque: true });
+			// The agent's own ask goes back to its call, not into the message.
+			await fake("ask?chat=7&tool=ask_markup");
+			await page.getByRole("heading", { name: "Draw where it’s too tight" }).waitFor();
+			await draw("Send drawing");
+			await page.getByText("Got it: the inside of the lip").waitFor();
+			assert.equal(await page.locator(".chat-markup").count(), 0);
+			assert.equal(await box.inputValue(), "The lip again.\n\nAbout Headphone hook v3 (headphone-hook): ");
 		});
 
 		it("takes a print to the chat and says when the board can't be loaded", async () => {

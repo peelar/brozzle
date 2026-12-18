@@ -52,6 +52,7 @@ export const ICONS = {
 	},
 	menu: { stroke: "M4 8.5h16M4 15.5h10" },
 	plus: { stroke: "M12 5v14M5 12h14" },
+	ruler: { stroke: "M3.5 16.5l13-13 4 4-13 13zM7.5 12.5l2 2M10.5 9.5l1.5 1.5M13.5 6.5l2 2" },
 	close: { stroke: "M6.5 6.5l11 11M17.5 6.5l-11 11" },
 	down: { stroke: "M12 5v13.5M6.5 13L12 18.5 17.5 13" },
 	next: { stroke: "M9.5 6l6 6-6 6" },

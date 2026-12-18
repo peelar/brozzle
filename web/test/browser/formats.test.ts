@@ -15,7 +15,10 @@ test("chat sends model and photo attachments intact, including the STP alias", a
 	page.setDefaultTimeout(5000);
 	await fetch(url + "/fake/reset?empty=1");
 	await page.goto(url);
-	const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("Attach files").click()]);
+	const [chooser] = await Promise.all([
+		page.waitForEvent("filechooser"),
+		(async () => (await page.getByRole("button", { name: "Add", exact: true }).click(), await page.getByRole("button", { name: /^Attach files/ }).click()))(),
+	]);
 	const accepted = (await chooser.element().getAttribute("accept"))!.split(",").map((s) => s.trim());
 	const models = await Promise.all(
 		["stl", "step", "stp", "3mf"].map(async (ext) => {

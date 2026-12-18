@@ -187,16 +187,19 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	assert.equal(calls.length, 0);
 	for (const [label, file] of [
 		[
-			"Add photos",
+			/^Add photos/,
 			{
 				name: "photo.png",
 				mimeType: "image/png",
 				buffer: Buffer.from(await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]), "base64"),
 			},
 		],
-		["Attach files", { name: "spec.md", mimeType: "text/markdown", buffer: Buffer.from("Leave a gap for cables.") }],
+		[/^Attach files/, { name: "spec.md", mimeType: "text/markdown", buffer: Buffer.from("Leave a gap for cables.") }],
 	]) {
-		const [picker] = await Promise.all([page.waitForEvent("filechooser"), button(label).click()]);
+		const [picker] = await Promise.all([
+			page.waitForEvent("filechooser"),
+			(async () => (await button("Add").click(), await page.getByRole("button", { name: label }).click()))(),
+		]);
 		await picker.setFiles(file);
 		await page.getByLabel("Remove " + file.name).waitFor();
 	}
