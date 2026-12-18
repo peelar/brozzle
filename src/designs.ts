@@ -268,24 +268,73 @@ export async function openSource(client: Client, folder: string, source: object)
 	await run(client, "open", { path });
 }
 
+/** A CAD program with the design it answered last still open, since the next change most often builds on that one. */
+type Bench = { client: Client; folder: string; source: string };
+let idle: Bench | undefined;
+let idleTimer: NodeJS.Timeout | undefined;
+/** Starting the program and opening the design took about 50 ms of every change. */
+const IDLE_MS = 5 * 60_000;
+
+async function closeBench({ client, folder }: Bench) {
+	await client.close().catch(() => {});
+	await rm(folder, { recursive: true, force: true });
+}
+
+function keepBench(bench: Bench) {
+	if (idle) void closeBench(idle);
+	idle = bench;
+	clearTimeout(idleTimer);
+	idleTimer = setTimeout(() => {
+		if (idle === bench) idle = undefined;
+		void closeBench(bench);
+	}, IDLE_MS).unref();
+}
+
 export async function rebuild({ source, file, parameters }: RebuildRequest): Promise<Rebuilt> {
-	return withCad(async (client, folder) => {
-		if (file) {
-			const [extension] = /\.(?:sc|json|stl|step|stp|3mf)$/i.exec(file.name) ?? [];
-			if (!extension) throw new Refused("Open a SolidCraft, STEP, STL or 3MF file");
-			const path = join(folder, `${slug(file.name.slice(0, -extension.length)) || "model"}${extension.toLowerCase()}`);
-			await writeFile(path, Buffer.from(file.base64, "base64"));
-			await run(client, "open", { path });
-		} else {
-			await openSource(client, folder, portable(source));
+	const wanted = source && JSON.stringify(portable(source));
+	// Another request at the same time opens a program of its own.
+	let bench = !file && idle?.source === wanted ? idle : undefined;
+	if (bench) idle = undefined;
+	else {
+		await mkdir(DESIGNS, { recursive: true });
+		const folder = join(DESIGNS, `.${randomUUID()}`);
+		await mkdir(folder);
+		let client: Client | undefined;
+		try {
+			client = await openCad([DESIGNS], () => {
+				if (idle?.client === client) idle = undefined;
+			});
+			if (file) {
+				const [extension] = /\.(?:sc|json|stl|step|stp|3mf)$/i.exec(file.name) ?? [];
+				if (!extension) throw new Refused("Open a SolidCraft, STEP, STL or 3MF file");
+				const path = join(folder, `${slug(file.name.slice(0, -extension.length)) || "model"}${extension.toLowerCase()}`);
+				await writeFile(path, Buffer.from(file.base64, "base64"));
+				await run(client, "open", { path });
+			} else {
+				await openSource(client, folder, portable(source));
+			}
+		} catch (error) {
+			await client?.close();
+			await rm(folder, { recursive: true, force: true });
+			throw error;
 		}
+		bench = { client, folder, source: "" };
+	}
+	const { client, folder } = bench;
+	try {
 		if (Object.keys(parameters).length) await command(client, "parameters.change", { changes: parameters });
 		const { parameters: rows, problems } = await inspect(client);
 		const [json, stl] = [join(folder, "out.json"), join(folder, "out.stl")];
 		await run(client, "export", { path: json });
 		await run(client, "export", { path: stl });
-		return { source: portable(await readJson(json)), stl: (await readFile(stl)).toString("base64"), parameters: rows, problems };
-	});
+		const result = { source: portable(await readJson(json)), stl: (await readFile(stl)).toString("base64"), parameters: rows, problems };
+		keepBench({ client, folder, source: JSON.stringify(result.source) });
+		return result;
+	} catch (error) {
+		// A change it refused may have left the design half changed.
+		await closeBench(bench);
+		throw error;
+	}
 }
 
 /** A model as the STL the slicer takes. Other formats, and STL files as text, go through the CAD program. */
