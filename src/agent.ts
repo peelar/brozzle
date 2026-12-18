@@ -26,7 +26,7 @@ import { LanPrint, requestLanPrint } from "./lan-print.ts";
 import { designBodiesTool, makeInstructionsTool } from "./instructions.ts";
 import { lanTools } from "./lan-tools.ts";
 import type { Tool } from "./mcp.ts";
-import { PrintJob, PrintsDoc, requestPrint, usePrinterSettings } from "./print-job.ts";
+import { hasBambuddy, PrintJob, PrintsDoc, requestPrint, usePrinterSettings } from "./print-job.ts";
 import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryPrinters, usePrinters } from "./printers.ts";
 import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProjectTool } from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
@@ -77,7 +77,7 @@ Short and plain, like a good workshop colleague. Lead with the answer. Use a lis
 
 /** How a print goes. Without a printer the agent has no tools for it. */
 const PRINT = `# Print
-1. Get the model: a design made here (design_file gives its library file id), an attached file, a file in the library, or a MakerWorld link.
+1. Get the model: a design made here (design_file gives its library file id), an attached file, or a file in the library. For a MakerWorld link, ask the user to download the model and attach it.
 2. Choose a mode and say which one in half a sentence:
    - prototype: checks that parts fit, surfaces meet and proportions work. Ugly is fine.
    - standard: Bambu's defaults. Right for one-offs, and when nothing points elsewhere.
@@ -92,7 +92,10 @@ Only the user starts a print, with the button on the approval card. A "yes" in c
 /** The printers the studio works by itself. */
 const ownPrinterNotes = () => `The user's printers are these, connected to the studio directly. Design and slice for them:
 ${printerLines()}
-A MakerWorld link can't be opened here: ask the user to download the model and attach it. A model is printed as it stands and in one filament.`;
+A model is printed as it stands and in one filament.`;
+
+/** What only printing through Bambuddy adds, which the studio does while no printer is connected directly. */
+const BAMBUDDY = `The printers are reached through Bambuddy; printer_overview lists them. A MakerWorld link can be opened here: resolve_url finds the model and import_instance puts it into the library.`;
 
 const NO_PRINTER = `No printer is connected to this studio, so nothing can be queued or printed here. Designing works. The user can slice a saved version for an estimate on the Slicing tab, and download its STL or G-code. If they ask to print, say that the printer is connected in Settings → Printer.`;
 
@@ -111,6 +114,7 @@ const studio = (printerTools: Tool[] = []) =>
 			projectContext,
 			section("print", () => (hasPrinter() ? PRINT : undefined), { tag: false }),
 			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : UNKNOWN_PRINTER)),
+			section("bambuddy", () => (!hasOwnPrinters() && hasBambuddy() ? BAMBUDDY : undefined)),
 			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
 		],
 		tools: [
