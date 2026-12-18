@@ -1508,6 +1508,15 @@ code {
 	object-fit: contain;
 	border-radius: 8px;
 }
+/* The 3D view and the pictures take the same room, so that switching between them doesn't move the page. */
+.stage-view {
+	position: relative;
+}
+.stage .model-view {
+	height: auto;
+	min-height: 0;
+	aspect-ratio: 4 / 3;
+}
 .thumbs {
 	display: flex;
 	gap: 6px;
@@ -1532,6 +1541,23 @@ code {
 }
 .thumb[aria-pressed="true"] {
 	border-color: var(--ink);
+}
+.thumb-3d {
+	display: grid;
+	place-items: center;
+	align-content: center;
+	gap: 0;
+	aspect-ratio: 4 / 3;
+	background: var(--slab);
+	box-shadow: inset 0 0 0 1px var(--wall-dark);
+}
+.thumb-3d .icon {
+	width: 20px;
+	height: 20px;
+}
+.thumb-3d .stencil {
+	font-size: 12px;
+	line-height: 1;
 }
 .version {
 	padding: 6px 0 18px;

@@ -13,6 +13,7 @@ import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
+import { ModelView } from "./model-view.ts";
 import { attempt, request } from "./portal-common.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
@@ -25,7 +26,8 @@ const Menu = Schema.Literals(["versions", "actions"]);
 const destinations = wire<readonly DirectPrinter[]>();
 const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
-	SelectedPicture: { index: Schema.Number },
+	/** Null is the model in 3D. */
+	SelectedPicture: { index: Schema.NullOr(Schema.Number) },
 	RequestedMenu: { menu: Schema.NullOr(Menu) },
 	RequestedShare: { open: Schema.Boolean },
 	SelectTarget: { printer: Schema.Number },
@@ -61,7 +63,8 @@ const DesignPage = Html.component({
 	props: Schema.Struct({ design: wire<Design>(), version: Schema.optional(Schema.Number), setup: Schema.UndefinedOr(wire<Setup>()), printer: Schema.Boolean }),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
 	model: Schema.Struct({
-		picture: Schema.Number,
+		/** Null is the model in 3D. */
+		picture: Schema.NullOr(Schema.Number),
 		menu: Schema.NullOr(Menu),
 		zoomed: Schema.Boolean,
 		sending: Schema.Boolean,
@@ -77,7 +80,7 @@ const DesignPage = Html.component({
 	restore: false,
 }).make({
 	init: () => ({
-		picture: 0,
+		picture: null,
 		menu: null,
 		zoomed: false,
 		sending: false,
@@ -125,8 +128,8 @@ const DesignPage = Html.component({
 		const version = design.versions[at]!;
 		const canSend = !isOwn && setup?.connected && workspace();
 		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number } });
-		const index = Math.min(model.picture, version.pictures.length - 1);
-		const picture = version.pictures[index];
+		const index = model.picture === null ? null : Math.min(model.picture, version.pictures.length - 1);
+		const picture = index === null ? undefined : version.pictures[index];
 		const share = {
 			version: version.number,
 			origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
@@ -297,40 +300,54 @@ const DesignPage = Html.component({
 					) ?? h.div.class("hidden"),
 			}),
 			h.div.class("stage").children(
-				Dialog(h, {
-					props: { open: model.zoomed },
-					onEmit: {
-						RequestedOpen: () => PageMessage.RequestedZoom({ open: true }),
-						RequestedClose: () => PageMessage.RequestedZoom({ open: false }),
-						Settled: () => undefined,
-					},
-					view: (dialog) =>
-						h.div.children(
-							dialog.trigger(h.button.class("stage-picture").attr("aria-label", "Enlarge the picture")).children(Picture(h, picture)),
-							dialog
-								.portal(h.div)
-								?.children(
-									dialog.backdrop(h.div.class("backdrop dark")),
-									dialog
-										.viewport(h.div.class("viewport"))
-										.children(
-											dialog
-												.popup(h.div.class("zoom"))
-												.children(
-													dialog.title(h.h2.class("hidden")).children(`${design.name} v${version.number}`),
-													Picture(h, picture),
-													dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
-												),
-										),
-								),
-						),
-				}),
+				h.div.class("stage-view").children(
+					picture === undefined
+						? ModelView(h, { stl: version.stl, view: design.id, label: `${design.name} v${version.number} in 3D` }, [])
+						: Dialog(h, {
+								props: { open: model.zoomed },
+								onEmit: {
+									RequestedOpen: () => PageMessage.RequestedZoom({ open: true }),
+									RequestedClose: () => PageMessage.RequestedZoom({ open: false }),
+									Settled: () => undefined,
+								},
+								view: (dialog) =>
+									h.div.children(
+										dialog.trigger(h.button.class("stage-picture").attr("aria-label", "Enlarge the picture")).children(Picture(h, picture)),
+										dialog
+											.portal(h.div)
+											?.children(
+												dialog.backdrop(h.div.class("backdrop dark")),
+												dialog
+													.viewport(h.div.class("viewport"))
+													.children(
+														dialog
+															.popup(h.div.class("zoom"))
+															.children(
+																dialog.title(h.h2.class("hidden")).children(`${design.name} v${version.number}`),
+																Picture(h, picture),
+																dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
+															),
+													),
+											),
+									),
+							}),
+				),
 				h.div.class("thumbs").children(
+					h.button
+						.key("3d")
+						.class("thumb thumb-3d")
+						.attrs({ type: "button", "aria-label": "View in 3D", "aria-pressed": `${index === null}` })
+						.on("click", PageMessage.SelectedPicture({ index: null }))
+						.children(Icon(h, "designs"), h.span.class("stencil").children("3D")),
 					version.pictures.map((src, i) =>
 						h.button
 							.key(`${i}`)
 							.class("thumb")
-							.attrs({ type: "button", "aria-label": `View ${i + 1} of ${version.pictures.length}`, "aria-pressed": `${i === index}` })
+							.attrs({
+								type: "button",
+								"aria-label": `View ${i + 1} of ${version.pictures.length}`,
+								"aria-pressed": `${i === index}`,
+							})
 							.on("click", PageMessage.SelectedPicture({ index: i }))
 							.children(h.img.attrs({ src, alt: "" })),
 					),

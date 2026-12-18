@@ -468,7 +468,7 @@ for (const [label, viewport, mobile] of [
 				await page.locator(".popup").getByRole("button", { name: "Save" }).click();
 				await page.waitForURL(/designs\/local-.*v=1/);
 				await page.getByRole("heading", { name: "Wall plate" }).waitFor();
-				await page.waitForFunction(() => (document.querySelector(".stage .picture") as HTMLImageElement)?.naturalWidth > 0);
+				await page.locator(".stage canvas[data-triangles]").waitFor();
 				await shot("alone-saved");
 				await page.reload();
 				await page.getByText("31 ×").waitFor();
