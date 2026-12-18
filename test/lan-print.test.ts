@@ -51,7 +51,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		return JSON.parse(text).queue_item_id;
 	}
 	const card = async (item: number) => {
-		const prints = await ask<Record<string, { queueItemId: number; status: string; note: string; facts: Record<string, unknown> }>>("prints");
+		const prints = await ask<Record<string, { queueItemId: number; status: string; note: string; camera?: string; facts: Record<string, unknown> }>>("prints");
 		const [job, print] = Object.entries(prints).findLast(([, { queueItemId }]) => queueItemId === item) ?? [];
 		return { job: job!, ...print! };
 	};
@@ -148,8 +148,10 @@ describe("a print on the studio's own printer needs one approval and starts once
 	it("prints what was approved, and says how it ended", async () => {
 		const item = await queue();
 		const job = await request(item);
-		const { status: before, facts } = await card(item);
+		const { status: before, facts, camera } = await card(item);
 		assert.equal(before, "awaiting_approval");
+		// The card shows the plate live, from the camera of the printer the job goes to.
+		assert.equal(camera, "api/printers/1/camera.jpg");
 		assert.deepEqual(facts, {
 			file: `hook-v${files}.gcode.3mf`,
 			printer: "Big one",

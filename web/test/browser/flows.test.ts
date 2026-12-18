@@ -309,6 +309,21 @@ for (const [label, viewport, mobile] of [
 			assert.equal((await log()).filter((line) => line === "POST /api/decisions").length, 1);
 		});
 
+		it("shows the plate live while it asks, and stops asking the camera once it is gone", async () => {
+			await start();
+			const stills = async () => (await log()).filter((line) => line === "GET /api/printers/1/camera.jpg").length;
+			await page.waitForFunction(() => (document.querySelector<HTMLImageElement>(".approval .live-camera img")?.naturalWidth ?? 0) > 0);
+			const shown = await stills();
+			await page.waitForTimeout(2500);
+			assert.ok((await stills()) - shown >= 2);
+			if (mobile) await openMenu(page);
+			await page.getByRole("link", { name: "Designs", exact: true }).click();
+			await page.locator(".approval").waitFor({ state: "detached" });
+			const left = await stills();
+			await page.waitForTimeout(2500);
+			assert.equal(await stills(), left);
+		});
+
 		it("lets a decision that failed be repeated", async () => {
 			await start();
 			await fake("fail?path=decisions");

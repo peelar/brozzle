@@ -3,6 +3,7 @@ import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { Alert, BoardItem, Design, Print, Printer } from "../../src/api.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
+import { LiveCamera } from "./camera.ts";
 import { outcomeCard, recordOutcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
 import { needsAttention, printerStatus, statusLabel } from "./printing.ts";
@@ -123,6 +124,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 								.root(h.div.class("progress inline").attr("aria-label", "Print progress"))
 								.children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill"))), bar.value(h.span)),
 					}),
+				item.state === "printing" && item.camera && LiveCamera(h, item.camera, item.printer ?? "the printer", "Live camera"),
 			),
 			// A print started outside Brozzle has no queue item for the agent to look up, only its printer.
 			discuss(

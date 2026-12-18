@@ -7,7 +7,7 @@ import { getFile, type Job, type LibraryFile, listJobs, listPauses } from "./lib
 import { minutesTo, printOf, swapLayer } from "./pauses.ts";
 import { archiveKey } from "./print-job.ts";
 import { historyItems } from "./print-history.ts";
-import { hasOwnPrinters, type Known, ownPrinter, ownPrinters } from "./printers.ts";
+import { cameraOf, hasOwnPrinters, type Known, ownPrinter, ownPrinters } from "./printers.ts";
 
 type Archive = {
 	id: number;
@@ -97,6 +97,7 @@ function ownBoard(designs: Design[]): Board {
 			progress: status?.progress ?? null,
 			...(printer ? halted(printer) : {}),
 			...(printer ? swaps(printer, file) : {}),
+			...(printer && cameraOf(printer) && { camera: cameraOf(printer) }),
 			picture: null,
 			at: job.endedAt ?? job.createdAt,
 			design: designOf(file?.name, designs),
@@ -113,7 +114,7 @@ function ownBoard(designs: Design[]): Board {
 			...printing.map(item),
 			...ownPrinters()
 				.filter(({ id, job }) => job && !printing.some(({ printerId }) => printerId === id))
-				.map((printer) => ({ ...outside(printer, designs), ...swaps(printer) })),
+				.map((printer) => ({ ...outside(printer, designs), ...swaps(printer), ...(cameraOf(printer) && { camera: cameraOf(printer) }) })),
 		],
 		// Jobs that ended before the history was kept, or without the printer showing them, have no record.
 		done: [...history, ...jobs.filter((job) => job.state !== "held" && !isPrinting(job) && !recorded.has(`queue-${job.id}`)).map(item)].sort((a, b) =>

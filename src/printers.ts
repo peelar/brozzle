@@ -128,6 +128,8 @@ export const ownPrinter = (id: number): Known | undefined => {
 	const found = open.get(id);
 	return found && describe(found);
 };
+/** Where the app shows a printer's camera live, for a printer whose camera the studio reads. */
+export const cameraOf = ({ id, hasPhotos }: Known): string | undefined => (hasPhotos ? `api/printers/${id}/camera.jpg` : undefined);
 
 /** For example `Bambu Lab P1S`, as it is written in a sliced file. */
 export const modelOfPrinter = (id: number) => modelOf(open.get(id)?.saved.serial ?? "")?.model;

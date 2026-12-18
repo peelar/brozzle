@@ -191,6 +191,8 @@ export type Print = {
 		pauses?: { layer: number; minutes: number }[];
 	};
 	status: "awaiting_approval" | "starting" | "waiting" | "printing" | "done";
+	/** The live camera of the printer it goes to, to look at the plate before approving, when the studio reads it. */
+	camera?: string;
 	note: string;
 	/** Percent. */
 	progress: number | null;
@@ -438,6 +440,8 @@ export type BoardItem = {
 	 */
 	pauses?: { layer: number; at: string | null; id?: number }[];
 	picture: string | null;
+	/** The live camera of the printer it is on, for a print that runs on one whose camera the studio reads. */
+	camera?: string;
 	/** When it was queued, or when it ended. */
 	at: string;
 	/** Set when the file came from a design here. */

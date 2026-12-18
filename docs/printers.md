@@ -19,6 +19,10 @@ Ask for a pause where the colour should change, as a layer, a height, a time ("a
 
 Times you say and read in the chat, such as "at 18:30", are on the clock of the device you chat from, which the app sends with each message. Only an agent without one, such as an MCP client, gets the server's time zone. A Docker container is on UTC unless you set `TZ`, such as `TZ=Europe/Berlin`.
 
+### Live camera
+
+For a P1 or A1 connected directly, **Printing** shows what the camera sees while it prints, and the approval card shows the plate before you approve, so you can check that it is clear. The picture changes about once a second while it is on the screen, and brozzle stops asking the camera for it when you scroll away, switch apps or lock the phone. Everyone watching, the print watcher and the photo at a print's end share one picture a second, so more viewers don't load the printer more.
+
 ## Print history
 
 In LAN Only Mode, Bambu's cloud no longer keeps your prints, so brozzle does. Every print that ends on a printer connected directly shows in **Printing → Done**, wherever it was started: its name, printer, start, end, how long it took, and whether it finished, was cancelled or failed with the printer's error. A P1 or A1 also gets one camera photo of the plate when the print ends. Open a print to see it larger, mark how it turned out and add a note. For a print of a file brozzle sliced, **Reprint** queues that file again and opens its approval card; nothing prints until you approve it there. With memories on, the agent finds these prints and your notes too, and sees the photo when it troubleshoots one, whatever started it.

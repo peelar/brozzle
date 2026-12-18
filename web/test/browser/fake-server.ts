@@ -491,7 +491,15 @@ function reset(empty = false) {
 						progress: null,
 						finished: { state: "completed", at: at(1), archive: "clip" },
 					},
-					41: { chat: "7", queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null },
+					41: {
+						chat: "7",
+						queueItemId: 21,
+						facts,
+						status: "awaiting_approval",
+						camera: "api/printers/1/camera.jpg",
+						note: "Waiting for your approval",
+						progress: null,
+					},
 				},
 	};
 	isAlone = false;
@@ -954,7 +962,7 @@ const server = createServer(async (request, response) => {
 		case "/api/board":
 			return fails.board ? json(500, { error: "No board" }) : json(200, s.board);
 	}
-	if (pathname.startsWith("/api/pictures/") || /^\/api\/designs\/.*\.png$/.test(pathname))
+	if (pathname.startsWith("/api/pictures/") || pathname === "/api/printers/1/camera.jpg" || /^\/api\/designs\/.*\.png$/.test(pathname))
 		return void response
 			.writeHead(200, { "Content-Type": "image/jpeg" })
 			.end(await readFile(join(import.meta.dirname, "fixtures", `${pathname.endsWith("a") ? "a" : "b"}.jpg`)));

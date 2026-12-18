@@ -3,6 +3,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import type { Print } from "../../src/api.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
+import { LiveCamera } from "./camera.ts";
 import { IconLink, Preflight, swapPause } from "./ui.ts";
 import css from "./portal.css?inline";
 
@@ -230,6 +231,7 @@ function review(h: H, card: Review, busy: boolean) {
 		card.status === "awaiting_approval"
 			? [
 					Preflight(h, card.warnings),
+					card.camera && LiveCamera(h, "/" + card.camera, f.printer, "The plate now, live"),
 					h.p.children("Check that the plate is clear. ", f.ignoresFilamentCheck && "Warning! The filament check is disabled."),
 					h.div.class("actions").children(
 						h.button

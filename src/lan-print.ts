@@ -10,7 +10,7 @@ import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, rel
 import { text } from "./mcp.ts";
 import { swapLayer } from "./pauses.ts";
 import { APPROVAL_VALID, Decision, DECISION_KEY, finish, POLL, PrintsDoc, tell, update } from "./print-job.ts";
-import { askStatus, errorCode, isIdle, modelOfPrinter, ownPrinter, sendFile, startPrint, wasCancelled } from "./printers.ts";
+import { askStatus, cameraOf, errorCode, isIdle, modelOfPrinter, ownPrinter, sendFile, startPrint, wasCancelled } from "./printers.ts";
 
 /** How long the printer may take to show a print it was sent. */
 const CONFIRM = Number(process.env.CONFIRM_MS ?? 3 * 60_000);
@@ -306,6 +306,7 @@ export const requestLanPrint = defineTool({
 				...(facts!.pauses && { pauses: facts!.pauses.map(({ layer, minutes }) => ({ layer, minutes })) }),
 			},
 			status: "awaiting_approval",
+			...(cameraOf(printer) && { camera: cameraOf(printer) }),
 			note: "Waiting for your approval",
 			progress: null,
 		};

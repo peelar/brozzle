@@ -49,7 +49,7 @@ import { defaultDesignerModel, design, type DesignDetails } from "./designer.ts"
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
-import { readPhoto } from "./camera.ts";
+import { liveStill, readPhoto } from "./camera.ts";
 import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
 import { zoneOf } from "./clock.ts";
 import { cancelScheduledPause, resumeAfterSwap } from "./pauses.ts";
@@ -622,6 +622,12 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 			}
 		})();
 		return picture ? sendFile(response, "alert.jpg", picture, FOREVER) : json(response, 404, { error: "No such picture." });
+	}
+	const camera = /^\/api\/printers\/(\d+)\/camera\.jpg$/.exec(pathname)?.[1];
+	if (camera) {
+		const still = await liveStill(Number(camera));
+		if (!still) return json(response, 503, { error: "The camera sent no picture." });
+		return void response.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "no-store" }).end(still);
 	}
 	if (pathname === "/api/notifications/stream") return noticeStream(request, response);
 	if (pathname === "/api/makerworld") return json(response, 200, makerWorldAccount());

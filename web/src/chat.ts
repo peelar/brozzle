@@ -4,6 +4,7 @@ import { Fit, NewFit } from "./fit.ts";
 import { outcomeCard } from "./outcome.ts";
 import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
+import { LiveCamera } from "./camera.ts";
 import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
 import { about, ChatMarkUp } from "./markup.ts";
 import { Dictate } from "./dictation.ts";
@@ -496,6 +497,7 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
 				fact("Filament", facts.filament),
 				fact("Build plate", facts.plate),
 			),
+			isAsking && print.camera && LiveCamera(h, print.camera, facts.printer, "The plate now, live"),
 			isAsking && Preflight(h, print.warnings),
 			// Before the approval the print would start now, so the clock time counts from now.
 			facts.pauses?.map(({ layer, minutes }) =>
