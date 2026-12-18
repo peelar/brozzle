@@ -170,7 +170,7 @@ test("from pairing and code mode to a human approval and a shared copy", { timeo
 	assert.equal(String((await once(server, "message"))[0]), new URL(origin).port);
 	assert.equal(printer.files.size, 0);
 	await other.goto(origin + "/account");
-	await other.getByRole("heading", { name: "Devices", exact: true }).waitFor();
+	await other.getByRole("region", { name: "Devices" }).waitFor();
 	assert.equal(await other.getByRole("button", { name: "Disconnect AI" }).count(), 0);
 	await other.getByRole("link", { name: "Agents", exact: true }).click();
 	const disconnect = other.getByRole("button", { name: "Disconnect AI", exact: true });

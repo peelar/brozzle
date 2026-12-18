@@ -81,8 +81,11 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await phone.getByText("Step 1 of 2").waitFor();
 	assert.ok(!phone.url().includes("#"));
 	await shot(phone, "entered");
-	await mac.getByText("Connected · Safari · iPhone").waitFor();
-	await mac.getByRole("button", { name: "Show QR code" }).waitFor();
+	// The phone joins the map, and the panel that connected it makes way for the map's own link.
+	const signedIn = mac.getByRole("list", { name: /^Signed in to / });
+	await signedIn.getByText("Safari · iPhone").waitFor();
+	await signedIn.getByRole("link", { name: "Connect a device" }).waitFor();
+	await mac.getByRole("heading", { name: "Connect a device" }).waitFor({ state: "detached" });
 	await shot(mac, "connected");
 
 	await phone.goto(new URL("/designs", link).href);
@@ -104,6 +107,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await phone.getByRole("link", { name: "Try again" }).click();
 	await phone.locator("#app").waitFor({ state: "attached" });
 	await mac.locator('[data-do="revoke"]').click();
+	await signedIn.getByText("Safari · iPhone").waitFor({ state: "detached" });
 	await phone.getByRole("heading", { name: "Connect this browser" }).waitFor({ timeout: 20000 });
 	await phone.goto(link);
 	await phone.getByText("This link was already used, or it expired").waitFor();

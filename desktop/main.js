@@ -454,6 +454,11 @@ else
 					return "Open Brozzle’s setup window to change studios.";
 				return useStudio(address, win);
 			});
+			// The studio's Devices page offers what Studio → Change Studio… does.
+			ipcMain.on("studio:change", (event) => {
+				const win = studioWindow;
+				if (win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame) showSetup(uses ?? "");
+			});
 			listenForCommands();
 			void installCommand().catch((error) => console.error("Couldn’t install the brozzle command:", error.message));
 

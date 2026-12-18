@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { type Access, attempt, date, device, notice, request, type Session, wire } from "./portal-common.ts";
+import { attempt, device, notice, request, type Session, wire } from "./portal-common.ts";
 
 type Reach = { address?: string; tailscale?: "missing" | "signed-out" | "no-https" | "ready" };
 const blocked = {
@@ -13,10 +13,10 @@ const blocked = {
 	"signed-out": ["Tailscale isn’t connected on this computer. Open it and sign in."],
 	"no-https": ["Turn on HTTPS certificates in Tailscale’s DNS settings.", "https://login.tailscale.com/admin/dns", "Open DNS settings"],
 };
-const Action = Schema.Literals(["revoke", "logout", "phone-on", "phone-off", "new-code", "copy", "refresh"]);
-const Args = { action: Action, id: Schema.optional(Schema.String) };
+const Action = Schema.Literals(["phone-on", "phone-off", "new-code", "copy", "refresh"]);
+const Args = { action: Action };
 const Message = UiSchema.TaggedEnum({
-	Loaded: { app: Schema.Boolean, sessions: wire<Session[]>() },
+	Loaded: { sessions: wire<Session[]>() },
 	Reach: { reach: wire<Reach>() },
 	Run: Args,
 	Showing: {},
@@ -33,10 +33,11 @@ const Phone = Command.make("PhoneAddress", {}, () =>
 	),
 );
 
-export function Devices(connect: boolean, endSession: () => void) {
+/** Signs in another device with a code. `devices.ts` draws the ones signed in. */
+export function ConnectDevice(connect: boolean) {
 	// Pairing credentials live only in this tab's command and mounts, never in messages or models.
 	let pairing: { link: string; qr: string } | undefined;
-	const Run = Command.make("DeviceAction", { args: Args }, ({ action, id }) =>
+	const Run = Command.make("DeviceAction", { args: Args }, ({ action }) =>
 		attempt(async (signal) => {
 			if (action === "copy") {
 				await navigator.clipboard.writeText(pairing!.link);
@@ -47,14 +48,7 @@ export function Devices(connect: boolean, endSession: () => void) {
 				pairing = await request(signal, "/access/new-code", {});
 				return Message.Showing();
 			}
-			if (action === "revoke") await request(signal, "/access/revoke", { id });
-			if (action === "logout") {
-				await request(signal, "/access/logout", {});
-				endSession();
-				return Component.noop;
-			}
-			const { app } = await request<Access>(signal, "/access");
-			return Message.Loaded({ app, sessions: await sessions(signal) });
+			return Message.Loaded({ sessions: await sessions(signal) });
 		}, Message.Failed),
 	);
 	const Link = Mount.make("LoginLink", {}, (node: HTMLSpanElement) =>
@@ -83,11 +77,10 @@ export function Devices(connect: boolean, endSession: () => void) {
 		}),
 	);
 	return Html.component({
-		name: "Devices",
+		name: "ConnectDevice",
 		message: Message,
 		restore: false,
 		model: Schema.Struct({
-			app: Schema.Boolean,
 			sessions: Schema.NullOr(wire<Session[]>()),
 			reach: Schema.NullOr(wire<Reach>()),
 			wanted: Schema.Boolean,
@@ -96,25 +89,24 @@ export function Devices(connect: boolean, endSession: () => void) {
 			status: Schema.String,
 		}),
 	}).make({
-		init: ($) =>
-			$.set({ app: false, sessions: null, reach: null, wanted: connect, showing: false, busy: false, status: "" }).run(Run.make({ action: "refresh" })),
+		init: ($) => $.set({ sessions: null, reach: null, wanted: connect, showing: false, busy: false, status: "" }).run(Run.make({ action: "refresh" })),
 		update: {
-			Loaded: ($, { app, sessions }) => $.evolve({ app, sessions, reach: null, busy: false, showing: false }).run(Phone.make()),
+			Loaded: ($, { sessions }) => $.evolve({ sessions, reach: null, busy: false, showing: false }).run(Phone.make()),
 			Reach: ($, { reach }) => {
 				const found = $.evolve({ reach });
 				if (!$.model.wanted || $.model.busy || (reach.tailscale && reach.tailscale !== "ready") || (!reach.address && !reach.tailscale)) return found;
 				return found.evolve({ wanted: false, busy: true }).run(Run.make({ action: reach.address ? "new-code" : "phone-on" }));
 			},
-			Run: ($, { action, id }) => ($.model.busy ? $.model : $.evolve({ busy: true, status: "" }).run(Run.make({ action, id }))),
+			Run: ($, { action }) => ($.model.busy ? $.model : $.evolve({ busy: true, status: "" }).run(Run.make({ action }))),
 			Showing: ($) => $.evolve({ showing: true, wanted: false, busy: false }),
 			Copied: ($) => $.evolve({ busy: false, status: "Copied" }),
 			Finished: ($, { text }) => $.evolve({ showing: false, status: text, busy: true }).run(Run.make({ action: "refresh" })),
 			Failed: ($, { reason }) => $.evolve({ busy: false, status: reason }),
 		},
-		view: (h, { app, reach, wanted, sessions, busy, showing, status }) => {
+		view: (h, { reach, wanted, sessions, busy, showing, status }) => {
 			if (!sessions) return notice(h, status);
-			const button = (action: typeof Action.Type, label: string, level = "button", id?: string) =>
-				h.button.class(level).disabled(busy).attrs({ type: "button", "data-do": action }).on("click", Message.Run({ action, id })).children(label);
+			const button = (action: typeof Action.Type, label: string, level = "button") =>
+				h.button.class(level).disabled(busy).attrs({ type: "button", "data-do": action }).on("click", Message.Run({ action })).children(label);
 			const connection = () => {
 				if (!reach) return h.p.class("meta").attr("role", "status").children("Checking…");
 				const { address, tailscale } = reach;
@@ -152,11 +144,7 @@ export function Devices(connect: boolean, endSession: () => void) {
 				}
 				return address
 					? [
-							h.p(
-								tailscale
-									? "The other device needs Tailscale too. Keep this computer awake and Brozzle running."
-									: "Sign in a phone or another computer with a code, without a password.",
-							),
+							tailscale && h.p("The other device needs Tailscale too. Keep this computer awake and Brozzle running."),
 							h.div
 								.class("actions")
 								.children(button("new-code", "Show QR code", "button primary"), tailscale && button("phone-off", "Turn off", "text-button")),
@@ -168,22 +156,12 @@ export function Devices(connect: boolean, endSession: () => void) {
 			};
 			return h.div.children(
 				notice(h, status),
-				h.div.attr("id", "view").children(
-					(!reach || wanted || !!reach.address || !!reach.tailscale) &&
-						h.section.key("connect").attr("id", "connect").children(h.h2("Connect a device"), connection()),
-					h.section.key("devices").children(
-						h.h2("Devices"),
-						sessions.map((s) =>
-							h.div
-								.key(s.id)
-								.class("row")
-								.children(
-									h.span.children(h.strong(device(s.userAgent)), s.current && " · This device", h.br, h.small(date(s.createdAt))),
-									s.current ? !app && button("logout", "Sign out", "text-button") : button("revoke", "Sign out", "text-button", s.id),
-								),
-						),
+				h.div
+					.attr("id", "view")
+					.children(
+						(!reach || wanted || !!reach.address || !!reach.tailscale) &&
+							h.section.key("connect").attr("id", "connect").children(h.h2("Connect a device"), connection()),
 					),
-				),
 			);
 		},
 	});

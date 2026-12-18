@@ -54,13 +54,20 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await more.waitFor();
 	assert.deepEqual(await tabs.getByRole("link").allTextContents(), primary);
 	const model = page.getByRole("combobox", { name: "Conversation", exact: true });
-	await page.getByRole("heading", { name: "Devices", level: 2 }).waitFor();
+	// The studio, and this browser joined to it with its sign-out. Alone, it is offered another device.
+	const devices = page.getByRole("region", { name: "Devices" });
+	await devices.getByText("In the Brozzle app on this Mac", { exact: true }).waitFor();
+	const signedIn = devices.getByRole("list", { name: /^Signed in to / }).getByRole("listitem");
+	assert.equal(await signedIn.count(), 1);
+	await signedIn.getByText("This device", { exact: true }).waitFor();
+	await signedIn.getByRole("button", { name: "Sign out", exact: true }).waitFor();
+	await page.getByRole("heading", { name: "Connect a device", level: 2 }).waitFor();
 	assert.equal(await model.count(), 0);
 	assert.equal(await page.getByText(/password/i).count(), 0);
 	await shot("devices");
 	// Links from before go to Devices.
 	await page.goto(origin + "/account");
-	await page.getByRole("heading", { name: "Devices", level: 2 }).waitFor();
+	await devices.waitFor();
 	assert.equal(await tab("Devices").getAttribute("aria-current"), "page");
 	await tab("Agents").click();
 	await page.waitForURL(origin + "/agents");

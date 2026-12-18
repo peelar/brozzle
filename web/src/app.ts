@@ -38,6 +38,8 @@ import {
 	QueuePrinters,
 	Whereabouts,
 	Undo,
+	ReloadPlace,
+	SignOut,
 	QueueRequest,
 	PutPrinterOff,
 	ReadPairing,
@@ -103,7 +105,7 @@ const inDesktop = () => globalThis.navigator?.userAgent.includes("Electron/");
 
 declare global {
 	interface Window {
-		brozzleDesktop?: { version: string };
+		brozzleDesktop?: { version: string; changeStudio?: boolean };
 	}
 }
 
@@ -265,6 +267,7 @@ const StudioNoDeps = StudioDef.make({
 			connection: null,
 			checkingConnection: false,
 			printerLater: wasPrinterPutOff(),
+			signingOut: false,
 			copied: null,
 			prints: {},
 			decided: [],
@@ -385,6 +388,11 @@ const StudioNoDeps = StudioDef.make({
 			return error === null ? next : next.send(ToastProvider, complain("That didn't work", error));
 		},
 		ClickedPrinterLater: ($) => $.evolve({ printerLater: true }).run(PutPrinterOff.make().pipe(Command.asNoop)),
+		ClickedSignOut: ($, { id }) => ($.model.signingOut ? $.model : $.evolve({ signingOut: true }).run(SignOut.make({ id }))),
+		SettledSignOut: ($, { error }) => {
+			const next = $.evolve({ signingOut: false }).run(ReloadPlace.make());
+			return error === null ? next : next.send(ToastProvider, complain("That didn't work", error));
+		},
 
 		Dictation: ($, { chat, voice, text, error }) => {
 			if (chat !== $.model.chat) return $.model;
@@ -625,6 +633,7 @@ export const Studio = StudioNoDeps.pipe(
 			QueuePrinters.layer,
 			Prints.layer,
 			Whereabouts.layer,
+			ReloadPlace.layer,
 			ReloadDesigns.layer,
 			ReloadPrints.layer,
 		),

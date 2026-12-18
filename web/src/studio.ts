@@ -1,5 +1,5 @@
 import { endSession, workspace } from "./account-panel.ts";
-import type { Session } from "./portal-common.ts";
+import { attempt, request as access, type Session } from "./portal-common.ts";
 import type { Voice } from "./dictation.ts";
 import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
@@ -165,6 +165,8 @@ const StudioModel = Schema.Struct({
 	connection: Schema.NullOr(wire<Connection>()),
 	checkingConnection: Schema.Boolean,
 	printerLater: Schema.Boolean,
+	/** A device is being signed out. */
+	signingOut: Schema.Boolean,
 	copied: Schema.NullOr(Schema.String),
 	prints: wire<Readonly<Record<string, Print>>>(),
 	/** Jobs answered on this page. The server's status lags behind the tap. */
@@ -233,6 +235,9 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedCheck: {},
 	SettledCheck: { error: Schema.NullOr(Schema.String) },
 	ClickedPrinterLater: {},
+	/** `id` is the session of another device. Null signs this one out. */
+	ClickedSignOut: { id: Schema.NullOr(Schema.String) },
+	SettledSignOut: { error: Schema.NullOr(Schema.String) },
 	UpdatedText: { text: Schema.String },
 	Dictation: { chat: ChatId, voice: wire<Voice | null>(), text: Schema.optional(Schema.String), error: Schema.optional(Schema.String) },
 	AddedFiles: { files: Files },
@@ -447,7 +452,10 @@ export class QueuePrinters extends Query.Service<QueuePrinters>()("QueuePrinters
 	static readonly layer = this.toLayer(availablePrinters);
 }
 
-/** Where the studio runs, and the devices signed in to it. */
+/**
+ * Where the studio runs, and the devices signed in to it. `mac` is a studio inside the Mac app, `here` one on the computer
+ * that asks, `name` that computer's name and `address` the host other devices reach it at.
+ */
 export type Place = { sessions: readonly Session[]; studio: { mac: boolean; here: boolean; name: string; address: string } };
 
 export class Whereabouts extends Query.Service<Whereabouts>()("Whereabouts", {
@@ -459,6 +467,21 @@ export class Whereabouts extends Query.Service<Whereabouts>()("Whereabouts", {
 }) {
 	static readonly layer = this.toLayer(() => load<Place>("/settings"));
 }
+
+export class ReloadPlace extends Command.Service<ReloadPlace>()("ReloadPlace", { invalidates: () => [Whereabouts] }) {
+	static readonly layer = this.toLayer(() => Effect.void);
+}
+
+export const SignOut = Command.make("SignOut", { args: { id: Schema.NullOr(Schema.String) } }, ({ id }) =>
+	attempt(
+		async (signal) => {
+			await access(signal, id === null ? "/access/logout" : "/access/revoke", { id });
+			if (id === null) endSession();
+			return Message.SettledSignOut({ error: null });
+		},
+		({ reason }) => Message.SettledSignOut({ error: reason }),
+	),
+);
 
 export class Prints extends Query.Service<Prints>()("Prints", {
 	success: wire<Board>(),
