@@ -21,14 +21,12 @@ To use an existing server for one launch, pass `--studio=https://studio.example.
 
 ### Release
 
-CI releases patch versions by itself, as `AGENTS.md` says. To build one by hand, with Xcode Command Line Tools installed, run `npm run release:mac --prefix desktop` on macOS. It creates `brozzle-macos-arm64.zip` and its SHA-256 checksum in `desktop/dist/v<version>/`, using the version in `desktop/package.json`. The ZIP preserves the ad-hoc signature and the app bundle's symlinks. The build checks the Node and SolidCraft downloads against pinned SHA-256 digests and installs the server's production dependencies from the root lockfile. Test the extracted app by setting `BROZZLE_DESKTOP_BINARY` to the absolute path of `Brozzle.app/Contents/MacOS/Brozzle` when running `npm test --prefix desktop`.
-
-Attach the ZIP and its checksum to the versioned GitHub release. Keep the asset filename `brozzle-macos-arm64.zip` so the studio can link directly to the latest download.
+`.github/workflows/desktop.yml` publishes every release, as `AGENTS.md` says. To build the release ZIP on a Mac without publishing it, with Xcode Command Line Tools installed, run `npm run release:mac --prefix desktop`. It lands in `desktop/dist/v<version>/`, with the version in `desktop/package.json`, which lags behind the patch releases CI makes. Test the extracted app by setting `BROZZLE_DESKTOP_BINARY` to the absolute path of `Brozzle.app/Contents/MacOS/Brozzle` when running `npm test --prefix desktop`.
 
 ## Without a server
 
 `npm run standalone` packs the web app into `standalone/`, for any static host at the root of an address. It opens, changes, slices and shares designs in the browser and keeps them there. It has no chat and no prints.
 
-It needs the CAD engine, which `npm run cad` builds with Rust. The first build takes about 15 minutes. [Engines](engines.md) says why there is an engine of our own.
+It needs the CAD engine, which `npm run cad` builds with Rust. The first build takes about a quarter of an hour. [Engines](engines.md) says why there is an engine of our own.
 
 The optional [Alchemy v2 project](../infra/README.md) serves this browser-only app on Cloudflare. A self-hosted studio runs without a Cloudflare account.

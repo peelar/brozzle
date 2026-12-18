@@ -1,5 +1,5 @@
 // The agent's tools for printers the studio works by itself. They have the names of Bambuddy's, so that the agent works
-// the same way with either. None of them can start a print: request_print in lan-print.ts shows the approval card.
+// the same way with either.
 import { arr, bool, int, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Slice } from "./api.ts";

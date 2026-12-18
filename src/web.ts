@@ -75,7 +75,6 @@ export function sendFile(response: ServerResponse, path: string, data: Buffer, c
 	response.writeHead(200, headers(path, caching)).end(data);
 }
 
-/** The engines that are installed, by id. */
 export async function installed(): Promise<Engines> {
 	const folders = new Set(await readdir(ENGINES).catch(() => []));
 	return Object.fromEntries(

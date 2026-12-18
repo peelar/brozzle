@@ -88,7 +88,6 @@ const openChat = (chat: string | null) => ({
 const chatOf = (route: typeof AppRoute.Type) => (route._tag === "Chat" || route._tag === "Draft" ? route.params.id : isNewChat(route) ? null : undefined);
 const isNewChat = ({ _tag }: typeof AppRoute.Type) => _tag === "NewChat" || _tag === "Chats" || _tag === "ChatStart";
 
-/** What goes on now, by the view that shows it. */
 const jobsOf = (model: StudioModel) => ({
 	isDesigning: model.live.progress !== undefined && (model.openDesign?.bodies ?? 0) > 0,
 	sliced: running(model),
@@ -104,7 +103,6 @@ declare global {
 	}
 }
 
-/** The Mac app's version, or the commit a server build was stamped with. A build that knows neither shows nothing. */
 const buildLabel = () => {
 	const desktop = globalThis.window?.brozzleDesktop?.version;
 	if (desktop) return { text: `v${desktop}`, title: `Brozzle for Mac ${desktop}` };
@@ -408,7 +406,6 @@ const StudioNoDeps = StudioDef.make({
 		},
 		SucceededSend: ($, { from, to }) => {
 			const { model } = $;
-			// The new chat that was open is this one now.
 			const isStarted = from === null && model.chat === null;
 			const next = $.evolve({
 				...withoutDraft(model, from),

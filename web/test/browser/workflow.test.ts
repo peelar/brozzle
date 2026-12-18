@@ -76,7 +76,6 @@ for (const [label, viewport, mobile] of [
 		const goBack = async (steps: number) => {
 			for (; steps > 0; steps--) await page.goBack();
 		};
-		/** What the navigation shows of `selector`. */
 		const shown = async (selector: string) => {
 			if (mobile) await openMenu(page);
 			const texts = await page.locator(`.side:visible ${selector}`).allTextContents();

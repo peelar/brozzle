@@ -143,7 +143,6 @@ export const ModelView = <M, C extends View.Children<M>>(
 			h.div.class("model-tools").children(tools),
 		);
 
-/** The design open in a chat, as `ModelView` takes it. */
 export const liveModel = (chat: string, { revision, steps = 0, base, name }: Draft) => {
 	const url = (file: string) => `api/draft/${chat}/${revision}/${file}`;
 	return { stl: url("model.stl"), steps: Array.from({ length: steps }, (_, i) => url(`step-${i + 1}.stl`)), view: `${chat}/${base?.id ?? name}`, label: name };

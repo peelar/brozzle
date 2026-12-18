@@ -16,7 +16,6 @@ const through = async (data: Uint8Array<ArrayBuffer>, stream: CompressionStream 
 	}
 };
 
-/** Nothing when the design is too long for a link. */
 export async function shareLink(share: Share, page: string): Promise<string | undefined> {
 	const encoded = new TextEncoder().encode(JSON.stringify(share));
 	if (encoded.byteLength > MAX_TEXT) return undefined;

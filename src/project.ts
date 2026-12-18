@@ -1,6 +1,5 @@
 // Packs a model as the project file Bambu Studio's engine slices. The engine looks the named presets up in its own
 // profiles, and takes the other settings from here.
-// Runs on both sides.
 import { MODES, PRINTER } from "./presets.ts";
 import type { Mode } from "./api.ts";
 
@@ -143,7 +142,6 @@ export const PROFILES: Record<string, Profile> = {
 	"Bambu Lab H2S 0.4 nozzle": { space: [340, 320, 340], process: "H2S", draft, filaments: materials("H2S") },
 };
 
-/** Chosen for each slicing. */
 export type SliceSettings = { profile: string; mode: Mode; filament: Filament; supports: boolean };
 
 const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';

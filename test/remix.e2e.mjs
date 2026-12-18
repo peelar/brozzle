@@ -86,7 +86,6 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 	assert.equal(await page.getByText("Test an opening").isVisible(), false);
 	await page.locator(".geometry-checks summary").click();
 	await page.getByText("Test an opening").waitFor();
-	// The rebuilt plate exposes named dimensions directly in Adjust.
 	await page.getByRole("link", { name: "Adjust", exact: true }).click();
 	assert.equal(await page.getByLabel("hole2X", { exact: true }).inputValue(), "35");
 	assert.equal(await page.getByLabel("hole2Diameter", { exact: true }).inputValue(), "5");

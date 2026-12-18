@@ -5,7 +5,6 @@ import { type Browser, chromium, type Page, webkit } from "playwright";
 /** The engines are installed with `npm run engines` and `npm run cad`. Without one its tests are skipped. */
 export const without = (engine: string) => !existsSync(join(import.meta.dirname, "../../../engines", engine, "pin.json")) && `${engine} isn't installed`;
 
-/** `BROWSER=webkit` runs the tests in Safari's engine. */
 export const isWebkit = process.env.BROWSER === "webkit";
 /** A name for the test server that browsers don't trust without HTTPS, unlike `localhost`. */
 export const ELSEWHERE = "studio.test";

@@ -26,11 +26,11 @@ The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. I
 
 ## Dictation
 
-Brozzle Desktop keeps audio on the Mac and defaults to **Cohere Transcribe 2**. The first dictation offers a 2.35 GB download from Hugging Face. The app verifies the model before use and caches it in `~/Library/Caches/Brozzle`. Choose **Studio → Cohere Transcribe 2…** to switch models or retry a download. The app uses Whisper during the download and if native transcription fails.
+Brozzle Desktop keeps audio on the Mac and defaults to **Cohere Transcribe 2**. The first dictation offers to download it from Hugging Face. The app verifies the model before use and caches it in `~/Library/Caches/Brozzle`. Choose **Studio → Cohere Transcribe 2…** to switch models or retry a download. The app uses Whisper during the download and if native transcription fails.
 
 ## Updates
 
-Put `Brozzle.app` in `/Applications` or `~/Applications`, a folder where your user can replace the app. A copy running from Downloads or a development checkout leaves background updates off. If you use v0.2.0 or earlier, download a newer build once.
+Put `Brozzle.app` in `/Applications` or `~/Applications`, a folder where your user can replace the app. A copy running from Downloads or a development checkout leaves background updates off.
 
 Brozzle installs a per-user launchd agent at `~/Library/LaunchAgents/io.github.peelar.brozzle.updater.plist`. It checks GitHub for a newer stable release at login and hourly. While Brozzle runs, it stages the download under `~/Library/Application Support/Brozzle/updates`. Save your changes and choose **Restart for v…** when ready. If Brozzle is closed at the next check, the agent replaces it without opening it. The studio data directory stays in place.
 

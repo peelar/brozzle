@@ -16,13 +16,11 @@ import { Blank, Icon, IconButton, IconLink } from "./ui.ts";
 
 const NO_CAD = "This page has no CAD engine, so it can't change or save designs.";
 
-/** Where the design comes from. */
 export type From = { design: Design; version: number } | "link" | { file: File };
 type Expressions = Record<string, string>;
 /** The versions of the dimensions made here, and which of them is shown. */
 type Steps = { list: Expressions[]; at: number };
 type Shown = Model & { url: string };
-/** An opened STL file and what is wrong with it. */
 type Mesh = { stl: string; report: MeshReport };
 
 const BenchMessage = UiSchema.TaggedEnum({

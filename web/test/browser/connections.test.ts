@@ -24,7 +24,6 @@ after(async () => {
 const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;
 const account = (is: object) => fake(`account?is=${encodeURIComponent(JSON.stringify(is))}`);
 const connection = (is: object) => fake(`connection?is=${encodeURIComponent(JSON.stringify(is))}`);
-/** What the next look at the printer finds. */
 const willFind = (is: object) => fake(`connection?next&is=${encodeURIComponent(JSON.stringify(is))}`);
 const posts = async () => (await fake<string[]>("log")).filter((line) => line.startsWith("POST "));
 const WORKSHOP = { id: 1, name: "Workshop", model: "P1S", state: "ready" };

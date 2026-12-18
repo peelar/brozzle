@@ -407,7 +407,6 @@ details[open] > summary.text-button::after {
 .sketch-card .stencil {
 	font-size: 13px;
 }
-/* The versions of one design, stacked with the newest in front. */
 .sketch-versions {
 	display: grid;
 	padding: 0 44px 12px 0;
@@ -2579,7 +2578,6 @@ button.design-version[aria-expanded="true"] {
 .job-link:hover {
 	background: var(--wall-dark);
 }
-/* One link: the picture of the design that is being made, and its name. */
 .live-model {
 	position: relative;
 	border: 1.5px solid var(--line);

@@ -20,7 +20,6 @@ type Answer =
 const ENGINE = () => new URL("/engines/slicer/", location.href).href;
 let loading: Promise<[WebAssembly.Module, ArrayBuffer]> | undefined;
 
-/** Downloads and compiles the engine once for this page. */
 function load(): Promise<[WebAssembly.Module, ArrayBuffer]> {
 	loading ??= Promise.all([
 		WebAssembly.compileStreaming(fetch(`${ENGINE()}engine-st.wasm`)),
@@ -75,7 +74,6 @@ export async function slice(
 	}
 }
 
-/** The layers of G-code at an address or in memory. */
 export async function readLayers(source: string | Uint8Array<ArrayBuffer>, signal: AbortSignal): Promise<Layer[]> {
 	const worker = new Worker(new URL("./gcode-worker.ts", import.meta.url), { type: "module" });
 	try {

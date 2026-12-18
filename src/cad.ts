@@ -1,4 +1,3 @@
-// SolidCraft's command line program, driven over MCP.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Parameter } from "./api.ts";

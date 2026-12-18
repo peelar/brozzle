@@ -39,6 +39,7 @@ await install("cad", pins.cad, async (folder) => {
 	run("rustup", ["toolchain", "install", rust, "--profile", "minimal", "--target", "wasm32-unknown-unknown"]);
 	run("cargo", [`+${rust}`, "build", "--release", "--locked", "--target", "wasm32-unknown-unknown"]);
 	const out = join(TARGET, "web");
+	// No wasm-opt: `-Oz` didn't finish within 30 minutes.
 	run(bindgen(), ["--target", "web", "--no-typescript", "--out-dir", out, join(TARGET, "wasm32-unknown-unknown/release/brozzle_cad.wasm")]);
 	for (const name of ["brozzle_cad.js", "brozzle_cad_bg.wasm"]) await keep(folder, name, await readFile(join(out, name)));
 	for (const name of ["LICENSE-APACHE", "LICENSE-MIT", "NOTICE", "THIRD-PARTY-LICENSES.txt"]) await keep(folder, name, await readFile(join(SOURCE, name)));

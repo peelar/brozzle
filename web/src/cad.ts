@@ -9,7 +9,6 @@ export type ModelFile = { name: string; data: Uint8Array<ArrayBuffer> };
 export type Cad = {
 	/** Opens a design, or STEP, STL and 3MF as a design with one import. */
 	open(file: ModelFile): Promise<Model>;
-	/** Builds `source` with some expressions changed. */
 	rebuild(source: DesignSource, parameters: Record<string, string>): Promise<Model>;
 };
 
@@ -79,10 +78,8 @@ export function browserCad(): Cad {
 }
 
 let ownCad: Cad | undefined;
-/** Nothing when neither the studio nor this browser has a CAD program. */
 export const cadFor = ({ connected, engines }: Setup): Cad | undefined => (connected ? studioCad : engines.cad ? (ownCad ??= browserCad()) : undefined);
 
-/** The file a version was saved as. */
 export async function versionFile(design: Design, version: number): Promise<ModelFile> {
 	const { source } = design.versions.find(({ number }) => number === version)!;
 	const response = await fetch(source);

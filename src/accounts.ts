@@ -51,7 +51,6 @@ const CODE_VALID_MS = 10 * 60000;
 /** How long a device stays signed in without being used, in seconds. Each day it is used starts the time again, as in t3code. */
 const STAYS_FOR = 30 * 86400;
 
-/** A code that signs one browser in to this account, once. */
 export function loginCode(owner: string) {
 	const code = randomBytes(24).toString("base64url");
 	db.prepare("DELETE FROM login_codes WHERE expires <= ?").run(Date.now());
@@ -59,7 +58,6 @@ export function loginCode(owner: string) {
 	return code;
 }
 
-/** Whose code it is. It's used up by asking. */
 export function redeem(code: string) {
 	const row = db.prepare("DELETE FROM login_codes WHERE digest = ? AND expires > ? RETURNING owner").get(digest(code), Date.now());
 	return row && String(row.owner);
@@ -71,7 +69,7 @@ export const dropCodes = (owner: string) => void db.prepare("DELETE FROM login_c
 /** Whether an account has a password. The one the Mac app makes has none. */
 export const hasPassword = (owner: string) => !!db.prepare("SELECT 1 FROM account WHERE userId = ? AND password IS NOT NULL").get(owner);
 
-/** Only the server calls these. They have no path, and Better Auth's own routes aren't served. */
+/** These have no path, and Better Auth's own routes aren't served. */
 const loginCodes = {
 	id: "login-codes",
 	endpoints: {

@@ -63,7 +63,6 @@ export async function createPrinter(serial: string) {
 	};
 
 	const printer = {
-		/** Every print command that arrived. */
 		starts: [] as Start[],
 		commands: [] as string[],
 		files: new Map<string, Buffer>(),
@@ -104,7 +103,6 @@ export async function createPrinter(serial: string) {
 			vt_tray: { id: "254", tray_type: "", tray_info_idx: "", tray_color: "00000000" },
 		} as Record<string, any>,
 		address: undefined as unknown as Address,
-		/** Reports a change, alone or with everything. */
 		async say(change: object, isFull = false) {
 			Object.assign(printer.report, change);
 			await send({ print: isFull ? printer.report : { command: "push_status", ...change } });

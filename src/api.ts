@@ -1,4 +1,4 @@
-// What the server sends the web app and gets back. Types only: both sides import this file.
+// What the server sends the web app and gets back.
 
 /**
  * `GET /api/events?chat=<id>` is a server-sent event stream with these events, each with a JSON body. Without a chat
@@ -26,7 +26,7 @@ export type Events = {
 /** `GET /api/health`. An address that answers anything else is the web app without a studio behind it. */
 export type Health = { signedIn: boolean; dictation?: "cohere" };
 
-/** Studio AI access. Only public settings reach the browser. */
+/** Studio AI access. */
 export type Account = {
 	api?: { baseUrl: string; modelId: string };
 	usingToken?: boolean;
@@ -70,7 +70,6 @@ export type Chat = {
 	title: string;
 	/** When the last message was sent, in epoch milliseconds. */
 	at: number;
-	/** The agent works on an answer. */
 	busy: boolean;
 };
 
@@ -100,7 +99,6 @@ export type Progress = {
 	callId: string;
 	/** Name of the tool in use, or null while it thinks. */
 	step: string | null;
-	/** The newest picture of the part. */
 	picture: string | null;
 };
 
@@ -135,7 +133,6 @@ export type AssistantPart = { type: "text"; text: string } | { type: "call"; id:
 export type Print = {
 	review?: string;
 	agent?: string;
-	/** The chat that asked for it. */
 	chat: string;
 	queueItemId: number;
 	/** Read from the sliced file and the queue, never from the model. */
@@ -302,7 +299,6 @@ export type Draft = {
 	base: { id: string; version: number } | null;
 	bodies: number;
 	parameters: Parameter[];
-	/** Steps that can be undone and redone. */
 	undo: number;
 	redo: number;
 	/** Steps that failed to build. */
@@ -323,9 +319,7 @@ export type Slice = {
 	direct?: { title: string; printer: number; name: string; material: string; warnings: string[]; queueItemId?: number };
 	agent?: string;
 	id: string;
-	/** The chat it was sliced in. */
 	chat: string;
-	/** The file being sliced, and the version it came from. */
 	file: string;
 	design: { id: string; version: number } | null;
 	mode: Mode;
@@ -346,7 +340,6 @@ export type Slice = {
 
 /** `GET /api/board`, from the print queue and its history. Designs that never reached it come from `/api/designs`. */
 export type Board = {
-	/** In the queue, not started. */
 	planned: BoardItem[];
 	printing: BoardItem[];
 	/** Newest first. */

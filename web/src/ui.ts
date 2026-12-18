@@ -116,7 +116,6 @@ export const IconLink = <M>(h: Html.H<M>, { icon, label, href }: { icon: IconNam
 		.attrs({ href, "aria-label": label, title: label })
 		.children(Icon(h, icon));
 
-/** A quiet, centered note where a page has nothing to show. */
 export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, title: string, text: string, children?: C) =>
 	h.figure.class("empty-library").children(h.figcaption.children(h.strong(title), h.p(text), children));
 

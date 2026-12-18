@@ -33,7 +33,6 @@ export const titleOf = ({ text, files }: { text: string; files: readonly string[
 
 const conversationOf = (id: string) => Number(id) as ConversationId;
 
-/** Newest first. */
 export function listChats(stored: Readonly<Record<string, Stored>>, { tasks }: TaskGraph): Chat[] {
 	const busy = new Set(Object.values(tasks).flatMap(({ background, conversationId }) => (background ? [] : [String(conversationId)])));
 	return Object.entries(stored)

@@ -38,7 +38,6 @@ export function asGzip({ method, crc, compressed, size }: Entry): Buffer | undef
 	return Buffer.concat([Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255]), compressed, trailer]);
 }
 
-/** A ZIP archive with these files, in this order. */
 export function zipFiles(files: Record<string, string | Uint8Array>): Buffer {
 	const parts: Buffer[] = [];
 	const directory: Buffer[] = [];

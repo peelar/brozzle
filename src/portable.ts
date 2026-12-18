@@ -1,5 +1,4 @@
 // A design as it may leave this studio or come into it: in a share link, a file, or a save from the browser.
-// Runs on both sides, so nothing from Node here.
 
 /** What people can pass on. `design` is SolidCraft's own JSON, so it stays editable. */
 export type Share = { brozzle: 1; name: string; kind: "one-off" | "product"; note: string; design: DesignSource };

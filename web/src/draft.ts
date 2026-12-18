@@ -1,4 +1,3 @@
-// The design that is open in a chat, live, with the message box next to it.
 import type { AssistantPart } from "../../src/api.ts";
 import { missingChat, withComposer } from "./chat.ts";
 import { liveModel, ModelView, Parameters, Problems } from "./model-view.ts";

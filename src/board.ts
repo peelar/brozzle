@@ -31,7 +31,6 @@ const ENDED: Record<string, BoardItem["state"]> = {
 	aborted: "cancelled",
 };
 
-/** The board of printers the studio works by itself. */
 function ownBoard(designs: Design[]): Board {
 	const item = (job: Job): BoardItem => {
 		const file = getFile(job.fileId);

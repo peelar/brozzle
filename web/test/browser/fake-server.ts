@@ -29,10 +29,8 @@ type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 	id: string;
 	title: string;
 	at: number;
-	/** The id of the message that started it. */
 	startedBy: string | undefined;
 	entries: ChatEntry[];
-	/** What it has open. */
 	open: Draft | null;
 	failure: string | undefined;
 	progress: Progress | undefined;
@@ -854,7 +852,6 @@ const server = createServer(async (request, response) => {
 	return serveWeb(pathname, request, response);
 });
 
-/** Listens and answers with its address. */
 export async function open(port = 0): Promise<string> {
 	await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
 	return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

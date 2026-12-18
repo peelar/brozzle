@@ -28,7 +28,6 @@ async function setPhone(next: string | undefined) {
 	const address = { origin: next, api: await accounts(next) };
 	if (phoneOrigin === next) addresses.set(new URL(next).host, address);
 }
-/** The address another device can open. A studio behind HTTPS already has one. */
 const reachable = () => (phone ? phoneOrigin : home.origin);
 const attempts = new Map<string, number>();
 setInterval(() => attempts.clear(), 60000).unref();
@@ -109,7 +108,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		return serveWeb(path, req, res);
 
 	const headers = new Headers({ cookie: req.headers.cookie ?? "", origin });
-	// A sign-in in use is renewed once a day, and the browser keeps it for as long again.
 	const { response: session, headers: renewed } = await api.getSession({ headers, returnHeaders: true });
 	for (const cookie of renewed.getSetCookie()) res.appendHeader("set-cookie", cookie);
 	const user = session?.user;
@@ -281,7 +279,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		});
 	}
 	if (!post && path === "/phone") {
-		// Only the owner changes what this computer shares.
 		const tailscale = phone && user!.id === firstUser() ? await phone.refresh().catch(() => "signed-out") : undefined;
 		return json(res, { address: reachable(), tailscale });
 	}

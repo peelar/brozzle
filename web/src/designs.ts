@@ -40,7 +40,6 @@ const PageMessage = UiSchema.TaggedEnum({
 });
 const PageEvents = UiSchema.TaggedEnum({ Target: { printer: Schema.Number }, Discussed: { text: Schema.String }, Deleted: {} });
 
-/** A design in this browser goes from here, one in the studio from the studio. */
 const Remove = Command.make("RemoveDesign", { args: { design: Schema.String } }, ({ design }) =>
 	Effect.tryPromise({
 		try: () => (isLocal(design) ? deleteLocal(design) : post("designs/delete", { design })),
@@ -413,7 +412,6 @@ const openCard = (h: Html.H<typeof Message.Type>, { chat, openDesign: design, li
 			Icon(h, "next"),
 		);
 
-/** One design: the versions saved of it, the newest in front. */
 const emptyDesigns = (h: Html.H<typeof Message.Type>, local: boolean) =>
 	h.figure.class("empty-library").children(
 		h.div

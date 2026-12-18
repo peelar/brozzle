@@ -281,7 +281,6 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 							if (onStudio(url)) void clipboard.writeText(url).catch((error) => console.error("Couldn’t copy the studio link:", error));
 						},
 					},
-					// The page with the code that signs in a phone or another computer.
 					{ label: "Connect a Device", click: () => void show("/connect") },
 					{
 						label: "Open Page in Browser",

@@ -26,7 +26,6 @@ const OVERLAP = 0.01;
 /** At most this many positions are tried on the way in. */
 const SAMPLES = 40;
 const SIDES = ["top", "bottom", "left", "right", "front", "back"] as const satisfies readonly Side[];
-/** The axis a side lies on, and which way. */
 const AXES: Record<Side, [number, 1 | -1]> = { right: [0, 1], left: [0, -1], back: [1, 1], front: [1, -1], top: [2, 1], bottom: [2, -1] };
 
 const target = {
@@ -130,7 +129,6 @@ async function wayIn(client: Client, bodies: string[], placed: string[], side: S
 	}
 }
 
-/** Turns and moves one body to where it sits when assembled. */
 async function place(client: Client, body: string, { turn, at }: Request["steps"][number]["parts"][number]) {
 	const box = async () => (await measureBodies(client)).find((b) => b.name === body)!.bbox;
 	for (const [axis, count] of (["x", "y", "z"] as const).map((key, i) => [i, turn?.[key] ?? 0] as const)) {

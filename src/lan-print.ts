@@ -1,5 +1,4 @@
-// Prints on printers the studio works by itself. This is the only place that may start one, and only for a job that a
-// person approved on its card.
+// Prints on printers the studio works by itself, only for a job that a person approved on its card.
 import { randomInt } from "node:crypto";
 import { bool, num, obj, opt } from "@earendil-works/pi-schema";
 import type { Context } from "@earendil-works/chord/context";

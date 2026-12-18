@@ -30,7 +30,6 @@ const AXES: Record<Side, [number, number, number]> = {
 	top: [0, 0, 1],
 	bottom: [0, 0, -1],
 };
-/** How long parts take to come in. */
 const MOVE_MS = 1400;
 const ease = (t: number) => 1 - (1 - t) ** 3;
 

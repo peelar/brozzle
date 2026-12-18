@@ -71,7 +71,7 @@ Open `http://localhost:8080` and [sign in](#sign-in), or run `npm run access -- 
 
 ## Accounts
 
-Brozzle uses Better Auth with email and a password of at least 12 characters. Each user gets one workspace. Chats, printer setup, AI credentials, agent keys, drafts, saved designs and queues belong to that workspace. Only invite people you trust with access to the studio host's network and compute resources. Email delivery is optional. Without it, email is a login name and the host provides recovery codes.
+Brozzle uses Better Auth with email and a password. Each user gets one workspace. Chats, printer setup, AI credentials, agent keys, drafts, saved designs and queues belong to that workspace. Only invite people you trust with access to the studio host's network and compute resources. Email delivery is optional. Without it, email is a login name and the host provides recovery codes.
 
 - Run `npm run access -- invite` for each additional account. Leave open registration off on shared networks.
 - **Settings → Devices** lists sessions and lets you revoke them. **Settings → Account** changes your password. Changing or recovering a password ends all browser sessions. Revoke agent keys separately.
@@ -86,10 +86,6 @@ Set up a sending domain with [Cloudflare Email Sending](https://developers.cloud
 - After verification, **Forgot password?** sends a single-use recovery code valid for one hour. Select **I have a code** for manual recovery.
 - Run `npm run access -- invite ACCOUNT_EMAIL` on the host with the same mail settings and the public HTTPS `ORIGIN`. The invitation code works once within 24 hours. Anyone with the code can redeem it. The command without an address still prints a code locally.
 
-### Upgrade from the single-user server
-
-Back up the old data first. Workspaces live under `DATA_DIR/workspaces`. The upgrade leaves old files in place and does not adopt previous credentials, queue entries, chats or designs. Export designs you need before upgrading. Finish pending jobs first, then register, reconnect printers and create new agent keys. Global printer and MCP credentials no longer configure the server.
-
 ## Connect an AI
 
 Choose **Continue with ChatGPT** in the first chat or in **Settings → Agents**. The first sign-in adds Brozzle to the apps in your ChatGPT account. ChatGPT sends you back to an address on `127.0.0.1`, which reaches Brozzle only when it runs on the computer with your browser. Otherwise that last page can't load: copy its address and paste it into Brozzle. See and limit what Brozzle uses of your plan, or disconnect it, in [ChatGPT's settings](https://chatgpt.com/settings/usage).
@@ -98,7 +94,7 @@ OpenAI's [terms for Sign in with ChatGPT](https://openai.com/policies/sign-in-wi
 
 Studios that signed in before Brozzle had its own sign-in go through Codex's. They keep working, and **Settings → Agents** asks to sign in again.
 
-With a ChatGPT subscription, choose the models in **Settings → Agents → Models**. **Conversation** defaults to GPT-6.2 Sol unless the host sets `AGENT_MODEL`. **Design**, the model that models parts, defaults to GPT-6.3 Astra unless the host sets `DESIGNER_MODEL`.
+With a ChatGPT subscription, choose the models in **Settings → Agents → Models**: **Conversation**, and **Design**, the model that models parts. The host sets their defaults with `AGENT_MODEL` and `DESIGNER_MODEL` ([Settings](settings.md)).
 
 Or choose **Use an API token**, over HTTPS or on localhost. Brozzle shows the model and destination before you submit. **Check and save** sends a short test request that may incur a charge. The studio saves the token on the server, and built-in chat in this workspace uses your API quota.
 

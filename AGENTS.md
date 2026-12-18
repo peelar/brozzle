@@ -10,7 +10,7 @@ No pull requests. Commit straight to `main` and push it; one commit per logical 
 
 A push that passes CI is published as `ghcr.io/peelar/brozzle:main` and goes live on running installs within minutes. So run the checks below first, and watch CI after the push. If it fails, fix it or revert at once.
 
-The Mac app releases itself: when CI passes and the app changed since the last release, `.github/workflows/desktop.yml` publishes the next patch version with the commit titles as notes, at most once in three hours. For a minor or major version, raise it in `desktop/package.json` and describe it in `desktop/release-notes.md` in the same commit. Installed apps replace themselves within an hour.
+The Mac app releases itself too: `.github/workflows/desktop.yml` publishes a patch version with the commit titles as notes, and installed apps replace themselves within an hour. For a minor or major version, raise it in `desktop/package.json` and write its notes in `desktop/release-notes.md` in the same commit.
 
 ## Checks
 
@@ -18,7 +18,7 @@ CI and the pre-commit hook only run `npm run check`. Run the checks that cover y
 
 | Command | Where | Covers |
 |---|---|---|
-| `npm run check` | root | Types of the studio and the web app, the web unit tests, `test/boundaries.test.ts` and the other quick studio tests, and unused files, exports and dependencies (Knip, `knip.json`). Also lint (Oxlint) and formatting (oxfmt, `.oxfmtrc.json`); `npm run format` fixes the formatting |
+| `npm run check` | root | Lint, formatting (`npm run format` fixes it), types, unused code, and the quick tests, among them `test/boundaries.test.ts` and `test/docs.test.ts`. `package.json` lists them |
 | `npm run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `npm run engines` or `npm run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
 | `node --env-file=.env.test --test test/*.test.ts` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`) and through Bambuddy. `test/bambuddy.ts` says how to make `.env.test`. Without it (`npm test`), the Bambuddy tests are skipped. Needs `solidcraft-cli`, `openssl` and `npm run engines -- slicer` |
 

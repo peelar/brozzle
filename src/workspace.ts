@@ -186,7 +186,6 @@ async function answerDimensions({
 	if (result !== "delivered") throw new BadRequest("This form has already been answered.");
 }
 
-/** What goes on in a chat now. */
 async function docsOf(chat: Conversation): Promise<ConversationView["docs"]> {
 	const view = await chat.watch(context, { min: 1 });
 	const { docs } = view.value;
@@ -194,7 +193,6 @@ async function docsOf(chat: Conversation): Promise<ConversationView["docs"]> {
 	return docs;
 }
 
-/** The design being made now, in a conversation of its own. */
 function designing(docs: ConversationView["docs"]): { callId: string; id: ConversationId } | undefined {
 	const call = liveOf(docs)?.tools?.find(({ name, status, details }) => name === design.name && status !== "done" && details);
 	return call && { callId: call.callId, id: (call.details as DesignDetails).conversationId };
@@ -215,7 +213,6 @@ function progressOf(callId: string, { conversation, entries, docs }: Conversatio
 
 type Send = <Name extends keyof Events>(name: Name, data: Events[Name]) => void;
 
-/** Sends a chat and what changes in it. Returns how to stop. */
 async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 	const view = await chat.watch(context, { min: 300, max: 600 });
 	let progress: Progress | undefined;
@@ -282,7 +279,6 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 	};
 }
 
-/** Sends the list of chats and its changes. Returns how to stop. */
 async function showChats(send: Send): Promise<() => void> {
 	const stored = (await harness.watchDoc(ChatsDoc, context))!;
 	const tasks = await harness.watchTaskGraph(context);
@@ -436,7 +432,6 @@ async function chatPicture(entryId: number, index: number) {
 	return part?.type === "image" ? { data: Buffer.from(part.data, "base64"), mimeType: part.mimeType } : undefined;
 }
 
-/** A change the person made to the design that is open in a chat. */
 async function changeOpenDesign(request: DraftRequest): Promise<void> {
 	if (liveOf(await docsOf(await chatOf(request.chat)))?.run !== undefined) throw new BadRequest("The agent is changing this design. Wait for it, or stop it.");
 	return changeDraft(request);
@@ -528,7 +523,6 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	return serveWeb(pathname, request, response);
 }
 
-/** Answers with what the browser gets back, if anything. */
 async function post(pathname: string, request: IncomingMessage): Promise<unknown> {
 	const body = new Response(Readable.toWeb(request) as ReadableStream, { headers: { "Content-Type": request.headers["content-type"] ?? "" } });
 	switch (pathname) {

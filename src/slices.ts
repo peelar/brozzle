@@ -29,7 +29,6 @@ export function onSlicesChanged(listener: () => void): () => void {
 export const getSlices = () => slices;
 
 let writing: Promise<void> = Promise.resolve();
-/** Adds a slicing, or changes the one with the same id. */
 export function putSlice(slice: Slice): Promise<void> {
 	const isKnown = slices.some(({ id }) => id === slice.id);
 	slices = isKnown ? slices.map((other) => (other.id === slice.id ? slice : other)) : [slice, ...slices].slice(0, KEPT);

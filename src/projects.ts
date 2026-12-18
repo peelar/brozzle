@@ -43,7 +43,6 @@ const reference = obj(
 	},
 	{ description: "Reference only, in mm. Minimum XYZ corner in model coordinates, local XY through-hole centres and optional straight access from a face." },
 );
-// External agents share these fields. Only the studio can read or change private chat links.
 export const projectFields = {
 	...key,
 	name,

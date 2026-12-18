@@ -17,7 +17,6 @@ import { growth } from "./growth.ts";
 import { callMcp, mcpTools, type Output, type Tool } from "./mcp.ts";
 import { Refused } from "./portable.ts";
 
-/** What the person attached, where the CAD program can open it. */
 export const UPLOADS = resolve(DATA_DIR, "uploads");
 /** `<designer>.sc` is saved after every change, since the CAD program keeps the design in memory only. */
 const FOLDER = resolve(DATA_DIR, "draft");
@@ -47,7 +46,6 @@ const untold = () => ({ told: Promise.resolve(), grown: new Map<number, Buffer[]
 
 /** By chat. */
 const sessions = new Map<string, Session>();
-/** The changes in a chat, one after the other. */
 const queues = new Map<string, ReturnType<typeof createQueue>>();
 function inTurn<T>(chat: string, work: () => Promise<T>): Promise<T> {
 	if (!queues.has(chat)) queues.set(chat, createQueue());
@@ -91,7 +89,6 @@ async function remove(designer: ConversationId): Promise<void> {
 	for (const path of [fileOf(designer), notesFileOf(designer)]) await rm(path, { force: true });
 }
 
-/** Finds the designs that were open before a restart, and drops what is left of others. */
 export async function loadDrafts(): Promise<void> {
 	const names = await readdir(FOLDER).catch(() => []);
 	const known = new Set<ConversationId>();
@@ -193,7 +190,6 @@ async function keep(session: Session, client: Client, base: Draft["base"] = sess
 	announce(session, hasGrown ? await growth(FOLDER, fileOf(session.designer), before.length, features.length).catch(() => undefined) : undefined);
 }
 
-/** One of the shapes on the way to a revision, from 1. */
 export const draftStep = (chat: string, revision: number, step: number): Buffer | undefined => sessions.get(chat)?.grown.get(revision)?.[step - 1];
 
 /** The design open in a chat as a file, or nothing when it has changed since. */
@@ -235,7 +231,6 @@ export const changeDraft = (request: DraftRequest): Promise<void> =>
 		}
 	});
 
-/** What the agent should hear in a chat, once. */
 export async function takeNews(chat: string): Promise<string | undefined> {
 	if (!sessions.get(chat)?.notes.news.length) return undefined;
 	return inTurn(chat, async () => {
@@ -258,7 +253,6 @@ function sessionOf(designer: ConversationId): Session {
 	return session;
 }
 
-/** Changes the design of a designer, in turn. */
 const change = <T>(designer: ConversationId, work: (client: Client, session: Session) => Promise<T>): Promise<T> =>
 	inTurn(sessionOf(designer).notes.chat, async () => {
 		// The turn may come after another designer took over.
@@ -318,7 +312,6 @@ const openFile = (designer: ConversationId, path: string, base: Draft["base"]): 
 		return callMcp(client, "inspect_design", {});
 	});
 
-/** What a save leaves for the design call around it. */
 export type SaveDetails = SavedVersion & { size: number[] };
 
 const length = num({ minimum: 0.001, maximum: 100000 });

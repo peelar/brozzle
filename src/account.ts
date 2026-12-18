@@ -122,7 +122,6 @@ export function createAccount(models: Pick<Models, "getAuth">, valid = VALID, on
 		},
 		check,
 		signIn,
-		/** Takes the address ChatGPT sent the browser to. */
 		finish(browser: string, address: unknown) {
 			const entry = open.get(browser);
 			if (!entry?.enter) throw new Refused("This sign-in is over. Start it again.");

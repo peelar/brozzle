@@ -15,7 +15,6 @@ import { copy, newId } from "./insecure.ts";
 
 /** What is being worked on. Without an id it isn't saved anywhere yet. */
 export type Origin = { id: string | null; version: number | null; name: string; kind: Design["kind"]; note: string };
-/** Hands over the design as it is now. */
 export type Current = () => Promise<Pick<Model, "source" | "stl">>;
 
 type Place = "studio" | "browser";

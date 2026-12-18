@@ -1,4 +1,4 @@
-// What stands between the studio and the printer. Every check reads; none starts, queues, moves or clears anything.
+// What stands between the studio and the printer.
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Effect } from "effect";
 import type { Connection } from "./api.ts";

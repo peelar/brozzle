@@ -12,11 +12,9 @@ The browser studio opens one design at a time, from a file, a shared link or an 
 
 This site has no accounts. Each browser keeps its saved designs in one IndexedDB library for this origin. The library does not sync across browsers or devices, and anyone with access to the browser profile can inspect it. The only sign-in is a studio's own, at the studio's address.
 
-The site once offered usernames, each selecting a separate library in the browser. The first time the studio opens its library in such a browser, it moves their designs into the one library and deletes the old ones.
-
 ## Build and test
 
-Use Node 24.22 or a newer supported LTS. From the repository root, install the app and build the engines once. The CAD build needs Rustup, Git and about 4 GB of free space.
+Use a Node version that `engines` in `infra/package.json` allows. From the repository root, install the app and build the engines once. The CAD build needs Rustup, Git and about 4 GB of free space.
 
 ```sh
 npm ci
@@ -31,25 +29,17 @@ npm test
 
 Run `npm run dev` to start the Alchemy stack locally without a Cloudflare login.
 
-The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. It checks the downloadable cup mesh, the phone's Get started screen, API isolation, the WASM binaries, caching, the Mac install command, the browser printer settings and a Chromium edit, save, reload and slice, and moving designs from an old account library into the one library. The manual Browser engines workflow runs this check without deploying.
+The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. `verify.mjs` and `verify-landing.mjs` say what it checks. The manual Browser engines workflow runs this check without deploying.
 
-Cloudflare [limits individual assets to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). The packer splits compressed files into content-addressed 20 MiB pieces. The Worker streams each piece in order with the original MIME type and content security policy. The client can revalidate unchanged files by ETag. Every request runs the Worker, so the Cloudflare account's request limits apply.
+Cloudflare [limits individual assets to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). The packer splits compressed files into content-addressed pieces below that. The Worker streams each piece in order with the original MIME type and content security policy. The client can revalidate unchanged files by ETag. Every request runs the Worker, so the Cloudflare account's request limits apply.
 
 ## Deploy
 
 GitHub Actions deploys the current `main` commit after CI passes. The Cloudflare studio workflow uses the existing production Worker's state in `brozzle-deploy-state`. The self-hosted Docker image has its own release workflow.
 
-To enable automation on an existing installation, back up `infra/.alchemy/state/Brozzle/prod` privately. From the checkout holding that state, bootstrap the shared store with a Cloudflare account API token and then seed it:
+The workflow uses `CLOUDFLARE_API_TOKEN` from the `cloudflare-production` GitHub Actions environment, an Edit Cloudflare Workers token scoped to the production account with Secrets Store Write for Alchemy, and stays off until the repository variable `BROZZLE_CLOUDFLARE_ACCOUNT_ID` exists.
 
-```sh
-CI=true npx alchemy state bootstrap --backend cloudflare --name brozzle-deploy-state --profile brozzle
-CI=true node seed-production-state.ts
-CI=true BROZZLE_REMOTE_STATE=1 npm run plan
-```
-
-These commands use `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` from the environment. Use the Edit Cloudflare Workers token template scoped to the production account, with Secrets Store Write for Alchemy. Check that the plan keeps the existing `Studio`. Set the token as `CLOUDFLARE_API_TOKEN` in the `cloudflare-production` GitHub Actions environment, then set the repository variable `BROZZLE_CLOUDFLARE_ACCOUNT_ID`. The workflow stays disabled until that variable exists.
-
-After enabling automation, set `BROZZLE_REMOTE_STATE=1` for any manual production plan or deploy so it uses the same state as CI. Before migration, keep deploying from the checkout that owns the ignored `.alchemy/` state.
+Set `BROZZLE_REMOTE_STATE=1` for any manual production plan or deploy, so it uses the same state as CI.
 
 From `infra/`, run the following commands. Choose OAuth in the Alchemy prompt and confirm the intended account. The optional `npm run account` checks the separate Cloudflare CLI login with `cf auth whoami`. Alchemy manages the Worker directly and uses its own profile.
 

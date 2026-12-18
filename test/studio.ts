@@ -136,13 +136,11 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 				const message = model?.[0];
 				return message?.role === "toolResult" && message.toolName === "design" ? [{ text: JSON.stringify(message.content), isError: message.isError }] : [];
 			}),
-		/** Looks at the printer again, and names the tools the agent has then. */
 		tools: async () => {
 			await checkConnection();
 			return (await chat.agent(context)).tools.map(({ name }) => name);
 		},
 		designs: () => chat.commit(async (tx) => (await tx.scanConversations({ ownerConversationId: chat.id }, 100)).items.map(({ id }) => id), context),
-		/** Has the agent call a tool, and answers with what the tool said. */
 		use: async () => {
 			await (await harness.submission(await say(`use ${args.tool} ${JSON.stringify(args.args ?? {})}`), context))!.wait(context);
 			const result = (await read()).find(({ model }) => model?.[0]?.role === "toolResult")?.model?.[0] as { content: { text?: string }[]; isError: boolean };
@@ -153,7 +151,6 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		saved: listDesigns,
 		draft: async () => getDraft(String(chat.id)),
 		told: async () => told.filter((one) => one.chat === String(chat.id)),
-		/** Changes the open design by hand, and answers with what was wrong. */
 		change: () =>
 			changeDraft({ chat: String(chat.id), ...args.change }).then(
 				() => null,

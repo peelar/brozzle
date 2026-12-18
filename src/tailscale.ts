@@ -14,7 +14,6 @@ const command = () =>
 /** The ones a phone's browser and Tailscale both allow for HTTPS. Another app may already have one. */
 const PORTS = [443, 8443, 10000];
 
-/** What's in the way of an address, if anything. */
 export type Tailscale = "missing" | "signed-out" | "no-https" | "ready";
 type Serving = {
 	TCP?: Record<string, object>;
@@ -33,7 +32,6 @@ async function tailscale(args: string[], timeout = 5000): Promise<string> {
 /** The address of the studio at `target`, such as `http://127.0.0.1:8080`, for other devices. What was turned on stays on. */
 export function phoneAddress(folder: string, target: string, changed: (origin: string | undefined) => void) {
 	const file = join(folder, "phone.json");
-	/** The port taken in Tailscale, the studio it led to then, and the address that gave. */
 	let saved: { port: number; target: string; origin: string } | undefined;
 	try {
 		saved = JSON.parse(readFileSync(file, "utf8"));

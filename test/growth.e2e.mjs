@@ -89,7 +89,6 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 	assert.ok((await post("/api/token", { data: { key: crypto.randomUUID() } })).ok());
 	const { chat } = await (await post("/api/messages", { multipart: { id: crypto.randomUUID(), text: "Design a desk holder for pens and cards" } })).json();
 	await Promise.all([phone.goto(`${origin}/chats/${chat}`), desktop.goto(`${origin}/chats/${chat}/draft`)]);
-	// Both follow the chat by now, and there is nothing to see yet.
 	await Promise.all([
 		phone.locator(".entry.user").getByText("Design a desk holder for pens and cards").waitFor(),
 		desktop.getByText("The shape appears here as it is built.").waitFor(),

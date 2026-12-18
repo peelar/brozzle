@@ -22,7 +22,6 @@ import { newId } from "./insecure.ts";
 type H = Html.H<typeof Message.Type>;
 type Call = Extract<AssistantPart, { type: "call" }>;
 
-/** Where the conversation ends, to scroll to. */
 export const LogEnd = Html.ref("LogEnd", "div");
 
 const NEAR_BOTTOM = 60;
@@ -141,7 +140,6 @@ const failure = ({ name }: Call, { isError, text }: Result) => {
 
 const CallFailedMessage = UiSchema.TaggedEnum({ Toggled: { open: Schema.Boolean } });
 
-/** A call that stopped early, in plain words. What went to the tool and came back is one tap away. */
 const CallFailed = Html.component({
 	name: "CallFailed",
 	props: Schema.Struct({ call: wire<Call>(), result: wire<Result>(), text: Schema.String }),
@@ -176,13 +174,11 @@ const CallFailed = Html.component({
 	},
 });
 
-/** The plain line under an answer while the agent works, saying what it does. */
 const doing = (parts: readonly AssistantPart[], results: StudioModel["results"]) => {
 	const running = parts.findLast((part): part is Call => part.type === "call" && !results[part.id]);
 	return `${(running && TOOLS[running.name]?.doing) ?? "Working"}…`;
 };
 
-/** Leads from the conversation to the same thing on its own tab. */
 const jobLink = (h: H, { icon, title, meta, href, progress }: { icon: IconName; title: string; meta: string; href: string; progress?: number | null }) =>
 	h.a
 		.class("job-link")
@@ -203,7 +199,6 @@ const jobLink = (h: H, { icon, title, meta, href, progress }: { icon: IconName; 
 const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["saved"]>) =>
 	jobLink(h, { icon: "designs", title: `Saved v${v}`, meta: size(mm), href: AppRoute.Design.href({ params: { id: design }, search: { v } }) });
 
-/** What a finished tool call made, in place of its raw answer. */
 const outcome = (h: H, { id, name }: Call, result: Result | undefined) => {
 	if (!result) return false;
 	if (result.saved) return savedLink(h, result.saved);
@@ -224,7 +219,6 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined) => {
 	return jobLink(h, { icon: "slicing", title: "Sliced", meta: `${duration(minutes)}, ${weight(grams)}`, href: AppRoute.Slicing.href({ search: { job: id } }) });
 };
 
-/** The work going on in this chat, while it goes on. */
 const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
 	const running = slices.filter((slice) => slice.chat === chat && slice.status === "slicing");
 	if (running.length > 0) return running.map((slice) => sliceLink(h, slice));
@@ -455,7 +449,6 @@ const Greeting = Html.component({
 	view: (h, index) => h.h2.class("tag").children("What are we ", h.span.class("lettering").children(h.img.attrs(greetings[index]!))),
 });
 
-/** The empty chat: what this is, and the one thing to do next. */
 const welcome = (h: H, { account, connection, printerLater }: StudioModel) => {
 	const isReady = connection?.step === "ready";
 	if (account?.signedIn === false || (printerCapabilities(connection?.step).setup && !printerLater)) {
@@ -651,7 +644,6 @@ const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<
 							disabled: draft.sending,
 							onPress: Message.Dictation({ chat, voice: { phase: "requesting", seconds: 0 } }),
 						}),
-						// While the agent works, Stop stands in for Send until there is something to send.
 						model.live.busy && isEmpty && !draft.sending
 							? IconButton(h, { icon: "stop", label: "Stop the answer", onPress: Message.ClickedStop() }).key("stop").class("stop")
 							: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty } })
@@ -663,7 +655,6 @@ const composer = (h: H, model: StudioModel, draft: Draft, attach: ButtonElement<
 		);
 };
 
-/** Nothing when the open chat is there. */
 export const missingChat = (h: H, { missing }: StudioModel) =>
 	missing &&
 	h.main

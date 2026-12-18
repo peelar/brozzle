@@ -5,7 +5,6 @@ import { Icon } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
-/** The prints that wait for an answer. */
 export const awaiting = ({ prints, decided }: StudioModel) =>
 	Object.entries(prints).flatMap(([job, print]) => (print.status === "awaiting_approval" && !decided.includes(job) ? [{ ...print, job }] : []));
 

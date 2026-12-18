@@ -439,7 +439,6 @@ for (const [label, viewport, mobile] of [
 			const rows = await menu.locator(".chat-link").evaluateAll((links) => links.map((link) => link.getBoundingClientRect().top));
 			assert.equal(rows[1]! - rows[0]!, 44);
 			await shot("menu");
-			// It closes with Escape, its button and a tap next to it, and the chat is still there.
 			await page.keyboard.press("Escape");
 			await menu.waitFor({ state: "detached" });
 			assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Menu");
@@ -470,7 +469,6 @@ for (const [label, viewport, mobile] of [
 			}
 			await openMenu(page);
 			await shot("menu-connections");
-			// Back leads through the views, not through the menu.
 			await page.goBack();
 			await page.waitForURL(`${url}/prints`);
 			await menu.waitFor({ state: "detached" });

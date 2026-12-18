@@ -61,7 +61,6 @@ impl Design {
         serde_json::to_string(&self.document.param_rows()).map_err(error)
     }
 
-    /// The timeline steps that failed to build, as JSON.
     pub fn problems(&self) -> String {
         let failed = self.model.results.iter().filter_map(|step| step.error.as_ref().map(|error| format!("{}: {error}", step.name)));
         json!(failed.collect::<Vec<_>>()).to_string()

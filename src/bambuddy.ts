@@ -1,7 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
-/** The agent's connection never includes the approval key. */
 export type Access = { url: string; key: string };
 let access: Access = { url: "", key: "" };
 export const getAccess = () => access;
@@ -55,7 +54,6 @@ export const download = async (path: string) => (await request(path, {})).arrayB
 
 export type Picture = { data: Buffer; mimeType: string };
 
-/** A picture from any Bambuddy address that answers with one. */
 export async function picture(path: string, signal?: AbortSignal): Promise<Picture> {
 	const response = await request(path, { signal });
 	return { data: Buffer.from(await response.arrayBuffer()), mimeType: response.headers.get("content-type") ?? "image/jpeg" };
@@ -67,7 +65,6 @@ export async function upload(file: File): Promise<LibraryFile> {
 	return api<LibraryFile>("/library/files", { method: "POST", body });
 }
 
-/** The owner of a key, with what the key may do. */
 export type BambuddyUser = { is_admin: boolean; permissions: string[] };
 
 export type LibraryFile = {

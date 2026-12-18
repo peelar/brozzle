@@ -6,7 +6,7 @@ Give each client a separate key. A design key can read and change the workspace 
 
 ## Connect a client
 
-Sign in to Brozzle, open **Settings → MCP**, name the client and choose an expiry. Leave both permissions off for design and slicing alone. Enable **Allow projects, assembly checks, fit tests and remixes** to work on projects and saved meshes. **Allow printer status and held jobs** separately enables status and requests for human review. Existing keys retain their permissions. Copy the key once into your client's secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
+Sign in to Brozzle, open **Settings → MCP**, name the client and choose an expiry. For design and slicing alone, leave the first off and untick the second, which is on by default. Enable **Allow projects, assembly checks, fit tests and remixes** to work on projects and saved meshes. **Allow printer status and held jobs** separately enables status and requests for human review. Copy the key once into your client's secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
 
 ```sh
 codex mcp add brozzle --url http://localhost:8080/mcp --bearer-token-env-var BROZZLE_MCP_TOKEN
@@ -86,4 +86,4 @@ Call the separate MCP tool `request_print` with the returned `queue_item_id`. Sh
 - Brozzle runs each program in a disposable Psychoscript process. Only the listed host methods are exposed. There is no shell, arbitrary file access, network client or printer start operation.
 - Use up to 100,000 characters, 150 sequential host calls, 200 steps per batch, six returned images and two minutes per program. Use a client timeout longer than two minutes. Four programs can run in one workspace, one per document.
 - Each successful change can persist even if a later call fails. Use a batch for changes that belong together. After a timeout, retry with the **same request ID**. If already submitted, inspect the draft, saved versions and queue before issuing another command. Brozzle rejects duplicates and does not cache or replay results.
-- Run `npm run benchmark` with the pinned SolidCraft CLI. It checks a parametric plate, a rectangular pattern, two holes, an enclosure and a parameter edit against calculated volumes. Each part uses three native operations through direct SolidCraft and the studio, or one MCP program running those same operations. Timings include local processing and startup. This measures fixed programs, without a model, token costs or a live printer.
+- `npm run benchmark` times fixed programs through SolidCraft directly, the studio and MCP, against calculated volumes. It runs no model and no printer.

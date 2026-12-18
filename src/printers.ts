@@ -1,7 +1,6 @@
 import { isIPv4 } from "node:net";
 // The printers this studio works by itself, and their access codes. A code can do everything on its printer, also start
-// a print, so it is read and used here and nowhere else. `sendFile` and `startPrint` are for lan-print.ts alone, which
-// calls them for an approved job. test/boundaries.test.ts checks both.
+// a print.
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Connection, Printer } from "./api.ts";
@@ -69,7 +68,6 @@ export function usePrinters(): void {
 	for (const [id, { link }] of open) if (next.get(id)?.link !== link) link.close();
 	open = next;
 }
-/** Asks the ones that can't be reached again now. */
 export const retryPrinters = () => open.forEach(({ link }) => link.trouble && link.retry());
 export const readyPrinters = (milliseconds: number) => Promise.all([...open.values()].map(({ link }) => link.ready(milliseconds)));
 
@@ -136,12 +134,8 @@ export const photo = (id: number): Promise<Buffer> => linkOf(id).photo();
 /** What the printer says now, not what it last said. */
 export const askStatus = (id: number): Promise<Status | undefined> => linkOf(id).refresh();
 
-/** Only for lan-print.ts. */
 export const sendFile = (id: number, data: Buffer, name: string, signal: AbortSignal): Promise<void> => linkOf(id).upload(data, name, signal);
-/** Only for lan-print.ts. */
 export const startPrint = (id: number, command: StartCommand): Promise<Answer | undefined> => linkOf(id).start(command);
-
-// Shared by the host command and the browser setup.
 
 export type Found = { serial: string; model: string };
 export async function findPrinter(where: Pick<Address, "host" | "ports" | "ca">): Promise<Found> {
@@ -179,7 +173,6 @@ export function forgetPrinter(id: number): void {
 	const store = load();
 	save({ ...store, printers: store.printers.filter((printer) => printer.id !== id) });
 }
-/** What is left to do on the printer before it takes a print. */
 export const openProblems = ({ isOpen, hasCard }: Status) => [...(isOpen === false ? [CLOSED] : []), ...(hasCard ? [] : [NO_CARD])];
 
 /** Accept only LAN addresses. The browser cannot choose ports, a trust root, serial number or printer id. */

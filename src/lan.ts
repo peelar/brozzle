@@ -1,5 +1,5 @@
 // Talks to one Bambu Lab printer on the local network: MQTT for its state and commands, FTPS for files, and the camera
-// of the P1 and A1. The access code allows all of it, so only printers.ts holds a link.
+// of the P1 and A1. The access code allows all of it.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
@@ -126,7 +126,6 @@ function readStatus(report: Report): Status {
 	};
 }
 
-/** Why there is no connection. */
 export type Trouble = "offline" | "access-code" | "wrong-printer";
 export type Answer = { ok: true } | { ok: false; reason: string };
 export type StartCommand = { file: string; jobId: string; tray: number };
@@ -272,7 +271,6 @@ export class PrinterLink {
 		return this.#report ? undefined : this.#trouble;
 	}
 
-	/** Asks the printer for everything, and waits for it. */
 	async refresh(): Promise<Status | undefined> {
 		if (!this.#mqtt.connected) return undefined;
 		const answer = this.#wait((message) => (message.print?.command === "push_status" && isFull(message.print) ? true : undefined), ANSWER_MS);
@@ -400,7 +398,6 @@ export class PrinterLink {
 		});
 	}
 
-	/** Connects again now, not at the next attempt. */
 	retry(): void {
 		if (this.#isResting) this.#mqtt.reconnect();
 	}

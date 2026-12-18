@@ -1,4 +1,3 @@
-// The studio's own files and print queue, for printers it works by itself. With Bambuddy, its library and queue are used.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
@@ -50,7 +49,6 @@ export type Job = {
 };
 
 let opened: DatabaseSync | undefined;
-/** Opened when the studio first keeps a local file, preview or job. */
 function database(): DatabaseSync {
 	if (opened) return opened;
 	mkdirSync(FOLDER, { recursive: true });
@@ -108,7 +106,6 @@ export function readChecked(file: LibraryFile): Buffer {
 	return data;
 }
 
-/** The G-code in a print-ready file. */
 export function gcodeOf(id: number): Buffer {
 	const file = getFile(id);
 	const entry = file && zipEntries(readChecked(file)).find(({ name }) => name === "Metadata/plate_1.gcode");
@@ -126,7 +123,6 @@ export function addJob({ fileId, printerId, printerName, tray, trayName }: Pick<
 	return getJob(Number(lastInsertRowid))!;
 }
 
-/** Only while it waits. False when it is gone or on its way. */
 export const deleteJob = (id: number) => database().prepare("DELETE FROM jobs WHERE id = ? AND state = 'held'").run(id).changes === 1;
 
 /** How long another job that was just sent keeps its printer, when the printer doesn't show it yet. */

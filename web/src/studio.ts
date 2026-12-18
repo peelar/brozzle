@@ -78,7 +78,6 @@ export const AppRoute = Route.union({
 	Integrations: Route.make("/mcp"),
 	/** ChatGPT or an API token, and the model. */
 	Agents: Route.make("/agents"),
-	/** The printer. */
 	Printer: Route.make("/printer"),
 	/** The old address of Agents and Printer, mostly linked for the printer. */
 	Connections: Route.make("/connections"),
@@ -143,7 +142,6 @@ const StudioModel = Schema.Struct({
 	/** The navigation is open, which a phone keeps in a drawer. */
 	menu: Schema.Boolean,
 	settingsMenu: Schema.Boolean,
-	/** The connection broke off. */
 	lost: Schema.Boolean,
 	/** Each connection starts with the whole history, so its first update replaces what is here. */
 	fresh: Schema.Boolean,
@@ -158,9 +156,7 @@ const StudioModel = Schema.Struct({
 	/** Null until the first update. */
 	connection: Schema.NullOr(wire<Connection>()),
 	checkingConnection: Schema.Boolean,
-	/** The person wants to set up the printer later. */
 	printerLater: Schema.Boolean,
-	/** The text that was copied last. */
 	copied: Schema.NullOr(Schema.String),
 	prints: wire<Readonly<Record<string, Print>>>(),
 	/** Jobs answered on this page. The server's status lags behind the tap. */
@@ -444,7 +440,6 @@ export class ReloadPrints extends Command.Service<ReloadPrints>()("ReloadPrints"
 	static readonly layer = this.toLayer(() => Effect.void);
 }
 
-/** The studio as it changes, with one of its chats. */
 export const events = (chat: string | null) =>
 	Subscription.make("events", chat, (chat) =>
 		Stream.callback<typeof Message.Type>((queue) =>

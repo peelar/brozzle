@@ -185,7 +185,6 @@ export function deleteDesign(id: unknown): Promise<void> {
 	});
 }
 
-/** Puts a version's STL into the library if it isn't there yet. */
 export async function libraryFile(id: string, number: number): Promise<number | null> {
 	const stl = () => readFile(join(folderOf(id, number), "model.stl"));
 	if (hasOwnPrinters()) return addFile(`${id}-v${number}.stl`, await stl()).id;

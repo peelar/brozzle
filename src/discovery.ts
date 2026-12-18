@@ -1,7 +1,6 @@
 import { Context, Effect } from "effect";
 import type { Printer } from "./api.ts";
 
-/** The discovery program can observe printers and the slicer, never command them. */
 export class Discovery extends Context.Service<
 	Discovery,
 	{

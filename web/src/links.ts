@@ -41,7 +41,6 @@ const LinksMessage = UiSchema.TaggedEnum({
 });
 export const LinksEvents = UiSchema.TaggedEnum({ Closed: {} });
 
-/** Makes the change, if any, then lists the links to this design or project. */
 const Update = Command.make("UpdateLinks", { args: { kind: wire<Kind>(), id: Schema.String, change: wire<Change | null>() } }, ({ kind, id, change }) =>
 	Effect.tryPromise({
 		try: async () => {

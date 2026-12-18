@@ -80,7 +80,6 @@ async function start(settings: Record<string, string>) {
 		studio!.once("exit", (code) => reject(new Error(`The studio exited with ${code}: ${output}`)));
 	});
 }
-/** The first connection event with this step. */
 async function until(step: Connection["step"]): Promise<Connection> {
 	const stop = new AbortController();
 	const timer = setTimeout(() => stop.abort(new Error(`No "${step}" within 15 s`)), 15_000);

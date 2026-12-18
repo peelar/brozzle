@@ -149,7 +149,6 @@ onPrintersChanged(() => {
 
 let printer: PrinterTools = { kind: "none", tools: [] };
 export const printerTools = (): readonly Tool[] => printer.tools;
-/** Gives the agent the printer's tools, or takes them away. Designing stays. */
 function usePrinter(next: PrinterTools): void {
 	const before = printer;
 	if (before.kind === "none" && next.kind === "none") return;

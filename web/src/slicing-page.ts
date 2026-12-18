@@ -1,4 +1,3 @@
-// Studio and browser print previews, with their layers.
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
@@ -37,7 +36,6 @@ type Job = {
 	progress: number | null;
 	minutes: number | null;
 	grams: number | null;
-	/** Its G-code, when there is any. */
 	gcode: string | null;
 	file: string;
 	warnings: readonly string[];
