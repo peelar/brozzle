@@ -1810,8 +1810,39 @@ button.design-version[aria-expanded="true"] {
 	.bar:has(.back) {
 		padding-left: 8px;
 	}
+	.bar .new-design {
+		position: relative;
+		isolation: isolate;
+		gap: 6px;
+		padding: 0 11px;
+		border: 0;
+		background: transparent;
+		box-shadow: none;
+		font-size: 14px;
+	}
+	/* Inset the visible button while keeping its full touch target. */
+	.bar .new-design::before {
+		content: "";
+		position: absolute;
+		inset: 4px 0;
+		z-index: -1;
+		border: 2px solid var(--ink);
+		border-radius: var(--radius);
+		background: var(--accent);
+		box-shadow: 2px 2px var(--ink);
+	}
+	.bar .new-design .icon {
+		width: 18px;
+		height: 18px;
+	}
 	.page:not(:has(> .bar)) {
 		padding-top: 57px;
+	}
+}
+
+@media (max-width: 370px) {
+	.bar .new-design-label {
+		display: none;
 	}
 }
 

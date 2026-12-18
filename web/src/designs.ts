@@ -513,7 +513,11 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 				h.h1.class("tag").children("Designs"),
 				h.span.class("gap"),
 				setup && cadFor(setup) && IconLink(h, { icon: "open", label: "Open a file", href: AppRoute.Open.href() }),
-				setup?.connected !== false && Button(h, { onPress: Message.ClickedNewDesign() }).class("button primary").children(Icon(h, "plus"), "New design"),
+				setup?.connected !== false &&
+					Button(h, { onPress: Message.ClickedNewDesign() })
+						.class("button primary new-design")
+						.attrs({ "aria-label": "New design", title: "New design" })
+						.children(Icon(h, "plus"), h.span.class("new-design-label").children("New design")),
 			),
 		openCard(h, model),
 		AsyncResult.match(h.queries.designs, {
