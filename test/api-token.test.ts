@@ -35,6 +35,13 @@ test(
 				return;
 			}
 			if (!input.stream) return response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (JSON.stringify(input.messages).includes("Name this chat")) {
+				// It names the chat from both sides of the first exchange, and its Markdown never reaches the list.
+				assert.match(JSON.stringify(input.messages), /Design a box.*Saved\./);
+				const chunk = { choices: [{ index: 0, delta: { role: "assistant", content: '"**Box** for _screws_."' }, finish_reason: "stop" }] };
+				return response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+			}
 			const call = calls[turn++];
 			if (call) assert.ok(input.tools.some((tool: { function: { name: string } }) => tool.function.name === call[0]));
 			const delta = call
@@ -44,7 +51,6 @@ test(
 					}
 				: { role: "assistant", content: "Saved." };
 			const chunk = { choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] };
-			response.writeHead(200, { "Content-Type": "text/event-stream" });
 			response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
 			if (turn === 6) finished.resolve();
 		});
@@ -87,12 +93,12 @@ test(
 			studio.child.kill();
 			await exit;
 		});
-		const browser = async (session = cookie) => {
+		const browser = async (session = cookie, until = "event: connection") => {
 			const events = await fetch(studio.origin + "/api/events", { headers: { cookie: session } });
 
 			const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
 			let text = "";
-			while (!text.includes("event: connection")) text += (await reader.read()).value;
+			while (!text.includes(until)) text += (await reader.read()).value;
 			await reader.cancel();
 			assert.ok(!text.includes(key) && !text.includes(replacement));
 			return { cookie: session, text };
@@ -128,6 +134,7 @@ test(
 		const response = await fetch(studio.origin + "/api/messages", { method: "POST", headers: { origin: studio.origin, cookie }, body: form });
 		assert.equal(response.status, 200);
 		await finished.promise;
+		await browser(cookie, '"title":"Box for screws"');
 		const [design] = await (await fetch(studio.origin + "/api/designs", { headers: { cookie } })).json();
 		assert.equal(design.versions[0].libraryFileId, null);
 		const stl = await fetch(studio.origin + "/" + design.versions[0].stl, { headers: { cookie } });

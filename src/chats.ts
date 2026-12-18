@@ -10,6 +10,7 @@ import {
 	type SubmissionId,
 	type TaskGraph,
 } from "@earendil-works/pi-durable";
+import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { Chat } from "./api.ts";
 
 type Stored = Pick<Chat, "title" | "at"> & {
@@ -30,17 +31,69 @@ export const ChatsDoc = defineDoc<{ chats: Record<string, Stored>; chatModel?: s
 });
 
 const MAX_TITLE = 100;
-export const titleOf = ({ text, files }: { text: string; files: readonly string[] }) =>
-	(text || files.join(", ")).replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
+/** One plain line: no Markdown, quotes or closing punctuation, whoever wrote it. */
+export function cleanTitle(text: string) {
+	const line = text
+		.split("\n")
+		.map((line) => line.trim())
+		.find((line) => /[\p{L}\p{N}]/u.test(line));
+	return (line ?? "")
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/, "")
+		.replace(/`+|~~|(?<![\p{L}\p{N}])[*_]+|[*_]+(?![\p{L}\p{N}])/gu, "")
+		.replace(/\s+/g, " ")
+		.replace(/^(?:title|name)\s*:\s*/i, "")
+		.replace(/^["'“”‘’«»„\s]+/, "")
+		.replace(/["'“”‘’«»„\s.,:;!?…]+$/, "")
+		.slice(0, MAX_TITLE);
+}
+export const titleOf = ({ text, files }: { text: string; files: readonly string[] }) => cleanTitle(text) || cleanTitle(files.join(", "));
+
+const NAMING = `Name this chat with a 3D-printing studio in two to five words, such as Air Cube enclosure or Phone stand, in the user's language. Reply with the name alone: no Markdown, quotes or final punctuation.`;
+const textOf = (content: unknown) =>
+	typeof content === "string" ? content : Array.isArray(content) ? content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n") : "";
+
+/**
+ * Once the first answer is done, the chat model names the chat in a few words. Until then, and when it can't, the
+ * title stays the start of the first message. Never fails, so the chat never waits for it.
+ */
+export async function nameChat(harness: Harness, models: Models, model: Model<Api> | undefined, chat: Conversation, first: SubmissionId) {
+	try {
+		if (!model) return;
+		await (await harness.submission(first, context))?.wait(context);
+		const { items } = await chat.entries({ order: "ascending" }, 50, undefined, context);
+		const said = items
+			.flatMap((entry) => entry.model ?? [])
+			.flatMap(({ role, content }) => ((role === "user" || role === "assistant") && textOf(content).trim() ? [`${role}: ${textOf(content)}`] : []))
+			.join("\n\n")
+			.slice(0, 4000);
+		const answer = await models.completeSimple(
+			model,
+			{ systemPrompt: NAMING, messages: [{ role: "user", content: said, timestamp: Date.now() }] },
+			{ maxTokens: 24, signal: AbortSignal.timeout(30_000) },
+		);
+		const title = answer.stopReason === "stop" ? cleanTitle(textOf(answer.content)) : "";
+		if (!title) return;
+		await harness.commit(async (tx) => {
+			const stored = (await tx.doc(ChatsDoc)).chats[String(chat.id)];
+			if (stored) stored.title = title;
+		}, context);
+	} catch (error) {
+		console.warn("Couldn't name a chat:", error);
+	}
+}
 
 const conversationOf = (id: string) => Number(id) as ConversationId;
 
 export function listChats(stored: Readonly<Record<string, Stored>>, { tasks }: TaskGraph): Chat[] {
 	const busy = new Set(Object.values(tasks).flatMap(({ background, conversationId }) => (background ? [] : [String(conversationId)])));
-	return Object.entries(stored)
-		.filter(([, chat]) => !chat.external)
-		.map(([id, { title, at, archived }]) => ({ id, title, at, busy: busy.has(id), archived: !!archived }))
-		.sort((a, b) => b.at - a.at);
+	return (
+		Object.entries(stored)
+			.filter(([, chat]) => !chat.external)
+			// Chats from before titles were cleaned keep their Markdown in storage.
+			.map(([id, { title, at, archived }]) => ({ id, title: cleanTitle(title) || title, at, busy: busy.has(id), archived: !!archived }))
+			.sort((a, b) => b.at - a.at)
+	);
 }
 
 export function createChats(harness: Harness, agent: (chatModel?: string) => AgentChange) {

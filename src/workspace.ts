@@ -42,7 +42,7 @@ import type {
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { picture } from "./bambuddy.ts";
 import { board } from "./board.ts";
-import { ChatsDoc, listChats, titleOf } from "./chats.ts";
+import { ChatsDoc, listChats, nameChat, titleOf } from "./chats.ts";
 import { defaultDesignerModel, design, type DesignDetails } from "./designer.ts";
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
@@ -408,7 +408,8 @@ async function message(form: FormData): Promise<MessageAnswer> {
 		whenBusy: "steer",
 	};
 	const chat = known ?? (await chats.start(requestId, titleOf({ text, files })));
-	await chats.send(chat, input);
+	const sent = await chats.send(chat, input);
+	if (!known) void nameChat(harness, models, models.getModel(active.provider, active.modelId), chat, sent);
 
 	// The agent reads it only once the design is done, so the design hears it too.
 	const call = designing(await docsOf(chat));
