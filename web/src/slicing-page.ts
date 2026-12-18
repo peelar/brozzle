@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { Design, DirectPrinter, Mode, Slice } from "../../src/api.ts";
 import { printerStatus } from "./printing.ts";
-import { needsPrinterSetup } from "./connections.ts";
+import { printerCapabilities } from "../../src/capabilities.ts";
 import { Compare } from "./compare.ts";
 import { stripUrl } from "./fit.ts";
 import { Layers } from "./layers.ts";
@@ -157,7 +157,7 @@ const form = (h: H, designs: readonly Design[], id: string, v: number | undefine
 
 const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioModel, targets: readonly DirectPrinter[]) => {
 	const { direct, design } = job;
-	const needsSetup = needsPrinterSetup(model.connection?.step);
+	const needsSetup = printerCapabilities(model.connection?.step).setup;
 	const attention = printerStatus(model.connection) === "attention";
 	const printer = targets.find(p => p.id === direct?.printer);
 	const trays = printer?.trays.filter(t => t.type === direct?.material) ?? [];
@@ -230,8 +230,9 @@ export const previews = (h: H, model: StudioModel) => previewList(h, jobs(model)
 export const slicingView = StudioDef.fragment((h, model: StudioModel, setup: Setup, search: { design?: string | undefined; v?: number | undefined; job?: string | undefined; fit?: string | undefined }) => {
 	const all = jobs(model);
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
-	const targets = model.connection?.step === "ready" ? AsyncResult.getOrElse(h.queries.targets, () => []) : [];
-	const checking = setup.connected && (!model.connection || model.connection.step === "checking" || (model.connection.step === "ready" && AsyncResult.isInitial(h.queries.targets)));
+	const { listTargets } = printerCapabilities(model.connection?.step);
+	const targets = listTargets ? AsyncResult.getOrElse(h.queries.targets, () => []) : [];
+	const checking = setup.connected && (!model.connection || model.connection.step === "checking" || (listTargets && AsyncResult.isInitial(h.queries.targets)));
 	const first = designs[0]?.id;
 	const selected = (setup.engines.slicer || targets.length) && (search.design ?? (!search.job ? first : undefined));
 	const shown = search.job ? all.find(({ id }) => id === search.job) : selected ? undefined : all[0];

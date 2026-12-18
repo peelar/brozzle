@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Connection, DirectPrinter, Mode, Slice } from "./api.ts";
 import { api, getAccess, type QueueItem, upload } from "./bambuddy.ts";
+import { printerCapabilities } from "./capabilities.ts";
 import { createQueue, DESIGNS, listDesigns } from "./designs.ts";
 import { fitStl, getFit } from "./fit.ts";
 import { filamentProblem, misfit } from "./lan-print.ts";
@@ -22,7 +23,7 @@ const isRequest = (value: unknown): value is string =>
 	typeof value === "string" && /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(value);
 
 export function directPrinters(connection: Connection): DirectPrinter[] {
-	if (connection.step !== "ready" || !hasSlicer() || (connection.through === "lan") !== hasOwnPrinters()) return [];
+	if (!printerCapabilities(connection.step).listTargets || !hasSlicer() || (connection.through === "lan") !== hasOwnPrinters()) return [];
 	return connection.printers.flatMap(({ id, name, model, state, problem }) => {
 		if (state === "offline" || problem) return [];
 		const own = connection.through === "lan" ? ownPrinter(id) : undefined;

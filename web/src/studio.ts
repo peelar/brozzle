@@ -5,6 +5,7 @@ import { Command, Component, Query, Route, Router, Subscription, UiSchema } from
 import { Html } from "effect/ui/html";
 import type { Project, Account, Board, Chat, ChatEntry, ChatUpdate, Connection, DecisionRequest, Design, DirectPrinter, Draft as OpenDesign, DraftRequest, Engines, Events, Health, MessageAnswer, Print, Slice, StopRequest } from "../../src/api.ts";
 import { copy } from "./insecure.ts";
+import { printerCapabilities } from "../../src/capabilities.ts";
 import type { SliceSettings } from "../../src/project.ts";
 import { slice } from "./slicing/slicer.ts";
 import { localDesigns } from "./store.ts";
@@ -472,7 +473,7 @@ export const StudioDef = Html.component({
 		designs: { query: Designs, args: () => ({}), restore: false },
 		targets: {
 			query: QueuePrinters,
-			args: ({ model }) => model.route._tag === "Slicing" && model.connection?.step === "ready" ? {} : undefined,
+			args: ({ model }) => model.route._tag === "Slicing" && printerCapabilities(model.connection?.step).listTargets ? {} : undefined,
 			restore: false,
 		},
 		board: {

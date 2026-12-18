@@ -11,7 +11,8 @@ import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, type ButtonElement, Collapsible, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
 import type { AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { awaiting } from "./chats.ts";
-import { needsPrinterSetup, printerStep, signIn } from "./connections.ts";
+import { printerCapabilities } from "../../src/capabilities.ts";
+import { printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight, Wordmark } from "./ui.ts";
@@ -416,7 +417,7 @@ const Greeting = Html.component({
 /** The empty chat: what this is, and the one thing to do next. */
 const welcome = (h: H, { account, connection, printerLater }: StudioModel) => {
 	const isReady = connection?.step === "ready";
-	if (account?.signedIn === false || (needsPrinterSetup(connection?.step) && !printerLater)) {
+	if (account?.signedIn === false || (printerCapabilities(connection?.step).setup && !printerLater)) {
 		return h.div.class("welcome setup").children(
 			account?.signedIn === false
 				? h.div.class("first-step").children(

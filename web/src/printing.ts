@@ -1,8 +1,8 @@
 import type { Connection } from "../../src/api.ts";
-import { isBroken } from "./connections.ts";
+import { printerCapabilities } from "../../src/capabilities.ts";
 
 export function printerStatus(connection: Connection | null) {
-	if (isBroken(connection)) return "attention";
+	if (printerCapabilities(connection?.step).needsAttention) return "attention";
 	if (connection?.step !== "ready" || !connection.printers.length) return undefined;
 	return connection.printers.some(p => p.state === "offline" || p.problem) ? "attention" : "connected";
 }

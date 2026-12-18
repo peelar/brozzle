@@ -2,6 +2,7 @@ import { BrowserPrinter } from "./browser-printer.ts";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { Account, Connection } from "../../src/api.ts";
+import { printerCapabilities } from "../../src/capabilities.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { AccountPanel, workspace } from "./account-panel.ts";
 import { ApiToken } from "./api-token.ts";
@@ -84,9 +85,6 @@ const WIKI = "https://wiki.bambuddy.cool";
 const BAMBUDDY = "https://github.com/peelar/brozzle/blob/main/docs/printers.md#print-through-bambuddy";
 const DEVELOPER_MODE = "https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode";
 
-/** Bambuddy credentials alone do not mean a printer has been set up. */
-export const needsPrinterSetup = (step: Connection["step"] | undefined) => step === "unconfigured" || step === "no-printer";
-
 const guide = (h: H) =>
 	h.ol.class("guide").children(
 		h.li("On the printer, turn on LAN Only Mode and ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". Bambu Cloud and the Handy app lose it."),
@@ -117,7 +115,7 @@ const STATE = { ready: "Ready", busy: "Busy", offline: "Offline" } as const;
 const printer = (h: H, connection: Connection, copied: string | null) => {
 	const { step, through, problem, printers, slicer } = connection;
 	return h.div.class("step").children(
-	needsPrinterSetup(step) && h.strong("Connect your printer directly"),
+	printerCapabilities(step).setup && h.strong("Connect your printer directly"),
 	step === "checking" && h.p.class("waiting").children(h.span.class("spinner"), "Looking for the printer"),
 	problem !== undefined && !(through === "lan" && printers.length) && h.p.class("problem").attr("role", "status").children(problem),
 	step !== "unreachable" && help(h, connection, copied),
@@ -129,7 +127,7 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 		),
 	step === "unreachable" && help(h, connection, copied),
 	printers.length > 1 && h.p.class("meta").children("Name the printer in chat. Brozzle asks when it isn't clear."),
-	!needsPrinterSetup(step) && slicer === false &&
+	!printerCapabilities(step).setup && slicer === false &&
 		(through === "lan"
 			? h.div.class("step").children(h.p("The slicer isn't installed, so nothing can be sliced for a print. On the computer that runs Brozzle:"), command(h, "npm run engines", copied))
 			: h.p("Bambuddy's slicer is off, so nothing can be sliced for a print. Turn it on in Bambuddy under Settings > Workflow > Slicer & Pipelines.")),
@@ -174,7 +172,7 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 					),
 					connection && printer(h, connection, copied),
 					connection && h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({})),
-					connection && needsPrinterSetup(connection.step) && h.details.children(
+					connection && printerCapabilities(connection.step).setup && h.details.children(
 						h.summary.class("text-button").children("Advanced settings"),
 						connection.step === "no-printer"
 							? h.p(outside(h, `${WIKI}/getting-started/first-printer/`, "Add a printer in Bambuddy"), " to use it instead of a direct connection.")
@@ -194,6 +192,3 @@ export const printerStep = (h: H) =>
 		h.div.key("printer-setup").class("step printer-setup").onMount(PrinterSetup({})),
 		Button(h, { onPress: Message.ClickedPrinterLater() }).class("text-button").children("Skip for now"),
 	);
-
-/** Connected once, and something is in the way now. */
-export const isBroken = (connection: Connection | null) => connection !== null && !needsPrinterSetup(connection.step) && !["checking", "ready"].includes(connection.step);

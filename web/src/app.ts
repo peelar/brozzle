@@ -10,7 +10,8 @@ import { chatView, LogEnd } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
 import { hasAccount, workspace } from "./account-panel.ts";
-import { needsPrinterSetup, printerStep, signIn } from "./connections.ts";
+import { printerCapabilities } from "../../src/capabilities.ts";
+import { printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { instructionsView } from "./instructions.ts";
@@ -388,13 +389,13 @@ const StudioNoDeps = StudioDef.make({
 	view: (h, model) => {
 		const setup = AsyncResult.getOrElse(h.queries.setup, () => undefined);
 		const isAlone = setup?.connected === false;
-		const printer = model.connection !== null && !needsPrinterSetup(model.connection.step);
+		const printer = model.connection !== null && !printerCapabilities(model.connection.step).setup;
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
 		if (here === "NewChat" && (inDesktop() || (typeof document !== "undefined" && document.documentElement.dataset.workspace)) && !isAlone && !model.lost && !waiting.length) {
 			const { account, connection } = model;
 			if (!account) return h.main.attr("aria-busy", "true");
-			if (!account.signedIn || (connection && needsPrinterSetup(connection.step) && !model.printerLater)) {
+			if (!account.signedIn || (connection && printerCapabilities(connection.step).setup && !model.printerLater)) {
 				return h.main.class("onboarding").children(
 					h.div.class("studio-choice").children(
 						h.header.children(Wordmark(h)),

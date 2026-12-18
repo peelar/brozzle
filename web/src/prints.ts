@@ -2,7 +2,7 @@ import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { BoardItem, Design } from "../../src/api.ts";
-import { needsPrinterSetup } from "./connections.ts";
+import { printerCapabilities } from "../../src/capabilities.ts";
 import { previews } from "./slicing-page.ts";
 import { printerStatus } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
@@ -83,7 +83,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 				h.span.class("job-link-text").children(h.strong("Printer needs attention"), h.span.class("meta").children(model.connection.problem ?? model.connection.printers.find(p => p.problem)?.problem ?? "Check your printer connection.")),
 				Icon(h, "next"),
 			),
-		needsPrinterSetup(model.connection?.step) ? h.figure.class("empty-library").children(
+		printerCapabilities(model.connection?.step).setup ? h.figure.class("empty-library").children(
 			h.div.class("sketch-fan").attr("aria-hidden", "true").children(
 				h.span.class("sketch-card").children(Icon(h, "designs")),
 				h.span.class("sketch-card").children(Icon(h, "prints")),
