@@ -68,10 +68,28 @@ const PRINTER_STATE = { ready: "Ready", busy: "Busy", offline: "Offline" };
 /** The Mac app's window. Its preload says so, also on a studio elsewhere. */
 const inMacApp = () => typeof window !== "undefined" && "brozzleDesktop" in window;
 
+/**
+ * A computer's address, such as a long host name, on one line: its first label whole when it fits, and the rest cut short
+ * with an ellipsis. Its tooltip has the whole name. `after` is punctuation that stays on its line. A name without dots,
+ * such as a Mac's, stays as it is.
+ */
+const hostName = (h: H, name: string, after = "") => {
+	const [first, ...rest] = name.split(".");
+	if (!rest.length) return name + after;
+	return h.span
+		.class("host")
+		.attr("title", name)
+		.children(
+			h.span.class("host-first").children(first!),
+			h.span.class("host-rest").children("." + rest.join(".")),
+			after && h.span.class("host-after").children(after),
+		);
+};
+
 const node = (
 	h: H,
 	kind: string,
-	title: string,
+	title: string | ReturnType<typeof hostName>,
 	detail: string | false | readonly string[],
 	{ href, mark, off }: { href?: string; mark?: string | undefined; off?: boolean } = {},
 ) =>
@@ -87,14 +105,14 @@ const node = (
 /** The studio in the middle, with the devices signed in to it on one side and its printers and AI on the other. */
 const setupMap = (h: H, model: StudioModel, { sessions, studio }: Place) => {
 	const { mac, here, name, address } = studio;
-	const where = here ? (mac ? "On this Mac" : "On this computer") : name;
+	const where = here ? (mac ? "On this Mac" : "On this computer") : hostName(h, name);
 	const lead = inMacApp()
 		? here
 			? "This Mac runs its own studio."
-			: `This Mac uses the studio on ${name}. Its own studio is off.`
+			: ["This Mac uses the studio on ", hostName(h, name, "."), " Its own studio is off."]
 		: here
 			? `The studio runs ${mac ? "in the Brozzle app on this Mac" : "on this computer"}.`
-			: `This device uses the studio on ${name}.`;
+			: ["This device uses the studio on ", hostName(h, name, ".")];
 	const { account, connection } = model;
 	const printers = connection?.printers ?? [];
 	return h.figure.class("setup-map").children(

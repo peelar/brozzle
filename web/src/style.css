@@ -3448,6 +3448,33 @@ button.design-version[aria-expanded="true"] {
 .setup-hint code {
 	font: 13px var(--mono);
 }
+/* A long host name stays on one line: the labels after the first are cut short first, then the first. Its tooltip has the whole name. */
+.host {
+	display: inline-flex;
+	max-width: 100%;
+	min-width: 0;
+	vertical-align: bottom;
+	white-space: nowrap;
+}
+.host-first,
+.host-rest {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.host-first {
+	flex: none;
+	max-width: 100%;
+}
+/* Room for the punctuation after it. */
+.host:has(.host-after) .host-first {
+	max-width: calc(100% - 0.5em);
+}
+.host-rest {
+	min-width: 0;
+}
+.host-after {
+	flex: none;
+}
 .setup-graph {
 	--wire: color-mix(in srgb, var(--line) 45%, transparent);
 	display: grid;
@@ -3484,6 +3511,7 @@ button.design-version[aria-expanded="true"] {
 }
 .setup-node {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 1px;
 	min-width: 0;
 	padding: 8px 10px;
