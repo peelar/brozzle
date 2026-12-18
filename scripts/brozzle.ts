@@ -4,11 +4,23 @@
 // In Docker it runs in the studio's container (server/install.sh puts a `brozzle` on the host that runs it there). On a
 // Mac it comes with the app, which `brozzle install` puts on PATH, and works on the app's own studio.
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	chmodSync,
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { request } from "node:http";
 import { connect } from "node:net";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { homedir, userInfo } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { renderUnicodeCompact } from "uqr";
@@ -36,7 +48,8 @@ On a Mac, with the app:
   use <address | link>       Makes the Mac app use the studio at this HTTPS address, signing in with the
                              link brozzle pair made there
   use mac                    Makes it use this Mac's own studio again
-  install                    Puts brozzle on PATH, in ~/.local/bin
+  install                    Puts brozzle in ~/.local/bin, and that folder on PATH in ~/.zprofile.
+                             The app does this when it first opens
 `;
 
 /** What the person or agent has to do differently. Printed without a stack. */
@@ -275,31 +288,57 @@ or, where Brozzle runs already, brozzle import ${file.split("/").pop()}`,
 	);
 }
 
-/** Like t3's install: a link in ~/.local/bin, replacing only a link of ours. */
+/** Where this brozzle came from: a link into a Brozzle app's bundle, or something else. */
+function isOurs(path: string) {
+	try {
+		return realpathSync(path).endsWith(`.app/${LAUNCHER}`);
+	} catch {
+		return false;
+	}
+}
+
+const PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
+
+/**
+ * Like t3's install: a link in ~/.local/bin, replacing only a link of ours, and the folder on PATH in ~/.zprofile.
+ * It leaves a different brozzle on PATH alone, so that it never runs another one than the person had.
+ */
 function install() {
 	needsMac();
 	if (!BUNDLE) throw new Problem(`Run the brozzle that comes with the app: /Applications/Brozzle.app/${LAUNCHER} install`);
 	const folder = join(homedir(), ".local/bin");
 	const link = join(folder, "brozzle");
-	const found = (() => {
-		try {
-			return lstatSync(link);
-		} catch {
-			return undefined;
-		}
-	})();
-	if (found && !(found.isSymbolicLink() && readlinkSync(link).endsWith(`.app/${LAUNCHER}`)))
-		throw new Problem(`${link} is another program. Remove it, then run this again.`);
+	const entries = (process.env.PATH ?? "")
+		.split(":")
+		.map((entry) => entry.replace(/\/+$/, ""))
+		.filter(Boolean);
+	const other = [link, ...entries.map((entry) => join(entry, "brozzle"))].find((path) => existsSync(path) || isLink(path));
+	if (other && !isOurs(other)) throw new Problem(`Another brozzle is at ${other}. Remove it, then run this again.`);
 	mkdirSync(folder, { recursive: true });
 	rmSync(link, { force: true });
 	symlinkSync(join(BUNDLE, LAUNCHER), link);
-	const onPath = (process.env.PATH ?? "").split(":").some((entry) => entry.replace(/\/+$/, "") === folder);
-	done(
-		`Installed brozzle at ${link}.${
-			onPath ? "" : `\n${folder} isn't on your PATH yet. Add it with:\n  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile\nThen open a new terminal.`
-		}`,
-		{ path: link, onPath },
-	);
+
+	const onPath = entries.includes(folder);
+	const profile = join(homedir(), ".zprofile");
+	const isZsh = basename(userInfo().shell ?? "") === "zsh";
+	const hasLine = (readText(profile) ?? "").split("\n").some((line) => line.trim() === PATH_LINE);
+	const added = !onPath && isZsh && !hasLine;
+	// The newline first keeps the line out of a last line that has none.
+	if (added) appendFileSync(profile, `\n# Added by Brozzle, for the brozzle command\n${PATH_LINE}\n`);
+	const next = onPath
+		? ""
+		: isZsh
+			? `\n${added ? `Added ${folder} to PATH in ${profile}.` : `${profile} puts ${folder} on PATH.`} Open a new terminal to run brozzle.`
+			: `\n${folder} isn't on your PATH. Add this line to your shell's startup file:\n  ${PATH_LINE}`;
+	done(`Installed brozzle at ${link}.${next}`, { path: link, onPath, profile: added ? profile : null });
+}
+
+function isLink(path: string) {
+	try {
+		return lstatSync(path).isSymbolicLink();
+	} catch {
+		return false;
+	}
 }
 
 async function status() {

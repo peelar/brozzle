@@ -24,7 +24,7 @@ The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. I
 
 **Studio → Change Studio…** switches between **Use this Mac** and a [studio on another computer](server.md): paste its HTTPS address or a sign-in link from it. Switching keeps each studio's data separate. **Studio → Export This Mac’s Studio…** packs this Mac's studio into one file that [the other computer moves in](server.md#move-the-studio-from-your-mac).
 
-The app comes with the `brozzle` command, which does the same from a terminal: `brozzle use`, `brozzle export` and `brozzle status`. Run `/Applications/Brozzle.app/Contents/Resources/studio/bin/brozzle install` once to put it in `~/.local/bin`. [Set it up with an agent](server.md#set-it-up-with-an-agent) lists the commands.
+The app comes with the `brozzle` command, which does the same from a terminal: `brozzle use`, `brozzle export` and `brozzle status`. The first time the app opens, it puts the command in `~/.local/bin` and that folder on PATH in `~/.zprofile`, unless another `brozzle` is on PATH already. It does that only once, so a command you remove stays removed; `/Applications/Brozzle.app/Contents/Resources/studio/bin/brozzle install` puts it back. [Set it up with an agent](server.md#set-it-up-with-an-agent) lists the commands.
 
 ## Dictation
 

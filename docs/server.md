@@ -40,7 +40,7 @@ brozzle printer list --json
 On the Mac, with Brozzle installed:
 
 ```sh
-/Applications/Brozzle.app/Contents/Resources/studio/bin/brozzle install   # puts brozzle in ~/.local/bin
+open -a Brozzle                 # the first launch puts brozzle on PATH; open a new terminal after it
 brozzle export --json           # packs this Mac's studio into ~/Downloads/brozzle-studio.tar.gz
 brozzle use 'https://homeserver.your-tailnet.ts.net/login#code=…'   # the link brozzle pair showed
 brozzle use mac                 # back to this Mac's own studio

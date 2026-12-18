@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -402,6 +403,24 @@ function listenForCommands() {
 	app.on("will-quit", () => server.close());
 }
 
+/**
+ * As T3 Code does, the first launch puts the brozzle command on PATH, quietly, and leaves one that is there already
+ * alone. Only once: the person may remove it, and it stays removed.
+ */
+async function installCommand() {
+	const marker = join(app.getPath("userData"), "cli-first-launch");
+	if (!app.isPackaged || existsSync(marker)) return;
+	await writeFile(marker, "");
+	const run = promisify(execFile);
+	// An app opened from the Finder has a short PATH. A terminal has the one the login shell makes.
+	const { stdout: path } = await run(userInfo().shell || "/bin/zsh", ["-lc", 'printf %s "$PATH"'], { timeout: 10_000 }).catch(() => ({ stdout: "" }));
+	const { stdout } = await run(join(process.resourcesPath, "studio/bin/brozzle"), ["install", "--json"], {
+		env: { ...process.env, PATH: path || process.env.PATH },
+		timeout: 30_000,
+	}).catch((error) => ({ stdout: error.stdout ?? JSON.stringify({ error: error.message }) }));
+	console.log("brozzle install:", stdout.trim());
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else
 	app
@@ -415,6 +434,7 @@ else
 				return useStudio(address, win);
 			});
 			listenForCommands();
+			void installCommand().catch((error) => console.error("Couldn’t install the brozzle command:", error.message));
 
 			const override = app.commandLine.getSwitchValue("studio") || process.env.BROZZLE_STUDIO_URL;
 			const studio = override ? studioAddress(override) : await savedStudio();
