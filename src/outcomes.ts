@@ -2,7 +2,7 @@ import { defineTool, type Tx } from "@earendil-works/pi-durable";
 import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type { Print, PrintOutcome } from "./api.ts";
 import { Stale } from "./designs.ts";
-import { gcodeOf } from "./library.ts";
+import { gcodeOf, getJob } from "./library.ts";
 import { text } from "./mcp.ts";
 import { checkMemory, recallChats } from "./memories.ts";
 import { Refused } from "./portable.ts";
@@ -33,6 +33,37 @@ export async function recordOutcome(tx: Tx, input: unknown) {
 
 export function printRecord(job_id: string, { queueItemId, finished, facts, local }: Print) {
 	if (finished) return { job_id, queue_item_id: queueItemId, at: finished.at, state: finished.state, outcome: finished.outcome, ...facts, ...local };
+}
+
+/** A later success supersedes a failure. Use the queue's stable printer id even if two printers have the same name. */
+export function previousProblem(
+	prints: Record<string, Print>,
+	printerId: number,
+	plate: string,
+	{ fileId, material, nozzle, source }: NonNullable<Print["local"]>,
+) {
+	if (!material || !nozzle || !plate) return;
+	let latest: { job_id: string; at: string; outcome: PrintOutcome } | undefined;
+	for (const [job_id, { finished, facts, local, queueItemId }] of Object.entries(prints)) {
+		if (!finished?.outcome || (latest && finished.at <= latest.at)) continue;
+		if (local?.material !== material || local.nozzle !== nozzle || facts.plate !== plate) continue;
+		if (fileId !== local.fileId && !(source && local.source?.design === source.design && local.source.version === source.version)) continue;
+		if (getJob(queueItemId)?.printerId !== printerId) continue;
+		latest = { job_id, at: finished.at, outcome: finished.outcome };
+	}
+	if (latest?.outcome.result !== "worked") return latest;
+}
+
+/** Derive this only for the owner's view. Edits and forgotten notes must never linger on a queued file or in queue.status. */
+export function forReview(print: Print, prints: Record<string, Print>): Print {
+	if (print.status !== "awaiting_approval" || !print.local) return print;
+	const job = getJob(print.queueItemId);
+	const previous = job && previousProblem(prints, job.printerId, print.facts.plate, print.local);
+	if (!previous) return print;
+	const { result, note } = previous.outcome;
+	const part = print.local.source ? `v${print.local.source.version}` : "this slice";
+	const warning = `You marked ${part} as ${result === "failed" ? "failed" : "needing changes"} on this printer with ${print.local.material}.${note ? ` “${note}”` : " Check what changed before retrying."}`;
+	return { ...print, warnings: [...(print.warnings ?? []), warning] };
 }
 
 export const printHistory = defineTool({

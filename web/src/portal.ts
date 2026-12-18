@@ -3,7 +3,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import type { Print } from "../../src/api.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
-import { IconLink } from "./ui.ts";
+import { IconLink, Preflight } from "./ui.ts";
 import css from "./portal.css?inline";
 
 // Built with the app's, so that both share buttons.css.
@@ -224,6 +224,7 @@ function review(h: H, card: Review, busy: boolean) {
 		h.p.children(card.note, card.progress == null ? "" : ` ${card.progress}%`),
 		card.status === "awaiting_approval"
 			? [
+					Preflight(h, card.warnings),
 					h.p.children("Check that the plate is clear. ", f.ignoresFilamentCheck && "Warning! The filament check is disabled."),
 					h.div.class("actions").children(
 						h.button

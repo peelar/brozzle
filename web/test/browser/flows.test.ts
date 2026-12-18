@@ -258,9 +258,11 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("sends one approval for two taps and follows the print", async () => {
-			await start();
-			await page.evaluate(() => {
-				const approve = document.querySelector<HTMLElement>(".approval .primary")!;
+			await start("/chats/7", "reset?overhang");
+			const card = page.locator(".approval");
+			await card.getByText(/The overhang may sag/).waitFor();
+			await card.getByText(/Filament check is off/).waitFor();
+			await card.locator(".primary").evaluate((approve: HTMLButtonElement) => {
 				approve.click();
 				approve.click();
 			});
@@ -269,6 +271,7 @@ for (const [label, viewport, mobile] of [
 			await shot("approval-tapped");
 			const height = () => page.locator(".approval").evaluate((card) => (card as HTMLElement).offsetHeight);
 			await page.getByText("Starting").first().waitFor();
+			assert.equal(await card.locator(".preflight").count(), 0);
 			const before = await height();
 			await page.getByText("Sending to the printer").waitFor();
 			await page.locator(".approval").getByText("62%").waitFor();

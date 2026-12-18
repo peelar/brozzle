@@ -72,7 +72,8 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 			throw new Refused("Prepare a new preview.");
 		}
 		const saved = (await listDesigns()).find((item) => item.id === design);
-		if (!saved?.versions.some((v) => v.number === version)) throw new Refused("Choose a saved design version.");
+		const selected = saved?.versions.find((v) => v.number === version);
+		if (!saved || !selected) throw new Refused("Choose a saved design version.");
 		const strip = fit ? await getFit(fit) : undefined;
 		if (strip && (strip.design !== design || strip.version !== version)) throw new Refused("Choose a test from this design version.");
 		const name = `${design}-v${version}` + (strip ? `-fit-${strip.id.slice(0, 8)}` : "");
@@ -108,6 +109,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 					mode: preview.mode,
 					filament: preset,
 					plate: "Textured PEI Plate",
+					verification: strip ? undefined : selected.verification,
 					settings: { enable_support: supports ? "1" : "0" },
 				},
 				(progress, stage) => {
@@ -129,7 +131,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 				minutes: result.facts.minutes,
 				grams: result.facts.grams,
 				libraryFileId: file.id,
-				direct: { ...direct, warnings: result.warnings },
+				direct: { ...direct, warnings: result.facts.warnings ?? [] },
 			});
 			return preview;
 		} catch (error) {

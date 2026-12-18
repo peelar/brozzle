@@ -2,7 +2,7 @@
 import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import type { Mode } from "./api.ts";
+import type { Mode, Verification } from "./api.ts";
 import { MODES } from "./presets.ts";
 import { filamentOf, machineOf, pickPreset, presetNames, processSettings } from "./profiles.ts";
 import { pack } from "./project.ts";
@@ -40,6 +40,7 @@ function run(input: Uint8Array, onProgress: Progress, signal?: AbortSignal): Pro
 
 /** What the print-ready file says about itself. The approval card shows these, never what the model claims. */
 export type PrintFacts = {
+	warnings?: string[];
 	/** For example `Bambu Lab P1S`, and the diameter of its nozzle. */
 	model: string;
 	nozzle: string;
@@ -53,6 +54,7 @@ export type PrintFacts = {
 	plate: string;
 };
 export type SliceJob = {
+	verification?: Verification | undefined;
 	printer: string;
 	mode: Mode;
 	filament: string;
@@ -60,7 +62,7 @@ export type SliceJob = {
 	settings?: Record<string, string> | undefined;
 	plate: string;
 };
-export type Sliced = { file: Buffer; facts: PrintFacts; process: string; warnings: string[] };
+export type Sliced = { file: Buffer; facts: PrintFacts; process: string };
 
 /** The process preset of a mode. Not every printer has Bambu's thickest one. */
 function processOf(mode: Mode, printer: string): string {
@@ -83,6 +85,30 @@ function configOf(gcode: Buffer): Map<string, string> {
 			return name ? [[name, value!]] : [];
 		}),
 	);
+}
+
+function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, verification?: Verification) {
+	const warnings = new Set<string>();
+	const checks = verification?.checks.filter((check) => check.status === "warning") ?? [];
+	// The engine reports support_used even when supports were enabled but none were generated.
+	const overhang = checks.some(({ kind }) => kind === "overhang") || gcode.includes("\n; FEATURE: Overhang wall");
+	if (overhang && !gcode.includes("\n; FEATURE: Support")) {
+		warnings.add(
+			config.get("enable_support") === "1"
+				? "The slicer added no supports under the overhang. Check the layers or rotate the part."
+				: "The overhang may sag. Try turning on supports or rotating the part.",
+		);
+	}
+	const advice = {
+		thickness: "Check the thin wall in the layer preview.",
+		interference: "Check that these parts should fuse.",
+		dimensions: "Check the size before printing.",
+		holes: "Check the mounting holes.",
+	};
+	for (const { kind, detail } of checks) if (kind !== "overhang") warnings.add(`${advice[kind]} ${detail}`);
+	// This flow never requests a timelapse.
+	for (const { msg } of info.warnings) if (msg && msg !== "not_support_traditional_timelapse") warnings.add(msg);
+	return [...warnings];
 }
 
 export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProgress: Progress = () => undefined, signal?: AbortSignal): Promise<Sliced> {
@@ -110,7 +136,8 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 	const grams = Number(info.weight);
 	if (!grams) throw new Error("The sliced file reports no filament use, so its filament preset is wrong");
 
-	const config = configOf(Buffer.from(gcode));
+	const bytes = Buffer.from(gcode.buffer, gcode.byteOffset, gcode.byteLength);
+	const config = configOf(bytes);
 	const ignored = Object.keys(settings).filter((name) => !config.has(name));
 	if (ignored.length) throw new Error(`The slicer doesn't know these settings: ${ignored.join(", ")}`);
 	const facts: PrintFacts = {
@@ -125,7 +152,9 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		plate: config.get("curr_bed_type") ?? "",
 	};
 	if (facts.model !== machine.model || facts.nozzle !== machine.nozzle || !facts.filamentType) throw new Error("The slicer made a file for another printer");
-	return { file: printFile(gcode, info, facts, name), facts, process, warnings: info.warnings.flatMap(({ msg }) => (msg ? [msg] : [])) };
+	const warnings = preflight(bytes, config, info, job.verification);
+	if (warnings.length) facts.warnings = warnings;
+	return { file: printFile(gcode, info, facts, name), facts, process };
 }
 
 const escape = (text: string) => text.replace(/[<>&"']/g, (char) => `&#${char.charCodeAt(0)};`);

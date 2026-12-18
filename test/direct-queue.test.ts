@@ -41,6 +41,7 @@ it("a saved version makes one held job across retries, only on the chosen printe
 			size: [20, 20, 5],
 			libraryFileId: null,
 			parameters: [{ name: "opening", value: 12 }],
+			verification: { engine: "SolidCraft", checks: [{ kind: "thickness", status: "warning", detail: "0.8 mm measured" }] },
 		}),
 	);
 	copyFileSync("web/verify/fixtures/block.stl", join(folder, "v1", "model.stl"));
@@ -59,6 +60,8 @@ it("a saved version makes one held job across retries, only on the chosen printe
 	const preview = await preparePrint(connection, input);
 	assert.equal(preview.status, "done");
 	assert.equal(preview.direct?.material, "PLA");
+	assert.match(preview.direct!.warnings.join(" "), /thin wall.*0\.8 mm/);
+	assert.deepEqual(getFile(preview.libraryFileId!)!.facts?.warnings, preview.direct!.warnings);
 	assert.deepEqual(await preparePrint(connection, input), preview);
 	await assert.rejects(preparePrint(connection, { ...input, supports: true }), /new preview/);
 	const add = { request: crypto.randomUUID(), slice: preview.id, tray: 0 };
@@ -95,6 +98,7 @@ it("a saved version makes one held job across retries, only on the chosen printe
 		await assert.rejects(preparePrint(connection, { ...settings, version: 2 }), /test from this design version/);
 		const strip = await preparePrint(connection, settings);
 		assert.equal(strip.status, "done");
+		assert.doesNotMatch(strip.direct!.warnings.join(" "), /thin wall/);
 		assert.equal(strip.fit, test.id);
 		assert.match(strip.direct!.title, /Fit strip · Block v1 · 12.2 \/ 12.6 \/ 13 mm/);
 		assert.deepEqual(await preparePrint(connection, settings), strip);

@@ -68,7 +68,7 @@ import { images } from "./images.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
-import { recordOutcome } from "./outcomes.ts";
+import { forReview, recordOutcome } from "./outcomes.ts";
 import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
@@ -365,12 +365,19 @@ async function showChats(send: Send): Promise<() => void> {
 }
 
 async function showPrints(send: Send): Promise<() => void> {
-	const prints = (await harness.watchDoc(PrintsDoc, context))!;
-	send("prints", prints.value.prints);
-	prints.start(async (call) => {
-		if (call.kind === "value") send("prints", call.value.prints);
-	});
-	return () => void prints.stop();
+	const stored = (await harness.watchDoc(PrintsDoc, context))!;
+	const memories = (await harness.watchDoc(MemoriesDoc, context))!;
+	const show = async () => {
+		const { prints } = stored.value;
+		send("prints", memories.value.enabled ? Object.fromEntries(Object.entries(prints).map(([id, print]) => [id, forReview(print, prints)])) : prints);
+	};
+	await show();
+	stored.start(show);
+	memories.start(show);
+	return () => {
+		void stored.stop();
+		void memories.stop();
+	};
 }
 
 async function events(id: string | null, request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -550,12 +557,14 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (part) return sendFile(response, "part.stl", await instructionPart(part[1]!, Number(part[2])), FOREVER);
 	const printId = /^\/api\/prints\/([a-f0-9-]{36})$/.exec(pathname)?.[1];
 	if (printId) {
-		const card = Object.values((await harness.snapshot(PrintsDoc, context))!.prints).find((p) => p.review === printId);
+		const { prints } = (await harness.snapshot(PrintsDoc, context))!;
+		const card = Object.values(prints).find((p) => p.review === printId);
 		if (!card) return json(response, 404, { error: "No such print" });
 		const designs = await listDesigns();
 		const item = designOf(card.facts.file, designs);
 		const picture = designs.find((d) => d.id === item?.id)?.versions.find((v) => v.number === item?.version)?.pictures[0];
-		return json(response, 200, { ...card, picture });
+		const review = (await harness.snapshot(MemoriesDoc, context))?.enabled ? forReview(card, prints) : card;
+		return json(response, 200, { ...review, picture });
 	}
 	if (pathname === "/api/agent-drafts") {
 		const { chats } = (await harness.snapshot(ChatsDoc, context))!;

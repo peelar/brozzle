@@ -140,6 +140,13 @@ export const IconLink = <M>(h: Html.H<M>, { icon, label, href }: { icon: IconNam
 		.attrs({ href, "aria-label": label, title: label })
 		.children(Icon(h, icon));
 
+export const Preflight = <M>(h: Html.H<M>, warnings?: readonly string[]) =>
+	!!warnings?.length &&
+	h.div.class("preflight").children(
+		h.strong(Icon(h, "alert"), "Before you print"),
+		warnings.map((warning) => h.p(warning)),
+	);
+
 export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, title: string, text: string, children?: C) =>
 	h.figure.class("empty-library").children(h.figcaption.children(h.strong(title), h.p(text), children));
 

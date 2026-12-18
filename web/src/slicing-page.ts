@@ -10,7 +10,7 @@ import { Layers } from "./layers.ts";
 import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
-import { Blank, duration, Icon, IconLink, weight } from "./ui.ts";
+import { Blank, duration, Icon, IconLink, Preflight, weight } from "./ui.ts";
 import { newId } from "./insecure.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -66,7 +66,7 @@ const jobs = ({ slices, ownSlices }: StudioModel): Job[] => [
 		title: slice.direct ? slice.direct.title : slice.agent ? `${slice.file} · ${slice.agent}` : slice.file,
 		gcode: libraryFileId === null ? null : `api/gcode/${libraryFileId}`,
 		// This flow never requests a timelapse.
-		warnings: [...new Set(slice.direct?.warnings)].filter((w) => w !== "not_support_traditional_timelapse"),
+		warnings: slice.warnings ?? [...new Set(slice.direct?.warnings)].filter((w) => w !== "not_support_traditional_timelapse"),
 		error,
 	})),
 ];
@@ -249,7 +249,7 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioMode
 			job.minutes !== null &&
 				job.grams !== null &&
 				h.dl.class("figures").children(h.div(h.dt("Time"), h.dd(duration(job.minutes))), h.div(h.dt("Weight"), h.dd(weight(job.grams)))),
-			job.warnings.length > 0 && h.p.class("warning").children(Icon(h, "alert"), job.warnings.join(" ")),
+			Preflight(h, job.warnings),
 			job.gcode && Layers(h, { key: job.gcode, props: { gcode: job.gcode } }),
 			job.gcode &&
 				!queued &&

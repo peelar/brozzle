@@ -44,6 +44,24 @@ describe("slicing without another server", { skip: !hasSlicer() && "the slicer i
 		assert.ok(stages.size > 2);
 	});
 
+	it("distinguishes enabling supports from generating them and skips inconclusive checks", async () => {
+		const { facts } = await slice(block, "block", {
+			...job,
+			settings: { enable_support: "1" },
+			verification: {
+				engine: "SolidCraft",
+				checks: [
+					{ kind: "overhang", status: "warning", detail: "1 face beyond 45°" },
+					{ kind: "holes", status: "unknown", detail: "Not checked" },
+					{ kind: "dimensions", status: "warning", detail: "X 30 mm (target 40)" },
+				],
+			},
+		});
+		assert.equal(facts.warnings?.length, 2);
+		assert.match(facts.warnings[0]!, /added no supports/);
+		assert.match(facts.warnings[1]!, /target 40/);
+	});
+
 	it("slices in every mode for every printer it can connect to", async () => {
 		for (const model of ["X1 Carbon", "X1", "X1E", "P1P", "P1S", "P2S", "A1", "A1 mini", "A2L", "H2S"]) {
 			const printer = `Bambu Lab ${model} 0.4 nozzle`;

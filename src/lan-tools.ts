@@ -3,12 +3,15 @@
 import { arr, bool, int, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Slice } from "./api.ts";
-import { designFile, savedSource, toStl } from "./designs.ts";
+import { designFile, savedSource, toStl, versionFile } from "./designs.ts";
 import type { Command, Tray } from "./lan.ts";
 import { filamentProblem, misfit } from "./lan-print.ts";
 import { addFile, addJob, deleteJob, getFile, getJob, type LibraryFile, listFiles, listJobs, pathOf, readChecked } from "./library.ts";
 import { text, type Tool } from "./mcp.ts";
+import { recallChats } from "./memories.ts";
+import { previousProblem } from "./outcomes.ts";
 import { PLATES } from "./presets.ts";
+import { PrintsDoc } from "./print-job.ts";
 import { control, type Known, ownPrinter, ownPrinters, photo } from "./printers.ts";
 import { filamentOf, presetNames } from "./profiles.ts";
 import { slice as runSlicer } from "./slicer.ts";
@@ -105,19 +108,29 @@ const sliceModel = defineTool({
 				Object.entries(args.settings ?? {}).map(([name, value]) => [name, typeof value === "boolean" ? (value ? "1" : "0") : String(value)]),
 			);
 			const model = await toStl(data, pathOf(file));
+			const verification = source ? (await versionFile(source.design, source.version)).verification : undefined;
 			const sliced = await runSlicer(
 				model,
 				base,
-				{ printer, mode, filament: args.filament_presets[0]!, process: args.process_preset, settings, plate: args.build_plate ?? "Textured PEI Plate" },
+				{
+					printer,
+					mode,
+					verification,
+					filament: args.filament_presets[0]!,
+					process: args.process_preset,
+					settings,
+					plate: args.build_plate ?? "Textured PEI Plate",
+				},
 				(progress, stage) => {
 					isStarted = true;
 					if (stage !== slice.stage || progress !== slice.progress) show({ stage, progress });
 				},
 				signal,
 			);
-			const { facts, process, warnings } = sliced;
+			const { facts, process } = sliced;
+			const { warnings } = facts;
 			const { id, name } = addFile(`${base}.gcode.3mf`, sliced.file, { ...facts, mode, source });
-			show({ status: "done", progress: 100, minutes: facts.minutes, grams: facts.grams, libraryFileId: id });
+			show({ status: "done", progress: 100, minutes: facts.minutes, grams: facts.grams, libraryFileId: id, ...(warnings && { warnings }) });
 			return text({
 				library_file_id: id,
 				name,
@@ -126,7 +139,7 @@ const sliceModel = defineTool({
 				process_preset: process,
 				settings,
 				build_plate: facts.plate,
-				...(warnings.length ? { warnings } : {}),
+				warnings,
 			});
 		} catch (error) {
 			// A wrong preset name is between the agent and the slicer. It tries again.
@@ -228,7 +241,7 @@ const addToQueue = defineTool({
 		printer_id: printerId,
 		tray_id: opt(int({ description: "The spool to print from, see get_printer_status. Default: the one that holds the file's filament" })),
 	}),
-	execute: async ({ library_file_id, printer_id, tray_id }) => {
+	execute: async ({ library_file_id, printer_id, tray_id }, tool, context) => {
 		const file = getFile(library_file_id);
 		if (!file) return text(`There is no library file ${library_file_id}.`, true);
 		const printer = pickPrinter(printer_id);
@@ -255,9 +268,20 @@ const addToQueue = defineTool({
 			if (choice.length > 1) return text(`More than one spool fits. Name the tray_id, and ask the user when the color matters: ${list(choice)}.`, true);
 			tray = choice[0]!;
 		}
+		const facts = file.facts!;
+		const previous =
+			(await recallChats(tool, context)) &&
+			previousProblem((await tool.snapshot(PrintsDoc, context))!.prints, printer.id, facts.plate, {
+				fileId: file.id,
+				nozzle: facts.nozzle,
+				material: tray.type,
+				...(facts.source && { source: facts.source }),
+			});
 		const { id } = addJob({ fileId: file.id, printerId: printer.id, printerName: printer.name, tray: tray.id, trayName: tray.name });
 		return text({
 			queue_item_id: id,
+			warnings: facts.warnings,
+			previous_problem_job_id: previous?.job_id,
 			file: file.name,
 			printer: printer.name,
 			tray: tray.name,

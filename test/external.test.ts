@@ -106,9 +106,10 @@ for (const connected of [false, true])
 				await run("return await queue.add({library_file_id:123})", true);
 				return;
 			}
-			const { queue_item_id } = await run(`const [{trays}] = await printers.status()
+			const prepare = `const [{trays}] = await printers.status()
 	const sliced=await slicer.slice({file_id:${design.library_file_id},mode:"prototype",filament_presets:[trays[0].preset]})
-	return await queue.add({library_file_id:sliced.library_file_id})`);
+	return await queue.add({library_file_id:sliced.library_file_id})`;
+			const { queue_item_id } = await run(prepare);
 			const link = await call("request_print", { queue_item_id });
 			const [card] = await run("return await queue.status()");
 			assert.equal(card.status, "awaiting_approval");
@@ -142,9 +143,18 @@ for (const connected of [false, true])
 			await until("printing", async () => (await current()).status === "printing");
 			await printer.say({ gcode_state: "FINISH", mc_percent: 100 });
 			await until("finished", async () => (await current()).status === "done");
-			const rating = { job: history[0].job, outcome: { result: "worked", note: "Fits the shelf" } };
+			const rating = { job: history[0].job, outcome: { result: "failed", note: "Corner lifted" } };
 			assert.ok((await access(origin, "/api/outcomes", rating, cookie)).ok);
 			assert.ok(!("finished" in (await current())));
+			const retry = await run(prepare);
+			assert.ok(!("previous_problem_job_id" in retry));
+			await call("request_print", { queue_item_id: retry.queue_item_id });
+			const pending = await current();
+			assert.doesNotMatch(JSON.stringify(pending), /Corner lifted/);
+			const ownerCard = () => fetch(origin + "/api/prints/" + pending.review, { headers: { cookie } }).then((response) => response.text());
+			assert.match(await ownerCard(), /Corner lifted/);
+			assert.ok((await access(origin, "/api/outcomes", { job: rating.job, previous: rating.outcome, outcome: null }, cookie)).ok);
+			assert.doesNotMatch(await ownerCard(), /Corner lifted/);
 			assert.equal(printer.starts.length, 1);
 		},
 	);

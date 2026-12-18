@@ -149,6 +149,7 @@ export type AssistantPart = { type: "text"; text: string } | { type: "call"; id:
 export type PrintOutcome = { result: "worked" | "change" | "failed"; note: string };
 
 export type Print = {
+	warnings?: string[];
 	review?: string;
 	agent?: string;
 	chat: string;
@@ -339,6 +340,7 @@ export type DirectPrinter = {
 };
 
 export type Slice = {
+	warnings?: string[];
 	fit?: string;
 	direct?: { title: string; printer: number; name: string; material: string; warnings: string[]; queueItemId?: number };
 	agent?: string;

@@ -378,6 +378,40 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.equal(printer.starts.length, 3);
 	});
 
+	it("preflights the last rated attempt only on a matching setup, without starting or sharing the outcome", async () => {
+		const source = { design: "hook", version: 2 };
+		const item = await queue({ source });
+		await approve(item);
+		await status(item, "printing");
+		await printer.say({ gcode_state: "FINISH" });
+		await status(item, "done");
+		const { job } = await card(item);
+		await ask("outcome", { job, outcome: { result: "change", note: "Bent tab" } });
+		const retry = async (facts = {}, args = {}) => {
+			const library_file_id = await ask("file", { name: "hook.gcode.3mf", data: `retry ${++files}`, facts: { ...P1S, source, ...facts } });
+			const result = await use("add_to_queue", { printer_id: 1, library_file_id, ...args });
+			assert.equal(result.isError, false, result.text);
+			assert.doesNotMatch(result.text, /Bent tab/);
+			return JSON.parse(result.text);
+		};
+		assert.equal((await retry({ source: { ...source, version: 1 } })).previous_problem_job_id, undefined);
+		assert.equal((await retry({ plate: "Cool Plate" })).previous_problem_job_id, undefined);
+		assert.equal((await retry({}, { tray_id: 1 })).previous_problem_job_id, undefined);
+		assert.equal((await retry({ model: "Bambu Lab A1 mini" }, { printer_id: 2 })).previous_problem_job_id, undefined);
+		await ask("memories", { action: "toggle", enabled: false });
+		assert.equal((await retry()).previous_problem_job_id, undefined);
+		await ask("memories", { action: "toggle", enabled: true });
+		const next = await retry();
+		assert.equal(next.previous_problem_job_id, job);
+		assert.equal(printer.starts.length, 1);
+		await approve(next.queue_item_id);
+		await status(next.queue_item_id, "printing");
+		await printer.say({ gcode_state: "FINISH" });
+		await status(next.queue_item_id, "done");
+		await ask("outcome", { job: (await card(next.queue_item_id)).job, outcome: { result: "worked", note: "" } });
+		assert.equal((await retry()).previous_problem_job_id, undefined);
+	});
+
 	it("doesn't start on another spool than the person approved", async () => {
 		const item = await queue();
 		const job = await request(item);

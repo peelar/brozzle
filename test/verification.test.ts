@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import type { Verification } from "../src/api.ts";
 import { command, inspect, measurePrintable, run } from "../src/cad.ts";
+import { PRINTER } from "../src/presets.ts";
+import { hasSlicer } from "../src/profiles.ts";
+import { slice } from "../src/slicer.ts";
 import { verify } from "../src/verification.ts";
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
@@ -50,6 +53,21 @@ describe("SolidCraft verification", { skip: !hasCad && "solidcraft-cli is not in
 				assert.equal(statuses(third.verification).holes, undefined);
 			}),
 		));
+
+	it("flags an unsupported shelf even without CAD checks, until the slicer generates supports", { skip: !hasSlicer() }, () =>
+		withCad(async (client, folder) => {
+			await command(client, "solid.box", { length: 5, width: 15, height: 15 });
+			await command(client, "solid.box", { length: 30, width: 15, height: 3, corner: [0, 0, 15], operation: "join" });
+			const path = join(folder, "shelf.stl");
+			await run(client, "export", { path });
+			const model = readFileSync(path);
+			const job = { printer: PRINTER, mode: "standard" as const, filament: "Generic PLA", plate: "Textured PEI Plate" };
+			const bare = await slice(model, "shelf", job);
+			assert.match(bare.facts.warnings!.join(" "), /overhang.*supports/);
+			const supported = await slice(model, "shelf", { ...job, settings: { enable_support: "1" } });
+			assert.doesNotMatch((supported.facts.warnings ?? []).join(" "), /overhang/);
+		}),
+	);
 
 	it("locates a thin wall, an overhang and an overlap without changing the model", () =>
 		withCad(async (client) => {

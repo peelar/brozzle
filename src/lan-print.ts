@@ -272,6 +272,7 @@ export const requestLanPrint = defineTool({
 		const print: Print = {
 			chat: String(tool.conversationId),
 			queueItemId: jobId,
+			...(facts!.warnings && { warnings: facts!.warnings }),
 			local: {
 				fileId: file.id,
 				nozzle: facts!.nozzle,

@@ -17,7 +17,7 @@ import { printerCapabilities } from "../../src/capabilities.ts";
 import { printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight, Wordmark } from "./ui.ts";
+import { Blank, duration, Icon, IconButton, IconLink, type IconName, Preflight, size, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 
@@ -485,6 +485,7 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
 				fact("Filament", facts.filament),
 				fact("Build plate", facts.plate),
 			),
+			isAsking && Preflight(h, print.warnings),
 			facts.ignoresFilamentCheck &&
 				h.p.class("warning").children(Icon(h, "alert"), "Filament check is off. This starts even if the spool is wrong or runs out."),
 			h.div.class("approval-foot").children(
