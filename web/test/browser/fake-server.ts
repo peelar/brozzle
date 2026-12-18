@@ -719,12 +719,16 @@ const server = createServer(async (request, response) => {
 		case "/fake/ask": {
 			const tool = searchParams.get("tool");
 			const task = id();
+			const question = "Which should I do for the top?";
+			const options = ["Add a matching seam across the top", "A different chamber layout, so all four top sections light independently"];
 			const args =
-				tool === "ask_markup"
-					? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-					: tool === "ask_fit_test"
-						? { design: "headphone-hook", version: 3 }
-						: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
+				tool === "ask_choice"
+					? { question, options }
+					: tool === "ask_markup"
+						? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+						: tool === "ask_fit_test"
+							? { design: "headphone-hook", version: 3 }
+							: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
 			chat!.entries.push({
 				id: id(),
 				type: "assistant",
@@ -735,11 +739,13 @@ const server = createServer(async (request, response) => {
 			});
 			ask(
 				chat!.id,
-				tool === "ask_markup"
-					? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-					: tool === "ask_fit_test"
-						? { tool, task, design: "headphone-hook", version: 3, lengths: [{ name: "deskGap", value: 25.3 }] }
-						: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
+				tool === "ask_choice"
+					? { tool, task, question, options }
+					: tool === "ask_markup"
+						? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+						: tool === "ask_fit_test"
+							? { tool, task, design: "headphone-hook", version: 3, lengths: [{ name: "deskGap", value: 25.3 }] }
+							: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
 			);
 			return json(200, {});
 		}
@@ -882,6 +888,9 @@ const server = createServer(async (request, response) => {
 			if (!chat) s.chats.push((chat = { ...talk(String(n++), text || files.map((file) => file.name).join(", ")), startedBy }));
 			chat.at = Date.now();
 			chat.archived = false;
+			// The question ends first, and the agent reads the message after it.
+			const question = chat.ask?.tool === "ask_choice";
+			if (question) answered(chat, "The user answered in a message of their own instead of picking an option.", "Fair enough, I'll do it your way.");
 			chat.entries.push({
 				id: id(),
 				type: "user",
@@ -889,6 +898,10 @@ const server = createServer(async (request, response) => {
 				files: files.map((file) => file.name),
 				pictures: files.some((file) => file.type.startsWith("image/")) ? [A] : [],
 			});
+			if (question) {
+				all();
+				return json(200, { chat: chat.id });
+			}
 			if (/^Design .* and print it/.test(text)) job(chat);
 			else answer(chat, text);
 			return json(200, { chat: chat.id });
@@ -987,6 +1000,13 @@ const server = createServer(async (request, response) => {
 				visual: { kind: "fit", design: test.design, version: test.version, id: test.id },
 			});
 			return json(200, test);
+		}
+		if (name === "choice") {
+			const chat = s.chats.find(({ id }) => id === data.chat)!;
+			const ask = chat.ask?.tool === "ask_choice" ? chat.ask : undefined;
+			if (!ask || ask.task !== data.task) return json(400, { error: "This is no longer waiting for an answer." });
+			const letter = "ABCD"[data.index]!;
+			answered(chat, `The user chose ${letter}: ${ask.options[data.index]}`, `Going with ${letter}. I'll make that change in version 4.`);
 		}
 		if (name === "dimensions" && data.task) {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;

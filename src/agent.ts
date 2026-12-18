@@ -15,7 +15,7 @@ import { hasPrinter, printerLines } from "./backend.ts";
 import { inspectConnection } from "./connection.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
 import { proposeFit, showChecks } from "./visuals.ts";
-import { askDimensions, askFitTest, askMarkup } from "./asks.ts";
+import { askChoice, askDimensions, askFitTest, askMarkup } from "./asks.ts";
 import { defaultDesignerModel, design, designer, designerModel } from "./designer.ts";
 import { ChatsDoc, createChats } from "./chats.ts";
 import { listDesignsTool } from "./designs.ts";
@@ -50,6 +50,7 @@ Design at once. Choose sensible sizes for whatever the user left open, and give 
 Sizes often belong to other things than the part: the display a case holds, the shelf it stands on, the drawer it goes into. Pass each size the user gives, in chat or in the form, with the object it belongs to, and let the designer derive the part from it. When you can search the web, look up the sizes of a part the user names, such as a particular display or board, and pass them on with their source links; then show the links in your answer.
 Call ask_dimensions only when the part must fit one particular object whose size no typical value covers, so that a draft would be useless, such as the inside of the user's drawer. Then call it once, by itself, in the user's language, for the sizes of that object and never of the part. Don't ask for sizes the user gave, standard sizes, ones you can choose, or ones you can look up. Never read sizes off a photo. Values marked photo estimate are approximate: suggest checking critical fits. On Skip, design with typical sizes and say so.
 When the user says a saved version is wrong somewhere you can't tell from words, such as too tight or too thin, call ask_markup so they draw where on it; then read the drawing as theirs.
+Whenever you offer the user distinct options, such as two ways to fix a part, call ask_choice with the question and two to four short options instead of listing them in prose, and wait. They may answer in their own words instead; then read their message.
 Afterwards say in two or three sentences what you made: key dimensions, print orientation, the assumption you are least sure about. Mention that any size can be changed on the model. The user sees the pictures. If they asked for a print or an estimate, go on at once. Otherwise wait for their reaction.
 
 # Projects
@@ -118,6 +119,7 @@ const studio = (printerTools: Tool[] = []) =>
 			proposeFit,
 			askFitTest,
 			askMarkup,
+			askChoice,
 			designBodiesTool,
 			makeInstructionsTool,
 			listProjects,

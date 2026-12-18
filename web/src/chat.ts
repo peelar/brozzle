@@ -7,7 +7,7 @@ import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
 import { about, ChatMarkUp } from "./markup.ts";
 import { Dictate } from "./dictation.ts";
 import { Effect, Option, Queue, Schema, Stream } from "effect";
-import { Component, Mount, UiSchema, type View } from "effect/ui";
+import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboard } from "effect/ui/kit";
 import type { Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
@@ -15,7 +15,7 @@ import { awaiting } from "./chats.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
-import { AppRoute, type ChatTool, type Draft, draftOf, Message, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, duration, Icon, IconButton, IconLink, type IconName, size, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
@@ -376,6 +376,7 @@ const assistantParts = (
 					.children(result.text, " ", h.a.attrs({ href: "/memories", rel: "external" }).children("Manage memories"))
 			);
 		}
+		if (part.name === "ask_choice" && !result?.isError) return result ? answeredQuestion(h, part, result) : false;
 		if (part.name === "ask_dimensions" && !result?.isError) {
 			if (!result) return false;
 			return h.p
@@ -583,6 +584,7 @@ const waitingFor = (h: H, key: string) => h.p.key(key).class("meta").children("L
 /** What a paused call of the agent asks the person to do. Answering it goes back to the call. */
 const asked = (h: H, chat: string, ask: Ask, designs: readonly Design[]) => {
 	if (ask.tool === "ask_dimensions") return dimensionForm(h, chat, ask);
+	if (ask.tool === "ask_choice") return Question(h, { key: ask.task, props: { chat, ask } });
 	const design = designs.find(({ id }) => id === ask.design);
 	const version = design?.versions.find(({ number }) => number === ask.version);
 	if (!design || !version) return waitingFor(h, ask.task);
@@ -597,6 +599,71 @@ const asked = (h: H, chat: string, ask: Ask, designs: readonly Design[]) => {
 						props: { design: design.id, version: { ...version, parameters: ask.lengths }, tests: design.fits ?? [], opened: true, asked: answer },
 					}),
 				);
+};
+
+const LETTERS = ["A", "B", "C", "D"];
+const QuestionMessage = UiSchema.TaggedEnum({ Picked: { index: Schema.Number }, Failed: { error: Schema.String } });
+const Pick = Command.make("PickOption", { args: { chat: Schema.String, task: Schema.String, index: Schema.Number } }, (body) =>
+	Effect.tryPromise({ try: (signal) => post("choice", body, signal), catch: (e) => (e as Error).message }).pipe(
+		Effect.match({ onSuccess: () => Component.noop, onFailure: (error) => QuestionMessage.Failed({ error }) }),
+	),
+);
+const option = <M>(h: Html.H<M>, index: number, text: string) => [h.span.class("question-letter").children(LETTERS[index]!), h.span(text)];
+
+/** A question of the agent with its options. One tap answers it; a message typed instead does too. */
+const Question = Html.component({
+	name: "Question",
+	props: Schema.Struct({ chat: Schema.String, ask: wire<Extract<Ask, { tool: "ask_choice" }>>() }),
+	model: Schema.Struct({ picked: Schema.NullOr(Schema.Number), error: Schema.String }),
+	message: QuestionMessage,
+	restore: false,
+}).make({
+	init: () => ({ picked: null, error: "" }),
+	update: {
+		Picked: ($, { index }) =>
+			$.model.picked !== null ? $.model : $.evolve({ picked: index, error: "" }).run(Pick.make({ chat: $.props.chat, task: $.props.ask.task, index })),
+		Failed: ($, { error }) => $.evolve({ picked: null, error }),
+	},
+	view: (h, { picked, error }) => {
+		const { question, options } = h.props.ask;
+		return h.section
+			.class("question")
+			.attr("aria-label", "Question")
+			.children(
+				h.p.class("question-text").children(question),
+				h.div
+					.class("question-options")
+					.attr("role", "group")
+					.attr("aria-label", question)
+					.children(
+						options.map((text, index) =>
+							Button(h, { onPress: QuestionMessage.Picked({ index }), props: { disabled: picked !== null } })
+								.key(String(index))
+								.class("button question-option")
+								.attr("aria-pressed", picked === index ? "true" : "false")
+								.children(option(h, index, text)),
+						),
+					),
+				h.p.class("meta").children("Or type another answer below."),
+				error && h.p.class("note-error").attr("role", "alert").children(error),
+			);
+	},
+});
+
+/** A question that was answered: the pick shows as the person's reply. */
+const answeredQuestion = (h: H, part: Call, result: Result) => {
+	const { question, options } = (part.args ?? {}) as { question?: string; options?: string[] };
+	const letter = /^The user chose ([A-D]):/.exec(result.text)?.[1];
+	const index = letter ? LETTERS.indexOf(letter) : -1;
+	return h.div
+		.key(part.id)
+		.class("question answered")
+		.children(
+			question && h.p.class("question-text").children(question),
+			h.div
+				.class("bubble question-reply")
+				.children(index >= 0 && options?.[index] ? h.p.children(option(h, index, options[index])) : h.p.class("meta").children("Answered in a message")),
+		);
 };
 
 /** What the person opened from the + menu. What it makes goes into his message. */

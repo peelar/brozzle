@@ -806,6 +806,29 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await box.inputValue(), "The lip again.\n\nAbout Headphone hook v3 (headphone-hook): ");
 		});
 
+		it("answers the agent's question with one tap, or with a message typed instead", async () => {
+			await start("/chats/5");
+			await fake("ask?chat=5&tool=ask_choice");
+			const options = page.getByRole("group", { name: "Which should I do for the top?" });
+			await options.waitFor();
+			// One level of buttons: none of the options is the primary.
+			assert.equal(await options.locator(".primary").count(), 0);
+			await options.getByRole("button", { name: /^B/ }).click();
+			await page.getByText("Going with B").waitFor();
+			// The question folds to the pick, as the person's reply.
+			assert.equal(await page.getByRole("group").count(), 0);
+			assert.equal(await page.locator(".question-reply").innerText(), "B\nA different chamber layout, so all four top sections light independently");
+			await fake("ask?chat=5&tool=ask_choice");
+			await options.waitFor();
+			await box.fill("Neither, make the top one piece");
+			await send.click();
+			await page.getByText("Fair enough").waitFor();
+			assert.deepEqual(await page.locator(".question-reply").allInnerTexts(), [
+				"B\nA different chamber layout, so all four top sections light independently",
+				"Answered in a message",
+			]);
+		});
+
 		it("takes a print to the chat and says when the board can't be loaded", async () => {
 			await start("/prints");
 			await shot("prints");

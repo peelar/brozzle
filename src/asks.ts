@@ -19,6 +19,10 @@ export const Drawing = defineSignal({
 	version: 1,
 	schema: obj({ skip: bool(), data: opt(str()), mimeType: opt(str()) }),
 });
+/** The option the person picked, by index, or none when he answered in a message of his own. */
+export const Choice = defineSignal({ name: "studio.choice", version: 1, schema: obj({ index: opt(num()) }) });
+/** The letters a question's options go by. */
+export const LETTERS = ["A", "B", "C", "D"];
 /** The fit test the person made. None when they closed it. */
 export const FitMade = defineSignal({ name: "studio.fit-made", version: 1, schema: obj({ skip: bool(), id: opt(str()) }) });
 
@@ -114,5 +118,27 @@ export const askFitTest = defineTool({
 		if (answer.value.skip || !answer.value.id) return text("The user closed the opening test.");
 		const fit = await getFit(answer.value.id);
 		return show({ kind: "fit", design: fit.design, version: fit.version, id: fit.id }, fit);
+	},
+});
+
+export const askChoice = defineTool({
+	name: "ask_choice",
+	description:
+		"Pause for the user to pick one of 2 to 4 distinct options, shown as buttons A to D, such as two ways to fix a part. The user can also answer in their own words. Returns the pick.",
+	parameters: obj({
+		question: str({ minLength: 1, maxLength: 200, description: "The question, in the user's language" }),
+		options: arr(str({ minLength: 1, maxLength: 80, description: "One short option, without its letter" }), { minItems: 2, maxItems: 4 }),
+	}),
+	replay: "safe",
+	executionMode: "sequential",
+	execute: async (args, tool, context) => {
+		const answer = await tool.readSignal(Choice, "choice", context);
+		if (answer?.kind !== "value") {
+			await tool.details({ ...args, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "ask_choice" }>, "tool">, context);
+			return { kind: "sleep", signals: [Choice.key("choice")] };
+		}
+		const { index } = answer.value;
+		if (index === undefined) return text("The user answered in a message of their own instead of picking an option.");
+		return text(`The user chose ${LETTERS[index]}: ${args.options[index]}`);
 	},
 });
