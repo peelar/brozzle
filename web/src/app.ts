@@ -129,7 +129,7 @@ const installCommand = () =>
 const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "menu") => {
 	const { _tag: here } = model.route;
 	const download = downloadUrl();
-	const { isDesigning, sliced, printing } = jobsOf(model);
+	const { sliced, printing } = jobsOf(model);
 	const isDesigns = ["Open", "Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here);
 	type View = {
 		href: string;
@@ -144,7 +144,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 		// The menu has a button for it.
 		place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
 		{ href: AppRoute.Projects.href(), icon: "open", label: "Projects", active: here === "Projects" || here === "Project" },
-		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns, badge: isDesigning && "Live", about: "the agent is at work" },
+		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns },
 		{
 			href: AppRoute.Prints.href(),
 			icon: "prints",

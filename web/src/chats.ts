@@ -106,7 +106,7 @@ const chatRow = (h: H, model: StudioModel, { id, title, busy, archived }: Chat) 
 						h.span.class("chat-name").children(title),
 						awaiting(model).some(({ chat }) => chat === id)
 							? h.span.class("sticker").attrs({ role: "img", "aria-label": "A print needs your OK" }).children(Icon(h, "prints"))
-							: busy && h.span.class("rattle").attrs({ role: "img", "aria-label": "Working" }),
+							: busy && h.span.class("chat-busy").attrs({ role: "img", "aria-label": "Working", title: "Working" }),
 					),
 				IconButton(h, { icon: archived ? "unarchive" : "archive", label: action, onPress: toggle })
 					.class("chat-archive")

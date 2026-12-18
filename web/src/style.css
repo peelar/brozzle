@@ -521,7 +521,7 @@ code {
 .chat-row:is(:hover, :focus-within) .chat-archive {
 	opacity: 1;
 }
-.chat-row:is(:hover, :focus-within) .chat-link :is(.sticker, .rattle) {
+.chat-row:is(:hover, :focus-within) .chat-link :is(.sticker, .chat-busy) {
 	visibility: hidden;
 }
 .chat-row:is(:hover, :focus-within) .chat-name {
@@ -536,7 +536,7 @@ code {
 	.chat-row:not(:has(.chat-archive:focus-visible)) .chat-name {
 		mask-image: none;
 	}
-	.chat-row:not(:has(.chat-archive:focus-visible)) .chat-link :is(.sticker, .rattle) {
+	.chat-row:not(:has(.chat-archive:focus-visible)) .chat-link :is(.sticker, .chat-busy) {
 		visibility: visible;
 	}
 }
@@ -616,7 +616,7 @@ code {
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
-.chat-link :is(.sticker, .rattle) {
+.chat-link :is(.sticker, .chat-busy) {
 	flex: none;
 }
 .chat-link .sticker {
@@ -2268,6 +2268,27 @@ button.design-version[aria-expanded="true"] {
 	}
 	to {
 		clip-path: inset(0);
+	}
+}
+
+/* A chat the agent is working in: a dot as quiet as the printer's, breathing. */
+.chat-busy {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	margin-inline: 4px;
+	border-radius: 50%;
+	background: var(--accent);
+	animation: chat-busy 1.6s ease-in-out infinite;
+}
+@keyframes chat-busy {
+	50% {
+		opacity: 0.35;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.chat-busy {
+		animation: none;
 	}
 }
 
