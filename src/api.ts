@@ -31,13 +31,18 @@ export type Account = {
 	api?: { baseUrl: string; modelId: string };
 	usingToken?: boolean;
 	signedIn: boolean;
+	/** The ChatGPT account Brozzle is registered with. It stays after signing out, for signing in again. */
+	email?: string;
+	/** Signed in through Codex's app, from before Brozzle registered as its own. It works until the person signs in again. */
+	legacy?: boolean;
 	/** Set while a sign-in waits for the person to allow it at this address. */
 	link?: string;
 	/**
-	 * Why the last sign-in failed. `free` is an account whose plan doesn't have the models used here, and `busy` another
-	 * sign-in on the computer that runs the studio, such as Codex's.
+	 * Why the last sign-in failed or what to know about it. `free` is an account whose plan doesn't have the models used
+	 * here, `declined` a sign-in that didn't allow Brozzle to use the plan, `other-account` a sign-in with another account
+	 * than the one Brozzle is registered with, and `unrevoked` a sign-out that ChatGPT didn't confirm.
 	 */
-	error?: "expired" | "failed" | "free" | "busy";
+	error?: "expired" | "failed" | "free" | "declined" | "other-account" | "unrevoked";
 };
 
 /** The way to the printer. `step` is the first thing that has to be fixed. */

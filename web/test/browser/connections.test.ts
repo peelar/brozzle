@@ -75,12 +75,12 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: false, api: { baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1" } });
 			await connection({ step: "unconfigured" });
 			await page.goto(url);
-			await button("Sign in with ChatGPT").waitFor();
-			assert.deepEqual(await primaries(), ["Sign in with ChatGPT"]);
+			await button("Continue with ChatGPT").waitFor();
+			assert.deepEqual(await primaries(), ["Continue with ChatGPT"]);
 			await message().fill("A hook for my headphones");
 			await shot("first-run");
 
-			await button("Sign in with ChatGPT").click();
+			await button("Continue with ChatGPT").click();
 			await page.getByText("Waiting for ChatGPT").waitFor();
 			assert.equal(await link("Open ChatGPT").getAttribute("target"), "_blank");
 			await shot("first-run-link");
@@ -170,7 +170,7 @@ for (const [label, viewport, mobile] of [
 				await button("Finish sign-in").click();
 				await page.getByText("Copy the whole address.").waitFor();
 				assert.equal(await address.inputValue(), "");
-				await address.fill("http://127.0.0.1:1455/auth/callback?code=x");
+				await address.fill("http://127.0.0.1:53682/auth/callback?code=x");
 				await button("Finish sign-in").click();
 				await address.waitFor({ state: "detached" });
 				await message().fill("Hello");
@@ -184,7 +184,7 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: false, error: "expired" });
 			await page.goto(url);
 			await page.getByText("The sign-in ran out").waitFor();
-			await button("Sign in with ChatGPT").click();
+			await button("Continue with ChatGPT").click();
 			await link("Open ChatGPT").waitFor();
 			await account({ signedIn: false, error: "failed" });
 			await page.getByText("The sign-in failed.").waitFor();
@@ -193,6 +193,43 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("free plan").waitFor();
 			await account({ signedIn: true });
 			await page.getByText("What is the printer doing?").waitFor();
+		});
+
+		it("shows the ChatGPT account, its usage and a sign-in to move off Codex's", async () => {
+			const settings = async () => {
+				await page.goto(`${url}/agents`);
+				await page.getByRole("heading", { level: 2, name: "ChatGPT" }).waitFor();
+			};
+			await account({ signedIn: true, email: "maker@example.com" });
+			await settings();
+			await page.getByText("Signed in as maker@example.com. Brozzle uses your ChatGPT plan.").waitFor();
+			assert.equal(await link("Manage usage").getAttribute("href"), "https://chatgpt.com/settings/usage");
+			assert.equal(await button("Continue with ChatGPT").count(), 0);
+			await shot("agents-chatgpt");
+			await button("Use another account").click();
+			await link("Open ChatGPT").waitFor();
+			assert.deepEqual(
+				(await fake<string[]>("log")).filter((line) => line.startsWith("sign-in")),
+				["sign-in with another account"],
+			);
+
+			await account({ signedIn: true, legacy: true });
+			await page.getByText("Sign in again to move over from the Codex sign-in.").waitFor();
+			assert.equal(await button("Use another account").count(), 0);
+			await shot("agents-codex");
+			await button("Sign in again").click();
+			await link("Open ChatGPT").waitFor();
+			assert.deepEqual(
+				(await fake<string[]>("log")).filter((line) => line.startsWith("sign-in")),
+				["sign-in with another account", "sign-in"],
+			);
+
+			await account({ signedIn: false, email: "maker@example.com", error: "unrevoked" });
+			await page.getByText("ChatGPT didn't confirm it.").waitFor();
+			assert.equal(await link("Open ChatGPT settings").getAttribute("href"), "https://chatgpt.com/settings/usage");
+			await button("Continue with ChatGPT").waitFor();
+			await button("Use another account").waitFor();
+			await shot("agents-signed-out");
 		});
 
 		it("goes straight to the chat when everything is connected", async () => {

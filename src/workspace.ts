@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
-import { API, CHATGPT, CODEX, FileCredentialStore, savedToken, storeToken } from "./auth.ts";
+import { API, CODEX, FileCredentialStore, savedToken, storeToken } from "./auth.ts";
 import { printerSetup } from "./printer-setup.ts";
 import { apiSettings, checkToken, studioModel } from "./api-provider.ts";
 import { createAccount } from "./account.ts";
@@ -590,7 +590,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		case "/api/sign-in":
 			if (checkingToken) throw new Refused("Another sign-in is in progress.");
 			if (!browserId(request)) throw new Refused("Enable cookies and reload the studio to sign in.");
-			return account.signIn(browserId(request));
+			return account.signIn(browserId(request), (await body.json().catch(() => null))?.another === true);
 		case "/api/sign-in/finish":
 			return account.finish(browserId(request), (await body.json().catch(() => null))?.address);
 		case "/api/chat-model": {
@@ -603,12 +603,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		}
 		case "/api/disconnect": {
 			if (checkingToken || account.busy()) throw new Refused("Wait for sign-in to finish.");
-			const credentials = new FileCredentialStore();
-			await credentials.delete(API);
-			await credentials.delete(CHATGPT);
-			await credentials.delete(CODEX);
+			await account.signOut();
 			await chats.configure();
-			await account.check();
 			return;
 		}
 		case "/api/connection":

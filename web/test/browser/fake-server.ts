@@ -825,11 +825,12 @@ const server = createServer(async (request, response) => {
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
 		if (name === "sign-in") {
+			log.push(`sign-in${data.another ? " with another account" : ""}`);
 			s.account = { ...s.account, link: "https://example.com/authorize" };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
 		if (name === "sign-in/finish") {
-			if (!data.address.startsWith("http://127.0.0.1:1455")) return json(400, { error: "Copy the whole address." });
+			if (!data.address.startsWith("http://127.0.0.1:53682/")) return json(400, { error: "Copy the whole address." });
 			s.account = { signedIn: true };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}

@@ -371,7 +371,7 @@ const StudioNoDeps = StudioDef.make({
 
 		ReceivedAccount: ($, { account }) => $.evolve({ account }),
 		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),
-		ClickedSignIn: ($) => $.run(SignIn.make()),
+		ClickedSignIn: ($, { another }) => $.run(SignIn.make({ another })),
 		ClickedDisconnect: ($) => $.run(Disconnect.make()),
 		ClickedCopy: ($, { text }) => $.run(Copy.make({ text })),
 		Copied: ($, { text }) => $.evolve({ copied: text }),

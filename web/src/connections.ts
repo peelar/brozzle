@@ -12,18 +12,23 @@ type H = Html.H<typeof Message.Type>;
 
 const outside = (h: H, href: string, text: string) => h.a.attrs({ href, target: "_blank", rel: "noopener noreferrer" }).children(text);
 
+/** Where ChatGPT shows how much of the plan Brozzle used, and where Brozzle can be disconnected. */
+const USAGE = "https://chatgpt.com/settings/usage";
+
 const PROBLEM = {
 	expired: "The sign-in ran out before ChatGPT answered.",
 	failed: "The sign-in failed. In a ChatGPT workspace, an admin may have to allow it.",
 	free: "This account is on the free plan, which doesn't include the agent's models. Sign in with one on a paid plan.",
-	busy: "Another ChatGPT sign-in is open on the computer that runs Brozzle, such as Codex's. Finish or close it, then try again.",
+	declined: "ChatGPT didn't allow Brozzle to use your plan. Sign in again and allow it.",
+	"other-account": "That is another ChatGPT account than the one Brozzle is set up with. To switch, choose Use another account.",
+	unrevoked: "Signed out here, but ChatGPT didn't confirm it. To be sure, disconnect Brozzle in ChatGPT’s settings.",
 } as const;
 
 /** The studio may run on this computer. ChatGPT's last page reaches it then. */
 const isHere = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
 /** The one step to an agent that answers. */
-export const signIn = (h: H, { link, error, signedIn, api, usingToken }: Account, settings = false) => {
+export const signIn = (h: H, { link, error, signedIn, api, usingToken, email, legacy }: Account, settings = false) => {
 	const finish = () => ConnectionForm(h, { props: { path: "sign-in/finish" } });
 	return link
 		? h.div
@@ -52,11 +57,24 @@ export const signIn = (h: H, { link, error, signedIn, api, usingToken }: Account
 				.key("start")
 				.class("step")
 				.children(
-					error && h.p.class("note-error").attr("role", "alert").children(PROBLEM[error]),
+					error &&
+						h.p
+							.class("note-error")
+							.attr("role", "alert")
+							.children(PROBLEM[error], error === "unrevoked" && [" ", outside(h, USAGE, "Open ChatGPT settings")]),
+					legacy &&
+						h.p
+							.attr("role", "status")
+							.children("Brozzle now connects to ChatGPT as its own app. Sign in again to move over from the Codex sign-in. Chat keeps working until you do."),
 					h.div.class("actions").children(
-						Button(h, { onPress: Message.ClickedSignIn() })
-							.class("button", !signedIn && "primary")
-							.children(usingToken ? "Sign in with ChatGPT" : signedIn ? "Use another account" : "Sign in with ChatGPT"),
+						(!signedIn || usingToken || legacy) &&
+							Button(h, { onPress: Message.ClickedSignIn({ another: false }) })
+								.class("button", (!signedIn || legacy) && "primary")
+								.children(legacy ? "Sign in again" : "Continue with ChatGPT"),
+						((signedIn && !usingToken && !legacy) || (!signedIn && email)) &&
+							Button(h, { onPress: Message.ClickedSignIn({ another: true }) })
+								.class(signedIn ? "button" : "text-button")
+								.children("Use another account"),
 						settings && signedIn && Button(h, { onPress: Message.ClickedDisconnect() }).class("text-button").children(Icon(h, "unplug"), "Disconnect AI"),
 					),
 					api &&
@@ -167,9 +185,13 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 	);
 };
 
-function accountHelp(account: Account | null) {
-	if (!account?.signedIn) return "Use ChatGPT or an OpenAI-compatible API token.";
-	return account.usingToken ? "Chat and design use the studio’s API token." : "The agent runs on your ChatGPT plan.";
+function accountHelp(h: H, account: Account | null) {
+	if (!account?.signedIn) return "Use your ChatGPT plan or an OpenAI-compatible API token.";
+	if (account.usingToken) return "Chat and design use the studio’s API token.";
+	return [
+		account.email ? `Signed in as ${account.email}. Brozzle uses your ChatGPT plan. ` : "Brozzle uses your ChatGPT plan. ",
+		outside(h, USAGE, "Manage usage"),
+	];
 }
 
 export const agentsView = StudioDef.fragment((h, { account }: StudioModel) =>
@@ -179,7 +201,7 @@ export const agentsView = StudioDef.fragment((h, { account }: StudioModel) =>
 				h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"),
 				account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected"),
 			),
-			!account?.link && h.p(accountHelp(account)),
+			!account?.link && h.p(accountHelp(h, account)),
 			account && signIn(h, account, workspace()),
 			account &&
 				workspace() &&

@@ -44,7 +44,11 @@ Back up the old data first. Workspaces live under `DATA_DIR/workspaces`. The upg
 
 ## Connect an AI
 
-Sign in with ChatGPT in the first chat or in **Settings → Agents**. When Brozzle runs on another computer than your browser, ChatGPT's last page can't load: copy its address and paste it into Brozzle. Only one sign-in at a time can be open on the computer that runs Brozzle, also counting other apps such as Codex.
+Choose **Continue with ChatGPT** in the first chat or in **Settings → Agents**. The first sign-in adds Brozzle to the apps in your ChatGPT account. ChatGPT sends you back to an address on `127.0.0.1`, which reaches Brozzle only when it runs on the computer with your browser. Otherwise that last page can't load: copy its address and paste it into Brozzle. See and limit what Brozzle uses of your plan, or disconnect it, in [ChatGPT's settings](https://chatgpt.com/settings/usage).
+
+OpenAI's [terms for Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms) allow a plan to be used only from a computer its owner controls, for their own requests. On a server that runs studios for other people, each of them signs in to their own studio, or uses an API token.
+
+Studios that signed in before Brozzle had its own sign-in go through Codex's. They keep working, and **Settings → Agents** asks to sign in again.
 
 With a ChatGPT subscription, choose the models in **Settings → Agents → Models**. **Conversation** defaults to GPT-6.2 Sol unless the host sets `AGENT_MODEL`. **Design**, the model that models parts, defaults to GPT-6.3 Astra unless the host sets `DESIGNER_MODEL`.
 

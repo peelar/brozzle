@@ -6,9 +6,9 @@ import { InMemoryCredentialStore, type Credential } from "@earendil-works/pi-ai"
 export const DATA_DIR = process.env.DATA_DIR ?? "./data";
 const FILE = join(DATA_DIR, "auth.json");
 
-/** Sign in with ChatGPT: OpenAI's API on a ChatGPT plan. */
+/** Sign in with ChatGPT: OpenAI's API on a ChatGPT plan, with Brozzle registered as its own app. */
 export const CHATGPT = "openai";
-/** The sign-in before it. A studio that has one keeps using it until the person signs in again. */
+/** The sign-in before it, through Codex's app. A studio that has one keeps using it and is asked to sign in again. */
 export const CODEX = "openai-codex";
 
 type Stored = { credentials: Record<string, Credential> };
@@ -22,11 +22,14 @@ function load(): Stored {
 	}
 }
 
-function save(stored: Stored): void {
+/** Writes a file only the studio's user can read, whole or not at all. */
+export function writeSecret(file: string, value: unknown): void {
 	mkdirSync(DATA_DIR, { recursive: true });
-	writeFileSync(`${FILE}.tmp`, JSON.stringify(stored), { mode: 0o600 });
-	renameSync(`${FILE}.tmp`, FILE);
+	writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
+	renameSync(`${file}.tmp`, file);
 }
+
+const save = (stored: Stored) => writeSecret(FILE, stored);
 
 /** Keeps the ChatGPT sign-in on disk. The refresh token rotates, so every change is written before it is used. */
 export class FileCredentialStore extends InMemoryCredentialStore {

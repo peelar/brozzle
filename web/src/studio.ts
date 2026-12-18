@@ -222,7 +222,7 @@ export const Message = UiSchema.TaggedEnum({
 	SavedDesign: { design: Schema.String, version: Schema.Number },
 	ReceivedAccount: { account: wire<Account>() },
 	ReceivedConnection: { connection: wire<Connection>() },
-	ClickedSignIn: {},
+	ClickedSignIn: { another: Schema.Boolean },
 	ClickedDisconnect: {},
 	ClickedCopy: { text: Schema.String },
 	Copied: { text: Schema.NullOr(Schema.String) },
@@ -324,7 +324,7 @@ const send = (path: string, body: object) =>
 	request(path, body).pipe(Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedPost({ reason }) }));
 export const Stop = Command.make("Stop", { args: { chat: Schema.String } }, (stop) => send("stop", stop satisfies StopRequest));
 export const Disconnect = Command.make("Disconnect", {}, () => send("disconnect", {}));
-export const SignIn = Command.make("SignIn", {}, () => send("sign-in", {}));
+export const SignIn = Command.make("SignIn", { args: { another: Schema.Boolean } }, ({ another }) => send("sign-in", { another }));
 
 export const Check = Command.make("Check", { args: {} }, () =>
 	request("connection", {}).pipe(
