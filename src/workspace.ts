@@ -692,6 +692,8 @@ const server = createServer((request, response) => {
 	});
 });
 
+// The gateway limits how long a request may take, and lets a moving upload take longer than Node's five minutes.
+server.requestTimeout = 0;
 // Only the parent gateway can reach this socket. Unit tests bind their own listener.
 export { server };
 if (process.send && process.env.WORKSPACE_SOCKET) {

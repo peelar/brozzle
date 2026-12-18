@@ -84,6 +84,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	if (url.origin !== origin || path.startsWith("//")) return error(res, 403, "Unexpected studio host");
 	// An MCP client sends a design file to the single-use URL upload_url gave it, with its own key.
 	const upload = /^\/mcp\/uploads\/[a-f0-9-]{36}$/.test(path);
+	// Node's requestTimeout counts the whole body, so it is off. An upload may take as long as it keeps moving;
+	// every other request still has five minutes to arrive.
+	if (upload) req.setTimeout(60_000, () => req.destroy());
+	else {
+		const late = setTimeout(() => !req.complete && req.destroy(), 300_000).unref();
+		req.once("close", () => clearTimeout(late));
+	}
 	if (!post && req.method !== "GET" && !(upload && req.method === "PUT")) return error(res, 405, "Use GET or POST");
 	if (post && req.headers.origin !== origin && (path !== "/mcp" || req.headers.origin !== undefined)) return error(res, 403, "Unexpected origin");
 	// A browser opens the MCP settings page at /mcp. A client's stream request still learns that only POST works.
@@ -252,6 +259,7 @@ const server = createServer(
 			else error(res, 400, "Couldn’t complete that request. Check the details and try again.");
 		}),
 );
+server.requestTimeout = 0;
 server.once("listening", async () => {
 	const address = server.address();
 	if (!address || typeof address === "string") throw new Error("Missing address");
