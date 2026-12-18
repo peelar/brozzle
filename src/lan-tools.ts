@@ -15,19 +15,33 @@ import { PLATES } from "./presets.ts";
 import { PrintsDoc } from "./print-job.ts";
 import { control, type Known, ownPrinter, ownPrinters, photo } from "./printers.ts";
 import { filamentOf, presetNames } from "./profiles.ts";
-import { clockIn, type Pause, slice as runSlicer } from "./slicer.ts";
+import { ChatsDoc } from "./chats.ts";
+import { clockIn, minutesUntil, zoneName } from "./clock.ts";
+import { type Pause, type PauseAt, slice as runSlicer } from "./slicer.ts";
 import { putSlice } from "./slices.ts";
 
 const printerId = opt(int({ description: "Printer id. May be left out when there is only one printer" }));
 const printerProfile = opt(str({ description: "Slicer printer profile. Default: the connected printer's" }));
-const pauseAt = {
+const pauseAt = (minutes: string) => ({
 	layer: opt(int({ description: "Pause before this layer starts" })),
 	height_mm: opt(num({ description: "Pause before the first layer that reaches this height" })),
-	after_minutes: opt(num({ description: "Pause at the first layer that starts this many minutes after the print started" })),
-	at: opt(str({ description: "Pause at the first layer that starts after this time on the studio's clock, HH:MM" })),
-};
-const describePauses = (pauses: Pause[]) =>
-	pauses.map(({ layer, height, minutes }) => ({ layer, height_mm: height, minutes_after_start: minutes, studio_clock_if_started_now: clockIn(minutes) }));
+	after_minutes: opt(num({ description: `Pause at the first layer that starts this many minutes ${minutes}` })),
+	at: opt(str({ description: "Pause at the first layer that starts after this time on the user's clock, HH:MM, such as 18:30" })),
+});
+/** A clock time read on the user's clock, as minutes from now. */
+function readAt({ at, ...rest }: PauseAt & { at?: string | undefined }, zone: string | undefined): PauseAt {
+	if (at === undefined) return rest;
+	if (rest.after_minutes !== undefined) throw new Error("Give each pause one of layer, height_mm, after_minutes or at");
+	return { ...rest, after_minutes: minutesUntil(at, zone) };
+}
+/** With the clock time each pause comes at if the print starts now, unless `zone` is null. */
+const describePauses = (pauses: Pause[], zone?: string | null) =>
+	pauses.map(({ layer, height, minutes }) => ({
+		layer,
+		height_mm: height,
+		minutes_after_start: minutes,
+		...(zone !== null && { clock_if_started_now: clockIn(minutes, zone) }),
+	}));
 
 function pickPrinter(id: number | undefined): Known {
 	const printers = ownPrinters();
@@ -82,16 +96,18 @@ const sliceModel = defineTool({
 		),
 		build_plate: opt(oneOf(PLATES, { description: "Build plate on the printer. Default: Textured PEI Plate" })),
 		pauses: opt(
-			arr(obj(pauseAt), {
+			arr(obj(pauseAt("after the print starts")), {
 				description:
-					"Pauses for a filament swap, each said one way. The printer waits before that layer until the user loads the new filament and resumes. Times count from the start of the print.",
+					"Pauses for a filament swap, each said one way. The printer waits before that layer until the user loads the new filament and resumes. A clock time assumes the print starts now.",
 			}),
 		),
 		printer: printerProfile,
 	}),
 	replay: "safe",
-	execute: async (args, tool, { abortSignal: signal }) => {
+	execute: async (args, tool, context) => {
 		const { mode } = args;
+		const signal = context.abortSignal;
+		const zone = (await tool.snapshot(ChatsDoc, context))?.chats[String(tool.conversationId)]?.zone;
 		const file = getFile(args.file_id);
 		if (!file) throw new Error(`There is no library file ${args.file_id}`);
 		if (file.facts) throw new Error(`${file.name} is sliced already. Slice the model it was made from.`);
@@ -135,7 +151,7 @@ const sliceModel = defineTool({
 					process: args.process_preset,
 					settings,
 					plate: args.build_plate ?? "Textured PEI Plate",
-					pauses: args.pauses,
+					pauses: args.pauses?.map((at) => readAt(at, zone)),
 				},
 				(progress, stage) => {
 					isStarted = true;
@@ -155,7 +171,7 @@ const sliceModel = defineTool({
 				process_preset: process,
 				settings,
 				build_plate: facts.plate,
-				...(facts.pauses && { pauses_for_filament_swap: describePauses(facts.pauses) }),
+				...(facts.pauses && { pauses_for_filament_swap: describePauses(facts.pauses, zone), time_zone: zoneName(zone) }),
 				warnings,
 			});
 		} catch (error) {
@@ -219,7 +235,7 @@ const describeFile = ({ id, name, facts, createdAt }: LibraryFile) => ({
 				filament: facts.filament,
 				print_time_minutes: facts.minutes,
 				filament_grams: facts.grams,
-				...(facts.pauses && { pauses_for_filament_swap: describePauses(facts.pauses) }),
+				...(facts.pauses && { pauses_for_filament_swap: describePauses(facts.pauses, null) }),
 			}
 		: {}),
 	added: createdAt,
@@ -352,8 +368,11 @@ const orders = [
 		name: "schedule_pause",
 		description:
 			"Pause the running print later, for a filament swap the user asked for: at a layer, or at a time turned into a layer. The studio sends pause_print's command once the printer starts that layer, and nothing else; the user resumes. For a print that hasn't started, slice the pause in instead: it is exact to the layer.",
-		parameters: obj({ printer_id: printerId, ...pauseAt }),
-		execute: async ({ printer_id, ...at }) => text(schedulePause(pickPrinter(printer_id), at)),
+		parameters: obj({ printer_id: printerId, ...pauseAt("from now") }),
+		execute: async ({ printer_id, ...at }, tool, context) => {
+			const zone = (await tool.snapshot(ChatsDoc, context))?.chats[String(tool.conversationId)]?.zone;
+			return text(schedulePause(pickPrinter(printer_id), readAt(at, zone), zone));
+		},
 	}),
 	defineTool({
 		name: "cancel_pause",

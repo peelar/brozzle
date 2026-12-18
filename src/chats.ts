@@ -19,6 +19,8 @@ type Stored = Pick<Chat, "title" | "at"> & {
 	external?: boolean;
 	author?: string;
 	archived?: boolean;
+	/** The time zone of the browser the last message came from, for clock times the person says or reads. */
+	zone?: string;
 };
 
 /** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
@@ -121,12 +123,13 @@ export function createChats(harness: Harness, agent: (chatModel?: string) => Age
 			return (await harness.conversation(id, context))!;
 		},
 
-		/** Writing in an archived chat brings it back. */
-		send(chat: Conversation, input: InputSubmissionDraft): Promise<SubmissionId> {
+		/** Writing in an archived chat brings it back. `zone` is the time zone of the browser it came from. */
+		send(chat: Conversation, input: InputSubmissionDraft, zone?: string): Promise<SubmissionId> {
 			return chat.commit(async (tx) => {
 				const stored = (await tx.doc(ChatsDoc)).chats[String(chat.id)]!;
 				stored.at = Date.now();
 				delete stored.archived;
+				if (zone) stored.zone = zone;
 				return chat.admit(tx, input);
 			}, context);
 		},

@@ -49,6 +49,7 @@ import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, p
 import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { directPrinters, enqueuePrint, preparePrint } from "./direct-queue.ts";
+import { zoneOf } from "./clock.ts";
 import { cancelScheduledPause, resumeAfterSwap } from "./pauses.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
 import {
@@ -502,7 +503,7 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	if (question?.tool === "ask_choice") await harness.signal(question.task as never, Choice, "choice", {}, context);
 	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
 	if (known && mentionsProject(text)) await harness.commit(async (tx) => void ((await tx.doc(OfferDoc, known.id)).by = null), context);
-	const sent = await chats.send(chat, input);
+	const sent = await chats.send(chat, input, zoneOf(form.get("zone")));
 	if (!known) void nameChat(harness, models, models.getModel(active.provider, active.modelId), chat, sent);
 
 	// The agent reads it only once the design is done, so the design hears it too.

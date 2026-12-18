@@ -72,7 +72,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 	const schedule = async (args: object) => {
 		const { text, isError } = await use("schedule_pause", { printer_id: 1, ...args });
 		assert.equal(isError, false, text);
-		return JSON.parse(text) as { pause_id: number; layer: number; minutes_from_now?: number; studio_clock?: string };
+		return JSON.parse(text) as { pause_id: number; layer: number; minutes_from_now?: number; clock?: string; time_zone?: string };
 	};
 	/** Lets the studio hear of a layer, and gives it time to act on it. */
 	const reach = async (layer: number, change: object = {}) => {
@@ -631,7 +631,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.equal(first.layer, 9);
 		// Without the file, the 80 minutes left are spread over the 40 layers left.
 		assert.equal(first.minutes_from_now, 8);
-		assert.match(first.studio_clock!, /^\d\d:\d\d$/);
+		assert.match(first.clock!, /^\d\d:\d\d$/);
 		assert.deepEqual(
 			(await printing())!.pauses!.map(({ layer, id }) => [layer, id]),
 			[
@@ -677,6 +677,30 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await wait(1_000);
 		assert.equal(count("pause"), 1, "a restart doesn't send it again");
 		assert.equal(count("resume"), 0);
+	});
+
+	it("reads a clock time on the clock of the browser the user chats from, and on the studio's without one", async () => {
+		await outside();
+		await until("the studio sees the print", async () => (await printing())?.title === "vase");
+		// Fourteen hours ahead of UTC, so a time read on the wrong clock lands far beyond the print's end.
+		const zone = "Pacific/Kiritimati";
+		const clock = (minutes: number) =>
+			new Date(Date.now() + minutes * 60_000).toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+		const at = clock(30);
+		const read = await ask<{ text: string; isError: boolean }>("use", { tool: "schedule_pause", args: { printer_id: 1, at }, zone });
+		assert.equal(read.isError, false, read.text);
+		const pause = JSON.parse(read.text);
+		// 30 minutes are 15 of the 40 layers left, and the answer says when on the user's clock.
+		assert.equal(pause.layer, 20);
+		assert.equal(pause.time_zone, zone);
+		assert.ok([at, clock(31)].includes(pause.clock), `${pause.clock} isn't about ${at}`);
+
+		// A chat without a browser's zone, such as an MCP client's, is on the studio's clock.
+		const studioZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+		assert.notEqual(studioZone, zone);
+		assert.match((await ask<{ text: string }>("use", { tool: "schedule_pause", args: { printer_id: 1, at }, chat: "mcp" })).text, /45 layers/);
+		const fallback = await ask<{ text: string }>("use", { tool: "schedule_pause", args: { printer_id: 1, layer: 30 }, chat: "mcp" });
+		assert.equal(JSON.parse(fallback.text).time_zone, studioZone);
 	});
 
 	it("drops a scheduled pause when its print ends, so the next print isn't paused", async () => {

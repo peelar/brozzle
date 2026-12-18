@@ -927,6 +927,8 @@ const server = createServer(async (request, response) => {
 		const data = form ? undefined : ((await body.json()) as any);
 		const startedBy = form?.get("id");
 		if (form && typeof startedBy === "string") log.push(`id ${startedBy}`);
+		const zone = form?.get("zone");
+		if (typeof zone === "string") log.push(`zone ${zone}`);
 		if (failsNow(name)) return json(500, { error: "Bambuddy is restarting. Try again in a moment." });
 		if (form && name === "markup") {
 			const chat = s.chats.find(({ id }) => id === form.get("chat"))!;

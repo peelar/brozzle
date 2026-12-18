@@ -17,7 +17,7 @@ With printers connected directly, it can't print in more than one filament at on
 
 Ask for a pause where the colour should change, as a layer, a height, a time ("after about 2 hours", "at 18:30") or a feature of the model. The agent slices the pause into the file the way Bambu Studio's **Add pause** does, with the printer's own pause command, and the approval card says where it pauses and about when. For a print that already runs, it can schedule a pause instead: the Printing page shows it, with a way to cancel it, and it pauses once when the printer starts that layer, so the new colour begins within it. Either way the printer waits until you load the new filament and choose **Resume**, on the printer or the Printing page, and devices with [notifications](devices.md#notifications) on hear of it. brozzle never resumes or starts a print by itself.
 
-Clock times the agent gives follow the server's time zone. A Docker container is on UTC unless you set `TZ`, such as `TZ=Europe/Berlin`. The app shows times on your own device's clock.
+Times you say and read in the chat, such as "at 18:30", are on the clock of the device you chat from, which the app sends with each message. Only an agent without one, such as an MCP client, gets the server's time zone. A Docker container is on UTC unless you set `TZ`, such as `TZ=Europe/Berlin`.
 
 ## Why an agent can't start your printer
 

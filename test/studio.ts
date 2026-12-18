@@ -113,17 +113,21 @@ const open = (name = "first", external = false) => chats.start(name, name, exter
 process.on("message", async ({ id, name, args }: { id: number; name: string; args: any }) => {
 	const chat = await open(args.chat, args.external);
 	const say = (text: string) =>
-		chats.send(chat, {
-			type: "input",
-			content: args.picture
-				? [
-						{ type: "text", text },
-						{ type: "image", data: args.picture, mimeType: "image/png" },
-					]
-				: text,
-			entry: { kind: "studio.message", data: { text: args.userText ?? text, files: args.files ?? [] } },
-			whenBusy: "steer",
-		});
+		chats.send(
+			chat,
+			{
+				type: "input",
+				content: args.picture
+					? [
+							{ type: "text", text },
+							{ type: "image", data: args.picture, mimeType: "image/png" },
+						]
+					: text,
+				entry: { kind: "studio.message", data: { text: args.userText ?? text, files: args.files ?? [] } },
+				whenBusy: "steer",
+			},
+			args.zone,
+		);
 	const read = async () => (await chat.entries({}, 200, undefined, context)).items;
 	const commands: Record<string, () => Promise<unknown>> = {
 		say: async () => (await (await harness.submission(await say(args.text), context))!.wait(context)).status,

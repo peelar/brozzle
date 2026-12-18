@@ -37,6 +37,8 @@ for (const [label, viewport, mobile] of [
 		beforeEach(async () => {
 			const context = await browser.newContext({
 				viewport,
+				// Far from the server's zone, so that a time read on the wrong clock shows.
+				timezoneId: "Pacific/Kiritimati",
 				hasTouch: mobile,
 				isMobile: mobile,
 				deviceScaleFactor: mobile ? 2 : 1,
@@ -255,6 +257,8 @@ for (const [label, viewport, mobile] of [
 			const ids = (await log()).filter((line) => line.startsWith("id "));
 			assert.equal(ids.length, 2);
 			assert.equal(ids[0], ids[1]);
+			// Times the person says in the chat are read on this browser's clock.
+			assert.ok((await log()).includes("zone Pacific/Kiritimati"));
 		});
 
 		it("sends one approval for two taps and follows the print", async () => {

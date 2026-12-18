@@ -6,7 +6,8 @@ import { addPause, cancelPause, claimPause, endPause, gcodeOf, getFile, listJobs
 import { notify } from "./notices.ts";
 import { Refused } from "./portable.ts";
 import { control, isIdle, type Known, onPrintersChanged, ownPrinter, ownPrinters } from "./printers.ts";
-import { clockIn, layersOf, minutesUntil, type PauseAt, pauseLayer } from "./slicer.ts";
+import { clockIn, zoneName } from "./clock.ts";
+import { layersOf, type PauseAt, pauseLayer } from "./slicer.ts";
 
 /** Names the print a printer is on, so that a pause meant for it never reaches the next one. */
 export const printOf = ({ job }: Status) => JSON.stringify([job.id, job.name]);
@@ -29,10 +30,10 @@ export function minutesTo(status: Status, layer: number, minutes: number | null,
 	return Math.max(0, ((layer - now) * minutesLeft) / (layers - now));
 }
 
-/** Schedules a pause at a layer of the print that runs, or at a time turned into its layer. */
-export function schedulePause(printer: Known, at: PauseAt) {
+/** Schedules a pause at a layer of the print that runs, or minutes from now turned into its layer. Clock times are in `zone`. */
+export function schedulePause(printer: Known, at: PauseAt, zone?: string) {
 	const { status } = printer;
-	if ([at.layer, at.height_mm, at.after_minutes, at.at].filter((value) => value !== undefined).length !== 1)
+	if ([at.layer, at.height_mm, at.after_minutes].filter((value) => value !== undefined).length !== 1)
 		throw new Error("Give one of layer, height_mm, after_minutes or at");
 	if (!status || printer.state !== "busy" || isIdle(status))
 		throw new Error(`${printer.name} isn't printing. Slice the pause into a print that hasn't started (slice_model pauses).`);
@@ -48,7 +49,7 @@ export function schedulePause(printer: Known, at: PauseAt) {
 		// Without the file, the printer's time left is spread evenly over its layers left.
 		const left = (status.layers ?? 0) - now;
 		if (left <= 0 || !status.minutesLeft) throw new Error(`${printer.name} doesn't say how far it is. Give a layer.`);
-		layer = now + Math.max(1, Math.ceil(((at.after_minutes ?? minutesUntil(at.at!)) * left) / status.minutesLeft));
+		layer = now + Math.max(1, Math.ceil((at.after_minutes! * left) / status.minutesLeft));
 	}
 	if (status.layers && layer > status.layers) throw new Error(`The print has ${status.layers} layers, so it ends before then.`);
 	if (layer <= now) throw new Error(`${printer.name} is on layer ${now} already. pause_print pauses it now.`);
@@ -59,7 +60,7 @@ export function schedulePause(printer: Known, at: PauseAt) {
 		pause_id: id,
 		layer,
 		...(planned && { height_mm: planned.height }),
-		...(until !== null && { minutes_from_now: Math.round(until), studio_clock: clockIn(until) }),
+		...(until !== null && { minutes_from_now: Math.round(until), clock: clockIn(until, zone), time_zone: zoneName(zone) }),
 		estimate: layers ? "from the sliced file" : "rough: the printer's time left spread evenly over its layers",
 		note: "It pauses as soon as the printer starts that layer, so the new colour begins within it.",
 	};

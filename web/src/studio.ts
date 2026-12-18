@@ -335,6 +335,8 @@ export const SendMessage = Command.make(
 		if (chat !== null) form.set("chat", chat);
 		form.set("id", id);
 		form.set("text", text);
+		// Times the person says or reads in the chat, such as when a print pauses, are on this device's clock.
+		form.set("zone", Intl.DateTimeFormat().resolvedOptions().timeZone);
 		for (const file of files) form.append("files", file);
 		return request<MessageAnswer>("messages", form).pipe(
 			Effect.match({
