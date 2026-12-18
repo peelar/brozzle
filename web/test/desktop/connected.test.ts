@@ -76,7 +76,10 @@ it("starts locally, shares a saved design with the browser and recovers when its
 	const tab = await browser.newPage();
 	try {
 		instance = await launchDesktop(clean);
-		const first = await instance.firstWindow();
+		// The first time, the person chooses where the studio runs.
+		const started = instance.waitForEvent("window");
+		await (await instance.firstWindow()).getByRole("button", { name: "Use this Mac" }).click();
+		const first = await started;
 		await first.getByText("Step 1 of 2").waitFor();
 		const origin = new URL(first.url()).origin;
 		assert.equal(new URL(origin).hostname, "127.0.0.1");
@@ -128,15 +131,13 @@ it("remembers a remote address and can switch back to this Mac", { timeout: 90_0
 	let instance: ElectronApplication | undefined;
 	try {
 		instance = await launchDesktop(cleanProfile);
-		const local = await instance.firstWindow();
-		await local.getByText("Step 1 of 2").waitFor();
-		const setup = await changeStudio(instance);
+		const setup = await instance.firstWindow();
 		const address = setup.getByLabel("Studio address");
 		await address.fill("http://example.test");
 		await setup.getByRole("button", { name: "Connect", exact: true }).click();
 		await setup
 			.getByRole("alert")
-			.getByText(/Use an HTTPS studio address/)
+			.getByText(/Enter the studio’s HTTPS address/)
 			.waitFor();
 		await address.fill(url);
 		const opened = instance.waitForEvent("window");

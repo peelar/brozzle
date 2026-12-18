@@ -2,8 +2,11 @@ import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell } 
 import { desktopSpeech } from "./speech.js";
 import { desktopUpdates } from "./updates.js";
 import { startLocal } from "./local.js";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chmod, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 const sandbox = { sandbox: true, contextIsolation: true, nodeIntegration: false };
 let updates;
@@ -43,13 +46,53 @@ app.on("before-quit", (event) => {
 });
 app.on("second-instance", () => (setupWindow ?? studioWindow)?.focus());
 
+/** A studio's address, or the sign-in link a studio made (`npm run access -- pair`, or Connect a device), which also signs the app in. */
 function studioAddress(address) {
 	const url = URL.parse(address);
-	if (url && url.href === `${url.origin}/`) {
+	const link = url?.pathname === "/login" && /^#code=[\w-]+$/.test(url.hash) && !url.search;
+	if (url && !url.username && !url.password && (url.href === `${url.origin}/` || link)) {
 		const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 		if (url.protocol === "https:" || (loopback && url.protocol === "http:")) return url;
 	}
-	throw new Error("Use an HTTPS studio address or HTTP on localhost. Enter the origin without credentials or a path.");
+	throw new Error("Enter the studio’s HTTPS address, or the sign-in link it showed.");
+}
+
+const studioData = () => join(app.getPath("userData"), "studio");
+const SERVER_DOCS = "https://github.com/peelar/brozzle/blob/main/docs/server.md";
+
+/** Packs this Mac's studio into one file, for a studio on another computer to move in (`npm run import`). */
+async function exportStudio(win) {
+	const { canceled, filePath } = await dialog.showSaveDialog(win, {
+		title: "Export This Mac’s Studio",
+		defaultPath: join(app.getPath("downloads"), "brozzle-studio.tar.gz"),
+		buttonLabel: "Export",
+		message: "The studio stops for a moment while it is packed. The file holds your printers’ access codes and AI sign-in, so keep it private.",
+	});
+	if (canceled || !filePath) return;
+	// Stopped, so that its databases are complete on disk.
+	await stopLocal();
+	let failed;
+	try {
+		await promisify(execFile)("/usr/bin/tar", ["-czf", filePath, "-C", studioData(), "."], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+		await chmod(filePath, 0o600);
+	} catch (error) {
+		failed = error;
+	}
+	try {
+		openStudio(await localAddress(), true, true);
+	} catch (error) {
+		return showSetup("", error.message);
+	}
+	if (failed) return dialog.showErrorBox("Brozzle couldn’t export the studio", failed.message);
+	const command = `curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.sh | sh -s -- ${filePath.split("/").pop()}`;
+	const { response } = await dialog.showMessageBox({
+		message: "Exported this Mac’s studio",
+		detail: `Copy ${filePath.split("/").pop()} to the computer that will run the studio, and run this there:\n\n${command}\n\nThen choose Studio → Change Studio… here and paste the sign-in link it shows. This Mac keeps its own copy.`,
+		buttons: ["Done", "Copy Command", "Show File"],
+		defaultId: 1,
+	});
+	if (response === 1) void clipboard.writeText(command).catch((error) => console.error("Couldn’t copy the command:", error));
+	if (response === 2) shell.showItemInFolder(filePath);
 }
 
 const preferenceFile = () => join(app.getPath("userData"), "studio-url");
@@ -76,7 +119,7 @@ function showSetup(address = "", error = "") {
 	const win = new BrowserWindow({
 		title: "Set up Brozzle",
 		width: 580,
-		height: 570,
+		height: 760,
 		minWidth: 420,
 		minHeight: 450,
 		backgroundColor: "#f6f3e9",
@@ -92,11 +135,14 @@ function showSetup(address = "", error = "") {
 	});
 	win.webContents.on("will-frame-navigate", (event) => event.preventDefault());
 	win.webContents.on("will-redirect", (event) => event.preventDefault());
-	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+	win.webContents.setWindowOpenHandler(({ url }) => {
+		if (url === SERVER_DOCS) void shell.openExternal(url);
+		return { action: "deny" };
+	});
 	void win.loadFile(join(import.meta.dirname, "setup.html"), { query: { address, error } });
 }
 
-function openStudio(studio, checked = false, embedded = false) {
+function openStudio(studio, checked = false, embedded = false, first = "/") {
 	const win = new BrowserWindow({
 		title: "Brozzle",
 		width: 1280,
@@ -219,6 +265,14 @@ function openStudio(studio, checked = false, embedded = false) {
 					{ type: "separator" },
 					...desktopSpeech(win, onStudio),
 					{ label: "Change Studio…", click: () => showSetup(embedded ? "" : studio.origin) },
+					...(embedded
+						? [
+								{
+									label: "Export This Mac’s Studio…",
+									click: () => void exportStudio(win).catch((error) => dialog.showErrorBox("Brozzle couldn’t export the studio", error.message)),
+								},
+							]
+						: []),
 					{
 						label: "Copy Studio Page Link",
 						click: () => {
@@ -247,7 +301,7 @@ function openStudio(studio, checked = false, embedded = false) {
 			{ role: "windowMenu" },
 		]),
 	);
-	void show("/");
+	void show(first);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -291,7 +345,7 @@ else
 						return "Brozzle couldn’t save the studio address on this Mac.";
 					}
 					if (win.isDestroyed()) return;
-					openStudio(studio, true, embedded);
+					openStudio(new URL(studio.origin), true, embedded, studio.pathname + studio.hash);
 					win.close();
 					if (!embedded) await stopLocal();
 				} finally {
@@ -301,7 +355,9 @@ else
 
 			const override = app.commandLine.getSwitchValue("studio") || process.env.BROZZLE_STUDIO_URL;
 			const studio = override ? studioAddress(override) : await savedStudio();
-			if (studio) openStudio(studio);
+			if (studio) openStudio(new URL(studio.origin));
+			// The first time, the person chooses where the studio runs. A Mac that has one keeps using it.
+			else if (!existsSync(studioData())) showSetup();
 			else {
 				try {
 					const address = await localAddress();

@@ -66,3 +66,10 @@ a {
 	margin: 0;
 	color: #962e2e;
 }
+h2 {
+	margin: 2rem 0 0;
+	font-size: 1.15rem;
+}
+h2 + p {
+	margin-top: 0.25rem;
+}

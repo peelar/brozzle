@@ -14,7 +14,7 @@ The app is ad-hoc signed, not notarized by Apple. macOS checks only apps downloa
 
 ## First steps
 
-1. Open Brozzle. There is no account to create. Sign in with ChatGPT or use an [OpenAI-compatible API token](server.md#connect-an-ai), then set up a printer or skip it. You can also open a design instead.
+1. Open Brozzle and choose where the studio runs: **Use this Mac**, or [a computer that stays on](server.md), which keeps printing while the Mac is closed. There is no account to create. Sign in with ChatGPT or use an [OpenAI-compatible API token](server.md#connect-an-ai), then set up a printer or skip it. You can also open a design instead.
 2. You can save designs, download an STL for your own slicer or export G-code from **Printing → Add item**. To print directly from Brozzle, [add a Bambu printer](printers.md#connect-a-printer) in the first run or under **Settings → Printer**. You still approve each print.
 3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. To use a phone or another computer, see [Use it from another device](devices.md).
 
@@ -22,7 +22,7 @@ The app is ad-hoc signed, not notarized by Apple. macOS checks only apps downloa
 
 The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac's loopback interface and remembers its port when available. **Open Page in Browser** signs that browser in with a code that works once. **Settings → Account → Devices** signs it out again. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway.
 
-**Studio → Change Studio…** switches between **Use this Mac** and an existing [server](server.md). Switching keeps each studio's data separate. Remote servers need HTTPS, with HTTP also allowed on loopback. Keep them on a trusted network.
+**Studio → Change Studio…** switches between **Use this Mac** and a [studio on another computer](server.md): paste its HTTPS address or a sign-in link from it. Switching keeps each studio's data separate. **Studio → Export This Mac’s Studio…** packs this Mac's studio into one file that [the other computer moves in](server.md#move-the-studio-from-your-mac).
 
 ## Dictation
 
