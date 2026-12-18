@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Project } from "../../src/api.ts";
+import type { Project, PurchasedPart } from "../../src/api.ts";
 import { workspace } from "./account-panel.ts";
 import { Assembly } from "./assembly-view.ts";
 import { LinksDialog } from "./links.ts";
@@ -14,8 +14,9 @@ import { Blank, Failed, Icon, IconLink, type IconName, Picture, size } from "./u
 
 const empty: Project = { id: "", revision: 0, name: "", chats: [], designs: [], parts: [] };
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
+type Search = { view?: string | undefined; pin?: string | undefined; project?: string | undefined; store?: string | undefined };
 
-export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: string, view?: string, pin?: string) => {
+export const projectsView = StudioDef.fragment((h, model: StudioModel, id: string | undefined, { view, pin, project: only, store }: Search) => {
 	const projects = AsyncResult.getOrElse(h.queries.projects, () => []);
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []).filter((d) => !isLocal(d.id));
 	const chats = model.chats ?? [];
@@ -25,25 +26,81 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id?: stri
 		return h.main.class("page projects").attr("aria-busy", "true");
 	return Projects(h, {
 		key: id ?? "projects",
-		props: { context: { project, projects, designs, chats }, id, view, pin, failed },
+		props: { context: { project, projects, designs, chats }, id, view, pin, filter: { project: id ?? only, store }, failed },
 		onEmit: { Reload: () => Message.ClickedReload() },
 	});
 });
 
+/** A supplier's shop, named by its site: pl.aliexpress.com is AliExpress and amazon.co.uk is Amazon. */
+type Store = { key: string; links: string[] };
+const NO_LINK = "none";
+const NAMES: Record<string, string> = {
+	[NO_LINK]: "No link",
+	aliexpress: "AliExpress",
+	ebay: "eBay",
+	digikey: "DigiKey",
+	sparkfun: "SparkFun",
+	lcsc: "LCSC",
+	thepihut: "The Pi Hut",
+	mcmaster: "McMaster-Carr",
+};
+const storeName = (key: string) => NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
+function storeKey(url: string) {
+	const host = (URL.parse(url)?.hostname ?? "").replace(/^www\./, "");
+	const labels = host.split(".").slice(0, -1);
+	if (labels.length > 1 && /^(com?|net|org|ac|gov|edu)$/.test(labels.at(-1)!)) labels.pop();
+	const site = labels.at(-1) ?? host;
+	return site === "amzn" ? "amazon" : site;
+}
+const storesOf = (part: PurchasedPart): Store[] => {
+	const stores = new Map<string, string[]>();
+	for (const url of [part.url, ...(part.links ?? [])].filter(Boolean)) {
+		const key = storeKey(url);
+		stores.set(key, [...(stores.get(key) ?? []), url]);
+	}
+	return stores.size ? [...stores].map(([key, links]) => ({ key, links })) : [{ key: NO_LINK, links: [] }];
+};
+/** What is still to buy, one row per part, with each part under every shop it links to. */
+function shopping(projects: readonly Project[], filter: { project: string | undefined; store: string | undefined }) {
+	const needs = projects
+		.filter((p) => !filter.project || p.id === filter.project)
+		.flatMap((project) => project.parts.flatMap((part, index) => (part.owned ? [] : [{ project, part, index, stores: storesOf(part) }])));
+	const counts = new Map<string, number>(filter.store ? [[filter.store, 0]] : []);
+	for (const { key } of needs.flatMap((n) => n.stores)) counts.set(key, (counts.get(key) ?? 0) + 1);
+	const stores = [...counts]
+		.map(([key, count]) => ({ key, name: storeName(key), count }))
+		.sort((a, b) => +(a.key === NO_LINK) - +(b.key === NO_LINK) || b.count - a.count || a.name.localeCompare(b.name));
+	const shown = needs.filter((n) => !filter.store || n.stores.some((s) => s.key === filter.store));
+	return { needs, shown, stores };
+}
+/** The list as people shop it: by store, with the links to buy each part there. */
+function listText({ shown, stores }: ReturnType<typeof shopping>, store: string | undefined, many: boolean) {
+	return stores
+		.filter(({ key }) => !store || key === store)
+		.flatMap(({ key, name }) => {
+			const lines = shown.flatMap(({ part, project, stores }) => {
+				const here = stores.find((s) => s.key === key);
+				if (!here) return [];
+				const { quantity, variant, cost } = part;
+				return [[quantity + " × " + part.name, variant, cost && cost + " each", many && project.name, ...here.links].filter(Boolean).join(" · ")];
+			});
+			return lines.length ? [[name, ...lines].join("\n")] : [];
+		})
+		.join("\n\n");
+}
+
 const Page = UiSchema.TaggedEnum({
 	Reload: {},
-	Open: { action: wire<Edit["action"]>(), index: Schema.Number },
+	/** `project` is the id of the project the part or link is in, or empty for the one open. */
+	Open: { action: wire<Edit["action"]>(), index: Schema.Number, project: Schema.String },
 	Closed: { destination: Schema.NullOr(Schema.String) },
 	Copy: {},
-	Toggle: { index: Schema.Number },
+	Toggle: { project: Schema.String, index: Schema.Number },
+	ChoseProject: { project: Schema.String },
 	Finished: { status: Schema.String },
 });
-const Copy = Command.make("CopyShoppingList", { args: { project: wire<Project>() } }, ({ project }) =>
+const Copy = Command.make("CopyShoppingList", { args: { list: Schema.String } }, ({ list }) =>
 	Effect.promise(async () => {
-		const list = project.parts
-			.filter((p) => !p.owned)
-			.map((p) => [p.quantity + " × " + p.name, p.variant, p.cost && p.cost + " each", p.url, ...(p.links ?? [])].filter(Boolean).join(" · "))
-			.join("\n");
 		return Page.Finished({ status: (await copy(list).catch(() => false)) ? "Shopping list copied." : "Couldn't copy the list." });
 	}),
 );
@@ -61,6 +118,8 @@ const ProjectsDef = Html.component({
 		id: Schema.UndefinedOr(Schema.String),
 		view: Schema.UndefinedOr(Schema.String),
 		pin: Schema.UndefinedOr(Schema.String),
+		/** On a project's page, `project` is that project. */
+		filter: Schema.Struct({ project: Schema.UndefinedOr(Schema.String), store: Schema.UndefinedOr(Schema.String) }),
 		failed: Schema.Boolean,
 	}),
 	model: Model,
@@ -73,21 +132,35 @@ const Projects = ProjectsDef.make({
 	update: {
 		Reload: ($) => $.emit(Events.Reload()),
 		// Keep the revision the editor opened with, even when a newer one arrives over SSE.
-		Open: ($, { action, index }) => $.evolve({ edit: { action, index, context: $.props.context }, status: "" }),
+		Open: ($, { action, index, project }) => {
+			const { context } = $.props;
+			const edit = { action, index, context: { ...context, project: context.projects.find((p) => p.id === project) ?? context.project } };
+			return $.evolve({ edit, status: "" });
+		},
 		Closed: ($, { destination }) => {
 			const next = $.evolve({ edit: null });
 			if (destination === null) return next;
 			return destination
 				? next.run(Navigation.Project.push({ params: { id: destination }, search: {} }).pipe(Command.asNoop))
-				: next.run(Navigation.Projects.push().pipe(Command.asNoop));
+				: next.run(Navigation.Projects.push({ search: {} }).pipe(Command.asNoop));
 		},
-		Copy: ($) => $.run(Copy.make({ project: $.props.context.project })),
-		Toggle: ($, { index }) => {
-			const project = structuredClone($.props.context.project);
+		Copy: ($) => {
+			const { context, filter } = $.props;
+			const list = shopping(context.projects, filter);
+			return $.run(Copy.make({ list: listText(list, filter.store, !filter.project && new Set(list.shown.map((n) => n.project)).size > 1) }));
+		},
+		Toggle: ($, { project: id, index }) => {
+			const project = structuredClone($.props.context.projects.find((p) => p.id === id)!);
 			const part = project.parts[index]!;
 			part.owned = !part.owned;
 			return $.evolve({ status: "" }).run(Toggle.make({ project, part: part.id }));
 		},
+		ChoseProject: ($, { project }) =>
+			$.run(
+				Navigation.Projects.push({
+					search: { view: "shopping", ...(project && { project }), ...($.props.filter.store && { store: $.props.filter.store }) },
+				}).pipe(Command.asNoop),
+			),
 		Finished: ($, { status }) => $.evolve({ status }),
 	},
 	view: (h, model) => library(h, model),
@@ -98,19 +171,20 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		id,
 		view,
 		pin,
+		filter,
 		failed,
 		context: { project, projects, designs, chats },
 	} = h.props;
-	const action = (action: Edit["action"] | "copy", label: string, icon: IconName, index = -1, primary = false) =>
+	const action = (action: Edit["action"] | "copy", label: string, icon: IconName, index = -1, primary = false, owner = "") =>
 		h.button
 			.class(primary ? "button primary" : "icon-button")
 			.attrs({ "aria-label": label, title: label })
-			.on("click", () => (action === "copy" ? Page.Copy() : Page.Open({ action, index })))
+			.on("click", () => (action === "copy" ? Page.Copy() : Page.Open({ action, index, project: owner })))
 			.children(Icon(h, icon), primary && label);
 	const header = h.header
 		.class("bar")
 		.children(
-			id && IconLink(h, { icon: "back", label: "All projects", href: AppRoute.Projects.href() }),
+			id && IconLink(h, { icon: "back", label: "All projects", href: AppRoute.Projects.href({ search: {} }) }),
 			h.h1.class("tag").children(project.name || "Projects"),
 			h.span.class("gap"),
 			!id
@@ -126,10 +200,112 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 	if (failed) return main.children(header, editor, Failed(h, "Couldn't load the project library.", Page.Reload()));
 	if (id && !project.id) return main.children(header, editor, Blank(h, "Project missing", "This project is no longer available."));
 	const status = [editor, h.p.class("project-status").attr("role", "status").children(model.status)];
+	const isShopping = view === "shopping";
+	const tab = (label: string, href: string, active: boolean) => h.a.attrs({ href, "aria-current": active ? "page" : undefined }).children(label);
+	const section = (name: string, button: ReturnType<typeof action> | false) =>
+		h.header.class("project-heading").children(h.h2.class("tag").children(name), button);
+	const row = (owner: Project, p: PurchasedPart, index: number, many: boolean) =>
+		h.div
+			.key(owner.id + "/" + p.id)
+			.class("project-row")
+			.children(
+				h.button
+					.class("icon-button", "part-state")
+					.disabled(h.isRunning(Toggle, { part: p.id }))
+					.on("click", () => Page.Toggle({ project: owner.id, index }))
+					.attrs({
+						"aria-pressed": p.owned ? "true" : "false",
+						"aria-label": "Owned · " + p.name,
+						title: p.owned ? "Mark as needed" : "Mark as owned",
+					})
+					.children(h.span.children(p.owned && Icon(h, "check"))),
+				h.div.class("project-text").children(
+					h.strong(p.quantity + " × " + p.name),
+					p.variant && h.p(p.variant),
+					!isShopping && p.reference && h.p.class("meta").children(size([p.reference.width, p.reference.depth, p.reference.height]), " · In assembly"),
+					!isShopping && p.source && h.p.class("meta").children(p.source),
+					(many || p.cost) && h.p.class("meta").children([many && owner.name, p.cost && p.cost + " each"].filter(Boolean).join(" · ")),
+					h.div.class("part-links").children(
+						[p.url, ...(p.links ?? [])].filter(Boolean).map((url, i) =>
+							h.a
+								.key(String(i))
+								.class("part-supplier")
+								.attrs({ href: url, rel: "external noopener noreferrer", target: "_blank" })
+								.children(new URL(url).hostname.replace(/^www\./, ""), " ↗"),
+						),
+					),
+				),
+				action("part", "Edit " + p.name, "compose", index, false, owner.id),
+			);
+	/** Every project's list, or the open project's, which has no project filter. */
+	const shoppingList = () => {
+		const list = shopping(projects, filter);
+		const { needs, shown, stores } = list;
+		const only = projects.find((p) => p.id === filter.project);
+		const link = (store?: string) =>
+			id
+				? AppRoute.Project.href({ params: { id }, search: { view: "shopping", ...(store && { store }) } })
+				: AppRoute.Projects.href({ search: { view: "shopping", ...(filter.project && { project: filter.project }), ...(store && { store }) } });
+		const nothing = "Nothing to buy" + (filter.store ? " from " + storeName(filter.store) : "") + (!id && only ? " for " + only.name : "") + ".";
+		return h.section.class("project-section shopping-list").children(
+			h.div.class("shopping-filters").children(
+				!id &&
+					h.label.class("field").children(
+						"Project",
+						h.select
+							.value(filter.project ?? "")
+							.on("change", ({ value }) => Page.ChoseProject({ project: value }))
+							.children(
+								h.option.key("").attr("value", "").children("All projects"),
+								projects
+									.filter((p) => p.id === filter.project || p.parts.some((part) => !part.owned))
+									.map((p) => h.option.key(p.id).attr("value", p.id).children(p.name)),
+							),
+					),
+				stores.length > 0 &&
+					h.nav
+						.class("shopping-stores")
+						.attr("aria-label", "Stores")
+						.children(
+							h.a
+								.key("")
+								.attrs({ href: link(), "aria-current": filter.store ? undefined : "true" })
+								.children("All stores"),
+							stores.map((s) =>
+								h.a
+									.key(s.key)
+									.attrs({ href: link(s.key), "aria-current": s.key === filter.store ? "true" : undefined })
+									.children(s.name, " ", h.span.class("count").children(String(s.count))),
+							),
+						),
+			),
+			section(count(shown.length, "item") + " needed", shown.length ? action("copy", "Copy list", "copy") : false),
+			!shown.length &&
+				(needs.length || filter.store || (!id && only)
+					? h.p.class("meta").children(
+							nothing,
+							" ",
+							h.a
+								.class("text-button")
+								.attr("href", id ? link() : AppRoute.Projects.href({ search: { view: "shopping" } }))
+								.children(id ? "Show every store" : "Clear filters"),
+						)
+					: h.p.class("meta").children("Nothing left to buy.")),
+			shown.map((n) => row(n.project, n.part, n.index, !id)),
+		);
+	};
 	if (!id)
 		return main.children(
 			header,
 			status,
+			projects.length > 0 &&
+				h.nav
+					.class("project-tabs")
+					.attr("aria-label", "Project views")
+					.children(
+						tab("All projects", AppRoute.Projects.href({ search: {} }), !isShopping),
+						tab("Shopping list", AppRoute.Projects.href({ search: { view: "shopping" } }), isShopping),
+					),
 			!projects.length
 				? h.figure.class("empty-library").children(
 						h.div
@@ -142,82 +318,45 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 							),
 						h.figcaption("A project gathers what one build needs: the design versions to print, the parts to buy and the chats about it."),
 					)
-				: h.ul.class("project-index").children(
-						projects.map((p) => {
-							const first = p.designs[0];
-							const picture = designs.find((d) => d.id === first?.design)?.versions.find((v) => v.number === first?.version)?.pictures[0];
-							return h.li
-								.key(p.id)
-								.children(
-									h.a
-										.attr("href", projectLink(p.id))
-										.children(
-											picture ? Picture(h, picture) : h.span.class("project-folder").children(Icon(h, "open")),
-											h.div.children(
-												h.strong(p.name),
-												h.p
-													.class("meta")
-													.children(count(p.designs.length, "design"), " · ", count(p.parts.length, "part"), " · ", count(p.chats.length, "chat")),
+				: isShopping
+					? shoppingList()
+					: h.ul.class("project-index").children(
+							projects.map((p) => {
+								const first = p.designs[0];
+								const picture = designs.find((d) => d.id === first?.design)?.versions.find((v) => v.number === first?.version)?.pictures[0];
+								return h.li
+									.key(p.id)
+									.children(
+										h.a
+											.attr("href", projectLink(p.id))
+											.children(
+												picture ? Picture(h, picture) : h.span.class("project-folder").children(Icon(h, "open")),
+												h.div.children(
+													h.strong(p.name),
+													h.p
+														.class("meta")
+														.children(count(p.designs.length, "design"), " · ", count(p.parts.length, "part"), " · ", count(p.chats.length, "chat")),
+												),
+												Icon(h, "next"),
 											),
-											Icon(h, "next"),
-										),
-								);
-						}),
-					),
+									);
+							}),
+						),
 		);
 	const { parts } = project;
-	const missing = parts.filter((p) => !p.owned);
-	const shopping = view === "shopping";
 	const assembly = view === "assembly";
-	const tab = (label: string, key: string, active: boolean) =>
-		h.a.attrs({ href: projectLink(id, key), "aria-current": active ? "page" : undefined }).children(label);
 	const tabs = h.nav
 		.class("project-tabs")
 		.attr("aria-label", "Project views")
-		.children(tab("Overview", "", !shopping && !assembly), tab("Shopping list", "shopping", shopping), tab("Assembly", "assembly", assembly));
-	const section = (name: string, button: ReturnType<typeof action> | false) =>
-		h.header.class("project-heading").children(h.h2.class("tag").children(name), button);
+		.children(
+			tab("Overview", projectLink(id), !isShopping && !assembly),
+			tab("Shopping list", projectLink(id, "shopping"), isShopping),
+			tab("Assembly", projectLink(id, "assembly"), assembly),
+		);
 	const purchased = h.section.class("project-section").children(
-		shopping
-			? section(count(missing.length, "item") + " needed", missing.length ? action("copy", "Copy list", "copy") : false)
-			: section("Parts", action("part", "Add part", "plus")),
-		!(shopping ? missing : parts).length && h.p.class("meta").children(shopping ? "Nothing left to buy." : "Add a board, cable or fastener."),
-		parts.map((p, index) =>
-			shopping && p.owned
-				? false
-				: h.div
-						.key(p.id)
-						.class("project-row")
-						.children(
-							h.button
-								.class("icon-button", "part-state")
-								.disabled(h.isRunning(Toggle, { part: p.id }))
-								.on("click", () => Page.Toggle({ index }))
-								.attrs({
-									"aria-pressed": p.owned ? "true" : "false",
-									"aria-label": "Owned · " + p.name,
-									title: p.owned ? "Mark as needed" : "Mark as owned",
-								})
-								.children(h.span.children(p.owned && Icon(h, "check"))),
-							h.div.class("project-text").children(
-								h.strong(p.quantity + " × " + p.name),
-								p.variant && h.p(p.variant),
-								!shopping && p.reference && h.p.class("meta").children(size([p.reference.width, p.reference.depth, p.reference.height]), " · In assembly"),
-								!shopping && p.source && h.p.class("meta").children(p.source),
-								p.cost && h.p.class("meta").children(p.cost + " each"),
-								h.div.class("part-links").children(
-									[p.url, ...(p.links ?? [])].filter(Boolean).map((url, i) =>
-										h.a
-											.key(String(i))
-											.class("part-supplier")
-											.attrs({ href: url, rel: "external noopener noreferrer", target: "_blank" })
-											.children(new URL(url).hostname.replace(/^www\./, ""), " ↗"),
-									),
-								),
-							),
-							action("part", "Edit " + p.name, "compose", index),
-						),
-		),
+		section("Parts", action("part", "Add part", "plus")),
+		!parts.length && h.p.class("meta").children("Add a board, cable or fastener."),
+		parts.map((p, index) => row(project, p, index, false)),
 	);
 	const versions = project.designs.map((link) => {
 		const design = designs.find((d) => d.id === link.design);
@@ -265,7 +404,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 									h.button
 										.key(p.id)
 										.class("button")
-										.on("click", () => Page.Open({ action: "part", index: i }))
+										.on("click", () => Page.Open({ action: "part", index: i, project: "" }))
 										.children(Icon(h, "adjust"), p.name),
 							),
 						),
@@ -276,8 +415,8 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		header,
 		status,
 		tabs,
-		shopping
-			? purchased
+		isShopping
+			? shoppingList()
 			: h.div.class("project-grid").children(
 					h.div.children(
 						h.section.class("project-section").children(

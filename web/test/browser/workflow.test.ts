@@ -322,6 +322,84 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("This link is incomplete").waitFor();
 		});
 
+		it("shops for every project by project and store, and copies the list by store", async () => {
+			await page.addInitScript(() =>
+				Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void ((window as any).copied = text) } }),
+			);
+			const rows = () => page.locator(".shopping-list .project-text strong").allInnerTexts();
+			const stores = () => page.getByRole("navigation", { name: "Stores" }).getByRole("link").allTextContents();
+			const copied = async () => {
+				await page.getByRole("button", { name: "Copy list" }).click();
+				await page.getByText("Shopping list copied.").waitFor();
+				return page.evaluate(() => (window as any).copied as string);
+			};
+			await start("/projects");
+			await page.getByRole("link", { name: "Shopping list" }).click();
+			await page.waitForURL(/\/projects\?view=shopping$/);
+			assert.deepEqual(await stores(), ["All stores", "Amazon 3", "AliExpress 2", "Botland 2", "No link 1"]);
+			assert.equal((await rows()).length, 6);
+			await shot("shopping-all");
+
+			await page.getByRole("link", { name: /^Amazon/ }).click();
+			await page.waitForURL(/view=shopping&store=amazon$/);
+			assert.deepEqual(await rows(), ["1 × ESP32-C3 board", "1 × LED strip", "1 × Raspberry Pi Pico W"]);
+			await shot("shopping-store");
+			assert.equal(
+				await copied(),
+				[
+					"Amazon",
+					"1 × ESP32-C3 board · €4 each · Desk lamp · https://www.amazon.de/dp/B0B1",
+					"1 × LED strip · Warm white, 1 m · Desk lamp · https://www.amazon.co.uk/dp/B0C2",
+					"1 × Raspberry Pi Pico W · Plant monitor · https://amzn.eu/d/abc",
+				].join("\n"),
+			);
+
+			const project = page.getByRole("combobox", { name: "Project" });
+			await project.selectOption({ label: "Plant monitor" });
+			await page.waitForURL(/view=shopping&project=plant&store=amazon$/);
+			assert.deepEqual(await rows(), ["1 × Raspberry Pi Pico W"]);
+			await shot("shopping-both");
+
+			await page.getByRole("link", { name: "All stores" }).click();
+			await page.waitForURL(/view=shopping&project=plant$/);
+			assert.deepEqual(await rows(), ["2 × Soil moisture sensor", "1 × 18650 cell", "1 × Raspberry Pi Pico W"]);
+			await shot("shopping-project");
+			assert.equal(
+				await copied(),
+				[
+					"Botland",
+					"2 × Soil moisture sensor · https://botland.com.pl/czujniki/1234.html",
+					"1 × Raspberry Pi Pico W · https://botland.com.pl/raspberry-pi/5678.html",
+					"",
+					"Amazon",
+					"1 × Raspberry Pi Pico W · https://amzn.eu/d/abc",
+					"",
+					"No link",
+					"1 × 18650 cell",
+				].join("\n"),
+			);
+
+			await page.goto(url + "/projects?view=shopping&project=lamp&store=botland");
+			await page.getByText("Nothing to buy from Botland for Desk lamp.").waitFor();
+			assert.deepEqual(await rows(), []);
+			await shot("shopping-empty");
+			await page.getByRole("link", { name: "Clear filters" }).click();
+			await page.waitForURL(/\/projects\?view=shopping$/);
+			assert.equal((await rows()).length, 6);
+
+			await page.goto(url + "/projects/lamp");
+			await page.getByRole("navigation", { name: "Project views" }).getByRole("link", { name: "Shopping list" }).click();
+			await page.waitForURL(/\/projects\/lamp\?view=shopping$/);
+			assert.equal(await project.count(), 0);
+			assert.deepEqual(await stores(), ["All stores", "AliExpress 2", "Amazon 2"]);
+			assert.deepEqual(await rows(), ["1 × ESP32-C3 board", "1 × LED strip", "12 × M3 heat-set inserts"]);
+			await shot("shopping-tab");
+			await page.getByRole("button", { name: "Owned · ESP32-C3 board" }).click();
+			await page.waitForFunction(() => document.querySelectorAll(".shopping-list .project-row").length === 2);
+			assert.equal(await posts("projects"), 1);
+			assert.deepEqual(await stores(), ["All stores", "AliExpress 1", "Amazon 1"]);
+		});
+
 		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {
 			await start("/designs/headphone-hook?v=2");
 			await page.getByRole("link", { name: "Prepare", exact: true }).click();

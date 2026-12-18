@@ -43,10 +43,13 @@ export const AppRoute = Route.union({
 	Chat: Route.make("/chats/:id", { params: { id: Schema.String } }),
 	/** The design that is open in a chat. */
 	Draft: Route.make("/chats/:id/draft", { params: { id: Schema.String } }),
-	Projects: Route.make("/projects"),
+	/** `view=shopping` is the shopping list of every project, filtered by `project` and `store`. */
+	Projects: Route.make("/projects", {
+		search: { view: Schema.optional(Schema.String), project: Schema.optional(Schema.String), store: Schema.optional(Schema.String) },
+	}),
 	Project: Route.make("/projects/:id", {
 		params: { id: Schema.String },
-		search: { view: Schema.optional(Schema.String), pin: Schema.optional(Schema.String) },
+		search: { view: Schema.optional(Schema.String), pin: Schema.optional(Schema.String), store: Schema.optional(Schema.String) },
 	}),
 	Remix: Route.make("/remix", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int) } }),
 	Designs: Route.make("/designs"),

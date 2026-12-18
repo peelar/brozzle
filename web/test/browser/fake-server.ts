@@ -18,6 +18,7 @@ import type {
 	Parameter,
 	Print,
 	Progress,
+	Project,
 	RebuildRequest,
 	SaveRequest,
 	Slice,
@@ -42,6 +43,7 @@ type State = {
 	board: Board;
 	prints: Record<string, Print>;
 	slices: Slice[];
+	projects: Project[];
 	account: Account;
 	connection: Connection;
 };
@@ -380,6 +382,45 @@ const talk = (id: string, title: string, entries: ChatEntry[] = [], daysAgo = 0)
 	queued: [],
 	timers: [],
 });
+/** Parts from several shops, one without a link, and a project with nothing left to buy. */
+const part = (id: string, name: string, quantity: number, url: string, change: Partial<Project["parts"][number]> = {}) => ({
+	id,
+	name,
+	variant: "",
+	quantity,
+	owned: false,
+	source: "",
+	url,
+	...change,
+});
+const projects = (): Project[] => [
+	{
+		id: "lamp",
+		revision: 1,
+		name: "Desk lamp",
+		chats: [],
+		designs: [],
+		parts: [
+			part("board", "ESP32-C3 board", 1, "https://pl.aliexpress.com/item/1005004.html", { links: ["https://www.amazon.de/dp/B0B1"], cost: "€4" }),
+			part("strip", "LED strip", 1, "https://www.amazon.co.uk/dp/B0C2", { variant: "Warm white, 1 m" }),
+			part("inserts", "M3 heat-set inserts", 12, "https://aliexpress.com/item/1005005.html"),
+			part("cable", "USB-C cable", 1, "https://www.amazon.com/dp/B0D3", { owned: true }),
+		],
+	},
+	{
+		id: "plant",
+		revision: 1,
+		name: "Plant monitor",
+		chats: [],
+		designs: [],
+		parts: [
+			part("sensor", "Soil moisture sensor", 2, "https://botland.com.pl/czujniki/1234.html"),
+			part("cell", "18650 cell", 1, ""),
+			part("pico", "Raspberry Pi Pico W", 1, "https://amzn.eu/d/abc", { links: ["https://botland.com.pl/raspberry-pi/5678.html"] }),
+		],
+	},
+	{ id: "drawers", revision: 1, name: "Drawer dividers", chats: [], designs: [], parts: [part("felt", "Felt pads", 8, "", { owned: true })] },
+];
 function reset(empty = false) {
 	for (const timer of timers) clearTimeout(timer);
 	timers = [];
@@ -398,6 +439,7 @@ function reset(empty = false) {
 		designs: empty ? [] : designs(),
 		board: empty ? { planned: [], printing: [], done: [] } : board(),
 		slices: empty ? [] : [sliced()],
+		projects: empty ? [] : projects(),
 		account: { signedIn: true },
 		connection: { step: "ready", printers: [{ id: 1, name: "Workshop", model: "P1S", state: "ready" }], slicer: true },
 		prints: empty ? {} : { 41: { chat: "7", queueItemId: 21, facts, status: "awaiting_approval", note: "Waiting for your approval", progress: null } },
@@ -709,6 +751,9 @@ const server = createServer(async (request, response) => {
 		case "/api/designs":
 			if (request.method === "GET") return json(200, s.designs);
 			break;
+		case "/api/projects":
+			if (request.method === "GET") return json(200, s.projects);
+			break;
 		case "/api/queue/printers":
 			return json(200, [{ id: 1, name: "Workshop", profile: "Bambu Lab P1S 0.4 nozzle", trays: [] }]);
 		case "/api/board":
@@ -836,6 +881,12 @@ const server = createServer(async (request, response) => {
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			s.connection = found ?? s.connection;
 			clients.forEach((client) => emit(client, "connection", s.connection));
+		}
+		if (name === "projects") {
+			const project = { ...(data as Project), revision: data.revision + 1 };
+			s.projects = s.projects.map((other) => (other.id === project.id ? project : other));
+			clients.forEach((client) => emit(client, "projects", null));
+			return json(200, project);
 		}
 		if (name === "decisions") decide(data.job, data.allow);
 		if (name === "stop") {
