@@ -1,6 +1,8 @@
 // What stands between the studio and the printer. Every check reads; none starts, queues, moves or clears anything.
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Connection, Printer } from "./api.ts";
+import { Effect } from "effect";
+import type { Connection } from "./api.ts";
+import { discover, Discovery } from "./discovery.ts";
 import { api, BambuddyError, type BambuddyUser, connectMcp, getAccess, type PrinterStatus } from "./bambuddy.ts";
 import { approver, approverProblem } from "./print-job.ts";
 
@@ -10,7 +12,7 @@ const STARTS_PRINTS = ["queue:start_unreviewed", "queue:update_all"];
 const AGENT_NEEDS = ["printers:read", "queue:read_all", "queue:create", "library:read_all", "library:upload", "settings:read"];
 const APPROVER_NEEDS = ["printers:read", "printers:clear_plate", "queue:read_all", "queue:update_all"];
 
-type Found = Omit<Connection, "printers" | "slicer"> & Partial<Connection>;
+type Found = Pick<Connection, "step" | "problem">;
 const result = (found: Found): Connection => ({ printers: [], slicer: null, ...found });
 const missing = ({ permissions }: BambuddyUser, needs: string[]) => needs.filter((permission) => !permissions.includes(permission));
 
@@ -22,30 +24,27 @@ function reasonFor(error: unknown, step: "agent-key" | "approver-key" | "mcp"): 
 	return { step, problem: error.status === 401 ? `Bambuddy doesn't know the ${name}.` : `Bambuddy refuses the ${name} (${error.status}).` };
 }
 
-async function printers(): Promise<Printer[]> {
-	const found = await api<{ id: number; name: string; model: string | null; is_active: boolean }[]>("/printers/", { signal: AbortSignal.timeout(TIMEOUT) });
-	return Promise.all(
-		found
-			.filter(({ is_active }) => is_active)
-			.map(async ({ id, name, model }): Promise<Printer> => {
-				const status = await api<PrinterStatus>(`/printers/${id}/status`, { signal: AbortSignal.timeout(TIMEOUT) }).catch(() => undefined);
-				return { id, name, model, state: !status?.connected ? "offline" : ["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(status.state ?? "") ? "busy" : "ready" };
-			}),
-	);
-}
+const probe = <A>(read: (signal: AbortSignal) => Promise<A>) => Effect.tryPromise({
+	try: signal => read(AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)])),
+	catch: error => error,
+});
 
-/** Null when Bambuddy doesn't say. */
-async function slicer(): Promise<boolean | null> {
-	const signal = AbortSignal.timeout(TIMEOUT);
-	try {
+const discovery = discover.pipe(Effect.provideService(Discovery, {
+	printers: probe(async signal => {
+		const found = await api<{ id: number; name: string; model: string | null; is_active: boolean }[]>("/printers/", { signal });
+		return found.filter(p => p.is_active).map(({ id, name, model }) => ({ id, name, model }));
+	}),
+	status: id => probe(async signal => {
+		const status = await api<PrinterStatus>(`/printers/${id}/status`, { signal });
+		return !status?.connected ? "offline" : ["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(status.state ?? "") ? "busy" : "ready";
+	}),
+	slicer: probe(async signal => {
 		const { use_slicer_api: isOn } = await api<{ use_slicer_api: boolean }>("/settings/ui-flags", { signal });
 		if (!isOn) return false;
 		const presets = await api<Record<string, { printer?: unknown[] } | string>>("/slicer/presets", { signal });
 		return Object.values(presets).some((tier) => typeof tier === "object" && (tier.printer?.length ?? 0) > 0);
-	} catch {
-		return null;
-	}
-}
+	}),
+}));
 
 /** Stops at the first thing that has to be fixed. With `ready` and `no-printer` comes a client for the agent's tools. */
 export async function inspectConnection(): Promise<{ connection: Connection; client?: Client }> {
@@ -82,8 +81,8 @@ export async function inspectConnection(): Promise<{ connection: Connection; cli
 		return { connection: result({ step: "mcp", problem: "Bambuddy's MCP server doesn't answer." }) };
 	}
 	try {
-		const [found, canSlice] = await Promise.all([printers(), slicer()]);
-		return { connection: result({ step: found.length ? "ready" : "no-printer", printers: found, slicer: canSlice }), client };
+		const { printers, slicer } = await Effect.runPromise(discovery);
+		return { connection: { step: printers.length ? "ready" : "no-printer", printers, slicer }, client };
 	} catch (error) {
 		await client.close();
 		return { connection: result(reasonFor(error, "agent-key")) };
