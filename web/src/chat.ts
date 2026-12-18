@@ -5,7 +5,7 @@ import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { dimensionForm } from "./dimensions.ts";
 import { Dictate } from "./dictation.ts";
-import { Effect, Queue, Schema, Stream } from "effect";
+import { Effect, Option, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, type ButtonElement, Collapsible, Dialog, FileDrop, Progress, VirtualKeyboard } from "effect/ui/kit";
@@ -83,11 +83,29 @@ const ShowFile = Mount.make("ShowFile", { args: { file: Schema.instanceOf(File) 
 );
 
 const isLocal = (url: string) => new URL(url, document.baseURI).origin === location.origin;
+/** Another page of the studio, such as a shared design's, loads in full instead of as the app's Not Found. */
+const isAppPage = (url: string) => {
+	const { pathname, search } = new URL(url, document.baseURI);
+	return Option.exists(AppRoute.parse(pathname + search), (route) => route._tag !== "NotFound");
+};
+/** A design's views end in `.png`; a chat's pictures are under `/api/images/`. */
+const isPicture = (url: string) => {
+	const { pathname } = new URL(url, document.baseURI);
+	return pathname.startsWith("/api/images/") || /\.(png|jpe?g|gif|webp|avif)$/i.test(pathname);
+};
+const plain = (content: readonly Markdown.Inline[]): string =>
+	content.map((node) => ("value" in node ? node.value : "content" in node ? plain(node.content) : node._tag === "Image" ? node.alt : "")).join("");
 
 const markdown = (h: H, text: string) =>
 	Markdown.view(h, MarkdownParser.parseMarkdownLenient(text, { islands: {} }).document, {
 		views: {
-			Link: (h, { url }, content) => h.a.attrs({ href: url, target: "_blank", rel: "noopener noreferrer" }).children(content),
+			// The studio's own links stay in the page, so that the Mac app never needs a second window: a picture opens larger over it, a page in its place.
+			Link: (h, { url, content: words }, content) =>
+				!isLocal(url)
+					? h.a.attrs({ href: url, target: "_blank", rel: "noopener noreferrer" }).children(content)
+					: isPicture(url)
+						? ChatPicture(h, { key: url, props: { src: url, label: "Enlarge picture", text: plain(words) || url } })
+						: h.a.attrs({ href: url, rel: isAppPage(url) ? undefined : "external" }).children(content),
 			// The CSP allows only our own pictures.
 			Image: (h, { url, alt }) =>
 				isLocal(url) ? h.img.attrs({ src: url, alt }) : h.a.attrs({ href: url, target: "_blank", rel: "noopener noreferrer" }).children(alt || url),
@@ -97,10 +115,10 @@ const markdown = (h: H, text: string) =>
 
 const ZoomMessage = UiSchema.TaggedEnum({ Requested: { open: Schema.Boolean } });
 
-/** A picture in the chat opens larger over it, in the page, so that the Mac app has nothing to send to a browser. */
+/** A picture in the chat, or a link to one (`text`), opens larger over it, in the page, so that the Mac app has nothing to send to a browser. */
 const ChatPicture = Html.component({
 	name: "ChatPicture",
-	props: Schema.Struct({ src: Schema.String, label: Schema.String }),
+	props: Schema.Struct({ src: Schema.String, label: Schema.String, text: Schema.NullOr(Schema.String) }),
 	model: Schema.Struct({ open: Schema.Boolean }),
 	message: ZoomMessage,
 	restore: false,
@@ -116,8 +134,10 @@ const ChatPicture = Html.component({
 				Settled: () => undefined,
 			},
 			view: (dialog) =>
-				h.div.children(
-					dialog.trigger(h.button.class("picture-thumb").attr("aria-label", h.props.label)).children(h.img.attrs({ src: h.props.src, alt: "" })),
+				h.span.children(
+					h.props.text === null
+						? dialog.trigger(h.button.class("picture-thumb").attr("aria-label", h.props.label)).children(h.img.attrs({ src: h.props.src, alt: "" }))
+						: dialog.trigger(h.button.class("picture-link")).children(h.props.text),
 					dialog
 						.portal(h.div)
 						?.children(
@@ -140,7 +160,9 @@ const ChatPicture = Html.component({
 
 const pictures = (h: H, urls: readonly string[]) =>
 	urls.length > 0 &&
-	h.div.class("pictures").children(urls.map((src, index) => ChatPicture(h, { key: `${index}-${src}`, props: { src, label: `Enlarge picture ${index + 1}` } })));
+	h.div
+		.class("pictures")
+		.children(urls.map((src, index) => ChatPicture(h, { key: `${index}-${src}`, props: { src, label: `Enlarge picture ${index + 1}`, text: null } })));
 
 const pretty = (text: string) => {
 	try {

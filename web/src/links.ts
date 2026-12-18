@@ -182,7 +182,7 @@ export const LinksDialog = Html.component({
 															h.li.key(link.id).children(
 																h.span.children(
 																	h.a
-																		.attrs({ href: `/s/${link.id}`, target: "_blank" })
+																		.attrs({ href: `/s/${link.id}`, rel: "external" })
 																		.children(link.kind === "version" ? `Only v${link.version}` : kind === "project" ? "Project" : "All versions"),
 																	h.span.class("meta").children(link.expires ? `Expires ${date(link.expires)}` : "No expiry"),
 																),

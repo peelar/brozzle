@@ -304,6 +304,21 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".zoom").waitFor({ state: "detached" });
 		});
 
+		it("opens the studio's own links in the page and other sites' in a new tab", async () => {
+			await start();
+			const reply = page.locator(".prose").filter({ hasText: "Version 3 is ready" });
+			const pages = page.context().pages().length;
+			await reply.getByRole("button", { name: "its side" }).click();
+			await page.locator(".zoom").waitFor();
+			assert.ok((await page.locator(".zoom img").getAttribute("src"))!.endsWith("/v3/side.png"));
+			await page.keyboard.press("Escape");
+			await page.locator(".zoom").waitFor({ state: "detached" });
+			assert.equal(await reply.getByRole("link", { name: "PLA creep" }).getAttribute("target"), "_blank");
+			await reply.getByRole("link", { name: "the design" }).click();
+			await page.waitForURL("**/designs/headphone-hook?v=3");
+			assert.equal(page.context().pages().length, pages);
+		});
+
 		it("says in plain words that a design stopped, with the details one tap away", async () => {
 			await start("/chats/5");
 			await fake("design?chat=5");

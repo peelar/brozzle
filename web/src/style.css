@@ -988,9 +988,14 @@ code {
 .prose li::marker {
 	color: var(--accent);
 }
-.prose a {
+.prose a,
+.picture-link {
 	color: var(--accent);
 	text-underline-offset: 3px;
+}
+.picture-link {
+	text-decoration: underline;
+	cursor: zoom-in;
 }
 .prose code {
 	padding: 1px 5px;
@@ -2180,7 +2185,7 @@ button.design-version[aria-expanded="true"] {
 	}
 }
 
-:root :is(.prose a, .column h2 span, .column-picker [data-pressed] .stencil) {
+:root :is(.prose a, .picture-link, .column h2 span, .column-picker [data-pressed] .stencil) {
 	color: var(--chalk);
 }
 :root :is(.prompt, .starters .button, .bubble, .approval, .picture, .column-picker, .popup) {

@@ -152,7 +152,7 @@ const history = (): ChatEntry[] => [
 		parts: [
 			{
 				type: "text",
-				text: 'Version 3 is ready. What changed:\n\n- The lip is **4 mm** thick instead of 3\n- Edges that touch the headband are rounded to `R6`\n- It prints on its side, so *no supports*\n\n| Setting | Value |\n| --- | --- |\n| Layer | 0.2 mm |\n| Walls | 4 |\n| Infill | 25 % gyroid |\n\nMore about [PLA creep](https://example.com/creep). ![external](https://example.com/x.png) <script>alert(1)</script> <img src=x onerror=alert(1)> [bad](javascript:alert(1))\n\n```python\nhook = cq.Workplane("XY").box(62, 40, 4).edges("|Z").fillet(6).translate((0, 0, desk_thickness / 2))\n```',
+				text: 'Version 3 is ready. What changed:\n\n- The lip is **4 mm** thick instead of 3\n- Edges that touch the headband are rounded to `R6`\n- It prints on its side, so *no supports*\n\n| Setting | Value |\n| --- | --- |\n| Layer | 0.2 mm |\n| Walls | 4 |\n| Infill | 25 % gyroid |\n\nSee [its side](/api/designs/headphone-hook/v3/side.png) or [the design](/designs/headphone-hook?v=3). More about [PLA creep](https://example.com/creep). ![external](https://example.com/x.png) <script>alert(1)</script> <img src=x onerror=alert(1)> [bad](javascript:alert(1))\n\n```python\nhook = cq.Workplane("XY").box(62, 40, 4).edges("|Z").fillet(6).translate((0, 0, desk_thickness / 2))\n```',
 			},
 		],
 	},
@@ -763,7 +763,7 @@ const server = createServer(async (request, response) => {
 		case "/api/board":
 			return fails.board ? json(500, { error: "No board" }) : json(200, s.board);
 	}
-	if (pathname.startsWith("/api/pictures/"))
+	if (pathname.startsWith("/api/pictures/") || /^\/api\/designs\/.*\.png$/.test(pathname))
 		return void response
 			.writeHead(200, { "Content-Type": "image/jpeg" })
 			.end(await readFile(join(import.meta.dirname, "fixtures", `${pathname.endsWith("a") ? "a" : "b"}.jpg`)));
