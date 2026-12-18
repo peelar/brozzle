@@ -3589,6 +3589,24 @@ button.design-version[aria-expanded="true"] {
 	flex: none;
 	margin-left: auto;
 }
+.sign-out .icon {
+	display: none;
+}
+@media (max-width: 699px) {
+	.map-node > .sign-out {
+		justify-content: center;
+		border-radius: 6px;
+	}
+	.map-node > .sign-out:hover:not(:disabled) {
+		background: var(--slab);
+	}
+	.sign-out .icon {
+		display: block;
+	}
+	.sign-out span {
+		display: none;
+	}
+}
 /* Below what is said about it, the button's own height is room enough. */
 .map-text > .text-button {
 	margin-bottom: -8px;

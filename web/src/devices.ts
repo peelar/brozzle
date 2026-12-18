@@ -68,9 +68,10 @@ const studioNode = (h: H, { mac, here, name, address }: Place["studio"]) =>
 const map = (h: H, { signingOut }: StudioModel, { sessions, studio }: Place, adding: boolean) => {
 	const signOut = (id: string | null) =>
 		Button(h, { onPress: Message.ClickedSignOut({ id }), props: { disabled: signingOut } })
-			.class("text-button")
-			.attr("data-do", id === null ? "logout" : "revoke")
-			.children("Sign out");
+			// On a phone the icon alone stands for it, beside the device's name.
+			.class("text-button", "sign-out")
+			.attrs({ "data-do": id === null ? "logout" : "revoke", "aria-label": "Sign out", title: "Sign out" })
+			.children(Icon(h, "signout"), h.span("Sign out"));
 	// The Mac app signs its own window in to its own studio, so signing it out does nothing.
 	const own = !!macApp() && studio.mac && studio.here;
 	return h.div.class("map").children(

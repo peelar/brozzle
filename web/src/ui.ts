@@ -83,6 +83,7 @@ export const ICONS = {
 		stroke: "M3.5 4.5h17v4h-17zM5 8.5v10a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-10M12 17.5v-6M9.5 14l2.5-2.5 2.5 2.5",
 		tint: "M3.5 4.5h17v4h-17z",
 	},
+	signout: { stroke: "M13.5 4.5H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h7.5M10 12h10M16.5 8.5L20 12l-3.5 3.5" },
 	trash: { stroke: "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10 11v5M14 11v5" },
 	settings: {
 		stroke:
