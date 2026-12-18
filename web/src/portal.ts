@@ -3,6 +3,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import type { Print } from "../../src/api.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
+import { IconLink } from "./ui.ts";
 import css from "./portal.css?inline";
 
 // Built with the app's, so that both share buttons.css.
@@ -27,6 +28,11 @@ function changed(to: string) {
 const path = location.pathname;
 const id = path.split("/")[2];
 const base = "/shared/" + id;
+/**
+ * Whether this tab came here from another of the studio's pages, such as the Mac app's design page. The Navigation API lists only this
+ * site's pages, so a share link opened fresh has none. Their addresses are hidden by the studio's no-referrer policy, so Back goes back in history.
+ */
+const cameFromStudio = "navigation" in globalThis && (navigation.currentEntry?.index ?? 0) > 0;
 type Review = Print & { picture?: string };
 type Shared = { name: string } & (
 	| { kind: "version"; version: number; size: number[]; parameters: { name: string; expression?: string; value: string | number; model?: boolean }[] }
@@ -52,6 +58,7 @@ const Message = UiSchema.TaggedEnum({
 	Reviewed: { card: wire<Review>() },
 	Decide: { allow: Schema.Boolean },
 	Decided: {},
+	WentBack: {},
 	Failed: { reason: Schema.String },
 });
 
@@ -105,6 +112,7 @@ const Decide = Command.make("ReviewDecision", { args: { allow: Schema.Boolean } 
 		return Message.Decided();
 	}, Message.Failed),
 );
+const Back = Command.make("GoBack", {}, () => Effect.sync(() => history.back()));
 const Reload = Command.make("ReloadReview", {}, () => Effect.sync(() => location.reload()).pipe(Effect.delay(800)));
 
 type H = Html.H<typeof Message.Type>;
@@ -252,11 +260,15 @@ const Portal = Html.component({ name: "Portal", model: State, message: Message, 
 		Decide: ($, { allow }) =>
 			$.model.busy || $.model.review?.status !== "awaiting_approval" ? $.model : $.evolve({ busy: true, error: "" }).run(Decide.make({ allow })),
 		Decided: ($) => $.evolve({ decided: true }).run(Reload.make().pipe(Command.asNoop)),
+		WentBack: ($) => $.run(Back.make().pipe(Command.asNoop)),
 		Failed: ($, { reason }) => $.evolve({ busy: false, error: reason }),
 	},
 	view: (h, state) =>
 		h.div.children(
 			h.header.children(
+				path.startsWith("/s/") &&
+					cameFromStudio &&
+					IconLink(h, { icon: "back", label: "Back", href: "/" }).on("click", Message.WentBack(), { preventDefault: true }),
 				h.a.attr("href", "/").children(h.img.attrs({ src: "/icon.svg", alt: "" }), "brozzle"),
 				h.nav.children(state.me?.workspace && [h.a.attr("href", "/designs").children("Designs"), h.a.attr("href", "/devices").children("Settings")]),
 			),

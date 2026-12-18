@@ -127,6 +127,9 @@ test("from pairing and code mode to a human approval and a shared copy", { timeo
 	await sharing.getByRole("button", { name: "Create link" }).click();
 	const url = await sharing.getByRole("link", { name: "All versions", exact: true }).getAttribute("href");
 	await other.goto(origin + url);
+	// A visitor who opens the link has nothing to go back to.
+	await other.getByText("Sign in to save a copy").waitFor();
+	assert.equal(await other.getByRole("link", { name: "Back" }).count(), 0);
 	await other.getByText("Sign in to save a copy").click();
 	await other.waitForURL(/\/login\?next=/);
 	await other.getByRole("heading", { name: "Connect this browser" }).waitFor();
@@ -146,6 +149,11 @@ test("from pairing and code mode to a human approval and a shared copy", { timeo
 	await other.goto(origin + url);
 	await other.getByText("Save a copy").click();
 	await other.waitForURL(new RegExp(origin + "/designs/workbench-clamp-adjustable-mounting-plate-"));
+	// Reached from the studio's own page, the shared page leads back there.
+	const copy = other.url();
+	await other.goto(origin + url);
+	await other.getByRole("link", { name: "Back" }).click();
+	await other.waitForURL(copy);
 	await sharing.getByRole("button", { name: "Revoke" }).click();
 	await sharing.getByText("No links yet.").waitFor();
 	assert.equal((await other.request.get(origin + url.replace("/s/", "/shared/"))).status(), 404);
