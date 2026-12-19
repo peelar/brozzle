@@ -53,7 +53,7 @@ import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, 
 import { liveStill, readPhoto } from "./camera.ts";
 import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
 import { zoneOf } from "./clock.ts";
-import { cancelScheduledPause, resumeAfterSwap } from "./pauses.ts";
+import { cancelScheduledPause, resumePlanned } from "./pauses.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
 import {
 	askChoice,
@@ -680,7 +680,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		case "/api/queue/cancel-pause":
 			return cancelScheduledPause(await body.json().catch(() => null));
 		case "/api/queue/resume":
-			return resumeAfterSwap(await body.json().catch(() => null));
+			return resumePlanned(await body.json().catch(() => null));
 		case "/api/queue/reprint":
 			return requestQueueReview({ queueItemId: queueReprint(await body.json().catch(() => null)) }, chats, harness);
 		case "/api/messages":

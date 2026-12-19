@@ -52,15 +52,27 @@ export type PrintFacts = {
 	filament: string;
 	layer: string;
 	plate: string;
-	/** Where the file pauses for a filament swap, read from its G-code. */
+	/** Where the file pauses, read from its G-code, each with what whoever planned it said it is for. */
 	pauses?: Pause[];
 	/** How the model was turned on the plate, when it was. */
 	rotation?: Rotation;
 };
-/** A pause before a layer starts. `height` is that layer's top in mm, `minutes` the estimate from the start of the print to it. */
-export type Pause = { layer: number; height: number; minutes: number };
+/**
+ * A pause before a layer starts. `height` is that layer's top in mm, `minutes` the estimate from the start of the print
+ * to it, and `reason` what the person does there, such as "Load the white filament".
+ */
+export type Pause = { layer: number; height: number; minutes: number; reason?: string };
 /** Where to pause, said one way: a layer, a height in mm, or minutes after the start. A clock time is turned into minutes before. */
-export type PauseAt = { layer?: number | undefined; height_mm?: number | undefined; after_minutes?: number | undefined };
+export type PauseAt = { layer?: number | undefined; height_mm?: number | undefined; after_minutes?: number | undefined; reason?: string | undefined };
+/** A reason as the page and a notification write it: one short line that starts with a capital and has no full stop. */
+export function reasonOf(said: string | undefined): string | undefined {
+	const reason = said
+		?.replace(/\s+/g, " ")
+		.trim()
+		.replace(/[.!\s]+$/, "")
+		.slice(0, 80);
+	return reason ? reason[0]!.toUpperCase() + reason.slice(1) : undefined;
+}
 export type SliceJob = {
 	verification?: Verification | undefined;
 	printer: string;
@@ -111,9 +123,10 @@ export function pauseLayer(at: PauseAt, layers: Pause[], since = 0): number {
 		throw new Error(
 			`There is no such point in the print: it has ${layers.length} layers up to ${last?.height ?? 0} mm, and reaches the last one after about ${last?.minutes ?? 0} min.`,
 		);
-	if (found.layer === 1) throw new Error("A pause before the first layer changes nothing. Load that filament before the print instead.");
+	if (found.layer === 1) throw new Error("A pause before the first layer changes nothing. That is done before the print starts.");
 	return found.layer;
 }
+const reasonIn = (pause: Pause | undefined) => (pause?.reason ? { reason: pause.reason } : {});
 export type Sliced = { file: Buffer; facts: PrintFacts; process: string };
 
 /** The process preset of a mode. Not every printer has Bambu's thickest one. */
@@ -190,7 +203,14 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		const plain = await run(pack(stl, presets), (percent, stage) => onProgress(percent / 2, stage), signal);
 		if (plain.error || !plain.gcode) throw new Error(plain.error?.trim() ?? "The slicer made no print of this model");
 		const { layers } = layersOf(Buffer.from(plain.gcode).toString());
-		wanted = [...new Set(job.pauses.map((at) => pauseLayer(at, layers)))].sort((a, b) => a - b).map((layer) => layers[layer - 1]!);
+		// Two pauses that fall on one layer are one, for both reasons.
+		const reasons = new Map<number, string[]>();
+		for (const at of job.pauses) {
+			const layer = pauseLayer(at, layers);
+			const reason = reasonOf(at.reason);
+			reasons.set(layer, [...(reasons.get(layer) ?? []), ...(reason ? [reason] : [])]);
+		}
+		wanted = [...reasons].sort(([a], [b]) => a - b).map(([layer, said]) => ({ ...layers[layer - 1]!, ...(said.length ? { reason: said.join(", ") } : {}) }));
 	}
 	const { gcode, info, error } = await run(
 		pack(stl, { ...presets, pauses: wanted.map(({ height }) => height) }),
@@ -221,7 +241,8 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		filament,
 		layer: `${config.get("layer_height")} mm`,
 		plate: config.get("curr_bed_type") ?? "",
-		...(pauses.length ? { pauses: pauses.map((layer) => layers[layer - 1]!) } : {}),
+		// Where it pauses is the G-code's. Why is only what was asked for.
+		...(pauses.length ? { pauses: pauses.map((layer, index) => ({ ...layers[layer - 1]!, ...reasonIn(wanted[index]) })) } : {}),
 		...(turned && { rotation: job.rotation }),
 	};
 	if (facts.model !== machine.model || facts.nozzle !== machine.nozzle || !facts.filamentType) throw new Error("The slicer made a file for another printer");

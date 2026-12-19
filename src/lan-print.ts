@@ -8,14 +8,13 @@ import { ChatsDoc } from "./chats.ts";
 import { EXTERNAL, type Status, type Tray } from "./lan.ts";
 import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, releaseJob, setJob } from "./library.ts";
 import { text } from "./mcp.ts";
-import { swapLayer } from "./pauses.ts";
+import { plannedPause, waitingNote } from "./pauses.ts";
 import { APPROVAL_VALID, Decision, DECISION_KEY, finish, POLL, PrintsDoc, tell, update } from "./print-job.ts";
 import { cameraOf, errorCode, isIdle, modelOfPrinter, ownPrinter, reach, wasCancelled } from "./printers.ts";
 
 /** How long the printer may take to show a print it was sent. */
 const CONFIRM = Number(process.env.CONFIRM_MS ?? 3 * 60_000);
 const LOOK = Math.min(POLL, 3_000);
-export const SWAP = "Paused for a filament swap. Load the new filament, then Resume";
 
 type Input = { jobId: number; approves: string; dispatch: string; name: string; ignoresFilamentCheck: boolean };
 type Sent = { sentAt: number; pauses: number; paused: boolean; seen: boolean };
@@ -182,7 +181,7 @@ export const LanPrint = defineTask<Input, State, null>({
 				return again();
 			}
 			const isSettled = runtime.now() > next.sentAt + CONFIRM;
-			const swap = swapLayer(printer.id, status);
+			const planned = plannedPause(printer.id, status);
 			const isActive = status.state === "PAUSE" || !isIdle(status);
 
 			if (!isOurs(status, dispatch)) {
@@ -212,14 +211,13 @@ export const LanPrint = defineTask<Input, State, null>({
 					{
 						status: "printing",
 						progress: status.progress,
-						note:
-							swap !== undefined
-								? SWAP
-								: status.state === "PAUSE"
-									? "Paused on the printer"
-									: status.minutesLeft
-										? `${status.minutesLeft} min left`
-										: "Printing",
+						note: planned
+							? waitingNote(planned.reason)
+							: status.state === "PAUSE"
+								? "Paused on the printer"
+								: status.minutesLeft
+									? `${status.minutesLeft} min left`
+									: "Printing",
 					},
 					context,
 				);
@@ -227,8 +225,8 @@ export const LanPrint = defineTask<Input, State, null>({
 					next = { ...next, paused: true, pauses: next.pauses + 1 };
 					await tell(
 						runtime,
-						swap !== undefined
-							? `${name} paused before layer ${swap} for the filament swap. Tell the user to load the new filament, then resume on the printer or the Printing page.`
+						planned
+							? `${name} paused before layer ${planned.layer}, as planned${planned.reason ? `: ${planned.reason}` : ""}. Tell the user that it waits for them, and to resume on the printer or the Printing page when that is done.`
 							: `${name} is paused on the printer. Find out why and tell the user.`,
 						`print-${runtime.taskId}-pause-${next.pauses}`,
 						context,
@@ -306,7 +304,7 @@ export const requestLanPrint = defineTool({
 				plate: facts!.plate,
 				ignoresFilamentCheck,
 				...(facts!.rotation && { rotation: facts!.rotation }),
-				...(facts!.pauses && { pauses: facts!.pauses.map(({ layer, minutes }) => ({ layer, minutes })) }),
+				...(facts!.pauses && { pauses: facts!.pauses.map(({ layer, minutes, reason }) => ({ layer, minutes, ...(reason ? { reason } : {}) })) }),
 			},
 			status: "awaiting_approval",
 			...(cameraOf(printer) && { camera: cameraOf(printer) }),

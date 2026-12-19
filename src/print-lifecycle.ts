@@ -1,5 +1,5 @@
 // Every print on the studio's own printers, wherever it was started, as one record, and what happens to it as events.
-// The status the printers report is read here once: notifications, history, filament-swap pauses, the print watcher and
+// The status the printers report is read here once: notifications, history, planned pauses, the print watcher and
 // the board listen to these events and read these records instead of keeping their own copy of the printer's state.
 // It only reads: nothing here sends a printer anything.
 import { EventEmitter } from "node:events";

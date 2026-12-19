@@ -10,7 +10,7 @@ import { addFile, addJob, cancelPause, deleteJob, getFile, getJob, type LibraryF
 import { text, type Tool } from "./mcp.ts";
 import { recallChats } from "./memories.ts";
 import { previousProblem } from "./outcomes.ts";
-import { printOf, schedulePause, swapLayer } from "./pauses.ts";
+import { plannedPause, printOf, schedulePause } from "./pauses.ts";
 import { PLATES } from "./presets.ts";
 import { PrintsDoc } from "./print-job.ts";
 import { type Known, ownPrinter, ownPrinters, reach } from "./printers.ts";
@@ -27,6 +27,13 @@ const pauseAt = (minutes: string) => ({
 	height_mm: opt(num({ description: "Pause before the first layer that reaches this height" })),
 	after_minutes: opt(num({ description: `Pause at the first layer that starts this many minutes ${minutes}` })),
 	at: opt(str({ description: "Pause at the first layer that starts after this time on the user's clock, HH:MM, such as 18:30" })),
+	reason: opt(
+		str({
+			maxLength: 80,
+			description:
+				"What the user does at the printer while it waits, as a short instruction in their language, such as 'Load the white filament' or 'Put the magnets in'. They read it on the approval card, the Printing page and in the notification.",
+		}),
+	),
 });
 const ROTATION =
 	"Turn the model on the plate, in degrees: rotate_x first, then rotate_y, then rotate_z. 90 about X lays a part that stood up onto its back. Default 0 each, the saved orientation.";
@@ -55,8 +62,9 @@ function readAt({ at, ...rest }: PauseAt & { at?: string | undefined }, zone: st
 }
 /** With the clock time each pause comes at if the print starts now, unless `zone` is null. */
 const describePauses = (pauses: Pause[], zone?: string | null) =>
-	pauses.map(({ layer, height, minutes }) => ({
+	pauses.map(({ layer, height, minutes, reason }) => ({
 		layer,
+		...(reason ? { reason } : {}),
 		height_mm: height,
 		minutes_after_start: minutes,
 		...(zone !== null && { clock_if_started_now: clockIn(minutes, zone) }),
@@ -101,7 +109,7 @@ const findPresets = defineTool({
 
 const sliceModel = defineTool({
 	name: "slice_model",
-	description: `Slice an STL, STEP or 3MF from the library into a print-ready file, and get its print time and filament use. The model is printed in its saved orientation unless rotated, in one filament, unless pauses let the user swap filament by hand. Creates a new library file; prints nothing. Modes: prototype (0.28 mm layers, 2 walls, 8% infill), standard (Bambu's 0.20 mm defaults), production (0.08 mm high quality, 4 walls, 20% infill). ${ROTATION}`,
+	description: `Slice an STL, STEP or 3MF from the library into a print-ready file, and get its print time and filament use. The model is printed in its saved orientation unless rotated, and in one filament. A pause stops it before a layer for something the user does by hand, such as loading another filament or putting a part in. Creates a new library file; prints nothing. Modes: prototype (0.28 mm layers, 2 walls, 8% infill), standard (Bambu's 0.20 mm defaults), production (0.08 mm high quality, 4 walls, 20% infill). ${ROTATION}`,
 	parameters: obj({
 		file_id: int({ description: "Library file to slice" }),
 		mode: oneOf(["prototype", "standard", "production"]),
@@ -116,7 +124,7 @@ const sliceModel = defineTool({
 		pauses: opt(
 			arr(obj(pauseAt("after the print starts")), {
 				description:
-					"Pauses for a filament swap, each said one way. The printer waits before that layer until the user loads the new filament and resumes. A clock time assumes the print starts now.",
+					"Planned pauses, each said one way and with its reason. The printer waits before that layer until the user has done it and resumes. A clock time assumes the print starts now.",
 			}),
 		),
 		printer: printerProfile,
@@ -190,7 +198,7 @@ const sliceModel = defineTool({
 				settings,
 				build_plate: facts.plate,
 				...(facts.rotation && { rotation_degrees: facts.rotation }),
-				...(facts.pauses && { pauses_for_filament_swap: describePauses(facts.pauses, zone), time_zone: zoneName(zone) }),
+				...(facts.pauses && { pauses: describePauses(facts.pauses, zone), time_zone: zoneName(zone) }),
 				warnings,
 			});
 		} catch (error) {
@@ -246,6 +254,35 @@ const compareSlices = defineTool({
 	},
 });
 
+/** What a printer does now, as the agent reads it. */
+const printerNow = ({ id, name, model, profile, state, problem, hasPhotos, status }: Known) => ({
+	printer_id: id,
+	name,
+	model,
+	profile,
+	state,
+	...(problem ? { problem } : {}),
+	...(status
+		? {
+				says: status.state,
+				...(state === "busy"
+					? {
+							printing: status.job.name,
+							progress: status.progress,
+							minutes_left: status.minutesLeft,
+							layer: status.layer,
+							layers: status.layers,
+							...(plannedPause(id, status) && { waits_at_planned_pause: plannedPause(id, status) }),
+							scheduled_pauses: listPauses({ printerId: id, print: printOf(status) })
+								.filter((pause) => pause.state === "waiting")
+								.map(({ id, layer, reason }) => ({ pause_id: id, layer, ...(reason ? { reason } : {}) })),
+						}
+					: {}),
+			}
+		: {}),
+	camera: hasPhotos,
+});
+
 const printerStatus = defineTool({
 	name: "get_printer_status",
 	description: "What the printers do now, and which filament is loaded in which tray. Without an id, all of them.",
@@ -253,39 +290,17 @@ const printerStatus = defineTool({
 	replay: "safe",
 	execute: async ({ printer_id: id }) =>
 		text(
-			(id === undefined ? ownPrinters() : [pickPrinter(id)]).map(({ id, name, model, profile, state, problem, hasPhotos, status }) => ({
-				printer_id: id,
-				name,
-				model,
-				profile,
-				state,
-				...(problem ? { problem } : {}),
-				...(status
-					? {
-							says: status.state,
-							...(state === "busy"
-								? {
-										printing: status.job.name,
-										progress: status.progress,
-										minutes_left: status.minutesLeft,
-										layer: status.layer,
-										layers: status.layers,
-										...(swapLayer(id, status) !== undefined && { paused_for_filament_swap: true }),
-										scheduled_pauses: listPauses({ printerId: id, print: printOf(status) })
-											.filter((pause) => pause.state === "waiting")
-											.map(({ id, layer }) => ({ pause_id: id, layer })),
-									}
-								: {}),
-							trays: status.trays.map((tray) => ({
-								tray_id: tray.id,
-								name: tray.name,
-								filament: tray.type ?? "not known",
-								color: tray.color,
-								preset: presetOf(tray, profile) ?? null,
-							})),
-						}
-					: {}),
-				camera: hasPhotos,
+			(id === undefined ? ownPrinters() : [pickPrinter(id)]).map((printer) => ({
+				...printerNow(printer),
+				...(printer.status && {
+					trays: printer.status.trays.map((tray) => ({
+						tray_id: tray.id,
+						name: tray.name,
+						filament: tray.type ?? "not known",
+						color: tray.color,
+						preset: presetOf(tray, printer.profile) ?? null,
+					})),
+				}),
 			})),
 		),
 });
@@ -299,7 +314,7 @@ const describeFile = ({ id, name, facts, createdAt }: LibraryFile) => ({
 				filament: facts.filament,
 				print_time_minutes: facts.minutes,
 				filament_grams: facts.grams,
-				...(facts.pauses && { pauses_for_filament_swap: describePauses(facts.pauses, null) }),
+				...(facts.pauses && { pauses: describePauses(facts.pauses, null) }),
 			}
 		: {}),
 	added: createdAt,
@@ -431,7 +446,7 @@ const orders = [
 	defineTool({
 		name: "schedule_pause",
 		description:
-			"Pause the running print later, for a filament swap the user asked for: at a layer, or at a time turned into a layer. The studio sends pause_print's command once the printer starts that layer, and nothing else; the user resumes. For a print that hasn't started, slice the pause in instead: it is exact to the layer.",
+			"Pause the running print later, for something the user does at the printer: at a layer, or at a time turned into a layer. The studio sends pause_print's command once the printer starts that layer, and nothing else; the user resumes. For a print that hasn't started, slice the pause in instead: it is exact to the layer.",
 		parameters: obj({ printer_id: printerId, ...pauseAt("from now") }),
 		execute: async ({ printer_id, ...at }, tool, context) => {
 			const zone = (await tool.snapshot(ChatsDoc, context))?.chats[String(tool.conversationId)]?.zone;

@@ -63,6 +63,7 @@ function database(): DatabaseSync {
 		CREATE TABLE IF NOT EXISTS pauses (id INTEGER PRIMARY KEY AUTOINCREMENT, printerId INTEGER NOT NULL, print TEXT NOT NULL, layer INTEGER NOT NULL, height REAL, minutes REAL, state TEXT NOT NULL, note TEXT, createdAt TEXT NOT NULL, sentAt TEXT, sentLayer INTEGER);
 		INSERT INTO sqlite_sequence (name, seq) SELECT name, ${FIRST} FROM (SELECT 'files' AS name UNION SELECT 'jobs') WHERE name NOT IN (SELECT name FROM sqlite_sequence);
 	`);
+	if (!db.prepare("SELECT 1 FROM pragma_table_info('pauses') WHERE name = 'reason'").get()) db.exec("ALTER TABLE pauses ADD COLUMN reason TEXT");
 	return (opened = db);
 }
 
@@ -155,7 +156,7 @@ export function setJob(id: number, dispatch: string, state: Exclude<JobState, "h
 }
 
 /**
- * A pause a person asked for in a print that runs, at the start of a layer. `print` names that print on its printer,
+ * A pause planned in a print that runs, at the start of a layer. `print` names that print on its printer,
  * and `minutes` is the sliced file's estimate from the start of the print to the layer, when the file is known.
  */
 export type ScheduledPause = {
@@ -165,6 +166,8 @@ export type ScheduledPause = {
 	layer: number;
 	height: number | null;
 	minutes: number | null;
+	/** What the person does at the pause, such as "Load the white filament". Null when nobody said. */
+	reason: string | null;
 	/** `sent` once, before the command goes out; `ended` when the print ended or changed before the layer. */
 	state: "waiting" | "sent" | "cancelled" | "ended";
 	note: string | null;
@@ -172,10 +175,17 @@ export type ScheduledPause = {
 	sentAt: string | null;
 	sentLayer: number | null;
 };
-export function addPause({ printerId, print, layer, height, minutes }: Pick<ScheduledPause, "printerId" | "print" | "layer" | "height" | "minutes">) {
+export function addPause({
+	printerId,
+	print,
+	layer,
+	height,
+	minutes,
+	reason,
+}: Pick<ScheduledPause, "printerId" | "print" | "layer" | "height" | "minutes" | "reason">) {
 	const { lastInsertRowid } = database()
-		.prepare("INSERT INTO pauses (printerId, print, layer, height, minutes, state, createdAt) VALUES (?, ?, ?, ?, ?, 'waiting', ?)")
-		.run(printerId, print, layer, height, minutes, now());
+		.prepare("INSERT INTO pauses (printerId, print, layer, height, minutes, reason, state, createdAt) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?)")
+		.run(printerId, print, layer, height, minutes, reason, now());
 	return Number(lastInsertRowid);
 }
 /** The pauses of a print, or those still waiting on any printer, by layer. */

@@ -1,8 +1,7 @@
 import type { Board, BoardItem, Design, Printer } from "./api.ts";
 import { designOf } from "./designs.ts";
-import { SWAP } from "./lan-print.ts";
 import { getFile, type Job, type LibraryFile, listJobs, listPauses } from "./library.ts";
-import { minutesTo, printOf, swapLayer } from "./pauses.ts";
+import { minutesTo, plannedPause, printOf, waitingNote } from "./pauses.ts";
 import { historyItems } from "./print-history.ts";
 import { currentPrint, type PrintRecord } from "./print-lifecycle.ts";
 import { cameraOf, hasOwnPrinters, type Known, ownPrinter, ownPrinters } from "./printers.ts";
@@ -11,8 +10,8 @@ import { cameraOf, hasOwnPrinters, type Known, ownPrinter, ownPrinters } from ".
 const halted = ({ job, problem }: Pick<Printer, "job" | "problem">): Pick<BoardItem, "halted"> =>
 	!job ? {} : problem ? { halted: "error" } : job.paused ? { halted: "paused" } : {};
 
-/** What a print on the studio's own printer adds: a filament swap it waits for, and the swaps still ahead. */
-function swaps({ id, status }: Known, file?: LibraryFile): Partial<BoardItem> {
+/** What a print on the studio's own printer adds: a planned pause it waits at, and the ones still ahead. */
+function planned({ id, status }: Known, file?: LibraryFile): Partial<BoardItem> {
 	if (!status) return {};
 	const at = (layer: number, minutes: number | null) => {
 		const until = minutesTo(status, layer, minutes, file?.facts?.minutes ?? null);
@@ -20,14 +19,17 @@ function swaps({ id, status }: Known, file?: LibraryFile): Partial<BoardItem> {
 	};
 	const pauses = [
 		// The printer reports a sliced pause's layer while it waits there, and goes on with that layer after.
-		...(file?.facts?.pauses ?? []).filter(({ layer }) => layer > (status.layer ?? 0)).map(({ layer, minutes }) => ({ layer, at: at(layer, minutes) })),
+		...(file?.facts?.pauses ?? [])
+			.filter(({ layer }) => layer > (status.layer ?? 0))
+			.map(({ layer, minutes, reason }) => ({ layer, at: at(layer, minutes), ...(reason ? { reason } : {}) })),
 		...listPauses({ printerId: id, print: printOf(status) })
 			.filter(({ state }) => state === "waiting")
-			.map(({ id, layer, minutes }) => ({ layer, at: at(layer, minutes), id })),
+			.map(({ id, layer, minutes, reason }) => ({ layer, at: at(layer, minutes), id, ...(reason ? { reason } : {}) })),
 	].sort((a, b) => a.layer - b.layer);
+	const waits = plannedPause(id, status);
 	return {
 		printerId: id,
-		...(swapLayer(id, status) !== undefined && { halted: "swap", note: SWAP }),
+		...(waits && { halted: "planned", note: waitingNote(waits.reason) }),
 		...(pauses.length && { pauses }),
 	};
 }
@@ -70,7 +72,7 @@ export function board(designs: Design[]): Board {
 			filament: file?.facts?.filamentType ?? null,
 			progress: status?.progress ?? null,
 			...(printer ? halted(printer) : {}),
-			...(printer ? swaps(printer, file) : {}),
+			...(printer ? planned(printer, file) : {}),
 			...(printer && cameraOf(printer) && { camera: cameraOf(printer) }),
 			picture: null,
 			at: job.endedAt ?? job.createdAt,
@@ -89,7 +91,7 @@ export function board(designs: Design[]): Board {
 			...ownPrinters().flatMap((printer) => {
 				const print = currentPrint(printer.id);
 				if (!print || !printer.job || printing.some(({ printerId }) => printerId === printer.id)) return [];
-				return [{ ...outside(printer, print, designs), ...swaps(printer), ...(cameraOf(printer) && { camera: cameraOf(printer) }) }];
+				return [{ ...outside(printer, print, designs), ...planned(printer), ...(cameraOf(printer) && { camera: cameraOf(printer) }) }];
 			}),
 		],
 		// Jobs that ended before the history was kept, or without the printer showing them, have no record.

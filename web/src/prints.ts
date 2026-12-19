@@ -8,7 +8,7 @@ import { outcomeCard, recordOutcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
 import { needsAttention, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { Blank, date, duration, Failed, Icon, IconButton, IconLink, Picture, swapPause, weight } from "./ui.ts";
+import { Blank, date, duration, Failed, Icon, IconButton, IconLink, Picture, plannedPause, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -83,7 +83,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					isEnded(item) && h.span(date(item.at)),
 				),
 				item.note && h.p.class("item-note").children(item.note),
-				item.halted === "swap" &&
+				item.halted === "planned" &&
 					item.printerId !== undefined &&
 					Button(h, {
 						props: { disabled: model.queueAction !== null },
@@ -91,13 +91,13 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					})
 						.class("button primary resume-print")
 						.children(model.queueAction?.kind === "resume" ? "Resuming…" : "Resume"),
-				item.pauses?.map(({ layer, at, id }) =>
+				item.pauses?.map(({ layer, at, id, reason }) =>
 					h.p
 						.key(`pause-${id ?? "sliced"}-${layer}`)
 						.class("item-pause")
 						.children(
-							Icon(h, "palette"),
-							h.span(swapPause(layer, at)),
+							Icon(h, "pause"),
+							h.span(plannedPause(layer, at, reason)),
 							id !== undefined &&
 								Button(h, {
 									props: { disabled: model.queueAction !== null },

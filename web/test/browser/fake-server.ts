@@ -922,17 +922,20 @@ const server = createServer(async (request, response) => {
 		case "/fake/drop":
 			disconnect();
 			return json(200, {});
-		/** Pauses for a filament swap: one sliced into the card's file, one scheduled in the print that runs, and with `?swap` that print waits for its swap. */
+		/** Planned pauses: two sliced into the card's file, one of them without a reason, one scheduled in the print that runs, and with `?waiting` that print waits at it. */
 		case "/fake/pauses": {
-			s.prints[41]!.facts.pauses = [{ layer: 42, minutes: 96 }];
+			s.prints[41]!.facts.pauses = [
+				{ layer: 42, minutes: 96, reason: "Load the white filament" },
+				{ layer: 70, minutes: 150 },
+			];
 			const [running] = s.board.printing;
 			Object.assign(
 				running!,
-				searchParams.has("swap")
-					? { halted: "swap", note: "Paused for a filament swap. Load the new filament, then Resume", printerId: 1, pauses: undefined }
-					: { printerId: 1, pauses: [{ layer: 61, at: new Date(Date.now() + 38 * 60_000).toISOString(), id: 7 }] },
+				searchParams.has("waiting")
+					? { halted: "planned", note: "Paused as planned. Put the magnets in, then Resume", printerId: 1, pauses: undefined }
+					: { printerId: 1, pauses: [{ layer: 61, at: new Date(Date.now() + 38 * 60_000).toISOString(), id: 7, reason: "Put the magnets in" }] },
 			);
-			if (searchParams.has("swap"))
+			if (searchParams.has("waiting"))
 				s.connection.printers[0] = { ...s.connection.printers[0]!, state: "busy", job: { name: "Shelf bracket", paused: true, progress: 62, minutesLeft: 47 } };
 			prints();
 			return json(200, {});

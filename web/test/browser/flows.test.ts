@@ -1022,19 +1022,21 @@ for (const [label, viewport, mobile] of [
 			assert.ok(!(await log()).includes("POST /api/messages"));
 		});
 
-		it("shows a filament swap on the approval card and the Printing page, and only a tap cancels or resumes it", async () => {
+		it("shows planned pauses with what they are for on the approval card and the Printing page, and only a tap cancels or resumes one", async () => {
 			const at = String.raw`\(about \d\d:\d\d(?: [AP]M)?\)`;
 			await start();
 			await fake("pauses");
 			const card = page.getByRole("region", { name: /^Print headphone-hook/ });
-			await card.getByText(new RegExp(`^Pauses at layer 42 ${at} for a filament swap$`)).waitFor();
+			await card.getByText(new RegExp(`^Pauses at layer 42 ${at}: Load the white filament$`)).waitFor();
+			// Nobody said what the second one is for.
+			await card.getByText(new RegExp(`^Pauses at layer 70 ${at}$`)).waitFor();
 			await card.scrollIntoViewIfNeeded();
 			await shot("approval-pause");
 
 			await page.goto(`${url}/prints`);
 			if (mobile) await page.locator(".column-picker button", { hasText: "Printing" }).click();
 			const item = page.getByRole("region", { name: "Printing", exact: true }).locator(".item", { hasText: "Shelf bracket" });
-			const scheduled = item.getByText(new RegExp(`^Pauses at layer 61 ${at} for a filament swap$`));
+			const scheduled = item.getByText(new RegExp(`^Pauses at layer 61 ${at}: Put the magnets in$`));
 			await scheduled.waitFor();
 			await page.waitForTimeout(600);
 			await shot("scheduled-pause");
@@ -1042,16 +1044,16 @@ for (const [label, viewport, mobile] of [
 			await scheduled.waitFor({ state: "detached" });
 			assert.equal((await log()).filter((line) => line === "POST /api/queue/cancel-pause").length, 1);
 
-			await fake("pauses?swap");
+			await fake("pauses?waiting");
 			await page.reload();
 			if (mobile) await page.locator(".column-picker button", { hasText: "Printing" }).click();
-			const swap = item.getByText("Paused for a filament swap. Load the new filament, then Resume");
-			await swap.waitFor();
+			const waiting = item.getByText("Paused as planned. Put the magnets in, then Resume");
+			await waiting.waitFor();
 			await page.waitForTimeout(600);
-			await shot("swap");
+			await shot("planned-pause");
 			assert.ok(!(await log()).includes("POST /api/queue/resume"), "only the person resumes");
 			await item.getByRole("button", { name: "Resume", exact: true }).click();
-			await swap.waitFor({ state: "detached" });
+			await waiting.waitFor({ state: "detached" });
 			assert.equal((await log()).filter((line) => line === "POST /api/queue/resume").length, 1);
 		});
 

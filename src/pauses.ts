@@ -1,5 +1,6 @@
-// Pauses for a filament swap in a print that already runs, when a person asked for one. Once the print reaches the
-// layer, the studio sends the printer the same pause command as pause_print, once, also across restarts. It never
+// Planned pauses: where a print stops for something a person does at the printer, such as loading another filament or
+// putting a magnet in. One is sliced into the file, or scheduled in a print that already runs: once that print reaches
+// the layer, the studio sends the printer the same pause command as pause_print, once, also across restarts. It never
 // resumes or starts a print: resuming is the person's tap.
 import type { Status } from "./lan.ts";
 import { addPause, cancelPause, claimPause, endPause, gcodeOf, getFile, listJobs, listPauses, notePause } from "./library.ts";
@@ -8,7 +9,7 @@ import { Refused } from "./portable.ts";
 import { onPrintEvent } from "./print-lifecycle.ts";
 import { isIdle, type Known, onPrintersChanged, ownPrinter, reach } from "./printers.ts";
 import { clockIn, zoneName } from "./clock.ts";
-import { layersOf, type PauseAt, pauseLayer } from "./slicer.ts";
+import { layersOf, type PauseAt, pauseLayer, reasonOf } from "./slicer.ts";
 
 /** Names the print a printer is on, so that a pause meant for it never reaches the next one. */
 export const printOf = ({ job }: Status) => JSON.stringify([job.id, job.name]);
@@ -55,26 +56,39 @@ export function schedulePause(printer: Known, at: PauseAt, zone?: string) {
 	if (status.layers && layer > status.layers) throw new Error(`The print has ${status.layers} layers, so it ends before then.`);
 	if (layer <= now) throw new Error(`${printer.name} is on layer ${now} already. pause_print pauses it now.`);
 	const planned = layers?.[layer - 1];
-	const id = addPause({ printerId: printer.id, print: printOf(status), layer, height: planned?.height ?? null, minutes: planned?.minutes ?? null });
+	const reason = reasonOf(at.reason);
+	const id = addPause({
+		printerId: printer.id,
+		print: printOf(status),
+		layer,
+		height: planned?.height ?? null,
+		minutes: planned?.minutes ?? null,
+		reason: reason ?? null,
+	});
 	const until = minutesTo(status, layer, planned?.minutes ?? null, total);
 	return {
 		pause_id: id,
 		layer,
+		...(reason ? { reason } : {}),
 		...(planned && { height_mm: planned.height }),
 		...(until !== null && { minutes_from_now: Math.round(until), clock: clockIn(until, zone), time_zone: zoneName(zone) }),
 		estimate: layers ? "from the sliced file" : "rough: the printer's time left spread evenly over its layers",
-		note: "It pauses as soon as the printer starts that layer, so the new colour begins within it.",
+		note: "It pauses as soon as the printer starts that layer, so the layer has begun when it stops. The printer then waits until the user resumes.",
 	};
 }
 
-/** The layer a printer is paused at for a filament swap: one sliced into its file, or one a person scheduled. */
-export function swapLayer(printerId: number, status: Status | undefined): number | undefined {
+/** The planned pause a printer waits at, sliced into its file or scheduled while it ran, with what it is for when that was said. */
+export function plannedPause(printerId: number, status: Status | undefined): { layer: number; reason?: string } | undefined {
 	if (status?.state !== "PAUSE" || status.layer === null) return undefined;
 	const { layer } = status;
-	const isSliced = fileOf(printerId, status)?.facts?.pauses?.some((pause) => pause.layer === layer);
-	const isScheduled = listPauses({ printerId, print: printOf(status) }).some(({ state, sentLayer }) => state === "sent" && sentLayer === layer);
-	return isSliced || isScheduled ? layer : undefined;
+	const sliced = fileOf(printerId, status)?.facts?.pauses?.find((pause) => pause.layer === layer);
+	const scheduled = listPauses({ printerId, print: printOf(status) }).find(({ state, sentLayer }) => state === "sent" && sentLayer === layer);
+	if (!sliced && !scheduled) return undefined;
+	const reason = scheduled?.reason ?? sliced?.reason;
+	return { layer, ...(reason ? { reason } : {}) };
 }
+/** What the page says while a printer waits at a planned pause. */
+export const waitingNote = (reason?: string) => `Paused as planned. ${reason ? `${reason}, then Resume` : "Resume when you are ready"}`;
 
 /** Sends the pause of a print that reached its layer, once, also across restarts. */
 function pauseAt(printer: Known, status: Status): void {
@@ -103,12 +117,12 @@ onPrintEvent(({ kind, printer, status, before }) => {
 	if (kind === "layer") pauseAt(printer, status);
 	else if (kind === "started") endPausesOf(printer.id, printOf(status));
 	else if (kind === "paused") {
-		const layer = swapLayer(printer.id, status);
-		// Someone has to come to the printer. A swap that was going on before a restart was told before it.
-		if (layer !== undefined && before)
+		const planned = plannedPause(printer.id, status);
+		// Someone has to come to the printer. A pause that was going on before a restart was told before it.
+		if (planned && before)
 			void notify({
-				title: `${printer.name} waits for a filament swap`,
-				body: `Paused before layer ${layer}. Load the new filament, then resume.`,
+				title: `${printer.name} paused as planned`,
+				body: `${planned.reason ? `${planned.reason}, then resume` : "Resume when you are ready"}. It waits before layer ${planned.layer}.`,
 				url: "/prints",
 				tag: `printer-${printer.id}`,
 				urgent: true,
@@ -126,11 +140,11 @@ export function cancelScheduledPause(input: unknown): object {
 	return {};
 }
 
-/** The Printing page's Resume, a person's tap, only for a printer that waits for its filament swap. */
-export async function resumeAfterSwap(input: unknown): Promise<object> {
+/** The Printing page's Resume, a person's tap, only for a printer that waits at a planned pause. */
+export async function resumePlanned(input: unknown): Promise<object> {
 	const { printer: id } = (input ?? {}) as { printer?: unknown };
 	const printer = typeof id === "number" ? ownPrinter(id) : undefined;
-	if (!printer || swapLayer(printer.id, printer.status) === undefined) throw new Refused("This printer isn't waiting for a filament swap.");
+	if (!printer || !plannedPause(printer.id, printer.status)) throw new Refused("This printer isn't waiting at a planned pause.");
 	const answer = await reach(printer.id).resume();
 	if (!answer?.ok) throw new Refused(answer ? `${printer.name} refused: ${answer.reason}` : `${printer.name} didn't confirm it. Resume it on the printer.`);
 	return {};

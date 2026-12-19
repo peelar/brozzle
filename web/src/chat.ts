@@ -19,7 +19,7 @@ import { printerCapabilities } from "../../src/capabilities.ts";
 import { printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, swapPause, weight, Wordmark } from "./ui.ts";
+import { Blank, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 
@@ -502,8 +502,8 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
 			isAsking && print.camera && LiveCamera(h, print.camera, facts.printer, "The plate now, live"),
 			isAsking && Preflight(h, print.warnings),
 			// Before the approval the print would start now, so the clock time counts from now.
-			facts.pauses?.map(({ layer, minutes }) =>
-				h.p.class("approval-pause").children(Icon(h, "palette"), swapPause(layer, isAsking ? Date.now() + minutes * 60_000 : null)),
+			facts.pauses?.map(({ layer, minutes, reason }) =>
+				h.p.class("approval-pause").children(Icon(h, "pause"), plannedPause(layer, isAsking ? Date.now() + minutes * 60_000 : null, reason)),
 			),
 			facts.ignoresFilamentCheck &&
 				h.p.class("warning").children(Icon(h, "alert"), "Filament check is off. This starts even if the spool is wrong or runs out."),

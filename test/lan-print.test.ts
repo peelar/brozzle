@@ -63,7 +63,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 	const state = async (item: number): Promise<string> =>
 		JSON.parse((await use("queue_overview")).text).find((job: { queue_item_id: number }) => job.queue_item_id === item)?.state;
 	const HELD = "waits for request_print";
-	const SWAP = "Paused for a filament swap. Load the new filament, then Resume";
+	const WAITING = "Paused as planned. Load the white filament, then Resume";
 	const printing = async () => (await ask<{ printing: BoardItem[] }>("board")).printing[0];
 	const count = (command: string, one = printer) => one.commands.filter((sent) => sent === command).length;
 	/** A print started on the printer itself: 45 layers, and 80 minutes left from layer 5. */
@@ -718,18 +718,19 @@ describe("a print on the studio's own printer needs one approval and starts once
 				mode: "standard",
 				filament_presets: ["Generic PLA"],
 				printer: "Bambu Lab P1S 0.4 nozzle",
-				pauses: [{ height_mm: 2.5 }],
+				// The reason is kept as one short line, whatever the agent wrote.
+				pauses: [{ height_mm: 2.5, reason: " load the white  filament. " }],
 			});
 			assert.equal(sliced.isError, false, sliced.text);
-			const { library_file_id, pauses_for_filament_swap: pauses } = JSON.parse(sliced.text);
+			const { library_file_id, pauses } = JSON.parse(sliced.text);
 			assert.deepEqual(
-				pauses.map(({ layer, height_mm }: { layer: number; height_mm: number }) => [layer, height_mm]),
-				[[13, 2.6]],
+				pauses.map(({ layer, height_mm, reason }: { layer: number; height_mm: number; reason: string }) => [layer, height_mm, reason]),
+				[[13, 2.6, "Load the white filament"]],
 			);
 			const queued = await use("add_to_queue", { library_file_id, printer_id: 1 });
 			const item = JSON.parse(queued.text).queue_item_id;
 			const job = await request(item);
-			assert.deepEqual((await card(item)).facts.pauses, [{ layer: 13, minutes: pauses[0].minutes_after_start }]);
+			assert.deepEqual((await card(item)).facts.pauses, [{ layer: 13, minutes: pauses[0].minutes_after_start, reason: "Load the white filament" }]);
 			await ask("decide", { job, allow: true });
 			await status(item, "printing");
 			const sent = zipEntries(printer.files.get(printer.starts[0]!.file)!).find(({ name }) => name === "Metadata/plate_1.gcode")!;
@@ -738,14 +739,16 @@ describe("a print on the studio's own printer needs one approval and starts once
 			await printer.say({ layer_num: 11, total_layer_num: 50, mc_remaining_time: 9 });
 			await until("the Printing page shows the pause ahead", async () => (await printing())?.pauses?.[0]?.layer === 13);
 			assert.equal((await printing())!.pauses![0]!.id, undefined, "a sliced pause can't be cancelled");
-			assert.match((await ask<{ error: string }>("resume", { printer: 1 })).error, /isn't waiting for a filament swap/);
+			assert.match((await ask<{ error: string }>("resume", { printer: 1 })).error, /isn't waiting at a planned pause/);
 
 			// What the printer does at the pause G-code: it has started layer 13 and waits.
 			await printer.say({ gcode_state: "PAUSE", layer_num: 13 });
-			await until("the card says why it paused", async () => (await card(item)).note === SWAP);
-			const swap = (await printing())!;
-			assert.deepEqual([swap.halted, swap.note, swap.printerId, swap.pauses], ["swap", SWAP, 1, undefined]);
-			await until("the chat hears of the swap", async () => (await ask<string[]>("events")).some((text) => /before layer 13 for the filament swap/.test(text)));
+			await until("the card says why it paused", async () => (await card(item)).note === WAITING);
+			const waiting = (await printing())!;
+			assert.deepEqual([waiting.halted, waiting.note, waiting.printerId, waiting.pauses], ["planned", WAITING, 1, undefined]);
+			await until("the chat hears what the pause is for", async () =>
+				(await ask<string[]>("events")).some((text) => /before layer 13, as planned: Load the white filament\./.test(text)),
+			);
 			await wait(500);
 			assert.equal(count("resume"), 0, "nothing resumes by itself");
 			assert.deepEqual(await ask("resume", { printer: 1 }), {});
@@ -759,16 +762,16 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await outside();
 		await until("the studio sees the print", async () => (await printing())?.title === "vase");
 		const first = await schedule({ layer: 9 });
-		const second = await schedule({ layer: 12 });
+		const second = await schedule({ layer: 12, reason: "Put the magnets in" });
 		assert.equal(first.layer, 9);
 		// Without the file, the 80 minutes left are spread over the 40 layers left.
 		assert.equal(first.minutes_from_now, 8);
 		assert.match(first.clock!, /^\d\d:\d\d$/);
 		assert.deepEqual(
-			(await printing())!.pauses!.map(({ layer, id }) => [layer, id]),
+			(await printing())!.pauses!.map(({ layer, id, reason }) => [layer, id, reason]),
 			[
-				[9, first.pause_id],
-				[12, second.pause_id],
+				[9, first.pause_id, undefined],
+				[12, second.pause_id, "Put the magnets in"],
 			],
 		);
 		assert.deepEqual(await ask("cancelPause", { pause: second.pause_id }), {});
@@ -785,7 +788,9 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await reach(13);
 		assert.equal(count("pause"), 1, "it pauses once, and not for the cancelled one");
 		await reach(9, { gcode_state: "PAUSE" });
-		await until("the page shows the swap", async () => (await printing())?.halted === "swap");
+		await until("the page shows that it waits as planned", async () => (await printing())?.halted === "planned");
+		// Nobody said what the pause at layer 9 is for.
+		assert.equal((await printing())!.note, "Paused as planned. Resume when you are ready");
 		assert.equal(count("resume"), 0);
 		assert.equal(printer.starts.length, 0);
 	});

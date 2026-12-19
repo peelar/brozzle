@@ -13,9 +13,9 @@ brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the
 
 With printers connected directly, it can't print in more than one filament at once or print on printers with two nozzles, and only a P1 or A1 sends camera pictures.
 
-### Change colour partway through
+### Pause a print partway through
 
-Ask for a pause where the colour should change, as a layer, a height, a time ("after about 2 hours", "at 18:30") or a feature of the model. The agent slices the pause into the file the way Bambu Studio's **Add pause** does, with the printer's own pause command, and the approval card says where it pauses and about when. For a print that already runs, it can schedule a pause instead: the Printing page shows it, with a way to cancel it, and it pauses once when the printer starts that layer, so the new colour begins within it. Either way the printer waits until you load the new filament and choose **Resume**, on the printer or the Printing page, and devices with [notifications](devices.md#notifications) on hear of it. brozzle never resumes or starts a print by itself.
+Ask for a pause where you want to do something at the printer by hand: load another colour for lettering, put in a magnet or a nut before it is covered, or look at the part. Say where as a layer, a height, a time ("after about 2 hours", "at 18:30") or a feature of the model, and what it is for. The agent slices the pause into the file the way Bambu Studio's **Add pause** does, with the printer's own pause command, and the approval card says where it pauses, about when, and what for. For a print that already runs, it can schedule a pause instead: the Printing page shows it, with a way to cancel it, and it pauses once when the printer starts that layer, so that layer has begun when it stops. Either way the printer waits until you have done it and choose **Resume**, on the printer or the Printing page, and devices with [notifications](devices.md#notifications) on hear of it, with what the pause is for. brozzle never resumes or starts a print by itself.
 
 Times you say and read in the chat, such as "at 18:30", are on the clock of the device you chat from, which the app sends with each message. Only an agent without one, such as an MCP client, gets the server's time zone. A Docker container is on UTC unless you set `TZ`, such as `TZ=Europe/Berlin`.
 

@@ -208,8 +208,8 @@ export type Print = {
 		ignoresFilamentCheck: boolean;
 		/** Degrees about X, Y and Z, when the model was turned on the plate. */
 		rotation?: [number, number, number];
-		/** Pauses sliced into the file for a filament swap, with the minutes from the start of the print to each. */
-		pauses?: { layer: number; minutes: number }[];
+		/** Pauses sliced into the file, with the minutes from the start of the print to each, and what each is for when that was said. */
+		pauses?: { layer: number; minutes: number; reason?: string }[];
 	};
 	status: "awaiting_approval" | "starting" | "waiting" | "printing" | "done";
 	/** The live camera of the printer it goes to, to look at the plate before approving, when the studio reads it. */
@@ -449,15 +449,16 @@ export type BoardItem = {
 	grams: number | null;
 	filament: string | null;
 	progress: number | null;
-	/** Set while the printer has paused the print: by itself, with an error, or for a filament swap that was planned. */
-	halted?: "paused" | "error" | "swap";
-	/** The printer a print is on, for Resume after a filament swap. */
+	/** Set while the printer has paused the print: by itself, with an error, or at a pause that was planned. */
+	halted?: "paused" | "error" | "planned";
+	/** The printer a print is on, for Resume at a planned pause. */
 	printerId?: number;
 	/**
-	 * Pauses for a filament swap still ahead in a print that runs, with when the printer gets there, as far as known. Those
-	 * with an id were scheduled while it ran, and can be cancelled; the others are sliced into the file.
+	 * Planned pauses still ahead in a print that runs, with when the printer gets there, as far as known, and what each is
+	 * for when that was said. Those with an id were scheduled while it ran, and can be cancelled; the others are sliced
+	 * into the file.
 	 */
-	pauses?: { layer: number; at: string | null; id?: number }[];
+	pauses?: { layer: number; at: string | null; id?: number; reason?: string }[];
 	picture: string | null;
 	/** The live camera of the printer it is on, for a print that runs on one whose camera the studio reads. */
 	camera?: string;

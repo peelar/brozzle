@@ -115,6 +115,7 @@ export const ICONS = {
 		stroke: "M9 8.5h9.5a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1zM15.5 5.5v-.5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9.5a1 1 0 0 0 1 1h.5",
 	},
 	minus: { stroke: "M5 12h14" },
+	pause: { stroke: "M9 5.5v13M15 5.5v13" },
 	reload: { stroke: "M19.5 5.5v5h-5M19 10.5a7.5 7.5 0 1 0 1 4.5" },
 } satisfies Record<string, Glyph>;
 export type IconName = keyof typeof ICONS;
@@ -178,6 +179,6 @@ export const date = (at: string | number) => dates.format(new Date(at));
 const times = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 /** A time of day, such as 18:30, on the reader's own clock. */
 export const clock = (at: string | number) => times.format(new Date(at));
-/** What a pause for a filament swap says, with when it comes when that is known. */
-export const swapPause = (layer: number, at: string | number | null) =>
-	`Pauses at layer ${layer}${at === null ? "" : ` (about ${clock(at)})`} for a filament swap`;
+/** What a planned pause says: where, when if that is known, and what it is for if that was said. */
+export const plannedPause = (layer: number, at: string | number | null, reason?: string) =>
+	`Pauses at layer ${layer}${at === null ? "" : ` (about ${clock(at)})`}${reason ? `: ${reason}` : ""}`;
