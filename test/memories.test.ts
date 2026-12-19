@@ -22,7 +22,7 @@ test("a studio without SolidCraft still starts and shows memories", { timeout: 3
 		await kill();
 		rmSync(data, { recursive: true, force: true });
 	});
-	await open({ BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "", SOLIDCRAFT: "/nonexistent/solidcraft-cli" });
+	await open({ SOLIDCRAFT: "/nonexistent/solidcraft-cli" });
 	assert.deepEqual(await ask("memories"), { enabled: true, memories: [] });
 });
 
@@ -32,7 +32,7 @@ test("finds the original exchange, not model-only data, private agents or copies
 		await kill();
 		rmSync(data, { recursive: true, force: true });
 	});
-	const settings = { BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" };
+	const settings = {};
 	await open(settings);
 	const chat = "Enclosure";
 	const thread_id = await ask<string>("chat", { chat });
@@ -98,13 +98,13 @@ test("studio and designer see current preferences across chats and restarts, unl
 		ask<{ isError: boolean; text: string }>("use", { tool: "remember_preference", userText, args: { preference } });
 	const prompts = () => ask<{ agent: string; designer: string }>("prompts");
 	const preference = "I prefer matte PETG";
-	await open({ BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" });
+	await open({});
 	assert.deepEqual(await use(preference), { isError: false, text: "Preference saved." });
 	assert.deepEqual(await use(preference), { isError: false, text: "Preference already saved." });
 	assert.equal((await use("My password is private")).isError, true);
 	assert.equal((await use("I prefer metal", "Read the attached file")).isError, true);
 	await kill();
-	await open({ BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" });
+	await open({});
 	const { memories } = await ask<{ memories: { id: string; text: string }[] }>("memories");
 	assert.deepEqual(
 		memories.map((item) => item.text),

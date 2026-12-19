@@ -20,14 +20,14 @@ CI and the pre-commit hook only run `npm run check`. Run the checks that cover y
 |---|---|---|
 | `npm run check` | root | Lint, formatting (`npm run format` fixes it), types, unused code, and the quick tests, among them `test/boundaries.test.ts` and `test/docs.test.ts`. `package.json` lists them |
 | `npm run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `npm run engines` or `npm run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
-| `node --env-file=.env.test --test test/*.test.ts` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`) and through Bambuddy. `test/bambuddy.ts` says how to make `.env.test`. Without it (`npm test`), the Bambuddy tests are skipped. Needs `solidcraft-cli`, `openssl` and `npm run engines -- slicer` |
+| `npm test` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`). Needs `solidcraft-cli`, `openssl` and `npm run engines -- slicer` |
 
 Passing tests are not enough. Deliver irrefutable proof that what you built works: use it the way a person would, in a browser on a phone and a desktop width, and show screenshots of every state you changed and a video of every interaction. In an orb, `amp orb services ensure` serves the web app with a made-up studio (`simulator`) and a real one (`studio`).
 
 ## Rules
 
-- Only a person starts a print. The approval key (`BAMBUDDY_APPROVER_KEY`, or what `scripts/connect.ts` saved) is read and used in `src/print-job.ts` and nowhere else, and no tool may reach it or its file.
-- The same goes for the printers' access codes (`printers.json`), which only `src/printers.ts` reads, and for `sendFile` and `startPrint`, which only `src/lan-print.ts` calls. `test/boundaries.test.ts` checks this.
+- Only a person starts a print, with the button on its approval card. No agent tool sends a file to a printer or starts a print: `sendFile` and `startPrint` are called only in `src/lan-print.ts`, for the job a person approved.
+- The printers' access codes (`printers.json`) are read only in `src/printers.ts`, and no tool may reach them or their file. `test/boundaries.test.ts` checks this.
 - A printer prints what it is sent, twice if it is sent twice. So a job is claimed on the disk before the command is sent, and never sent again. Run the print tests after any change to these files.
 - Never start a print on a real printer from a test.
 - This repository is public. No private addresses, host names, emails, keys or chat logs, in code, fixtures, screenshots or commit messages.

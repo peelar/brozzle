@@ -1,4 +1,4 @@
-// The built web app with a made-up server behind it, so that the browser tests need no model, Bambuddy or printer.
+// The built web app with a made-up server behind it, so that the browser tests need no model or printer.
 import { createServer, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -318,8 +318,7 @@ const board = (): Board => ({
 	],
 	done: [
 		{
-			id: "archive-9",
-			archive: "clip",
+			id: "queue-19",
 			title: "Cable clip",
 			printer: "P1S",
 			state: "completed",
@@ -485,11 +484,12 @@ function reset(empty = false) {
 					40: {
 						chat: "7",
 						queueItemId: 19,
+						local: { fileId: 1_000_019, nozzle: "0.4", material: "PLA" },
 						facts: { ...facts, file: "Cable clip", minutes: 12, grams: 2.1 },
 						status: "done",
 						note: "Finished printing",
 						progress: null,
-						finished: { state: "completed", at: at(1), archive: "clip" },
+						finished: { state: "completed", at: at(1) },
 					},
 					41: {
 						chat: "7",
@@ -993,7 +993,7 @@ const server = createServer(async (request, response) => {
 		if (form && typeof startedBy === "string") log.push(`id ${startedBy}`);
 		const zone = form?.get("zone");
 		if (typeof zone === "string") log.push(`zone ${zone}`);
-		if (failsNow(name)) return json(500, { error: "Bambuddy is restarting. Try again in a moment." });
+		if (failsNow(name)) return json(500, { error: "The studio is restarting. Try again in a moment." });
 		if (form && name === "markup") {
 			const chat = s.chats.find(({ id }) => id === form.get("chat"))!;
 			const drew = form.get("file") instanceof File;

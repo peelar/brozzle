@@ -8,7 +8,6 @@ import { Refused } from "../src/portable.ts";
 import { analyse } from "../src/remix-geometry.ts";
 
 const data = (process.env.DATA_DIR = await mkdtemp(join(tmpdir(), "brozzle-remix-")));
-process.env.BAMBUDDY_KEY = "";
 after(() => rm(data, { force: true, recursive: true }));
 const { inspectRemix, previewRemix, saveRemix } = await import("../src/remix.ts");
 const { command, run } = await import("../src/cad.ts");

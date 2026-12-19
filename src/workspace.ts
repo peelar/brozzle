@@ -42,7 +42,6 @@ import type {
 	Visual,
 } from "./api.ts";
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
-import { picture } from "./bambuddy.ts";
 import { board } from "./board.ts";
 import { ChatsDoc, listChats, nameChat, titleOf } from "./chats.ts";
 import { defaultDesignerModel, design, type DesignDetails } from "./designer.ts";
@@ -632,19 +631,14 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (pathname === "/api/notifications/stream") return noticeStream(request, response);
 	if (pathname === "/api/makerworld") return json(response, 200, makerWorldAccount());
 	if (pathname === "/api/queue/printers") return json(response, 200, directPrinters(getConnection()));
-	if (pathname === "/api/board") return json(response, 200, await board(await listDesigns()));
+	if (pathname === "/api/board") return json(response, 200, board(await listDesigns()));
 	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn } satisfies Health);
 
 	const [, kept] = /^\/api\/photos\/([a-f0-9-]{36}\.jpg)$/.exec(pathname) ?? [];
 	const photo = kept && readPhoto(kept);
 	if (photo) return void response.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": FOREVER }).end(photo);
 	const [, entry, index] = /^\/api\/images\/(\d+)\/(\d+)$/.exec(pathname) ?? [];
-	const [, source, id] = /^\/api\/thumbnails\/(library|archive)\/(\d+)$/.exec(pathname) ?? [];
-	const found = entry
-		? await chatPicture(Number(entry), Number(index))
-		: source
-			? await picture(source === "library" ? `/library/files/${id}/thumbnail` : `/archives/${id}/thumbnail`)
-			: undefined;
+	const found = entry ? await chatPicture(Number(entry), Number(index)) : undefined;
 	if (found) return void response.writeHead(200, { "Content-Type": found.mimeType, "Cache-Control": FOREVER }).end(found.data);
 
 	const [, design] = /^\/api\/designs\/([a-z0-9-]+\/v\d+\/(?:[a-z]+\.png|model\.(?:stl|sc)))$/.exec(pathname) ?? [];

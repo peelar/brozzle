@@ -17,7 +17,7 @@ describe("the print watcher only looks, and only a person pauses", () => {
 	let printer: Simulated;
 	let service: Awaited<ReturnType<typeof createPushService>>;
 	let prints = 0;
-	const env = { BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "", WATCH_EARLY_MS: "300", WATCH_MS: "1500" };
+	const env = { WATCH_EARLY_MS: "300", WATCH_MS: "1500" };
 	const watched = () => studio.ask<{ alerts: Alert[]; looks: number }>("alerts");
 	const looked = async (more: number) => {
 		const { looks } = await watched();

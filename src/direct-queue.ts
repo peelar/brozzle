@@ -3,37 +3,34 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Connection, DirectPrinter, Mode, Slice } from "./api.ts";
-import { api, getAccess, type QueueItem, upload } from "./bambuddy.ts";
 import { printerCapabilities } from "./capabilities.ts";
 import { createQueue, DESIGNS, listDesigns } from "./designs.ts";
 import { fitStl, getFit } from "./fit.ts";
 import { filamentProblem, misfit } from "./lan-print.ts";
-import { addFile, addJob, claimPrepared, getFile, getJob, keepPrepared, listJobs, prepared, readChecked, recordQueued } from "./library.ts";
+import { addFile, addJob, claimPrepared, getFile, getJob, keepPrepared, listJobs, prepared, readChecked } from "./library.ts";
 import { getRecord } from "./print-history.ts";
 import { Refused } from "./portable.ts";
 import { MODES } from "./presets.ts";
-import { hasOwnPrinters, ownPrinter } from "./printers.ts";
+import { ownPrinter } from "./printers.ts";
 import { hasSlicer } from "./profiles.ts";
 import { FILAMENT_NAMES, type Filament, PROFILES } from "./project.ts";
 import { slice } from "./slicer.ts";
 import { getSlices, putSlice } from "./slices.ts";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const backend = () => (hasOwnPrinters() ? "lan" : digest(getAccess().url));
+/** Previews from before kept the Bambuddy they were for here. Those can't be queued any more. */
+const BACKEND = "lan";
 const isRequest = (value: unknown): value is string =>
 	typeof value === "string" && /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(value);
 
 export function directPrinters(connection: Connection): DirectPrinter[] {
-	if (!printerCapabilities(connection.step).listTargets || !hasSlicer() || (connection.through === "lan") !== hasOwnPrinters()) return [];
-	return connection.printers.flatMap(({ id, name, model, state, problem }) => {
+	if (!printerCapabilities(connection.step).listTargets || !hasSlicer()) return [];
+	return connection.printers.flatMap(({ id, name, state, problem }) => {
 		if (state === "offline" || problem) return [];
-		const own = connection.through === "lan" ? ownPrinter(id) : undefined;
-		if (connection.through === "lan" && (!own?.status || own.problem)) return [];
-		const short = model?.replace(/^Bambu Lab /, "");
-		const profile = own?.profile ?? `Bambu Lab ${short === "X1C" ? "X1 Carbon" : short} 0.4 nozzle`;
-		if (!Object.hasOwn(PROFILES, profile)) return [];
-		const trays = own?.status?.trays.map(({ id, name, type, color }) => ({ id, name, type, color })) ?? [];
-		return [{ id, name, profile, trays }];
+		const own = ownPrinter(id);
+		if (!own?.status || own.problem || !Object.hasOwn(PROFILES, own.profile)) return [];
+		const trays = own.status.trays.map(({ id, name, type, color }) => ({ id, name, type, color }));
+		return [{ id, name, profile: own.profile, trays }];
 	});
 }
 
@@ -63,13 +60,12 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 	const target = printerFor(connection, printer);
 	const preset = PROFILES[target.profile]!.filaments[filament as Filament];
 	if (!preset) throw new Refused("Choose a material supported by this printer.");
-	const source = backend();
 	const settings = JSON.stringify([design, version, target.id, target.profile, mode, filament, supports, ...(fit ? [fit] : [])]);
 	return serial(async () => {
 		const old = prepared(request);
 		const known = getSlices().find((s) => s.id === request);
 		if (old || known) {
-			if (old?.backend === source && old.settings === settings && known?.direct) return known;
+			if (old?.backend === BACKEND && old.settings === settings && known?.direct) return known;
 			throw new Refused("Prepare a new preview.");
 		}
 		const saved = (await listDesigns()).find((item) => item.id === design);
@@ -119,13 +115,8 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 			).catch((error) => {
 				throw new Refused(error instanceof Error && !("code" in error) ? error.message : "The slicer could not prepare this model.");
 			});
-			if (source !== backend()) throw new Refused("The printer connection changed. Prepare it again.");
-			const filename = `${name}.gcode.3mf`;
-			const file = hasOwnPrinters()
-				? addFile(filename, result.file, { ...result.facts, mode: preview.mode, ...(!strip && { source: { design, version } }) })
-				: await upload(new File([new Uint8Array(result.file)], filename));
-			if (source !== backend()) throw new Refused("The printer connection changed. Prepare it again.");
-			keepPrepared({ slice: request, backend: source, settings, fileId: file.id, sha256: digest(result.file) });
+			const file = addFile(`${name}.gcode.3mf`, result.file, { ...result.facts, mode: preview.mode, ...(!strip && { source: { design, version } }) });
+			keepPrepared({ slice: request, backend: BACKEND, settings, fileId: file.id, sha256: digest(result.file) });
 			await update({
 				status: "done",
 				progress: 100,
@@ -169,7 +160,7 @@ export async function enqueuePrint(connection: Connection, input: unknown) {
 	return enqueue(async () => {
 		const row = prepared(id);
 		const preview = getSlices().find((s) => s.id === id);
-		if (!row || row.backend !== backend() || !preview?.direct || preview.status !== "done" || preview.libraryFileId !== row.fileId)
+		if (!row || row.backend !== BACKEND || !preview?.direct || preview.status !== "done" || preview.libraryFileId !== row.fileId)
 			throw new Refused("Prepare this version again for the current printer.");
 		if (row.job !== null) {
 			// A crash can leave slices.json behind the committed job.
@@ -179,26 +170,8 @@ export async function enqueuePrint(connection: Connection, input: unknown) {
 		if (row.request !== null) throw new Refused("Check the queue before trying again. The last request may have succeeded.");
 		const printer = printerFor(connection, preview.direct.printer);
 		if (printer.profile !== preview.profile || printer.name !== preview.direct.name) throw new Refused("The printer changed. Prepare it again.");
-		const local = hasOwnPrinters() ? heldLocal(row, printer, tray) : undefined;
-		if (!local) {
-			const file = await api<{ file_hash: string }>(`/library/files/${row.fileId}`).catch(() => {
-				throw new Refused("Could not verify the print file in Bambuddy. Check the connection and try again.");
-			});
-			if (row.backend !== backend() || file.file_hash !== row.sha256) throw new Refused("The library changed. Prepare the print again.");
-		}
-		const claim = claimPrepared(id, request, local);
-		if (claim === "duplicate") throw new Refused("This print request has already been submitted.");
-		let job: number;
-		if (claim === "claimed") {
-			const item = await api<QueueItem>("/queue/", { method: "POST", body: { library_file_id: row.fileId, printer_id: printer.id, manual_start: true } }).catch(
-				() => {
-					throw new Refused("Check the queue in Bambuddy. The last request may have succeeded.");
-				},
-			);
-			if (!item.manual_start || item.printer_id !== printer.id || item.library_file_id !== row.fileId) throw new Refused("Check the print queue in Bambuddy.");
-			job = item.id;
-			recordQueued(id, job);
-		} else job = claim;
+		const job = claimPrepared(id, request, heldLocal(row, printer, tray));
+		if (job === "duplicate") throw new Refused("This print request has already been submitted.");
 		await putSlice({ ...preview, direct: { ...preview.direct, queueItemId: job } });
 		return { queueItemId: job };
 	});

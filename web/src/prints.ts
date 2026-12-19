@@ -146,12 +146,12 @@ function nameOf(item: BoardItem, designs: readonly Design[]) {
 
 const feedback = (h: H, model: StudioModel, job: string, print: Print) => outcomeCard(h, job, print, model.chats?.find(({ id }) => id === print.chat)?.id);
 
-const boardKey = (print: Print) => (print.local ? `queue-${print.queueItemId}` : print.finished?.archive);
+const boardKey = (print: Print) => (print.local ? `queue-${print.queueItemId}` : undefined);
 
-// Feedback stays editable even after a printer is disconnected or a print leaves Bambuddy's recent archives.
+// Feedback stays editable even after a printer is disconnected, and for prints from when the studio printed through Bambuddy.
 const pastPrints = StudioDef.fragment((h, model: StudioModel) => {
 	const board = AsyncResult.getOrElse(h.queries.board, () => null);
-	const shown = new Set(board?.done.map((item) => item.archive ?? item.id));
+	const shown = new Set(board?.done.map((item) => item.id));
 	const past = Object.entries(model.prints).filter(([, print]) => print.finished && !shown.has(boardKey(print) ?? ""));
 	if (!past.length) return false;
 	return h.details.class("past-prints").children(
@@ -297,6 +297,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 							h.span.class("sketch-card").children(Icon(h, "check")),
 						),
 					h.figcaption.children(
+						model.connection?.problem && h.p.class("problem").attr("role", "status").children(model.connection.problem),
 						h.p("Connect a printer to queue prints here. Until then you can preview a print and download its G-code."),
 						h.a.class("button primary").attr("href", AppRoute.Printer.href()).children(Icon(h, "plug"), "Connect a printer"),
 					),
@@ -310,7 +311,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 						const items: Record<Column, ReturnType<typeof printItem>[]> = {
 							planned: board.planned.map((item) => printItem(h, item, model, designs)),
 							printing: board.printing.map((item) => printItem(h, item, model, designs)),
-							done: board.done.map((item) => printItem(h, item, model, designs, finished.get(item.archive ?? item.id))),
+							done: board.done.map((item) => printItem(h, item, model, designs, finished.get(item.id))),
 						};
 						const shown = model.column ?? "planned";
 						return h.div.class("board").children(
@@ -362,7 +363,7 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 						h.a.class("button").attr("href", AppRoute.Prints.href()).children("Printing"),
 					]);
 				const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
-				const job = finishedJobs(model).get(item.archive ?? item.id);
+				const job = finishedJobs(model).get(item.id);
 				const print = job ? model.prints[job] : undefined;
 				const version = designs.find((d) => d.id === item.design?.id)?.versions.find((v) => v.number === item.design?.version);
 				const facts = [

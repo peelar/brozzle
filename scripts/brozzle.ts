@@ -38,7 +38,6 @@ Usage: brozzle <command> [--json]
                              Connects a Bambu Lab printer, or enters its new address or access code
   printer list
   printer remove <id>
-  printer bambuddy           Prints through Bambuddy instead. Reads its address and two keys from stdin
 
   --json                     Prints JSON, also {"error": "…"} when it fails
 
@@ -204,15 +203,15 @@ async function importStudio(file?: string) {
 }
 
 async function printer(action?: string, argument?: string) {
-	const usage = "Use brozzle printer add --host <ip> --code <access code> [--name <name>], list, remove <id> or bambuddy.";
-	if (!["add", "list", "remove", "bambuddy"].includes(action ?? "")) throw new Problem(usage);
+	const usage = "Use brozzle printer add --host <ip> --code <access code> [--name <name>], list or remove <id>.";
+	if (!["add", "list", "remove"].includes(action ?? "")) throw new Problem(usage);
 	const { host, code, name } = flags;
 	if (action === "add" && (!host || !code)) {
 		const { ON_THE_PRINTER } = await import("./connect.ts");
 		throw new Problem(`A person has to do this first.\n${ON_THE_PRINTER}\nThen run: brozzle printer add --host <IP address> --code <access code>`);
 	}
 	await openWorkspace();
-	const { connectAt, connectBambuddy, isAddress, printerList, removePrinter } = await import("./connect.ts");
+	const { connectAt, isAddress, printerList, removePrinter } = await import("./connect.ts");
 	if (action === "list") {
 		const printers = printerList();
 		done(
@@ -223,10 +222,6 @@ async function printer(action?: string, argument?: string) {
 	if (action === "remove") {
 		if (!removePrinter(Number(argument))) throw new Problem(`There is no printer ${argument ?? ""}. brozzle printer list shows their ids.`);
 		done("Removed. A print it has running goes on.", { removed: Number(argument) });
-	}
-	if (action === "bambuddy") {
-		await connectBambuddy();
-		process.exit();
 	}
 	if (!isAddress(host!)) throw new Problem(`${host} is no address.`);
 	const added = await connectAt(host!, code!, name).catch((error: Error) => {
@@ -383,10 +378,8 @@ async function status() {
 	const workspace = owner && workspaceOf(owner.id);
 	if (workspace) process.env.DATA_DIR = join(DATA, "workspaces", workspace);
 	const { ON_THE_PRINTER, printerList } = await import("./connect.ts");
-	const { hasBambuddy } = await import("../src/print-job.ts");
 	const { FileCredentialStore } = await import("../src/auth.ts");
 	const printers = workspace ? printerList() : [];
-	const isBambuddy = !!workspace && hasBambuddy();
 	const hasAi = !!workspace && (await new FileCredentialStore().list()).length > 0;
 	const hasSlicer = (await import("../src/profiles.ts")).hasSlicer();
 	const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"], { timeout: 10000 }).status === 0;
@@ -428,8 +421,7 @@ async function status() {
 				who: "person",
 				step: "Connect an AI: in the studio, Settings → Agents → Continue with ChatGPT, and agree in ChatGPT. Or use an API token there.",
 			});
-		if (!printers.length && !isBambuddy)
-			next.push({ who: "person", step: `${ON_THE_PRINTER}\nThen: brozzle printer add --host <IP address> --code <access code>` });
+		if (!printers.length) next.push({ who: "person", step: `${ON_THE_PRINTER}\nThen: brozzle printer add --host <IP address> --code <access code>` });
 		if (!hasSlicer) next.push({ who: "agent", step: "Install the slicer: npm run engines -- slicer" });
 		if (!hasCad) next.push({ who: "agent", step: "Install solidcraft-cli 0.63.0 for the designer to model, or set SOLIDCRAFT to its path." });
 	}
@@ -442,7 +434,7 @@ async function status() {
 	const data = {
 		studio: { dataDir: DATA, origin: address, running, accounts: users.length, signedIn: sessions },
 		pair: pairing,
-		workspace: owner ? { printers, bambuddy: isBambuddy, ai: hasAi } : null,
+		workspace: owner ? { printers, ai: hasAi } : null,
 		slicer: hasSlicer,
 		cad: hasCad,
 		...(mac ? { mac } : {}),
@@ -452,7 +444,7 @@ async function status() {
 		`Studio     ${DATA}, at ${address}, ${running ? "running" : "not running"}`,
 		`Accounts   ${users.length || "none yet"}${users.length ? `, ${sessions} device${sessions === 1 ? "" : "s"} signed in` : ""}`,
 		`AI         ${hasAi ? "connected" : "not connected"}`,
-		`Printers   ${printers.length ? printers.map(({ id, name, model }) => `${id} ${name} (${model})`).join(", ") : isBambuddy ? "through Bambuddy" : "none"}`,
+		`Printers   ${printers.length ? printers.map(({ id, name, model }) => `${id} ${name} (${model})`).join(", ") : "none"}`,
 		`Slicer     ${hasSlicer ? "installed" : "missing"}`,
 		`CAD        ${hasCad ? "installed" : "missing"}`,
 		`Pair       links for ${pairing.studio}${remote ? ", through the Mac app" : ""}${pairing.ready ? "" : remote ? ", once Brozzle shows it" : ", once it runs"}`,

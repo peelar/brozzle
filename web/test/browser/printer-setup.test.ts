@@ -13,7 +13,7 @@ test("printer setup works without AI, clears rejected codes and allows a second 
 	for (const width of [390, 320, 1440]) {
 		await fetch(url + "/fake/reset?empty=1");
 		await fetch(url + "/fake/account?is=" + encodeURIComponent(JSON.stringify({ signedIn: false })));
-		await fetch(url + "/fake/connection?is=" + encodeURIComponent(JSON.stringify({ step: "no-printer", printers: [] })));
+		await fetch(url + "/fake/connection?is=" + encodeURIComponent(JSON.stringify({ step: "unconfigured", printers: [] })));
 		const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: width < 400, hasTouch: width < 400 });
 		page.setDefaultTimeout(6000);
 		let attempts = 0;

@@ -1,7 +1,6 @@
 // npm run connect                  add a printer, or enter its new address or access code
 // npm run connect -- list
 // npm run connect -- remove <id>
-// npm run connect -- bambuddy      print through Bambuddy instead
 // `brozzle printer` does the same without asking.
 import { join } from "node:path";
 import { accounts, owner, root, workspaceFor } from "../src/accounts.ts";

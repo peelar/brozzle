@@ -1,5 +1,5 @@
-// The agent's tools for printers the studio works by itself. They have the names of Bambuddy's, so that the agent works
-// the same way with either.
+// The agent's tools for the printers the studio works by itself. They kept the names of Bambuddy's tools, which the
+// studio printed through before, so that older chats read the same.
 import { arr, bool, int, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Slice } from "./api.ts";

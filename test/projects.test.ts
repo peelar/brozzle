@@ -104,7 +104,7 @@ test("studio tools keep project links across restarts without making them defaul
 		await kill();
 		await rm(data, { recursive: true, force: true });
 	});
-	const start = () => open({ BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" });
+	const start = () => open({});
 	const use = (tool: string, args: object) => ask<{ isError: boolean; text: string }>("use", { tool, args });
 	await start();
 	const chat = await ask<string>("chat");
@@ -139,7 +139,6 @@ test("studio tools keep project links across restarts without making them defaul
 test("pins the original and tested revisions and rejects mismatched tests", { skip: !hasCad }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-assembly-"));
 	process.env.DATA_DIR = data;
-	process.env.BAMBUDDY_KEY = "";
 	t.after(() => rm(data, { recursive: true, force: true }));
 	const { withCad, writeVersion } = await import("../src/designs.ts");
 	const { command } = await import("../src/cad.ts");

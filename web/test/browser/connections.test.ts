@@ -285,7 +285,7 @@ for (const [label, viewport, mobile] of [
 				await connection(ready);
 				await connected.waitFor();
 			}
-			for (const step of ["checking", "unconfigured", "no-printer"]) {
+			for (const step of ["checking", "unconfigured"]) {
 				await connection({ step });
 				await status.waitFor({ state: "detached" });
 				await printing.waitFor();
@@ -359,53 +359,45 @@ for (const [label, viewport, mobile] of [
 
 		it("shows what is in the way of the printer, and that it came back", async () => {
 			await fake("reset");
-			await connection({ step: "unreachable", problem: "Bambuddy doesn't answer." });
+			await connection({ step: "unreachable", problem: "The saved printers can't be read." });
 			await willFind({ step: "ready", printers: [{ ...WORKSHOP, state: "offline" }], slicer: false });
 			await page.goto(`${url}/prints`);
-			await printers().getByText("Bambuddy doesn't answer.").waitFor();
+			await printers().getByText("The saved printers can't be read.").waitFor();
 			await printers().getByRole("link", { name: "Fix in Settings" }).click();
-			await page.getByRole("status").getByText("Bambuddy doesn't answer.").waitFor();
-			await page.getByText("npm run connect -- bambuddy", { exact: true }).waitFor();
-			await page.getByText("docker exec -it brozzle npm run connect -- bambuddy", { exact: true }).waitFor();
+			await page.getByRole("status").getByText("The saved printers can't be read.").waitFor();
+			await page.getByText("enter a new address or access code").waitFor();
 			await shot("connections-unreachable");
 			await button("Check again").click();
 			await page.getByRole("status", { name: "Checking" }).waitFor();
 			await page.locator(".printers li", { hasText: "Workshop" }).getByText("Offline").waitFor();
-			await page.getByText("Bambuddy's slicer is off").waitFor();
+			await page.getByText("npm run engines", { exact: true }).waitFor();
 			await button("Check again").waitFor();
 			assert.deepEqual(await posts(), ["POST /api/connection"]);
-			for (const [step, text] of [
-				["agent-key", "Change the permissions"],
-				["approver-key", "Change the permissions"],
-				["mcp", "In Bambuddy, turn on"],
-			] as const) {
-				await connection({ step, problem: `Problem with ${step}` });
-				await page.getByText(text).first().waitFor();
-				// The other command would replace Bambuddy.
-				assert.equal(await page.getByText("npm run connect", { exact: true }).count(), 0);
-			}
 		});
 
-		it("offers direct setup when Bambuddy has no active printers", async () => {
+		it("tells a studio that printed through Bambuddy to connect the printer directly", async () => {
+			const retired =
+				"Brozzle no longer prints through Bambuddy. Connect your printer to Brozzle directly over your local network, with its IP address and access code. Your designs, chats and print history stay.";
 			await account({ signedIn: true });
-			await connection({ step: "no-printer", slicer: false });
+			await connection({ step: "unconfigured", problem: retired, slicer: true });
 			await page.goto(`${url}/printer`);
 			await page.getByText("Connect your printer directly").waitFor();
+			await page.getByRole("status").getByText(retired).waitFor();
 			await button("Connect printer").waitFor();
-			assert.doesNotMatch(await page.locator("main").innerText(), /Bambuddy/);
-			await shot("connections-no-printer");
-			assert.doesNotMatch(await page.locator("main").innerText(), /npm run connect|docker exec/);
-			await page.getByText("Advanced settings").click();
-			await link("Add a printer in Bambuddy").waitFor();
+			assert.doesNotMatch(await page.locator("main").innerText(), /npm run connect|docker exec|Advanced settings/);
+			await shot("bambuddy-retired-settings");
 			await page.goto(`${url}/prints`, { waitUntil: "networkidle" });
+			await page.getByRole("status").getByText(retired).waitFor();
 			await link("Connect a printer").waitFor();
-			assert.doesNotMatch(await page.locator("main").innerText(), /Bambuddy/);
+			await shot("bambuddy-retired-printing");
+			await connection({ step: "unconfigured", slicer: true });
+			await page.getByText("Bambuddy").waitFor({ state: "detached" });
 			await connection(ready);
 			await link("Connect a printer").waitFor({ state: "hidden" });
 		});
 
 		it("says for each of the studio's own printers what is in the way", async () => {
-			const own = (printers: object[], is = {}) => connection({ through: "lan", step: "ready", printers, slicer: true, ...is });
+			const own = (printers: object[], is = {}) => connection({ step: "ready", printers, slicer: true, ...is });
 			const offline = { ...WORKSHOP, state: "offline", problem: "It doesn't answer. Check that it is on, and that its address is still the same." };
 			await own([offline], { step: "unreachable", problem: "Workshop isn't connected." });
 			await page.goto(`${url}/prints`);

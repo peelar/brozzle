@@ -21,7 +21,7 @@ describe("a phone hears what happens on the printer", () => {
 		writeFileSync(join(studio.data, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "Big one", ...printer.address }] }), {
 			mode: 0o600,
 		});
-		await studio.open({ BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "", NODE_EXTRA_CA_CERTS: service.ca });
+		await studio.open({ NODE_EXTRA_CA_CERTS: service.ca });
 		await studio.ask("subscribe", { subscription: service.subscription });
 	});
 	after(async () => {

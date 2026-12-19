@@ -25,10 +25,6 @@ const unlisted = new Set([
 	"SILENCE_MS",
 	"WATCH_EARLY_MS",
 	"WATCH_MS",
-	// The workspace process never gets these; a person saves the keys with `npm run connect`.
-	"BAMBUDDY_URL",
-	"BAMBUDDY_KEY",
-	"BAMBUDDY_APPROVER_KEY",
 ]);
 
 it("docs/settings.md lists every setting the studio reads, with the default the code has", () => {
@@ -98,29 +94,6 @@ it("every copy of an engine's version agrees with src/engines.json", () => {
 		for (const part of license.replace(/-only/g, "").split(/ OR | AND /))
 			assert.match(engineDocs, new RegExp(`(?<![\\w-])${part.replaceAll(".", "\\.")}(?![\\w-])`), `docs/engines.md doesn't name ${part}`);
 	}
-});
-
-it("the Bambuddy that the docs, the agent and the tests name is one version, with the permissions the code asks for", () => {
-	const version = /ghcr\.io\/maziggy\/bambuddy:(\d+\.\d+\.\d+)/.exec(read("test/bambuddy.ts"))![1];
-	const printers = read("docs/printers.md");
-	assert.match(printers, new RegExp(`\\[Bambuddy\\]\\([^)]*\\) ${version}\\.`));
-	assert.match(read("src/agent.ts"), new RegExp(`Version ${version} does`));
-
-	const row = (user: string) => [...new RegExp(`^\\| ${user} \\| (.*) \\|$`, "m").exec(printers)![1]!.matchAll(/`([\w:]+)`/g)].map(([, p]) => p);
-	const lists = [...read("test/bambuddy.ts").matchAll(/makeKey\(\s*"[^"]+",\s*\[([^\]]*)\]/g)].map(([, list]) =>
-		[...list!.matchAll(/"([\w:]+)"/g)].map(([, p]) => p),
-	);
-	assert.deepEqual(row("Agent"), lists[0]);
-	assert.deepEqual(row("Approver"), lists[1]);
-	const connection = read("src/connection.ts");
-	const constant = (name: string) => [...new RegExp(`const ${name} = \\[([^\\]]*)\\]`).exec(connection)![1]!.matchAll(/"([\w:]+)"/g)].map(([, p]) => p);
-	for (const permission of constant("AGENT_NEEDS")) assert.ok(row("Agent").includes(permission), `the Agent row lacks ${permission}`);
-	assert.deepEqual(row("Approver"), constant("APPROVER_NEEDS"));
-	const refused = /refuses an agent key that may start prints: (.*)$/m.exec(printers)![1]!;
-	assert.deepEqual(
-		[...refused.matchAll(/`([\w:]+)`/g)].map(([, p]) => p),
-		constant("STARTS_PRINTS"),
-	);
 });
 
 it("every link to the Mac app's download names the asset the release publishes", () => {

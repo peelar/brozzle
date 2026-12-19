@@ -22,7 +22,7 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 	before(async () => {
 		printer = await createPrinter("03000A000000003");
 		writeFileSync(join(studio.data, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "Mini", ...printer.address }] }));
-		await studio.open({ BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" });
+		await studio.open({});
 	});
 	after(async () => {
 		await studio.kill();
@@ -70,7 +70,7 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		assert.equal(JSON.parse((await recall()).text).total, 0);
 		await studio.ask("outcome", { job, outcome });
 		await studio.kill();
-		await studio.open({ BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" });
+		await studio.open({});
 		const {
 			prints: [record],
 		} = JSON.parse((await recall()).text);

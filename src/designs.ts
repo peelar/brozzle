@@ -6,7 +6,6 @@ import { defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Design, DesignTargets, DesignVersion, FitTest, RebuildRequest, Rebuilt, SavedVersion, SaveRequest, Verification } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
-import { hasPrinter, keepFile } from "./backend.ts";
 import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
 import { fitParameter } from "./fit-geometry.ts";
 import { addFile } from "./library.ts";
@@ -53,8 +52,8 @@ export async function listDesigns(): Promise<Design[]> {
 			(await versionNumbers(id)).map(async (number) => {
 				const url = `api/designs/${id}/v${number}`;
 				const { request: _request, fit: _fit, ...version } = await versionFile(id, number);
-				// Kept for when Bambuddy is used again. The studio's own library doesn't know it.
-				if (hasOwnPrinters()) version.libraryFileId = null;
+				// An id saved here before named a file in Bambuddy's library, which the studio no longer uses.
+				version.libraryFileId = null;
 				return { ...version, pictures: VIEWS.map((view) => `${url}/${view}.png`), stl: `${url}/model.stl`, source: `${url}/model.sc` };
 			}),
 		);
@@ -185,7 +184,7 @@ export async function writeVersion(client: Client, { design, name, kind, note, a
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}
-	// The version is safe by now. Bambuddy may be down.
+	// The version is safe by now.
 	const libraryFileId = await libraryFile(id, number).catch((error) => (console.error("The STL is not in the library yet:", error), null));
 	for (const listener of changed) listener();
 	return { design: id, version: number, size, libraryFileId, verification };
@@ -207,18 +206,10 @@ export function deleteDesign(id: unknown): Promise<void> {
 	});
 }
 
+/** The STL of a saved version in the studio's library, for slicing. Null without a printer, which has no library. */
 export async function libraryFile(id: string, number: number): Promise<number | null> {
-	const stl = () => readFile(join(folderOf(id, number), "model.stl"));
-	if (hasOwnPrinters()) return addFile(`${id}-v${number}.stl`, await stl()).id;
-	const version = await versionFile(id, number);
-	if (version.libraryFileId !== null || !hasPrinter()) return version.libraryFileId;
-	const folder = folderOf(id, number);
-	const libraryFileId = await keepFile(new File([await stl()], `${id}-v${number}.stl`));
-	const draft = join(folder, "version.json.tmp");
-	await writeFile(draft, JSON.stringify({ ...version, libraryFileId } satisfies VersionFile));
-	await rename(draft, join(folder, "version.json"));
-	for (const listener of changed) listener();
-	return libraryFileId;
+	if (!hasOwnPrinters()) return null;
+	return addFile(`${id}-v${number}.stl`, await readFile(join(folderOf(id, number), "model.stl"))).id;
 }
 
 export const designFile = defineTool({

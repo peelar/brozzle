@@ -106,7 +106,7 @@ it("models three labelled openings in one strip and applies a single result to t
 it("recalls the result on the original strip, not another test of the same opening", { skip: !hasCad }, async (t) => {
 	t.after(kill);
 	await saveCase("Radio");
-	await open({ BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" });
+	await open({});
 	const use = async (chat: string, tool: string, args: object) => {
 		const result = await ask<{ text: string; isError: boolean }>("use", { chat, tool, args, userText: "Check the port." });
 		assert.equal(result.isError, false, result.text);

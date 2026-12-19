@@ -66,8 +66,6 @@ test(
 					PORT: "0",
 					DATA_DIR: data,
 					BROZZLE_DESKTOP: "1",
-					BAMBUDDY_KEY: "",
-					BAMBUDDY_APPROVER_KEY: "",
 					OPENAI_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
 					OPENAI_MODEL: "test-model",
 				},

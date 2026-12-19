@@ -1,7 +1,7 @@
 import { isIPv4 } from "node:net";
 // The printers this studio works by itself, and their access codes. A code can do everything on its printer, also start
 // a print.
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Connection, Printer } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
@@ -71,7 +71,6 @@ export function usePrinters(): void {
 export const retryPrinters = () => open.forEach(({ link }) => link.trouble && link.retry());
 export const readyPrinters = (milliseconds: number) => Promise.all([...open.values()].map(({ link }) => link.ready(milliseconds)));
 
-/** With a printer of its own, the studio doesn't use Bambuddy. */
 export const hasOwnPrinters = () => open.size > 0;
 
 const BUSY = new Set(["RUNNING", "PAUSE", "PREPARE", "SLICING"]);
@@ -134,6 +133,11 @@ export const cameraOf = ({ id, hasPhotos }: Known): string | undefined => (hasPh
 /** For example `Bambu Lab P1S`, as it is written in a sliced file. */
 export const modelOfPrinter = (id: number) => modelOf(open.get(id)?.saved.serial ?? "")?.model;
 
+/** Where a studio kept its way to Bambuddy, which it no longer prints through. Only whether it is there is read. */
+const BAMBUDDY = join(DATA_DIR, "bambuddy.json");
+const BAMBUDDY_RETIRED =
+	"Brozzle no longer prints through Bambuddy. Connect your printer to Brozzle directly over your local network, with its IP address and access code. Your designs, chats and print history stay.";
+
 export function ownConnection(slicer: boolean): Connection {
 	const printers = ownPrinters().map(({ id, name, model, state, job, problem }): Printer => ({
 		id,
@@ -143,9 +147,9 @@ export function ownConnection(slicer: boolean): Connection {
 		...(job ? { job } : {}),
 		...(problem ? { problem } : {}),
 	}));
+	if (!printers.length) return { step: "unconfigured", ...(existsSync(BAMBUDDY) && { problem: BAMBUDDY_RETIRED }), printers, slicer };
 	const isReachable = printers.some(({ state }) => state !== "offline");
 	return {
-		through: "lan",
 		step: isReachable ? "ready" : "unreachable",
 		...(isReachable ? {} : { problem: printers.length > 1 ? "No printer answers." : `${printers[0]!.name} isn't connected.` }),
 		printers,

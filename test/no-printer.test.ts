@@ -1,4 +1,4 @@
-// The studio without Bambuddy, and what the browser may do to designs. Needs solidcraft-cli, and no account.
+// The studio without a printer, and what the browser may do to designs. Needs solidcraft-cli, and no account.
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ const MAIN = new URL("../test/workspace-server.ts", import.meta.url).pathname;
 const fixture = (name: string) => readFileSync(new URL(`../web/verify/fixtures/${name}`, import.meta.url));
 const plate = JSON.parse(fixture("plate.json").toString());
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
-const { BAMBUDDY_KEY: _key, BAMBUDDY_APPROVER_KEY: _approver, ...env } = process.env;
+const env = process.env;
 
 async function post(path: string, body: object, origin = URL_) {
 	const response = await fetch(`${URL_}/api/${path}`, { method: "POST", headers: { origin, "Content-Type": "application/json" }, body: JSON.stringify(body) });

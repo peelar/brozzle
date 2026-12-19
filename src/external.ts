@@ -11,7 +11,6 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from "@model
 import type { FitTest, Project } from "./api.ts";
 import { context, printerTools } from "./agent.ts";
 import { hasPrinter } from "./backend.ts";
-import { BambuddyError } from "./bambuddy.ts";
 import { run } from "./cad.ts";
 import type { createChats } from "./chats.ts";
 import { modeling } from "./designer.ts";
@@ -242,12 +241,7 @@ export async function requestQueueReview(input: unknown, chats: ReturnType<typeo
 	const ask = printerTools().find((tool) => tool.name === "request_print");
 	if (!ask) throw new Refused("Check your printer connection before requesting a print.");
 	const owner = await chats.start("print-queue", "Print queue", true);
-	try {
-		await invoke(ask, { queue_item_id: id }, owner, [], AbortSignal.timeout(120_000), "Print queue", harness);
-	} catch (error) {
-		if (error instanceof BambuddyError && error.status === 404) throw new Refused("That item is no longer in the queue.");
-		throw error;
-	}
+	await invoke(ask, { queue_item_id: id }, owner, [], AbortSignal.timeout(120_000), "Print queue", harness);
 	// A chat may already be showing this card. Assign its URL atomically so concurrent
 	// clicks open the same review and the original chat can still decide it.
 	const review = await harness.commit(async (tx) => {

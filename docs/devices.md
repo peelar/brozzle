@@ -21,4 +21,4 @@ The studio tells you when a print on one of its own printers finishes, fails or 
 
 Turn them on for each device under **Settings → Devices → Notifications**, then **Send a test**. The studio sends them itself with Web Push, encrypted for that device and signed with a key it makes once and keeps in its data folder. No Brozzle service is involved; your browser's push service (Apple's, Google's or Mozilla's) carries them without reading them. A device that signs out gets no more.
 
-They need the studio's HTTPS address. On iPhone and iPad they work only in Brozzle added to the Home Screen, on iOS 16.4 or later. The Mac app shows the same notifications by itself while it runs, also with its window closed. Printers connected through Bambuddy aren't covered: Bambuddy sends its own.
+They need the studio's HTTPS address. On iPhone and iPad they work only in Brozzle added to the Home Screen, on iOS 16.4 or later. The Mac app shows the same notifications by itself while it runs, also with its window closed.

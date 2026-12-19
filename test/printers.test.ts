@@ -11,7 +11,7 @@ import { createPrinter, type Simulated } from "./printer.ts";
 const PORT = 8134;
 const STUDIO = `http://localhost:${PORT}`;
 const data = mkdtempSync(join(tmpdir(), "printers-"));
-const env = { ...process.env, DATA_DIR: data, BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" };
+const env = { ...process.env, DATA_DIR: data };
 process.env.DATA_DIR = data;
 const { addFile, addJob, claimJob, releaseJob, listFiles, setJob } = await import("../src/library.ts");
 const { zipFiles } = await import("../src/zip.ts");
@@ -86,10 +86,7 @@ describe("the studio's own printers", () => {
 	it("shows the printers on the page without their address, serial number or access code", async () => {
 		await start();
 		const connection = await until(({ step }) => step === "ready");
-		assert.deepEqual(
-			{ ...connection, slicer: null },
-			{ through: "lan", step: "ready", printers: [{ id: 1, name: "Garage", model: "P1S", state: "ready" }], slicer: null },
-		);
+		assert.deepEqual({ ...connection, slicer: null }, { step: "ready", printers: [{ id: 1, name: "Garage", model: "P1S", state: "ready" }], slicer: null });
 		await printer.say({ fun: "20000000" });
 		assert.match((await until(({ printers }) => printers[0]?.problem !== undefined)).printers[0]!.problem!, /Developer Mode/);
 		await printer.say({ fun: "0", gcode_state: "RUNNING", mc_percent: 40, mc_remaining_time: 25 });
@@ -259,7 +256,7 @@ describe("the studio's own printers", () => {
 	it("reaches no printer on the network when it doesn't run there", async () => {
 		await start({ LAN_PRINTERS: "0" });
 		const connection = await until(({ step }) => step !== "checking");
-		assert.deepEqual([connection.through, connection.printers], [undefined, []]);
+		assert.deepEqual([connection.step, connection.problem, connection.printers], ["unconfigured", undefined, []]);
 		const { address } = printer;
 		const setup = await fetch(`${STUDIO}/api/printer-setup/connect`, {
 			method: "POST",
@@ -270,11 +267,26 @@ describe("the studio's own printers", () => {
 		assert.equal(savedPrinters().length, 1, `${address.serial} stays saved for a studio that does`);
 	});
 
+	it("tells a studio set up for Bambuddy to connect its printer directly, and keeps its data", async () => {
+		const saved = JSON.stringify({ url: "http://bambuddy.invalid", key: "agent", approverKey: "approver" });
+		writeFileSync(join(data, "bambuddy.json"), saved);
+		try {
+			await start({ LAN_PRINTERS: "0" });
+			const connection = await until(({ step }) => step !== "checking");
+			assert.equal(connection.step, "unconfigured");
+			assert.match(connection.problem!, /no longer prints through Bambuddy\. Connect your printer to Brozzle directly over your local network/);
+			assert.equal(readFileSync(join(data, "bambuddy.json"), "utf8"), saved);
+			assert.ok(!seen.includes("approver"));
+		} finally {
+			rmSync(join(data, "bambuddy.json"));
+		}
+	});
+
 	it("lists and removes printers where the studio runs, and never shows an access code", () => {
 		const list = script("list");
 		assert.match(list.stdout, /^1 {2}Garage \(P1S\) at 127\.0\.0\.1$/m);
 		assert.ok(!list.stdout.includes(printer.address.code));
-		assert.match(script("bambuddy").stderr, /printers of its own/);
+		assert.match(script("bambuddy").stderr, /Use: npm run connect -- \[list \| remove <id>\]/);
 		assert.equal(script("remove", "7").status, 1);
 		assert.equal(script("remove", "1").status, 0);
 		assert.match(script("list").stdout, /No printer/);

@@ -30,26 +30,13 @@ it("the print watcher only looks: a person's tap on its alert pauses, not the wa
 	assert.deepEqual(/^import \{ (.*) \} from "\.\/alerts\.ts";$/m.exec(watcher)![1]!.split(", ").toSorted(), ["raise", "type Problem"]);
 	assert.deepEqual(having(/\bcontrol\(/), ["src/alerts.ts", "src/lan-tools.ts", "src/lan.ts", "src/pauses.ts", "src/printers.ts"]);
 });
-it("only print-job.ts uses the approval key of Bambuddy", () => {
-	assert.deepEqual(having(/BAMBUDDY_APPROVER_KEY/), ["src/print-job.ts", "scripts/connect.ts"]);
-	assert.deepEqual(having(/\bACCESS_FILE\b|bambuddy\.json/), ["src/print-job.ts", "scripts/connect.ts"]);
-	assert.deepEqual(
-		having(/\/start\b/).filter((name) => name !== "src/print-job.ts"),
-		[],
-	);
+it("nothing reads the Bambuddy keys an older setup saved: printers.ts only sees that they are there", () => {
+	assert.deepEqual(having(/BAMBUDDY_(?:URL|KEY|APPROVER_KEY)|approverKey/), []);
+	assert.deepEqual(having(/bambuddy\.json/), ["src/printers.ts"]);
+	assert.doesNotMatch(files.find(({ name }) => name === "src/printers.ts")!.text, /readFileSync\(BAMBUDDY/);
 });
 it("only makerworld.ts uses the MakerWorld sign-in, which is for downloads alone", () => {
 	assert.deepEqual(having(/makerworld\.json/), ["src/makerworld.ts"]);
-});
-it("the agent's Bambuddy tools can't start a print, change a queued job, or move or heat the printer", () => {
-	const tools = [.../const MCP_TOOLS = \[([^\]]*)\]/.exec(readFileSync(new URL("../src/tools.ts", import.meta.url), "utf8"))![1]!.matchAll(/"(\w+)"/g)].map(
-		([, name]) => name,
-	);
-	assert.ok(tools.includes("add_to_queue"));
-	assert.deepEqual(
-		tools.filter((name) => /start|reprint|update_queue|move_(?!files)|home|jog|axis|temperature|heat|fan|gcode/.test(name!)),
-		[],
-	);
 });
 it("the image's web build gets every module the browser shares with the studio", () => {
 	const copied = /^COPY (src\/.*) \.\.\/src\/$/m.exec(readFileSync(new URL("../Dockerfile", import.meta.url), "utf8"))![1]!.split(" ");

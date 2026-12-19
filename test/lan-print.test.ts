@@ -23,7 +23,6 @@ const P1S: PrintFacts = {
 	plate: "Textured PEI Plate",
 };
 const camera = (name: string) => readFileSync(new URL(`fixtures/camera/${name}`, import.meta.url));
-const NO_BAMBUDDY = { BAMBUDDY_URL: "", BAMBUDDY_KEY: "", BAMBUDDY_APPROVER_KEY: "" };
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 describe("a print on the studio's own printer needs one approval and starts once", () => {
@@ -31,7 +30,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 	let printer: Simulated;
 	let mini: Simulated;
 
-	const open = (env: Record<string, string> = {}) => studio.open({ ...NO_BAMBUDDY, CONFIRM_MS: "3000", ...env });
+	const open = (env: Record<string, string> = {}) => studio.open({ CONFIRM_MS: "3000", ...env });
 	const kill = () => studio.kill();
 	const ask = <T>(name: string, args?: object): Promise<T> => studio.ask<T>(name, args);
 	const use = (tool: string, args: object = {}) => ask<{ text: string; isError: boolean }>("use", { tool, args });
@@ -650,7 +649,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.equal(printer.starts.length, 0);
 	});
 
-	it("goes back to Bambuddy's setup when its last printer is removed", async () => {
+	it("takes the printer's tools away when its last printer is removed", async () => {
 		assert.ok((await ask<string[]>("tools")).includes("request_print"));
 		connect();
 		assert.deepEqual(await ask<string[]>("tools"), [

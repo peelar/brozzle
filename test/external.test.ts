@@ -29,8 +29,6 @@ for (const connected of [false, true])
 					DATA_DIR: data,
 					PORT: "0",
 					BROZZLE_DESKTOP: "1",
-					BAMBUDDY_KEY: "",
-					BAMBUDDY_APPROVER_KEY: "",
 					POLL_MS: "100",
 				},
 			});

@@ -13,7 +13,6 @@ import { verify } from "../src/verification.ts";
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 const data = (process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "brozzle-checks-")));
-process.env.BAMBUDDY_KEY = "";
 after(() => rmSync(data, { force: true, recursive: true }));
 const { listDesigns, oneAtATime, withCad, writeVersion, versionFile } = await import("../src/designs.ts");
 const statuses = ({ checks }: Verification) => Object.fromEntries(checks.map(({ kind, status }) => [kind, status]));

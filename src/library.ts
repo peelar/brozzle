@@ -8,9 +8,8 @@ import type { PrintFacts } from "./slicer.ts";
 import { unzip, zipEntries } from "./zip.ts";
 
 const FOLDER = resolve(DATA_DIR, "library");
-/** Ids start here, so that one from a Bambuddy used before never names a file or job of this studio. */
+/** Ids start here, so that one from the Bambuddy some studios printed through before never names a file or job of this one. */
 const FIRST = 1_000_000;
-export const isOwn = (id: number) => id > FIRST;
 
 export type LibraryFile = {
 	id: number;
@@ -199,20 +198,16 @@ export const prepared = (id: string) => database().prepare("SELECT * FROM prepar
 export function keepPrepared({ slice, backend, settings, fileId, sha256 }: Omit<Prepared, "request" | "job">): void {
 	database().prepare("INSERT INTO prepared (slice, backend, settings, fileId, sha256) VALUES (?, ?, ?, ?, ?)").run(slice, backend, settings, fileId, sha256);
 }
-export function recordQueued(slice: string, job: number): void {
-	database().prepare("UPDATE prepared SET job = ? WHERE slice = ?").run(job, slice);
-}
-
-/** For LAN, commit the job and the claim together. For Bambuddy, commit before the POST in case its reply is lost. */
-export function claimPrepared(slice: string, request: string, local?: Parameters<typeof addJob>[0]): number | "claimed" | "duplicate" {
+/** Commits the job and the claim together. */
+export function claimPrepared(slice: string, request: string, local: Parameters<typeof addJob>[0]): number | "duplicate" {
 	const db = database();
 	db.exec("BEGIN IMMEDIATE");
 	try {
 		const claim = db.prepare("UPDATE OR IGNORE prepared SET request = ? WHERE slice = ? AND request IS NULL").run(request, slice);
-		const job = claim.changes && local ? addJob(local).id : undefined;
-		if (job !== undefined) recordQueued(slice, job);
+		const job = claim.changes ? addJob(local).id : undefined;
+		if (job !== undefined) db.prepare("UPDATE prepared SET job = ? WHERE slice = ?").run(job, slice);
 		db.exec("COMMIT");
-		return job ?? (claim.changes ? "claimed" : "duplicate");
+		return job ?? "duplicate";
 	} catch (error) {
 		db.exec("ROLLBACK");
 		throw error;

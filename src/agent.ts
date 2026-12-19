@@ -7,12 +7,10 @@ import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { type AgentChange, createRegistry, defineExtension, Harness, section } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Connection } from "./api.ts";
 import { apiProvider, studioModel } from "./api-provider.ts";
 import { CHATGPT, CODEX, DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { hasPrinter, printerLines, UNKNOWN_PRINTER } from "./backend.ts";
-import { inspectConnection } from "./connection.ts";
 import { importMakerWorldTool } from "./makerworld.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
 import { proposeFit, showChecks } from "./visuals.ts";
@@ -28,14 +26,12 @@ import { LanPrint, requestLanPrint } from "./lan-print.ts";
 import { designBodiesTool, makeInstructionsTool } from "./instructions.ts";
 import { lanTools } from "./lan-tools.ts";
 import type { Tool } from "./mcp.ts";
-import { hasBambuddy, PrintJob, PrintsDoc, requestPrint, usePrinterSettings } from "./print-job.ts";
+import { PrintJob, PrintsDoc } from "./print-job.ts";
 import { keepHistory } from "./print-history.ts";
 import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryPrinters, usePrinters } from "./printers.ts";
 import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProjectTool } from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
-import { afterInspection, type PrinterTools } from "./printer-tools.ts";
 import { readThread, searchThreads } from "./threads.ts";
-import { bambuddyTools, customTools } from "./tools.ts";
 import { upgrade } from "./upgrade.ts";
 import { webSearch } from "./web-search.ts";
 
@@ -110,9 +106,6 @@ A model is printed as it stands and in one filament.
 When the user wants another colour from some point on, such as raised lettering or a stripe, the printer pauses there and they swap the filament by hand. Turn what they said into a pause: a layer, a height in mm (for a feature such as "where the lettering starts", from the design's sizes or inspect_mesh), minutes after the start ("after about 2 hours"), or a time on their clock ("at 18:30", passed as at). Slice the pause in with slice_model pauses: it pauses exactly before that layer. For a print that already runs, use schedule_pause only when the user asks: it pauses once the printer starts the layer, so the new colour begins within it. Then tell the user the layer, its height and the expected time from the result, that the approval card shows the pause, and that the printer waits there until they load the new filament and tap Resume. Never resume for them.
 When get_printer_status shows AMS trays, mention in a sentence that an AMS can switch colours by itself, and that this needs the colours painted in Bambu Studio, which slicing here can't do.`;
 
-/** What only printing through Bambuddy adds, which the studio does while no printer is connected directly. */
-const BAMBUDDY = `The printers are reached through Bambuddy; printer_overview lists them. To print a MakerWorld model as its creator set it up, resolve_url finds the model and import_instance puts it into Bambuddy's library; import_makerworld saves it as a design here instead.`;
-
 const NO_PRINTER = `No printer is connected to this studio, so nothing can be queued or printed here. Designing works. The user can slice a saved version for an estimate on the Slicing tab, and download its STL or G-code. If they ask to print, say that the printer is connected in Settings → Printer.`;
 
 const UNREACHABLE = `The printer is set up but can't be reached right now, so its tools are missing or may fail. Say so when the user asks for something that needs it, and point to Settings → Printer. Designing works.`;
@@ -130,8 +123,7 @@ const studio = (printerTools: Tool[] = []) =>
 			projectContext,
 			section("print", () => (hasPrinter() ? PRINT : undefined), { tag: false }),
 			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : UNKNOWN_PRINTER)),
-			section("bambuddy", () => (!hasOwnPrinters() && hasBambuddy() ? BAMBUDDY : undefined)),
-			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "no-printer", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
+			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
 		],
 		tools: [
 			listDesignsTool,
@@ -180,74 +172,41 @@ function setConnection(next: Connection): void {
 	changes.emit("change");
 }
 onPrintersChanged(() => {
-	if (hasOwnPrinters() && connection.through === "lan") setConnection(ownConnection(connection.slicer === true));
+	if (connection.step !== "checking") setConnection(ownConnection(connection.slicer === true));
 });
 keepHistory();
 
-let printer: PrinterTools = { kind: "none", tools: [] };
-export const printerTools = (): readonly Tool[] => printer.tools;
-function usePrinter(next: PrinterTools): void {
-	const before = printer;
-	if (before.kind === "none" && next.kind === "none") return;
-	registry.install(studio(next.tools));
-	printer = next;
-	if (before.kind === "bambuddy") void before.client.close().catch(() => undefined);
+let printerToolsInstalled: readonly Tool[] = [];
+export const printerTools = (): readonly Tool[] => printerToolsInstalled;
+function usePrinter(tools: readonly Tool[]): void {
+	if (tools === printerToolsInstalled) return;
+	registry.install(studio([...tools]));
+	printerToolsInstalled = tools;
 }
+const LAN_TOOLS: readonly Tool[] = [...lanTools, requestLanPrint];
 
 let checking: Promise<void> | undefined;
 let timer: NodeJS.Timeout | undefined;
-/**
- * Looks for the printer and gives the agent its tools once it can be reached, without a restart. Takes them away when a
- * check refuses the setup, since a key may gain permissions it must not have. Tries again by itself.
- */
+/** Looks for the printers and gives the agent their tools while there are any, without a restart. Tries again by itself. */
 export const checkConnection = () =>
 	(checking ??= (async () => {
 		clearTimeout(timer);
-		let next = connection;
-		let client: Client | undefined;
-		let isOwn = true;
 		try {
 			usePrinters();
-			isOwn = hasOwnPrinters();
-			if (isOwn) {
-				if (printer.kind !== "lan") usePrinter({ kind: "lan", tools: [...lanTools, requestLanPrint] });
-				retryPrinters();
-				await readyPrinters(3_000);
-				setConnection(ownConnection(hasSlicer()));
-				return;
-			}
-			// Never run old tools with new settings while their permissions are still being checked.
-			if (usePrinterSettings() || printer.kind === "lan") usePrinter({ kind: "none", tools: [] });
-			({ connection: next, client } = await inspectConnection());
-			const transition = afterInspection(printer.kind, next.step, client);
-			switch (transition.action) {
-				case "install":
-					usePrinter({ kind: "bambuddy", client: transition.client, tools: [...(await bambuddyTools(transition.client)), ...customTools, requestPrint] });
-					break;
-				case "reuse":
-					await transition.client.close();
-					break;
-				case "remove":
-					usePrinter({ kind: "none", tools: [] });
-					break;
-				case "retain":
-					break;
-			}
+			usePrinter(hasOwnPrinters() ? LAN_TOOLS : []);
+			retryPrinters();
+			await readyPrinters(3_000);
+			setConnection(ownConnection(hasSlicer()));
 		} catch (error) {
 			console.error("The printer connection couldn't be checked:", error);
-			await client?.close().catch(() => undefined);
-			usePrinter({ kind: "none", tools: [] });
-			next = isOwn
-				? {
-						through: "lan",
-						step: "unreachable",
-						problem: "The saved printers can't be read. Delete printers.json where the studio keeps its data, and connect them again.",
-						printers: [],
-						slicer: null,
-					}
-				: { step: "mcp", problem: "This Bambuddy doesn't offer what the studio needs. Version 1.4.0 does.", printers: [], slicer: null };
+			usePrinter([]);
+			setConnection({
+				step: "unreachable",
+				problem: "The saved printers can't be read. Delete printers.json where the studio keeps its data, and connect them again.",
+				printers: [],
+				slicer: null,
+			});
 		}
-		setConnection(next);
 	})().finally(() => {
 		checking = undefined;
 		timer = setTimeout(checkConnection, connection.step === "ready" ? 10 * RETRY : RETRY).unref();

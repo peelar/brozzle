@@ -39,7 +39,7 @@ MakerWorld lets only a signed-in Bambu Lab account download a model, so sign in 
 
 A chat model that can heat a nozzle by mistake is a bad idea, so the limit isn't in the prompt. The agent has no tool that starts a print. It can slice, queue, and put up a card. Only the code behind the button on that card starts a print: for the one job on the card, only if the file, the printer and the spool are still the ones you saw, and once, even if the server crashes in between. When it isn't clear whether the printer took a job, brozzle asks you to look and doesn't send it again.
 
-The printers' access codes are held by the server. The setup form sends the code to your server once. The server never returns stored codes to the browser, agent or designer. The server itself has them and could start a print, so whoever can change its code or read its data can too. With Bambuddy, a second service enforces the limit.
+The printers' access codes are held by the server. The setup form sends the code to your server once. The server never returns stored codes to the browser, agent or designer. The server itself has them and could start a print, so whoever can change its code or read its data can too.
 
 ## The print watcher
 
@@ -47,18 +47,8 @@ While a P1 or A1 connected directly prints, the studio shows its camera to your 
 
 The watcher only alerts. It has no way to pause, stop or change a print: only your tap pauses, and only the print it saw. It is on unless you turn off **Settings → Printer → Watch prints for failures**, and it looks only while an AI is connected under **Settings → Agents**. Each look is one small request with a picture on your AI plan, about 12 an hour, so about 45 for a 3-hour print. An AI can miss a failure or see one that isn't there, so it doesn't replace looking at the printer.
 
-## Print through Bambuddy
+## Moving from Bambuddy
 
-brozzle can also print through [Bambuddy](https://github.com/maziggy/bambuddy) 1.4.0. It does so as long as no printer is connected directly. The printer's access code then stays in Bambuddy, and brozzle has two keys: Bambuddy refuses to start a print with the agent's, and only the code behind the approval button uses the other.
+brozzle no longer prints through [Bambuddy](https://github.com/maziggy/bambuddy). A studio that was set up for it starts as before, keeps its designs, chats and print history, and says in **Settings → Printer** and on **Printing** that the printer has to be connected directly. [Connect the printer](#connect-a-printer) with its IP address and access code.
 
-1. [Add the printer](https://wiki.bambuddy.cool/getting-started/first-printer/) to Bambuddy.
-2. In Bambuddy, turn on Settings > Authentication, the [MCP endpoint](https://wiki.bambuddy.cool/features/mcp/) under Settings > API Keys, and the Bambu Studio slicer API under Settings > Workflow > Slicer & Pipelines.
-3. Make two users who aren't admins, each in a group of its own, and an [API key](https://wiki.bambuddy.cool/features/api-keys/) while signed in as each. A key can do what its user may do.
-4. Run `npm run connect -- bambuddy` where brozzle runs. It asks for the address and both keys.
-
-| User | Permissions |
-|---|---|
-| Agent | `printers:read`, `printers:control`, `camera:view`, `queue:read_all`, `queue:create`, `queue:update_own`, `queue:delete_own`, `queue:reorder`, `library:read_all`, `library:upload`, `library:update_own`, `library:delete_own`, `archives:read_all`, `filaments:read`, `inventory:read`, `inventory:view_assignments`, `settings:read`, `makerworld:view`, `makerworld:import` |
-| Approver | `printers:read`, `printers:clear_plate`, `queue:read_all`, `queue:update_all` |
-
-A user also needs `api_keys:create` while making the key. Take it away afterwards. brozzle refuses an agent key that may start prints: an admin's, or one with `queue:start_unreviewed` or `queue:update_all`.
+Prints still waiting in Bambuddy's queue stay there: brozzle no longer follows or starts them, and their cards say so. Bambuddy's keys stay in `bambuddy.json` where the studio keeps its data, unread. Delete that file to take the message away. `npm run connect -- bambuddy`, `brozzle printer bambuddy` and the settings `BAMBUDDY_URL`, `BAMBUDDY_KEY` and `BAMBUDDY_APPROVER_KEY` are gone.

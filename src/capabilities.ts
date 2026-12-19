@@ -13,11 +13,7 @@ const blocked = { ...checking, needsAttention: true };
 const steps = {
 	checking,
 	unconfigured: setup,
-	"no-printer": setup,
 	unreachable: blocked,
-	"agent-key": blocked,
-	"approver-key": blocked,
-	mcp: blocked,
 	ready: { ...checking, listTargets: true },
 } satisfies Record<Connection["step"], PrinterCapabilities>;
 

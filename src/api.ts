@@ -65,11 +65,9 @@ export type Account = {
 	error?: "expired" | "failed" | "free" | "declined" | "other-account" | "unrevoked";
 };
 
-/** The way to the printer. `step` is the first thing that has to be fixed. */
+/** The way to the printers, which the studio works by itself over the local network. `step` is the first thing that has to be fixed. */
 export type Connection = {
-	/** Set when the studio works the printers by itself, not through Bambuddy. Its steps are then `unreachable` and `ready`. */
-	through?: "lan";
-	step: "checking" | "unconfigured" | "unreachable" | "agent-key" | "approver-key" | "mcp" | "no-printer" | "ready";
+	step: "checking" | "unconfigured" | "unreachable" | "ready";
 	/** What is wrong with that step, in a sentence to show. */
 	problem?: string;
 	printers: Printer[];
@@ -176,7 +174,7 @@ export type Print = {
 	/** The local file and setup at approval, independent of the recent slicings list. */
 	local?: { fileId: number; nozzle: string; material: string | null; mode?: Mode; source?: SavedVersion };
 	/** Only a confirmed end on the printer. A declined approval is also done, but never printed. */
-	finished?: { at: string; state: "completed" | "failed"; archive?: string; outcome?: PrintOutcome };
+	finished?: { at: string; state: "completed" | "failed"; outcome?: PrintOutcome };
 	/** Read from the sliced file and the queue, never from the model. */
 	facts: {
 		file: string;
@@ -342,7 +340,7 @@ export type DesignVersion = {
 	/** Downloads. */
 	stl: string;
 	source: string;
-	/** The STL in Bambuddy's library. Null when it isn't there, such as without Bambuddy. */
+	/** Always null. Versions from before named the STL in Bambuddy's library here; design_file puts one in the studio's library. */
 	libraryFileId: number | null;
 };
 
@@ -417,10 +415,8 @@ export type Board = {
 };
 
 export type BoardItem = {
-	/** Queue item, archive, or the printer of a print it didn't get from here, for example `queue-12` or `printer-1`. */
+	/** Queue item, record, or the printer of a print it didn't get from here, for example `queue-12`, `record-3` or `printer-1`. */
 	id: string;
-	/** Bambuddy archive scoped to the studio's current connection. */
-	archive?: string;
 	title: string;
 	printer: string | null;
 	state: "held" | "queued" | "printing" | "completed" | "failed" | "cancelled" | "skipped" | "unknown";

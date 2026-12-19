@@ -6,7 +6,7 @@ Environment variables of the studio server. Each has a default, so a studio star
 |---|---|---|
 | `ORIGIN` | `http://localhost:` and `PORT` | The address you open it at |
 | `HOST`, `PORT` | `127.0.0.1`, `8080` | |
-| `DATA_DIR` | `./data`, `/data` in Docker | Chats, designs, the library and print queue, AI credentials, the printers with their access codes, the MakerWorld sign-in, and the saved Bambuddy keys |
+| `DATA_DIR` | `./data`, `/data` in Docker | Chats, designs, the library and print queue, AI credentials, the printers with their access codes, and the MakerWorld sign-in |
 | `LAN_PRINTERS` | `1` | Set to `0` on a server outside your users' network, such as a hosted one. It then connects to no printer and refuses the printer form |
 | `ENGINES_DIR` | `engines/` in the install folder | The slicer, and the engines for the browser |
 | `COHERE_HELPER` | `/opt/speech/cohere` in Docker, unset from source | Path to the native dictation helper. Empty disables server transcription |
@@ -17,6 +17,8 @@ Environment variables of the studio server. Each has a default, so a studio star
 | `AGENT_MODEL` | `gpt-6.2-sol` | Default ChatGPT conversation model |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | Default ChatGPT design model |
 | `WEB_SEARCH` | `1` | Set to `0` to keep chat and design from searching the web. Search runs at OpenAI, with Sign in with ChatGPT or a token for `api.openai.com` only |
+
+`BAMBUDDY_URL`, `BAMBUDDY_KEY` and `BAMBUDDY_APPROVER_KEY` are no longer read, since brozzle doesn't print through Bambuddy any more. See [Moving from Bambuddy](printers.md#moving-from-bambuddy).
 
 Two more are read when the web app is built, not by the server:
 

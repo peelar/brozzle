@@ -269,7 +269,7 @@ for (const [label, viewport, mobile] of [
 			]);
 			await page.waitForTimeout(200);
 			await send.click();
-			await page.getByText("Bambuddy is restarting").waitFor();
+			await page.getByText("The studio is restarting").waitFor();
 			await shot("send-failed");
 			assert.equal(await box.inputValue(), "Slice these");
 			assert.equal(await page.locator(".attachments li").count(), 2);
@@ -447,7 +447,7 @@ for (const [label, viewport, mobile] of [
 			await box.fill("A box for my drill bits");
 			await fake("fail?path=messages");
 			await send.click();
-			await page.getByText("Bambuddy is restarting").waitFor();
+			await page.getByText("The studio is restarting").waitFor();
 			assert.equal(new URL(page.url()).pathname, "/");
 			await send.click();
 			await page.waitForURL("**/chats/*");
