@@ -251,7 +251,7 @@ export const Memories = Html.component({
 									.key(item.id)
 									.class("memory-confirm")
 									.children(
-										h.p(`Delete “${item.text}” from your workspace?`),
+										h.p(`Delete “${item.text}”?`),
 										h.div.class("actions").children(
 											h.button
 												.class("button danger")
