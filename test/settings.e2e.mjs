@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -21,7 +21,12 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	});
 	const [port] = await once(server, "message");
 	const origin = "http://127.0.0.1:" + port;
-	const { cookie } = await signInOwner(server, origin);
+	const { cookie, workspace } = await signInOwner(server, origin);
+	// Connected to a ChatGPT plan, as a sign-in leaves it, so that Settings offers its models.
+	const claims = Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_plan_type: "plus" } })).toString("base64url");
+	const chatgpt = { type: "oauth", access: `x.${claims}.x`, refresh: "r", expires: Date.now() + 3600_000 };
+	mkdirSync(join(data, "workspaces", workspace), { recursive: true });
+	writeFileSync(join(data, "workspaces", workspace, "auth.json"), JSON.stringify({ credentials: { openai: chatgpt } }));
 	const browser = await launch();
 	t.after(() => browser.close());
 	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -72,7 +77,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await tab("Agents").click();
 	await page.waitForURL(origin + "/agents");
 	await model.waitFor();
-	assert.equal(await button("Disconnect AI").count(), 0);
+	await button("Disconnect AI").waitFor();
 	await shot("agents");
 	await more.click();
 	await extra("Memories").waitFor();
@@ -86,7 +91,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	assert.equal(await designer.locator("option:checked").innerText(), "GPT-6.3 Astra (default)");
 	for (const [id, design] of [
 		["gpt-6.1-terra", "gpt-6.2-astra"],
-		["", ""],
+		["gpt-6.2-sol", "gpt-6.3-astra"],
 	]) {
 		await model.selectOption(id);
 		await designer.selectOption(design);
