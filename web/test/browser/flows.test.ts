@@ -60,7 +60,8 @@ const RULED = [
 	"/designs/headphone-hook|Design actions|Delete",
 	"/designs/headphone-hook|Design actions|Share",
 	"/projects|New project",
-	"/projects/lamp|Delete project",
+	"/projects/lamp|Project actions",
+	"/projects/lamp|Project actions|Delete",
 	"/projects/lamp|Edit ESP32-C3 board",
 ];
 const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;

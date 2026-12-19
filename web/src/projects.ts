@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { Button, Popover } from "effect/ui/kit";
 import type { Project, PurchasedPart } from "../../src/api.ts";
 import { workspace } from "./account-panel.ts";
 import { Assembly } from "./assembly-view.ts";
@@ -98,6 +99,9 @@ const Page = UiSchema.TaggedEnum({
 	Toggle: { project: Schema.String, index: Schema.Number },
 	ChoseProject: { project: Schema.String },
 	Finished: { status: Schema.String },
+	/** The project's ⋯ menu, and the share dialog it opens. */
+	Menu: { open: Schema.Boolean },
+	Share: { open: Schema.Boolean },
 });
 const Copy = Command.make("CopyShoppingList", { args: { list: Schema.String } }, ({ list }) =>
 	Effect.promise(async () => {
@@ -110,7 +114,7 @@ const Toggle = Command.make("TogglePart", { args: { project: wire<Project>(), pa
 	),
 );
 const Events = UiSchema.TaggedEnum({ Reload: {} });
-const Model = Schema.Struct({ edit: Schema.NullOr(wire<Edit>()), status: Schema.String });
+const Model = Schema.Struct({ edit: Schema.NullOr(wire<Edit>()), status: Schema.String, menu: Schema.Boolean, sharing: Schema.Boolean });
 const ProjectsDef = Html.component({
 	name: "Projects",
 	props: Schema.Struct({
@@ -128,14 +132,14 @@ const ProjectsDef = Html.component({
 	restore: false,
 });
 const Projects = ProjectsDef.make({
-	init: () => ({ edit: null, status: "" }),
+	init: () => ({ edit: null, status: "", menu: false, sharing: false }),
 	update: {
 		Reload: ($) => $.emit(Events.Reload()),
 		// Keep the revision the editor opened with, even when a newer one arrives over SSE.
 		Open: ($, { action, index, project }) => {
 			const { context } = $.props;
 			const edit = { action, index, context: { ...context, project: context.projects.find((p) => p.id === project) ?? context.project } };
-			return $.evolve({ edit, status: "" });
+			return $.evolve({ edit, status: "", menu: false });
 		},
 		Closed: ($, { destination }) => {
 			const next = $.evolve({ edit: null });
@@ -162,6 +166,8 @@ const Projects = ProjectsDef.make({
 				}).pipe(Command.asNoop),
 			),
 		Finished: ($, { status }) => $.evolve({ status }),
+		Menu: ($, { open }) => $.evolve({ menu: open }),
+		Share: ($, { open }) => $.evolve({ sharing: open, menu: false }),
 	},
 	view: (h, model) => library(h, model),
 });
@@ -181,20 +187,52 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 			.attrs({ "aria-label": label, title: label })
 			.on("click", () => (action === "copy" ? Page.Copy() : Page.Open({ action, index, project: owner })))
 			.children(Icon(h, icon), labelled && h.span.class("bar-action-label").children(label));
-	const header = h.header
-		.class("bar")
-		.children(
-			id && IconLink(h, { icon: "back", label: "All projects", href: AppRoute.Projects.href({ search: {} }) }),
-			h.h1.class("tag").children(project.name || "Projects"),
-			h.span.class("gap"),
-			!id
-				? action("name", "New project", "plus", -1, true)
-				: project.id && [
-						workspace() && LinksDialog(h, { key: `links-${project.id}`, props: { kind: "project", id: project.id, name: project.name } }),
-						action("name", "Edit project", "compose"),
-						action("delete", "Delete project", "trash"),
-					],
-		);
+	const header = h.header.class("bar").children(
+		id && IconLink(h, { icon: "back", label: "All projects", href: AppRoute.Projects.href({ search: {} }) }),
+		h.h1.class("tag").children(project.name || "Projects"),
+		h.span.class("gap"),
+		!id
+			? action("name", "New project", "plus", -1, true)
+			: project.id && [
+					// As on a design's page: what can be done to the project is in its ⋯ menu.
+					Popover(h, {
+						key: "actions",
+						props: { open: model.menu, align: "end", sideOffset: 4 },
+						onEmit: {
+							RequestedOpen: () => Page.Menu({ open: true }),
+							RequestedClose: () => Page.Menu({ open: false }),
+							Settled: () => undefined,
+						},
+						view: (popup) =>
+							h.div.children(
+								popup.trigger({ element: h.button.class("icon-button").attr("aria-label", "Project actions") }).children(Icon(h, "more")),
+								popup.portal(h.div)?.children(
+									popup.positioner(h.div).children(
+										popup.popup(h.div.class("design-actions")).children(
+											popup.title(h.h2.class("hidden")).children(project.name),
+											workspace() &&
+												Button(h, { onPress: Page.Share({ open: true }) })
+													.class("design-action")
+													.children(Icon(h, "share"), "Share"),
+											Button(h, { onPress: Page.Open({ action: "name", index: -1, project: "" }) })
+												.class("design-action")
+												.children(Icon(h, "compose"), "Edit"),
+											Button(h, { onPress: Page.Open({ action: "delete", index: -1, project: "" }) })
+												.class("design-action danger")
+												.children(Icon(h, "trash"), "Delete"),
+										),
+									),
+								),
+							),
+					}),
+					model.sharing &&
+						LinksDialog(h, {
+							key: `links-${project.id}`,
+							props: { kind: "project", id: project.id, name: project.name, opened: true },
+							onEmit: { Closed: () => Page.Share({ open: false }) },
+						}),
+				],
+	);
 	const main = h.main.class("page projects");
 	const editor = model.edit && ProjectEditor(h, { key: "editor", props: { edit: model.edit }, onEmit: { Closed: (e) => Page.Closed(e) } });
 	if (failed) return main.children(header, editor, Failed(h, "Couldn't load the project library.", Page.Reload()));
