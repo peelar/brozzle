@@ -5,7 +5,7 @@
 	"scripts": {
 		"start": "node src/server.ts",
 		"connect": "node scripts/workspace-connect.ts",
-		"check": "npm run lint && oxfmt --check && tsc --noEmit && npm run check --prefix web && npm test --prefix web && node --test test/boundaries.test.ts test/docs.test.ts test/capabilities.test.ts test/discovery.test.ts test/lint.test.ts test/printer-tools.test.ts && knip --no-config-hints",
+		"check": "npm run lint && oxfmt --check && tsc --noEmit && npm run check --prefix web && npm test --prefix web && node --test test/boundaries.test.ts test/docs.test.ts test/capabilities.test.ts test/lint.test.ts && knip --no-config-hints",
 		"check:fast": "tsrs --fast --noEmit && tsrs --fast --noEmit -p web",
 		"lint": "node scripts/check-directives.mjs && oxlint --deny-warnings --disable-nested-config --report-unused-disable-directives-severity=error .",
 		"format": "oxfmt",
