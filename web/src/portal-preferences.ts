@@ -1,75 +1,114 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import type { AgentChange, AgentChoices, AgentPick, Effort } from "../../src/api.ts";
+import { effortName, fitEffort } from "../../src/portable.ts";
 import { attempt, notice, request, submit, wire } from "./portal-common.ts";
 
-type Choice = {
-	models: { id: string; name: string }[];
-	model: string;
-	defaultModel: string;
-	designerModel: string;
-	defaultDesignerModel: string;
-	usingToken: boolean;
-	apiModel?: string;
-};
-const Selection = Schema.Struct({ model: Schema.String, designerModel: Schema.String });
+type Role = "chat" | "designer";
+type Pick = Required<AgentPick>;
 const ModelMessage = UiSchema.TaggedEnum({
-	Loaded: { choice: wire<Choice>(), saved: Schema.Boolean },
-	Save: { selection: Selection },
+	Loaded: { choices: wire<AgentChoices>(), saved: Schema.Boolean },
+	Picked: { role: wire<Role>(), pick: wire<AgentPick>() },
+	Save: {},
 	Failed: { reason: Schema.String },
 });
-const ChatModels = Command.make("ChatModels", { args: { selection: Schema.NullOr(Selection) } }, ({ selection }) =>
+const ChatModels = Command.make("ChatModels", { args: { change: wire<Record<Role, AgentChange> | null>() } }, ({ change }) =>
 	attempt(
-		async (signal) => ModelMessage.Loaded({ choice: await request<Choice>(signal, "/api/chat-model", selection), saved: !!selection }),
+		async (signal) => ModelMessage.Loaded({ choices: await request<AgentChoices>(signal, "/api/chat-model", change), saved: !!change }),
 		ModelMessage.Failed,
 	),
 );
+/** What a role runs with once `pick` changes it: an effort the new model doesn't take moves to one it does. */
+const changed = ({ models }: AgentChoices, from: Pick, pick: AgentPick): Pick => {
+	const model = pick.model ?? from.model;
+	return { model, effort: fitEffort(models.find(({ id }) => id === model)?.efforts ?? ["off"], pick.effort ?? from.effort) };
+};
 
 export const Models = Html.component({
 	name: "Models",
 	message: ModelMessage,
 	restore: false,
-	model: Schema.Struct({ choice: Schema.NullOr(wire<Choice>()), busy: Schema.Boolean, saved: Schema.Boolean, error: Schema.String }),
+	model: Schema.Struct({
+		choices: Schema.NullOr(wire<AgentChoices>()),
+		/** What the form shows, saved or not. */
+		picks: Schema.NullOr(wire<Record<Role, Pick>>()),
+		busy: Schema.Boolean,
+		saved: Schema.Boolean,
+		error: Schema.String,
+	}),
 }).make({
-	init: ($) => $.set({ choice: null, busy: false, saved: false, error: "" }).run(ChatModels.make({ selection: null })),
+	init: ($) => $.set({ choices: null, picks: null, busy: false, saved: false, error: "" }).run(ChatModels.make({ change: null })),
 	update: {
-		Loaded: ($, { choice, saved }) => $.evolve({ choice, saved, busy: false }),
-		Save: ($, { selection }) => ($.model.busy ? $.model : $.evolve({ busy: true, saved: false, error: "" }).run(ChatModels.make({ selection }))),
+		Loaded: ($, { choices, saved }) => $.evolve({ choices, picks: { chat: choices.chat, designer: choices.designer }, saved, busy: false }),
+		Picked: ($, { role, pick }) => {
+			const { choices, picks } = $.model;
+			return choices && picks ? $.evolve({ picks: { ...picks, [role]: changed(choices, picks[role], pick) }, saved: false }) : $.model;
+		},
+		Save: ($) => {
+			const { choices, picks, busy } = $.model;
+			if (busy || !choices || !picks) return $.model;
+			// The built-in value is saved as no choice, so the studio's default goes on applying.
+			const change = (role: Role): AgentChange => ({
+				model: picks[role].model === choices.builtIn[role].model ? "" : picks[role].model,
+				effort: picks[role].effort === changed(choices, choices.builtIn[role], { model: picks[role].model }).effort ? "" : picks[role].effort,
+			});
+			return $.evolve({ busy: true, saved: false, error: "" }).run(ChatModels.make({ change: { chat: change("chat"), designer: change("designer") } }));
+		},
 		Failed: ($, { reason }) => $.evolve({ busy: false, error: reason }),
 	},
-	view: (h, { choice, saved, busy, error }) => {
-		if (!choice) return notice(h, error);
-		const { models, model, designerModel, defaultModel, defaultDesignerModel, usingToken, apiModel } = choice;
-		const choose = (name: string, chosen: string, fallback: string) =>
-			h.select.attr("name", name).children(
-				h.option.attr("value", "").children((models.find((m) => m.id === fallback)?.name ?? fallback) + " (default)"),
-				models
-					.filter((m) => m.id !== fallback)
-					.map((m) =>
-						h.option
-							.key(m.id)
-							.attrs({ value: m.id, selected: chosen === m.id ? "" : undefined })
-							.children(m.name),
+	view: (h, { choices, picks, saved, busy, error }) => {
+		if (!choices || !picks) return notice(h, error);
+		const { models, usingToken, builtIn } = choices;
+		const pickable = (role: Role) => {
+			const { model, effort } = picks[role];
+			const efforts = models.find(({ id }) => id === model)?.efforts ?? [];
+			const fallback = changed(choices, builtIn[role], { model });
+			const option = (value: string, label: string, chosen: string, isDefault: boolean) =>
+				h.option
+					.key(value)
+					.attrs({ value, selected: value === chosen ? "" : undefined })
+					.children(isDefault ? `${label} (default)` : label);
+			return h.div.class("agent-pick").children(
+				models.length > 1 &&
+					h.label.children(
+						role === "chat" ? "Conversation" : "Design",
+						h.select
+							.attr("name", role + "-model")
+							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: { model: value } }))
+							.children(models.map((m) => option(m.id, m.name, model, m.id === builtIn[role].model))),
+					),
+				efforts.length > 1 &&
+					h.label.children(
+						models.length > 1 ? "Effort" : role === "chat" ? "Conversation effort" : "Design effort",
+						h.select
+							.attr("name", role + "-effort")
+							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: { effort: value as Effort } }))
+							.children(efforts.map((e) => option(e, effortName(e), effort, e === fallback.effort))),
 					),
 			);
+		};
+		const single = models.length < 2 && models.every(({ efforts }) => efforts.length < 2);
 		return h.div.children(
 			notice(h, error),
 			h.div.attr("id", "conversation").children(
 				h.form
 					.attr("id", "chat-model")
-					.on("submit", ({ fields }) => ModelMessage.Save({ selection: { model: fields.model, designerModel: fields.designerModel } }))
+					.on("submit", () => ModelMessage.Save())
 					.children(
-						h.div.class("row").children(h.h2("Models"), submit(h, "Save", busy, false)),
-						h.label.children("Conversation", choose("model", model, defaultModel)),
-						h.label.children("Design", choose("designerModel", designerModel, defaultDesignerModel)),
+						h.div.class("row").children(h.h2("Models"), !single && submit(h, "Save", busy, false)),
+						!single && [pickable("chat"), pickable("designer")],
 						h.p
 							.class("meta")
 							.attr("role", "status")
 							.children(
 								saved && "Saved. ",
-								usingToken
-									? `Your API token uses ${apiModel} for both. These choices apply when you connect ChatGPT.`
-									: "With your ChatGPT subscription. The conversation model applies to new and existing chats, the design model to the next part the designer starts.",
+								single
+									? `Your API token uses ${models[0]?.name ?? builtIn.chat.model} for conversation and design.`
+									: [
+											usingToken ? "The models your API token can use. " : "With your ChatGPT subscription. ",
+											"New chats start with the conversation model and effort, and every chat follows them until you pick others in its message box. The design ones apply to the next part the designer starts.",
+										],
 							),
 					),
 			),

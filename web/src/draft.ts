@@ -24,6 +24,7 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 			h,
 			model,
 			AsyncResult.getOrElse(h.queries.designs, () => []),
+			AsyncResult.getOrElse(h.queries.agents, () => null),
 			[
 				h.header
 					.key("bar")

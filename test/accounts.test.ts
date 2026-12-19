@@ -48,28 +48,27 @@ test("one owner's devices, revocable keys, sessions and shared copies", { timeou
 	assert.equal((await get("/api/chat-model")).status, 401);
 	const chatSettings = async (cookie: string) => (await get("/api/chat-model", cookie)).json();
 	const defaults = await chatSettings(a.cookie);
-	assert.equal(defaults.model, "gpt-6.2-sol");
-	assert.equal(defaults.designerModel, "gpt-6.3-astra");
-	assert.equal(defaults.defaultDesignerModel, defaults.designerModel);
-	assert.equal(defaults.defaultModel, defaults.model);
+	assert.deepEqual(defaults.chat, { model: "gpt-6.2-sol", effort: "low" });
+	assert.deepEqual(defaults.designer, { model: "gpt-6.3-astra", effort: "medium" });
+	assert.deepEqual(defaults.builtIn, { chat: defaults.chat, designer: defaults.designer });
 	assert.equal(defaults.usingToken, false);
-	assert.ok(defaults.models.some(({ id }: { id: string }) => id === defaults.model));
-	const select = (model: unknown) => post("/api/chat-model", { model }, a.cookie);
-	assert.equal((await (await select("gpt-6.1-terra")).json()).model, "gpt-6.1-terra");
-	assert.equal((await select("unknown")).status, 400);
-	assert.equal((await select(null)).status, 400);
-	assert.equal((await chatSettings(a.cookie)).model, "gpt-6.1-terra");
-	const both = await (await post("/api/chat-model", { model: "gpt-6.1-terra", designerModel: "gpt-6.2-sol" }, a.cookie)).json();
-	assert.deepEqual([both.model, both.designerModel], ["gpt-6.1-terra", "gpt-6.2-sol"]);
-	assert.equal((await post("/api/chat-model", { model: "", designerModel: "unknown" }, a.cookie)).status, 400);
-	assert.equal((await chatSettings(a.cookie)).designerModel, "gpt-6.2-sol");
-	assert.equal((await select("gpt-6.1-terra")).ok, true);
-	assert.equal((await chatSettings(a.cookie)).designerModel, "gpt-6.2-sol");
-	assert.deepEqual(await (await post("/api/chat-model", { model: "gpt-6.1-terra", designerModel: "" }, a.cookie)).json(), {
-		...defaults,
-		model: "gpt-6.1-terra",
-	});
-	assert.deepEqual(await (await select("")).json(), defaults);
+	assert.ok(defaults.models.some(({ id }: { id: string }) => id === defaults.chat.model));
+	const choose = (change: object) => post("/api/chat-model", change, a.cookie);
+	assert.deepEqual((await (await choose({ chat: { model: "gpt-6.1-terra", effort: "off" } })).json()).chat, { model: "gpt-6.1-terra", effort: "off" });
+	// A model without "none" can't run at it: the saved effort moves to the next one it takes.
+	assert.deepEqual((await (await choose({ chat: { model: "gpt-6.2-sol" } })).json()).chat, { model: "gpt-6.2-sol", effort: "low" });
+	assert.equal((await choose({ chat: { model: "unknown" } })).status, 400);
+	assert.equal((await choose({ designer: { effort: "loud" } })).status, 400);
+	const both = await (await choose({ chat: { model: "gpt-6.1-terra" }, designer: { model: "gpt-6.2-sol", effort: "high" } })).json();
+	assert.deepEqual(
+		[both.chat, both.designer],
+		[
+			{ model: "gpt-6.1-terra", effort: "off" },
+			{ model: "gpt-6.2-sol", effort: "high" },
+		],
+	);
+	assert.deepEqual((await chatSettings(b.cookie)).designer, both.designer);
+	assert.deepEqual(await (await choose({ chat: { model: "", effort: "" }, designer: { model: "", effort: "" } })).json(), defaults);
 	const source = JSON.parse(readFileSync(new URL("../web/verify/fixtures/plate.json", import.meta.url), "utf8"));
 	const save = { name: "Private part", kind: "one-off", design: null, base: null, source, request: crypto.randomUUID(), note: "private note" };
 	const made = await post("/api/designs", save, a.cookie);

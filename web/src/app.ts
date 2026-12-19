@@ -22,8 +22,11 @@ import { projectsView } from "./projects.ts";
 import { printRecordView, printsView } from "./prints.ts";
 import { running, slicingView } from "./slicing-page.ts";
 import {
+	AgentModels,
 	AppRoute,
 	Archive,
+	ChooseAgent,
+	ReloadAgentModels,
 	CHANGED,
 	ChangeDraft,
 	Check,
@@ -265,6 +268,8 @@ const StudioNoDeps = StudioDef.make({
 			showArchived: false,
 			settingsMenu: false,
 			toolsMenu: false,
+			agentMenu: false,
+			newAgent: {},
 			lost: false,
 			account: null,
 			connection: null,
@@ -298,6 +303,7 @@ const StudioNoDeps = StudioDef.make({
 				menu: false,
 				settingsMenu: false,
 				toolsMenu: false,
+				agentMenu: false,
 				voice: null,
 				queueError: null,
 				selectedTray: null,
@@ -387,7 +393,12 @@ const StudioNoDeps = StudioDef.make({
 			}).run(Navigation.Slicing.push({ search: { job: id } }).pipe(Command.asNoop)),
 		ProgressedSlice: ($, { id, change }) => $.evolve({ ownSlices: (slices) => slices.map((slice) => (slice.id === id ? { ...slice, ...change } : slice)) }),
 
-		ReceivedAccount: ($, { account }) => $.evolve({ account }),
+		ReceivedAccount: ($, { account }) => {
+			const before = $.model.account;
+			// Another sign-in or a token offers other models.
+			const isOther = before !== null && (before.signedIn !== account.signedIn || !!before.usingToken !== !!account.usingToken);
+			return isOther ? $.evolve({ account }).run(ReloadAgentModels.make()) : $.evolve({ account });
+		},
 		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),
 		ClickedSignIn: ($, { another }) => $.run(SignIn.make({ another })),
 		ClickedDisconnect: ($) => $.run(Disconnect.make()),
@@ -425,7 +436,7 @@ const StudioNoDeps = StudioDef.make({
 			}
 			const id = messageId ?? message.id;
 			return $.evolve(withDraft($.model, chat, { sending: true, messageId: id, error: null })).run(
-				SendMessage.make({ chat, id, text: text.trim(), files }),
+				SendMessage.make({ chat, id, text: text.trim(), files, agent: $.model.newAgent }),
 				HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop),
 			);
 		},
@@ -435,6 +446,8 @@ const StudioNoDeps = StudioDef.make({
 			const next = $.evolve({
 				...withoutDraft(model, from),
 				...(isStarted && openChat(to)),
+				// The chat keeps it now.
+				...(from === null && { newAgent: {} }),
 				// The cards of prints that ended leave with the next message.
 				decided: model.decided.filter((job) => model.prints[job]?.status !== "done" || model.prints[job].chat !== to),
 			});
@@ -488,6 +501,16 @@ const StudioNoDeps = StudioDef.make({
 		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom }),
 		ClickedLatest: ($) => $.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
 		ToggledTools: ($, { open }) => $.evolve({ toolsMenu: open }),
+		ToggledAgentMenu: ($, { open }) => $.evolve({ agentMenu: open }),
+		PickedAgent: ($, { pick }) => {
+			const { chat, chats, newAgent } = $.model;
+			if (chat === null) return $.evolve({ agentMenu: false, newAgent: { ...newAgent, ...pick } });
+			// Shown at once. The studio's list follows, and a refusal says why in a toast.
+			const agent = { ...chats?.find(({ id }) => id === chat)?.agent, ...pick };
+			return $.evolve({ agentMenu: false, chats: chats?.map((other) => (other.id === chat ? { ...other, agent } : other)) ?? null }).run(
+				ChooseAgent.make({ chat, pick }),
+			);
+		},
 		ClickedAttach: ($, { photos }) =>
 			$.evolve({ toolsMenu: false }).run(
 				HtmlFiles.pick(({ files }) => (files.length > 0 ? Message.AddedFiles({ files }) : Component.noop), {
@@ -685,6 +708,8 @@ export const Studio = StudioNoDeps.pipe(
 			ReloadPlace.layer,
 			ReloadDesigns.layer,
 			ReloadPrints.layer,
+			AgentModels.layer,
+			ReloadAgentModels.layer,
 		),
 	),
 );

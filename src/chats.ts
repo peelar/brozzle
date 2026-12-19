@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import {
-	type AgentChange,
+	type AgentChange as Settings,
 	configure,
 	type Conversation,
 	type ConversationId,
@@ -11,7 +11,7 @@ import {
 	type TaskGraph,
 } from "@earendil-works/pi-durable";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import type { Chat } from "./api.ts";
+import type { AgentChange, AgentPick, Chat, Effort } from "./api.ts";
 
 type Stored = Pick<Chat, "title" | "at"> & {
 	/** The message that started it. */
@@ -21,10 +21,15 @@ type Stored = Pick<Chat, "title" | "at"> & {
 	archived?: boolean;
 	/** The time zone of the browser the last message came from, for clock times the person says or reads. */
 	zone?: string;
+	/** What the person picked in this chat. The rest comes from the defaults. */
+	agent?: AgentPick;
 };
 
+/** The defaults chosen in Settings. Missing ones are the studio's own. */
+export type AgentDefaults = { chatModel?: string; chatEffort?: Effort; designerModel?: string; designerEffort?: Effort };
+
 /** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
-export const ChatsDoc = defineDoc<{ chats: Record<string, Stored>; chatModel?: string; designerModel?: string }>({
+export const ChatsDoc = defineDoc<{ chats: Record<string, Stored> } & AgentDefaults>({
 	kind: "studio.chats",
 	version: 1,
 	scope: "session",
@@ -93,12 +98,28 @@ export function listChats(stored: Readonly<Record<string, Stored>>, { tasks }: T
 		Object.entries(stored)
 			.filter(([, chat]) => !chat.external)
 			// Chats from before titles were cleaned keep their Markdown in storage.
-			.map(([id, { title, at, archived }]) => ({ id, title: cleanTitle(title) || title, at, busy: busy.has(id), archived: !!archived }))
+			.map(([id, { title, at, archived, agent }]) => ({
+				id,
+				title: cleanTitle(title) || title,
+				at,
+				busy: busy.has(id),
+				archived: !!archived,
+				...(agent && { agent }),
+			}))
 			.sort((a, b) => b.at - a.at)
 	);
 }
 
-export function createChats(harness: Harness, agent: (chatModel?: string) => AgentChange) {
+/** Sets or clears each field `change` has. "" clears it. */
+function apply<K extends string>(target: Partial<Record<K, string>>, change: Partial<Record<K, string>>) {
+	for (const [key, value] of Object.entries(change) as [K, string | undefined][]) {
+		if (value === "") delete target[key];
+		else if (value !== undefined) target[key] = value;
+	}
+}
+
+/** `agent` makes what a chat runs with from the defaults and the chat's own pick. */
+export function createChats(harness: Harness, agent: (defaults: AgentDefaults, own?: AgentPick) => Settings) {
 	return {
 		/** Nothing for a conversation that is not a chat. */
 		async find(id: string): Promise<Conversation | undefined> {
@@ -106,18 +127,26 @@ export function createChats(harness: Harness, agent: (chatModel?: string) => Age
 			return Object.hasOwn(chats, id) && !chats[id].external ? harness.conversation(conversationOf(id), context) : undefined;
 		},
 
-		/** A first message that is sent again finds the chat it started. */
-		async start(messageId: string, title: string, external = false, author?: string): Promise<Conversation> {
+		/** A first message that is sent again finds the chat it started. `own` is what the person picked before sending it. */
+		async start(messageId: string, title: string, external = false, author?: string, own?: AgentPick): Promise<Conversation> {
 			const id = await harness.commit(async (tx) => {
-				const { chats, chatModel } = await tx.doc(ChatsDoc);
+				const stored = await tx.doc(ChatsDoc);
+				const { chats } = stored;
 				const started = Object.keys(chats).find((id) => chats[id]!.messageId === messageId && !!chats[id]!.external === external);
 				if (started) {
 					if (author !== undefined && chats[started]!.author !== author) chats[started]!.author = author;
 					return conversationOf(started);
 				}
 				const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
-				await configure(tx, id, agent(chatModel));
-				chats[String(id)] = { title, at: Date.now(), messageId, ...(author !== undefined ? { author } : {}), ...(external ? { external } : {}) };
+				await configure(tx, id, agent(stored, own));
+				chats[String(id)] = {
+					title,
+					at: Date.now(),
+					messageId,
+					...(author !== undefined ? { author } : {}),
+					...(external ? { external } : {}),
+					...(own && Object.keys(own).length > 0 && { agent: own }),
+				};
 				return id;
 			}, context);
 			return (await harness.conversation(id, context))!;
@@ -143,16 +172,25 @@ export function createChats(harness: Harness, agent: (chatModel?: string) => Age
 			}, context);
 		},
 
-		/** Brings every chat to the current settings, such as another model. "" goes back to the default. The designer reads its model when it starts. */
-		async configure(choice: { chatModel?: string; designerModel?: string } = {}): Promise<void> {
+		/** Changes what this chat runs with from its next request on. */
+		async choose(chat: Conversation, change: AgentChange): Promise<void> {
+			await chat.commit(async (tx) => {
+				const doc = await tx.doc(ChatsDoc);
+				const stored = doc.chats[String(chat.id)]!;
+				const own = { ...stored.agent };
+				apply(own, change);
+				if (Object.keys(own).length > 0) stored.agent = own as AgentPick;
+				else delete stored.agent;
+				await configure(tx, chat.id, agent(doc, stored.agent));
+			}, context);
+		},
+
+		/** Brings every chat to the current defaults and account, such as another model. The designer reads its own when it starts. */
+		async configure(change: Partial<Record<keyof AgentDefaults, string>> = {}): Promise<void> {
 			await harness.commit(async (tx) => {
 				const stored = await tx.doc(ChatsDoc);
-				for (const key of ["chatModel", "designerModel"] as const) {
-					if (choice[key] === "") delete stored[key];
-					else if (choice[key] !== undefined) stored[key] = choice[key];
-				}
-				const settings = agent(stored.chatModel);
-				for (const id of Object.keys(stored.chats)) await configure(tx, conversationOf(id), settings);
+				apply(stored, change);
+				for (const [id, chat] of Object.entries(stored.chats)) await configure(tx, conversationOf(id), agent(stored, chat.agent));
 			}, context);
 		},
 	};

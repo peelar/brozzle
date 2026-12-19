@@ -114,15 +114,19 @@ OpenAI's [terms for Sign in with ChatGPT](https://openai.com/policies/sign-in-wi
 
 Studios that signed in before Brozzle had its own sign-in go through Codex's. They keep working, and **Settings → Agents** asks to sign in again.
 
-With a ChatGPT subscription, choose the models in **Settings → Agents → Models**: **Conversation**, and **Design**, the model that models parts. The host sets their defaults with `AGENT_MODEL` and `DESIGNER_MODEL` ([Settings](settings.md)).
-
 Or choose **Use an API token**, over HTTPS or on localhost. Brozzle shows the model and destination before you submit. **Check and save** sends a short test request that may incur a charge. The studio saves the token on the server, and built-in chat in this workspace uses your API quota.
 
-A token for OpenAI goes to its Responses API. For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle; Brozzle talks to it over Chat Completions. Use a model with streaming, tool calls and image input. Chat and design use the same API model. Changing the endpoint requires entering a token for that endpoint.
+A token for OpenAI goes to its Responses API. For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle; Brozzle talks to it over Chat Completions. Use a model with streaming, tool calls and image input. Brozzle asks the provider which models the token can use and lists them next to `OPENAI_MODEL`; for OpenAI only its chat models. Effort is offered for the models Brozzle knows reason, such as OpenAI's GPT-5 and later; another provider's models run at their own default. Changing the endpoint requires entering a token for that endpoint.
 
 With ChatGPT or an OpenAI API token, chat and design search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI runs the search; a workspace whose admin turned it off goes on without. With a token for another provider they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
 
 Neither is needed when [your own AI client](agents.md) does the thinking over MCP.
+
+### Models and effort
+
+**Settings → Agents → Models** lists the models your ChatGPT plan or API token offers. Choose the **Conversation** model and effort that chats start with, and the **Design** model and effort for the helper that models parts. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models that reason offer it. Until you choose, chats run `AGENT_MODEL` at low effort and design runs `DESIGNER_MODEL` at medium, or `OPENAI_MODEL` with a token ([Settings](settings.md)).
+
+To change them for one chat, choose the model and effort in its message box, such as **GPT-6.2 Sol · Low**. That chat keeps them from its next message on, and its designer keeps the Design defaults. Every other chat, including those an MCP client starts, follows the defaults. The message box shows no choice when the account offers one model that doesn't reason.
 
 ## Dictation
 

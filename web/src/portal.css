@@ -285,6 +285,20 @@ summary {
 #chat-model select {
 	height: 46px;
 }
+/* A model and how hard it thinks, side by side where they fit. */
+.agent-pick {
+	display: grid;
+	grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+	gap: 0 12px;
+}
+.agent-pick > :only-child {
+	grid-column: 1 / -1;
+}
+@media (max-width: 480px) {
+	.agent-pick {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
 #chat-model h2,
 #chat-model p {
 	margin: 0;

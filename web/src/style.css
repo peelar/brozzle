@@ -1406,8 +1406,13 @@ code {
 		order: -1;
 		flex: 0 0 100%;
 	}
-	.prompt .chat-tools {
+	/* The last of the controls on the left pushes the rest to the right. */
+	.prompt .chat-tools,
+	.prompt .agent-choice {
 		margin-right: auto;
+	}
+	.prompt:has(.agent-choice) .chat-tools {
+		margin-right: 0;
 	}
 }
 .prompt .icon-button {
@@ -4127,6 +4132,62 @@ button.design-version[aria-expanded="true"] {
 	height: auto;
 	border: 2px solid var(--ink);
 	border-radius: var(--radius);
+}
+/* The model and effort of a chat, a column each, as in t3code's composer. */
+.agent-choice {
+	display: flex;
+	align-self: center;
+	min-width: 0;
+}
+.agent-choice .text-button {
+	white-space: nowrap;
+}
+.agent-menu {
+	display: grid;
+	grid-auto-flow: column;
+	grid-template-rows: auto auto;
+	gap: 0 4px;
+}
+.agent-column {
+	grid-row: 1;
+	align-self: start;
+}
+.agent-models {
+	max-height: min(44dvh, 360px);
+	overflow-y: auto;
+}
+.agent-heading {
+	margin: 6px 8px 2px;
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--dust);
+}
+.agent-menu .design-action {
+	gap: 8px;
+	min-height: 44px;
+	padding: 6px 14px 6px 8px;
+	white-space: nowrap;
+}
+.agent-check {
+	display: inline-grid;
+	flex: none;
+	width: 20px;
+}
+.agent-check svg {
+	width: 18px;
+	height: 18px;
+}
+.agent-note {
+	grid-row: 2;
+	grid-column: 1 / span 2;
+	width: 0;
+	min-width: 100%;
+	margin: 6px 8px 4px;
+	font-size: 13px;
+	line-height: 1.35;
+	color: var(--dust);
 }
 .chat-tools-menu hr {
 	margin: 4px 8px;

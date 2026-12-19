@@ -15,7 +15,7 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 - **Flags risks before you print.** Local slices flag overhangs without supports and warnings from the saved design, such as thin walls or holes that miss their targets. With memories on, a directly connected printer’s approval card also shows if you last marked the same version or slice as failed or needing changes with that printer, material, nozzle and plate.
 - **Lets you step in.** Change a design's named dimensions, edit it in SolidCraft, or look through the layers of a slicing. The chat and these tabs show the same job.
 - **Asks first.** Every print gets a card with its time, filament and plate. Only the button on that card starts it.
-- **Several chats.** Each has its own conversation, and they can work at the same time.
+- **Several chats.** Each has its own conversation, and they can work at the same time. Pick a chat's model and effort in its message box, or set the defaults in **Settings → Agents**.
 - **Tells you.** Turn on notifications for a phone or browser, and the studio sends them itself when a print ends or a printer stops. See [Notifications](docs/devices.md#notifications).
 - **Watches the print.** Your AI looks at a P1's or A1's camera while it prints and alerts you, with the picture and a Pause button, when it sees spaghetti, a loose part or a blob. It never pauses by itself. See [The print watcher](docs/printers.md#the-print-watcher).
 - **Keeps going.** Close the browser or restart the server, and it picks up where it was.

@@ -93,7 +93,28 @@ export type Chat = {
 	busy: boolean;
 	/** Hidden from the list until the person brings it back or writes in it again. It goes on working. */
 	archived: boolean;
+	/** The model and effort picked in this chat, when they differ from the defaults. */
+	agent?: AgentPick;
 };
+
+/** How long a model reasons before it answers, in pi-ai's words. "off" is none. */
+export type Effort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type AgentPick = { model?: string; effort?: Effort };
+/** A model the connected account offers, with the efforts it takes, lowest first. */
+export type AgentModel = { id: string; name: string; efforts: Effort[] };
+/**
+ * What the connected account offers, and what chats and the designer start with: as saved in Settings, and as they were
+ * before anyone chose. A chat's own pick goes over `chat`.
+ */
+export type AgentChoices = {
+	models: AgentModel[];
+	usingToken: boolean;
+	chat: Required<AgentPick>;
+	designer: Required<AgentPick>;
+	builtIn: { chat: Required<AgentPick>; designer: Required<AgentPick> };
+};
+/** What Settings or a chat changes. "" goes back to the default. */
+export type AgentChange = { model?: string; effort?: Effort | "" };
 
 export type DimensionRequest = {
 	task: string;

@@ -13,9 +13,9 @@ Environment variables of the studio server. Each has a default, so a studio star
 | `SOLIDCRAFT` | `solidcraft-cli` | Path to the CAD program |
 | `TAILSCALE` | `tailscale` in `/usr/local/bin`, `/opt/homebrew/bin`, `/usr/bin`, or Tailscale's Mac app | Path to the Tailscale command, for [use from another device](devices.md) |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | API base URL for token access. Use HTTPS or loopback HTTP |
-| `OPENAI_MODEL` | `gpt-4.1` | Chat and design with a token |
-| `AGENT_MODEL` | `gpt-6.2-sol` | Default ChatGPT conversation model |
-| `DESIGNER_MODEL` | `gpt-6.3-astra` | Default ChatGPT design model |
+| `OPENAI_MODEL` | `gpt-4.1` | Chat and design with a token, until other models the token offers are chosen in **Settings → Agents** |
+| `AGENT_MODEL` | `gpt-6.2-sol` | ChatGPT conversation model, at low effort, until another is chosen in **Settings → Agents** |
+| `DESIGNER_MODEL` | `gpt-6.3-astra` | ChatGPT design model, at medium effort, until another is chosen in **Settings → Agents** |
 | `WEB_SEARCH` | `1` | Set to `0` to keep chat and design from searching the web. Search runs at OpenAI, with Sign in with ChatGPT or a token for `api.openai.com` only |
 
 `BAMBUDDY_URL`, `BAMBUDDY_KEY` and `BAMBUDDY_APPROVER_KEY` are no longer read, since brozzle doesn't print through Bambuddy any more. See [Moving from Bambuddy](printers.md#moving-from-bambuddy).

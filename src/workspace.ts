@@ -23,6 +23,7 @@ import { apiSettings, checkToken, studioModel } from "./api-provider.ts";
 import { createAccount } from "./account.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import type {
+	AgentChange,
 	ArchiveRequest,
 	AssistantPart,
 	Chat,
@@ -32,6 +33,7 @@ import type {
 	Ask,
 	NotificationSettings,
 	DraftRequest,
+	Effort,
 	Events,
 	Health,
 	MessageAnswer,
@@ -44,7 +46,7 @@ import type {
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { board } from "./board.ts";
 import { ChatsDoc, listChats, nameChat, titleOf } from "./chats.ts";
-import { defaultDesignerModel, design, type DesignDetails } from "./designer.ts";
+import { design, type DesignDetails } from "./designer.ts";
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
@@ -78,7 +80,7 @@ import { instructionPart, listInstructions, onInstructionsChanged } from "./inst
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
 import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
-import { Refused } from "./portable.ts";
+import { EFFORTS, Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
 import { getSlices, onSlicesChanged } from "./slices.ts";
@@ -90,19 +92,15 @@ const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
 const setupPrinter = printerSetup(refreshPrinters);
-const { harness, chats, models, chatModels, chatModel, defaultModel, designerModel } = await openStudio();
+const { harness, chats, models, choices, chatModel, refreshApiModels } = await openStudio();
 
-async function chatSettings() {
-	const usingToken = !!savedToken();
-	return {
-		model: await chatModel(),
-		defaultModel,
-		usingToken,
-		designerModel: await designerModel(),
-		defaultDesignerModel,
-		models: chatModels(),
-		...(usingToken ? { apiModel: apiSettings.modelId } : {}),
-	};
+/** A change of model or effort, checked against what the connected account offers. */
+async function agentChange(input: unknown): Promise<AgentChange> {
+	const { model, effort } = (input ?? {}) as Record<string, unknown>;
+	const { models } = await choices();
+	if (model !== undefined && model !== "" && !models.some(({ id }) => id === model)) throw new BadRequest("Choose a model from the list.");
+	if (effort !== undefined && effort !== "" && !(EFFORTS as readonly unknown[]).includes(effort)) throw new BadRequest("Choose an effort from the list.");
+	return { ...(typeof model === "string" && { model }), ...(effort !== undefined && { effort: effort as Effort | "" }) };
 }
 
 const browserId = (request: IncomingMessage) => String(request.headers["x-brozzle-session"] ?? "");
@@ -511,7 +509,10 @@ async function message(form: FormData): Promise<MessageAnswer> {
 		entry: { kind: "studio.message", data: { text, files } },
 		whenBusy: "steer",
 	};
-	const chat = known ?? (await chats.start(requestId, titleOf({ text, files })));
+	// What the person picked in a new chat before its first message.
+	const own = known ? {} : await agentChange({ model: form.get("model") ?? undefined, effort: form.get("effort") ?? undefined });
+	const pick = { ...(own.model && { model: own.model }), ...(own.effort && { effort: own.effort }) };
+	const chat = known ?? (await chats.start(requestId, titleOf({ text, files }), false, undefined, pick));
 	// A question the agent waits on is answered by the message, which it reads next.
 	const question = known && pendingAsk(liveOf(await docsOf(known)));
 	if (question?.tool === "ask_choice") await harness.signal(question.task as never, Choice, "choice", {}, context);
@@ -608,7 +609,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 			}),
 		);
 	}
-	if (pathname === "/api/chat-model") return json(response, 200, await chatSettings());
+	if (pathname === "/api/chat-model") return json(response, 200, await choices());
 	if (pathname === "/api/notifications")
 		return json(response, 200, { publicKey: publicKey(), watching: isWatching(), connected: account.get().signedIn } satisfies NotificationSettings);
 	const alert = /^\/api\/alerts\/([a-f0-9-]{36})\.jpg$/.exec(pathname)?.[1];
@@ -750,11 +751,13 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return account.finish(browserId(request), (await body.json().catch(() => null))?.address);
 		case "/api/chat-model": {
 			const input = await body.json().catch(() => null);
-			const offered = (id: unknown) => typeof id === "string" && (!id || chatModels().some((model) => model.id === id));
-			if (!offered(input?.model) || (input.designerModel !== undefined && !offered(input.designerModel)))
-				throw new BadRequest("Choose a ChatGPT model from the list.");
-			await chats.configure({ chatModel: input.model, designerModel: input.designerModel });
-			return chatSettings();
+			const [chat, designer] = [await agentChange(input?.chat), await agentChange(input?.designer)];
+			await chats.configure({ chatModel: chat.model, chatEffort: chat.effort, designerModel: designer.model, designerEffort: designer.effort });
+			return choices();
+		}
+		case "/api/chats/agent": {
+			const input = await body.json().catch(() => null);
+			return chats.choose(await chatOf(input?.chat), await agentChange({ model: input?.model, effort: input?.effort }));
 		}
 		case "/api/disconnect": {
 			if (checkingToken || account.busy()) throw new Refused("Wait for sign-in to finish.");
@@ -810,7 +813,7 @@ async function connectToken(browser: string, request: IncomingMessage) {
 		if (!key || /\s/.test(key)) throw new Refused("Enter an API token.");
 		await checkToken(key);
 		storeToken(key);
-		await chats.configure();
+		await refreshApiModels();
 		account.tokenConnected();
 	} finally {
 		checkingToken = false;

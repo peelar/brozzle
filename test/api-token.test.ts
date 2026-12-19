@@ -10,13 +10,16 @@ import { test } from "node:test";
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 test(
-	"a token connects a printerless studio, survives restart and stays on the server",
+	"a token connects a printerless studio, survives restart, stays on the server, and runs with the model and effort chosen",
 	{ timeout: 30000, skip: !hasCad && "solidcraft-cli is not installed" },
 	async (t) => {
 		const data = mkdtempSync(join(tmpdir(), "token-studio-"));
 		const key = crypto.randomUUID();
 		const replacement = crypto.randomUUID();
 		const finished = Promise.withResolvers<void>();
+		const answered = Promise.withResolvers<void>();
+		/** Which model and effort each request of the chat and of the designer asked for. */
+		const asked: { by: "chat" | "designer"; model: string; effort?: string }[] = [];
 		const calls = [
 			["design", { task: "Make a small box", follow_up: false }],
 			["new_design", { name: "Box" }],
@@ -25,15 +28,16 @@ test(
 		] as const;
 		let turn = 0;
 		const api = createServer(async (request, response) => {
-			let body = "";
-			for await (const part of request) body += part;
-			const input = JSON.parse(body);
-			assert.equal(request.url, "/v1/chat/completions");
-			assert.equal(input.model, "test-model");
 			if (![key, replacement].some((value) => request.headers.authorization === "Bearer " + value)) {
 				response.writeHead(401).end(JSON.stringify({ error: request.headers.authorization }));
 				return;
 			}
+			// A provider lists what it has, including models pi-ai doesn't know and models that don't chat.
+			if (request.url === "/v1/models") return response.end(JSON.stringify({ data: [{ id: "test-model" }, { id: "gpt-5.6-sol" }, { id: "embed-small" }] }));
+			let body = "";
+			for await (const part of request) body += part;
+			const input = JSON.parse(body);
+			assert.equal(request.url, "/v1/chat/completions");
 			if (!input.stream) return response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
 			response.writeHead(200, { "Content-Type": "text/event-stream" });
 			if (JSON.stringify(input.messages).includes("Name this chat")) {
@@ -42,6 +46,8 @@ test(
 				const chunk = { choices: [{ index: 0, delta: { role: "assistant", content: '"**Box** for _screws_."' }, finish_reason: "stop" }] };
 				return response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
 			}
+			const tools: string[] = input.tools.map((tool: { function: { name: string } }) => tool.function.name);
+			asked.push({ by: tools.includes("new_design") ? "designer" : "chat", model: input.model, effort: input.reasoning_effort });
 			const call = calls[turn++];
 			if (call) assert.ok(input.tools.some((tool: { function: { name: string } }) => tool.function.name === call[0]));
 			const delta = call
@@ -53,6 +59,7 @@ test(
 			const chunk = { choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] };
 			response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
 			if (turn === 6) finished.resolve();
+			if (turn === 7) answered.resolve();
 		});
 		api.listen(0, "127.0.0.1");
 		await once(api, "listening");
@@ -108,8 +115,8 @@ test(
 				body: JSON.stringify({ key }),
 			});
 		const first = await browser();
-		const choice = await access(studio.origin, "/api/chat-model", { model: "gpt-6.1-terra" }, cookie);
-		assert.equal((await choice.json()).model, "gpt-6.1-terra");
+		const choice = await access(studio.origin, "/api/chat-model", { chat: { model: "gpt-6.1-terra" } }, cookie);
+		assert.equal((await choice.json()).chat.model, "gpt-6.1-terra");
 		assert.equal((await connect("", key)).status, 401);
 		const refused = await connect(first.cookie, "rejected-value");
 		assert.equal(refused.status, 400);
@@ -124,14 +131,44 @@ test(
 		assert.match(second.text, /"usingToken":true/);
 		const settings = await (await fetch(studio.origin + "/api/chat-model", { headers: { cookie } })).json();
 		assert.equal(settings.usingToken, true);
-		assert.equal(settings.apiModel, "test-model");
-		assert.equal(settings.model, "gpt-6.1-terra");
-		const form = new FormData();
-		form.set("id", crypto.randomUUID());
-		form.set("text", "Design a box");
-		const response = await fetch(studio.origin + "/api/messages", { method: "POST", headers: { origin: studio.origin, cookie }, body: form });
-		assert.equal(response.status, 200);
+		// The token's own model first, then what its provider lists. Only a model pi-ai knows to reason has efforts.
+		assert.deepEqual(
+			settings.models.map(({ id, efforts }: { id: string; efforts: string[] }) => [id, efforts.join(" ")]),
+			[
+				["test-model", "off"],
+				["embed-small", "off"],
+				["gpt-5.6-sol", "off low medium high xhigh max"],
+			],
+		);
+		// ChatGPT's model isn't the token's, so chats fall back to the token's model.
+		assert.deepEqual(settings.chat, { model: "test-model", effort: "off" });
+		const designer = await access(studio.origin, "/api/chat-model", { designer: { model: "gpt-5.6-sol", effort: "max" } }, cookie);
+		assert.deepEqual((await designer.json()).designer, { model: "gpt-5.6-sol", effort: "max" });
+		const say = async (text: string, fields: Record<string, string>) => {
+			const form = new FormData();
+			form.set("id", crypto.randomUUID());
+			form.set("text", text);
+			for (const [name, value] of Object.entries(fields)) form.set(name, value);
+			const response = await fetch(studio.origin + "/api/messages", { method: "POST", headers: { origin: studio.origin, cookie }, body: form });
+			assert.equal(response.status, 200);
+			return (await response.json()).chat as string;
+		};
+		// Picked in the message box of the new chat, before its first message.
+		const chat = await say("Design a box", { model: "gpt-5.6-sol", effort: "high" });
 		await finished.promise;
+		assert.deepEqual(
+			[...new Set(asked.map((request) => JSON.stringify(request)))],
+			[
+				{ by: "chat", model: "gpt-5.6-sol", effort: "high" },
+				{ by: "designer", model: "gpt-5.6-sol", effort: "max" },
+			].map((request) => JSON.stringify(request)),
+		);
+		// Changed in the chat, it holds from the next message on.
+		assert.ok((await access(studio.origin, "/api/chats/agent", { chat, effort: "low" }, cookie)).ok);
+		assert.equal((await access(studio.origin, "/api/chats/agent", { chat, model: "gpt-6.1-terra" }, cookie)).status, 400);
+		await say("Thanks", { chat });
+		await answered.promise;
+		assert.deepEqual(asked.at(-1), { by: "chat", model: "gpt-5.6-sol", effort: "low" });
 		await browser(cookie, '"title":"Box for screws"');
 		const [design] = await (await fetch(studio.origin + "/api/designs", { headers: { cookie } })).json();
 		assert.equal(design.versions[0].libraryFileId, null);

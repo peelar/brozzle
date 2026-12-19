@@ -1,4 +1,5 @@
 // A design as it may leave this studio or come into it: in a share link, a file, or a save from the browser.
+import type { Effort } from "./api.ts";
 
 /** What people can pass on. `design` is SolidCraft's own JSON, so it stays editable. */
 /** A one-off is made once; an ongoing design is one the user keeps improving. Designs saved before the rename say "product". */
@@ -7,6 +8,17 @@ export const designKind = (value: unknown): DesignKind => (value === "ongoing" |
 
 export type Share = { brozzle: 1; name: string; kind: DesignKind; note: string; design: DesignSource };
 export type DesignSource = { format: string; name?: string; params?: { name: string }[]; features: object[] } & Record<string, unknown>;
+
+/** From none to the most, as pi-ai orders them. */
+export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const satisfies readonly Effort[];
+const EFFORT_NAMES: Record<Effort, string> = { off: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+export const effortName = (effort: Effort) => EFFORT_NAMES[effort];
+/** The effort a model runs `wanted` at, the way pi-ai fits it: the next one up it takes, else the next one down. */
+export function fitEffort(efforts: readonly Effort[], wanted: Effort): Effort {
+	if (efforts.includes(wanted)) return wanted;
+	const at = EFFORTS.indexOf(wanted);
+	return EFFORTS.slice(at + 1).find((effort) => efforts.includes(effort)) ?? EFFORTS.slice(0, at).findLast((effort) => efforts.includes(effort)) ?? "off";
+}
 
 /** Worded for the person whose request it answers. */
 export class Refused extends Error {}

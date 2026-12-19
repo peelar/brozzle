@@ -5,6 +5,8 @@
  *   .button.primary  The one main action of a view or group: yellow. At most one per group.
  *   .button          Secondary: bordered, the alternative to the primary.
  *   .text-button     Tertiary: words only, for lesser choices such as Skip, Sign out, Revoke or Use an API token.
+ *                    `.text-button.quiet` shows a setting in place, such as the model in the message box: muted words
+ *                    that open a menu, underlined only when pointed at.
  *   .button.danger   Destructive: red, for the action a confirmation asks about. In a row or a menu,
  *                    `.text-button.danger` and `.design-action.danger` only colour the words.
  *   .icon-button     An icon alone, 44 × 44. It needs a label: IconButton and IconLink in ui.ts add aria-label and title.
@@ -152,6 +154,24 @@ summary.text-button::after {
 	transition: rotate 140ms ease;
 }
 details[open] > summary.text-button::after {
+	rotate: 45deg;
+}
+.text-button.quiet {
+	gap: 6px;
+	padding-inline: 8px;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--dust);
+	text-decoration-color: transparent;
+}
+.text-button.quiet::after {
+	content: "";
+	flex: none;
+	width: 6px;
+	height: 6px;
+	margin: 0 2px 3px;
+	border: solid currentColor;
+	border-width: 0 1.5px 1.5px 0;
 	rotate: 45deg;
 }
 .icon-button {

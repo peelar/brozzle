@@ -5,6 +5,10 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import type {
+	AgentChange,
+	AgentChoices,
+	AgentPick,
+	Effort,
 	Account,
 	Board,
 	Chat,
@@ -25,6 +29,7 @@ import type {
 	SaveRequest,
 	Slice,
 } from "../../../src/api.ts";
+import { EFFORTS } from "../../../src/portable.ts";
 import { serveWeb } from "../../../src/web.ts";
 import { analyse } from "../../../src/remix-geometry.ts";
 
@@ -33,6 +38,7 @@ type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 	title: string;
 	at: number;
 	archived?: boolean;
+	agent?: AgentPick;
 	startedBy: string | undefined;
 	entries: ChatEntry[];
 	open: Draft | null;
@@ -50,7 +56,50 @@ type State = {
 	account: Account;
 	connection: Connection;
 	makerworld: MakerWorldAccount;
+	agents: AgentChoices;
 };
+
+/** A ChatGPT plan's models with the efforts pi-ai gives them, and the studio's own defaults. */
+function planModels(): AgentChoices {
+	const from = (lowest: Effort) => EFFORTS.filter((effort) => effort !== "minimal" && EFFORTS.indexOf(effort) >= EFFORTS.indexOf(lowest));
+	const models = [
+		["gpt-5.6-luna", "GPT-5.6 Luna", "off"],
+		["gpt-5.6-sol", "GPT-5.6 Sol", "off"],
+		["gpt-5.6-terra", "GPT-5.6 Terra", "off"],
+		["gpt-6-astra", "GPT-6 Astra", "low"],
+		["gpt-6-luna", "GPT-6 Luna", "off"],
+		["gpt-6-sol", "GPT-6 Sol", "off"],
+		["gpt-6.1-sol", "GPT-6.1 Sol", "low"],
+		["gpt-6.1-terra", "GPT-6.1 Terra", "off"],
+		["gpt-6.2-astra", "GPT-6.2 Astra", "low"],
+		["gpt-6.2-sol", "GPT-6.2 Sol", "low"],
+		["gpt-6.3-astra", "GPT-6.3 Astra", "low"],
+	]
+		.map(([id, name, lowest]) => ({ id: id!, name: name!, efforts: from(lowest as Effort) }))
+		.toReversed();
+	const builtIn = { chat: { model: "gpt-6.2-sol", effort: "low" as Effort }, designer: { model: "gpt-6.3-astra", effort: "medium" as Effort } };
+	return { models, usingToken: false, ...builtIn, builtIn };
+}
+/** An API token for a provider that offers one model, which doesn't reason. */
+function tokenModel(): AgentChoices {
+	const only = { model: "gpt-4.1", effort: "off" as Effort };
+	return {
+		models: [{ id: "gpt-4.1", name: "GPT-4.1", efforts: ["off"] }],
+		usingToken: true,
+		chat: only,
+		designer: only,
+		builtIn: { chat: only, designer: only },
+	};
+}
+/** Sets or clears what `change` names, "" clearing it. */
+function changePick(pick: AgentPick, { model, effort }: AgentChange): AgentPick {
+	const next = { ...pick };
+	if (model === "") delete next.model;
+	else if (model) next.model = model;
+	if (effort === "") delete next.effort;
+	else if (effort) next.effort = effort;
+	return next;
+}
 
 /** Stands in for the CAD program: a box as wide as the parameter `span`. */
 function box([x, y, z]: readonly number[], [ox, oy, oz] = [0, 0, 0]): Buffer {
@@ -476,6 +525,7 @@ function reset(empty = false) {
 		slices: empty ? [] : [sliced()],
 		projects: empty ? [] : projects(),
 		account: { signedIn: true },
+		agents: planModels(),
 		connection: { step: "ready", printers: [{ id: 1, name: "Workshop", model: "P1S", state: "ready" }], slicer: true },
 		makerworld: { signedIn: false, account: null },
 		prints: empty
@@ -530,7 +580,8 @@ function update(client: Client) {
 	const { draft, busy, progress, failure, queued, ask } = chat;
 	emit(client, "chat", { entries, draft, busy, ...(ask && { ask }), ...(progress && { progress }), ...(failure && { failure }), queued });
 }
-const list = (): Chat[] => s.chats.map(({ id, title, at, busy, archived = false }) => ({ id, title, at, busy, archived })).sort((a, b) => b.at - a.at);
+const list = (): Chat[] =>
+	s.chats.map(({ id, title, at, busy, archived = false, agent }) => ({ id, title, at, busy, archived, ...(agent && { agent }) })).sort((a, b) => b.at - a.at);
 const all = () =>
 	clients.forEach((client) => {
 		update(client);
@@ -857,6 +908,10 @@ const server = createServer(async (request, response) => {
 			);
 			return json(200, {});
 		}
+		/** `/fake/models?token` offers one model that doesn't reason, as an API token for gpt-4.1 does. */
+		case "/fake/models":
+			s.agents = searchParams.has("token") ? tokenModel() : planModels();
+			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
 			if (searchParams.has("overhang")) s.prints[41]!.warnings = ["The overhang may sag. Try turning on supports or rotating the part."];
@@ -948,6 +1003,9 @@ const server = createServer(async (request, response) => {
 		}
 		case "/api/health":
 			return json(200, { signedIn: s.account.signedIn });
+		case "/api/chat-model":
+			if (request.method === "GET") return json(200, s.agents);
+			break;
 		case "/api/makerworld":
 			if (request.method === "GET") return json(200, s.makerworld);
 			break;
@@ -1014,7 +1072,14 @@ const server = createServer(async (request, response) => {
 			const files = form.getAll("files") as File[];
 			attachments = files;
 			let chat = s.chats.find(({ id, ...chat }) => (form.has("chat") ? id === form.get("chat") : chat.startedBy === startedBy));
-			if (!chat) s.chats.push((chat = { ...talk(String(n++), text || files.map((file) => file.name).join(", ")), startedBy }));
+			if (!chat) {
+				const field = (name: string) => form.get(name) as string | null;
+				const agent = changePick({}, { model: field("model") ?? "", effort: (field("effort") ?? "") as Effort });
+				s.chats.push(
+					(chat = { ...talk(String(n++), text || files.map((file) => file.name).join(", ")), startedBy, ...(Object.keys(agent).length && { agent }) }),
+				);
+				log.push(`agent ${JSON.stringify(agent)}`);
+			}
 			chat.at = Date.now();
 			chat.archived = false;
 			// The question ends first, and the agent reads the message after it.
@@ -1178,6 +1243,19 @@ const server = createServer(async (request, response) => {
 						? "I'll use 25 mm, the usual desk."
 						: `I'll make the gap ${(data.values[0] + 0.3).toFixed(1)} mm. Check it on the desk, since it came from a photo.`,
 				);
+		}
+		if (name === "chat-model") {
+			const { builtIn } = s.agents;
+			const saved = (role: "chat" | "designer") => ({ ...builtIn[role], ...changePick({}, data[role] ?? {}) }) as Required<AgentPick>;
+			s.agents = { ...s.agents, chat: saved("chat"), designer: saved("designer") };
+			return json(200, s.agents);
+		}
+		if (name === "chats/agent") {
+			const chat = s.chats.find(({ id }) => id === data.chat)!;
+			const agent = changePick(chat.agent ?? {}, data);
+			if (Object.keys(agent).length) chat.agent = agent;
+			else delete chat.agent;
+			all();
 		}
 		if (name === "chats/archive") {
 			s.chats.find(({ id }) => id === data.chat)!.archived = data.archived;

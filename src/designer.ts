@@ -2,7 +2,8 @@ import { bool, obj, str } from "@earendil-works/pi-schema";
 import { configure, type ConversationId, defineExtension, defineTool, type EntryRecord, ResetEntry, section, type Tx } from "@earendil-works/pi-durable";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { studioModel } from "./api-provider.ts";
-import { ChatsDoc } from "./chats.ts";
+import type { Effort } from "./api.ts";
+import { type AgentDefaults, ChatsDoc } from "./chats.ts";
 import { printerLines, UNKNOWN_PRINTER } from "./backend.ts";
 import { designTools, openDraft, restDraft, type SaveDetails } from "./draft.ts";
 import { fitImages } from "./images.ts";
@@ -48,8 +49,10 @@ export const designer = defineExtension({
 const MAX_MESSAGES = 10;
 
 export const defaultDesignerModel = process.env.DESIGNER_MODEL || "gpt-6.3-astra";
-/** The model chosen in Settings. The studio, which knows the plan's models, sets this. */
-export const designerModel = { resolve: (id?: string) => id || defaultDesignerModel };
+/** The model and effort chosen in Settings. The studio, which knows the account's models, sets this. */
+export const designerAgent = {
+	settings: (_defaults: AgentDefaults) => ({ model: studioModel(defaultDesignerModel), thinkingLevel: "medium" as Effort }),
+};
 
 /** The newest entries the agent still knows, newest first. Chats from before there could be several have resets. */
 async function known(tx: Tx, conversationId: ConversationId): Promise<EntryRecord[]> {
@@ -101,8 +104,7 @@ export const design = defineTool({
 			const at = from && (await tx.latestEntryId(from.id));
 			const { id } = from && at ? await tx.forkConversation(from.id, at, { ownership }) : await tx.createConversation({ ownership });
 			await configure(tx, id, {
-				model: studioModel(designerModel.resolve((await tx.doc(ChatsDoc)).designerModel)),
-				thinkingLevel: "medium",
+				...designerAgent.settings(await tx.doc(ChatsDoc)),
 				extensions: [designer, webSearch, fitImages],
 				maxTurns: 60,
 			});

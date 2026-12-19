@@ -12,7 +12,8 @@ import { Effect, Option, Queue, Schema, Stream } from "effect";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboard } from "effect/ui/kit";
-import type { Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
+import type { AgentChoices, AgentPick, Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
+import { effortName, fitEffort } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { printerStep, signIn } from "./connections.ts";
@@ -925,10 +926,81 @@ const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: bo
 	});
 };
 
+/**
+ * The model and effort of the open chat, as quiet words in the message box that open a menu. A chat starts with the
+ * defaults from Settings, and a pick holds for it from its next message on. Nothing shows when there is nothing to pick.
+ */
+const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, disabled: boolean) => {
+	if (!choices || model.account?.signedIn === false) return false;
+	const own = model.chat === null ? model.newAgent : (model.chats?.find(({ id }) => id === model.chat)?.agent ?? {});
+	const { models, chat: defaults } = choices;
+	const current = models.find(({ id }) => id === own.model) ?? models.find(({ id }) => id === defaults.model);
+	if (!current || (models.length < 2 && current.efforts.length < 2)) return false;
+	const effort = fitEffort(current.efforts, own.effort ?? defaults.effort);
+	const defaultEffort = fitEffort(current.efforts, defaults.effort);
+	const item = (key: string, label: string, chosen: boolean, isDefault: boolean, pick: AgentPick) =>
+		Button(h, { onPress: Message.PickedAgent({ pick }) })
+			.key(key)
+			.class("design-action")
+			.attr("aria-pressed", chosen ? "true" : "false")
+			.children(
+				h.span.class("agent-check").children(chosen && Icon(h, "check")),
+				h.span.class("tool-label").children(label, isDefault && h.span.class("meta").children("Default")),
+			);
+	return Popover(h, {
+		// Its own ids, so that it isn't placed against the + menu's trigger.
+		props: { open: model.agentMenu, id: "agent-menu", triggerId: "agent-choice", side: "top", align: "end", sideOffset: 6 },
+		onEmit: {
+			RequestedOpen: () => Message.ToggledAgentMenu({ open: true }),
+			RequestedClose: () => Message.ToggledAgentMenu({ open: false }),
+			Settled: () => undefined,
+		},
+		view: (popup) =>
+			h.div.class("agent-choice").children(
+				popup
+					.trigger({
+						element: h.button.class("text-button", "quiet").attrs({
+							id: "agent-choice",
+							"aria-label": `Model: ${current.name}${current.efforts.length > 1 ? `, effort ${effortName(effort)}` : ""}. Change it for this chat`,
+							title: "Model and effort for this chat",
+							disabled: disabled ? "" : undefined,
+						}),
+					})
+					.children(current.efforts.length > 1 ? `${current.name} · ${effortName(effort)}` : current.name),
+				popup.portal(h.div)?.children(
+					popup.positioner(h.div).children(
+						popup.popup(h.div.class("design-actions agent-menu")).children(
+							popup.title(h.h2.class("hidden")).children("Model and effort for this chat"),
+							models.length > 1 &&
+								h.div
+									.class("agent-column", "agent-models")
+									.attr("role", "group")
+									.attr("aria-label", "Model")
+									.children(
+										h.p.class("agent-heading").children("Model"),
+										models.map((m) => item(`model-${m.id}`, m.name, m.id === current.id, m.id === defaults.model, { model: m.id })),
+									),
+							current.efforts.length > 1 &&
+								h.div
+									.class("agent-column")
+									.attr("role", "group")
+									.attr("aria-label", "Effort")
+									.children(
+										h.p.class("agent-heading").children("Effort"),
+										current.efforts.map((e) => item(`effort-${e}`, effortName(e), e === effort, e === defaultEffort, { effort: e })),
+									),
+							h.p.class("agent-note").children("For this chat, from the next message. New chats start with the defaults in Settings → Agents."),
+						),
+					),
+				),
+			),
+	});
+};
+
 /** Touch keyboards have no Shift+Enter, so there Enter stays a new line. */
 const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
-const composer = (h: H, model: StudioModel, draft: Draft, designs: readonly Design[]) => {
+const composer = (h: H, model: StudioModel, draft: Draft, designs: readonly Design[], agents: AgentChoices | null) => {
 	const submit = () => Message.SubmittedMessage({ id: newId() });
 	const isSignedOut = model.account?.signedIn === false;
 	const { chat, voice } = model;
@@ -1014,6 +1086,7 @@ const composer = (h: H, model: StudioModel, draft: Draft, designs: readonly Desi
 										preventDefault: true,
 									}),
 							),
+						agentControl(h, model, agents, draft.sending),
 						IconButton(h, {
 							icon: "mic",
 							label: "Dictate",
@@ -1040,8 +1113,17 @@ export const missingChat = (h: H, { missing }: StudioModel) =>
 			Blank(h, "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.NewChat.href()).children("New chat")]),
 		);
 
-/** A page with the message box of the open chat under it. The text and files are the same on each. `designs` are all saved ones. */
-export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H, model: StudioModel, designs: readonly Design[], content: C) => {
+/**
+ * A page with the message box of the open chat under it. The text and files are the same on each. `designs` are all saved
+ * ones, `agents` what the account offers to pick from.
+ */
+export const withComposer = <C extends View.Children<typeof Message.Type>>(
+	h: H,
+	model: StudioModel,
+	designs: readonly Design[],
+	agents: AgentChoices | null,
+	content: C,
+) => {
 	const draft = draftOf(model, model.chat);
 	return FileDrop(h, {
 		props: { accept: ATTACHABLE, multiple: true, disabled: draft.sending },
@@ -1051,7 +1133,7 @@ export const withComposer = <C extends View.Children<typeof Message.Type>>(h: H,
 				.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop))))
 				.children(
 					content,
-					composer(h, model, draft, designs),
+					composer(h, model, draft, designs, agents),
 					drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
 				),
 	});
@@ -1067,6 +1149,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 			h,
 			model,
 			AsyncResult.getOrElse(h.queries.designs, () => []),
+			AsyncResult.getOrElse(h.queries.agents, () => null),
 			[
 				h.header
 					.key("bar")

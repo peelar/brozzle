@@ -5,6 +5,8 @@ import { Duration, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Query, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type {
+	AgentChoices,
+	AgentPick,
 	Alert,
 	ArchiveRequest,
 	Project,
@@ -163,6 +165,10 @@ const StudioModel = Schema.Struct({
 	settingsMenu: Schema.Boolean,
 	/** The + menu of the message box is open. */
 	toolsMenu: Schema.Boolean,
+	/** The model menu of the message box is open. */
+	agentMenu: Schema.Boolean,
+	/** The model and effort picked for a new chat, sent with its first message. */
+	newAgent: wire<AgentPick>(),
 	lost: Schema.Boolean,
 	/** Each connection starts with the whole history, so its first update replaces what is here. */
 	fresh: Schema.Boolean,
@@ -279,6 +285,9 @@ export const Message = UiSchema.TaggedEnum({
 	ScrolledLog: { atBottom: Schema.Boolean },
 	ClickedLatest: {},
 	ToggledTools: { open: Schema.Boolean },
+	ToggledAgentMenu: { open: Schema.Boolean },
+	/** A model or effort picked in the message box, for the open chat from its next message on. */
+	PickedAgent: { pick: wire<AgentPick>() },
 	/** Picks files for the message, only pictures with `photos`. */
 	ClickedAttach: { photos: Schema.Boolean },
 	OpenedTool: { tool: wire<ChatTool | null>() },
@@ -350,10 +359,12 @@ export const AnswerAlert = Command.make("AnswerAlert", { args: { id: Schema.Stri
 
 export const SendMessage = Command.make(
 	"SendMessage",
-	{ args: { chat: ChatId, id: Schema.String, text: Schema.String, files: Files } },
-	({ chat, id, text, files }) => {
+	{ args: { chat: ChatId, id: Schema.String, text: Schema.String, files: Files, agent: wire<AgentPick>() } },
+	({ chat, id, text, files, agent }) => {
 		const form = new FormData();
 		if (chat !== null) form.set("chat", chat);
+		// A new chat starts with what was picked in its message box. An existing one has it already.
+		else for (const [key, value] of Object.entries(agent)) form.set(key, value);
 		form.set("id", id);
 		form.set("text", text);
 		// Times the person says or reads in the chat, such as when a print pauses, are on this device's clock.
@@ -381,6 +392,9 @@ export const Archive = Command.make("Archive", { args: { chat: Schema.String, ar
 	request("chats/archive", change satisfies ArchiveRequest).pipe(
 		Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedArchive({ ...change, reason }) }),
 	),
+);
+export const ChooseAgent = Command.make("ChooseAgent", { args: { chat: Schema.String, pick: wire<AgentPick>() } }, ({ chat, pick }) =>
+	send("chats/agent", { chat, ...pick }),
 );
 export const Disconnect = Command.make("Disconnect", {}, () => send("disconnect", {}));
 export const SignIn = Command.make("SignIn", { args: { another: Schema.Boolean } }, ({ another }) => send("sign-in", { another }));
@@ -460,6 +474,18 @@ export class Projects extends Query.Service<Projects>()("Projects", {
 	staleTime: Duration.infinity,
 }) {
 	static readonly layer = this.toLayer(() => load<readonly Project[]>("/api/projects"));
+}
+
+/** What the connected account offers, and what chats start with. Read again whenever a message box shows, as Settings may have changed it. */
+export class AgentModels extends Query.Service<AgentModels>()("AgentModels", {
+	success: wire<AgentChoices>(),
+	error: Schema.String,
+	staleTime: "5 seconds",
+}) {
+	static readonly layer = this.toLayer(() => load<AgentChoices>("/api/chat-model"));
+}
+export class ReloadAgentModels extends Command.Service<ReloadAgentModels>()("ReloadAgentModels", { invalidates: () => [AgentModels] }) {
+	static readonly layer = this.toLayer(() => Effect.void);
 }
 
 export class ReloadProjects extends Command.Service<ReloadProjects>()("ReloadProjects", { invalidates: () => [Projects] }) {
@@ -644,6 +670,11 @@ export const StudioDef = Html.component({
 		setup: { query: Surroundings, args: () => ({}), restore: false },
 		projects: { query: Projects, args: ({ model }) => (model.route._tag === "Projects" || model.route._tag === "Project" ? {} : undefined), restore: false },
 		designs: { query: Designs, args: () => ({}), restore: false },
+		agents: {
+			query: AgentModels,
+			args: ({ model }) => (["Chat", "NewChat", "Draft"].includes(model.route._tag) && model.account?.signedIn ? {} : undefined),
+			restore: false,
+		},
 		targets: {
 			query: QueuePrinters,
 			args: ({ model }) => (model.route._tag === "Slicing" && printerCapabilities(model.connection?.step).listTargets ? {} : undefined),
