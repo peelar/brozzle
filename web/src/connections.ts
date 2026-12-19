@@ -215,7 +215,8 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 							.key("watching")
 							.class("account-panel")
 							.onMount(AccountPanel({ path: "/watching" })),
-					MakerWorldPanel(h, { key: "makerworld", props: {} }),
+					// Only a studio has a MakerWorld sign-in, so wait until the page knows it talks to one.
+					setup?.connected && MakerWorldPanel(h, { key: "makerworld", props: {} }),
 				),
 			),
 );
