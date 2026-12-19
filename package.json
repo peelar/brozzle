@@ -2,20 +2,37 @@
 	"name": "brozzle",
 	"private": true,
 	"type": "module",
+	"workspaces": {
+		"packages": [
+			"web",
+			"desktop",
+			"infra"
+		],
+		"catalog": {
+			"@types/node": "26.6.12",
+			"effect": "4.2.1",
+			"playwright": "1.66.0"
+		}
+	},
 	"scripts": {
 		"start": "node src/server.ts",
-		"connect": "node scripts/workspace-connect.ts",
-		"check": "npm run lint && oxfmt --check && tsc --noEmit && npm run check --prefix web && npm test --prefix web && node --test test/boundaries.test.ts test/docs.test.ts test/capabilities.test.ts test/lint.test.ts && knip --no-config-hints",
-		"check:fast": "tsrs --fast --noEmit && tsrs --fast --noEmit -p web",
-		"lint": "node scripts/check-directives.mjs && oxlint --deny-warnings --disable-nested-config --report-unused-disable-directives-severity=error .",
-		"format": "oxfmt",
+		"connect": "bun scripts/workspace-connect.ts",
+		"check": "bun run --parallel check:lint check:fmt check:types check:web-test check:root-test check:knip",
+		"check:lint": "bun run lint",
+		"check:fmt": "bun fmt --no-script --check",
+		"check:types": "bun check --no-script && bun check --no-script -p web && bun check --no-script -p infra",
+		"check:web-test": "bun run --cwd web test",
+		"check:root-test": "bun test --parallel test/boundaries.test.ts test/docs.test.ts test/capabilities.test.ts test/lint.test.ts",
+		"check:knip": "bun ./node_modules/.bin/knip-bun --no-config-hints",
+		"lint": "bun scripts/check-directives.mjs && bun lint --no-script --type-aware --disable-nested-config --report-unused-disable-directives-severity=error --max-warnings=0 .",
+		"format": "bun fmt --no-script",
 		"prepare": "husky || true",
 		"test": "node --test test/*.test.ts",
-		"engines": "node scripts/engines.ts",
-		"cad": "node scripts/cad.ts",
-		"standalone": "node scripts/standalone.ts",
-		"access": "node scripts/access.ts",
-		"brozzle": "node scripts/brozzle.ts",
+		"engines": "bun scripts/engines.ts",
+		"cad": "bun scripts/cad.ts",
+		"standalone": "bun scripts/standalone.ts",
+		"access": "bun scripts/access.ts",
+		"brozzle": "bun scripts/brozzle.ts",
 		"test:e2e": "node --test test/*.e2e.mjs",
 		"benchmark": "node test/benchmark.mjs"
 	},
@@ -28,24 +45,20 @@
 		"@modelcontextprotocol/sdk": "1.32.2",
 		"basic-ftp": "6.2.6",
 		"better-auth": "1.7.30",
-		"effect": "4.2.1",
+		"effect": "catalog:",
 		"mqtt": "5.16.1",
 		"psychoscript": "0.20.0",
 		"uqr": "0.1.3",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
-		"@types/node": "26.6.12",
+		"@types/node": "catalog:",
 		"aedes": "1.2.0",
 		"husky": "9.1.7",
-		"knip": "6.56.2",
-		"oxfmt": "0.83.0",
-		"oxlint": "1.98.0",
-		"tsrs": "7.1.0-rc.5",
-		"typescript": "7.0.2",
-		"ultracite": "8.3.2"
+		"knip": "6.56.2"
 	},
 	"engines": {
+		"bun": ">=1.5",
 		"node": ">=24"
 	}
 }

@@ -73,8 +73,7 @@ export async function shares(
 	const row =
 		id &&
 		(db.prepare("SELECT * FROM shares WHERE id=? AND workspace=? AND (expires IS NULL OR expires>?)").get(id, ownerWorkspace() ?? "", Date.now()) as
-			| Row
-			| undefined);
+			Row | undefined);
 	const missing = () => json(res, { error: "This link is unavailable." }, 404);
 	if (!row || req.method !== "GET") return missing();
 	try {

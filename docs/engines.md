@@ -20,7 +20,7 @@ What the browser slices is an estimate with layers and G-code to download. What 
 
 ## Third-party engines and licenses
 
-`npm run engines` downloads the engines and checks each file against [`src/engines.json`](../src/engines.json). They aren't part of this repository.
+`bun run engines` downloads the engines and checks each file against [`src/engines.json`](../src/engines.json). They aren't part of this repository.
 
 - [Cohere Transcribe 2](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), Q8_0, Apache-2.0, with [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp/tree/v0.6.0), MIT. The studio server and Mac app download this model separately.
 - [Whisper Base](https://github.com/openai/whisper), multilingual Q5_1 from [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp), with [whisper.node](https://github.com/mybigday/whisper.node) in a browser worker, MIT

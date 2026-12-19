@@ -64,7 +64,7 @@ curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.
 
 It moves the studio in only when the studio there has no accounts yet. Where the studio is installed already, `brozzle import brozzle-studio.tar.gz` does the same, and stops the studio meanwhile. Then connect the Mac app to it, below. The Mac keeps its own copy, which you can open again with **Use this Mac**; the two don't sync. Finish or cancel prints waiting for approval before you move.
 
-From source, stop the studio and run `npm run brozzle -- import brozzle-studio.tar.gz` with the same `DATA_DIR`.
+From source, stop the studio and run `bun run brozzle -- import brozzle-studio.tar.gz` with the same `DATA_DIR`.
 
 ## Sign in
 
@@ -74,7 +74,7 @@ Brozzle has no passwords. Each device signs in once with a link, as in [t3code](
 brozzle pair
 ```
 
-From source, run `npm run brozzle -- pair` (or `npm run access -- pair`). It shows a QR code and a link that signs in one device within 10 minutes. Once one device is signed in, **Connect a device** in its sidebar makes more links. So does `brozzle pair` on a Mac whose Brozzle app is signed in to the studio: the app makes the link, and the command shows it.
+From source, run `bun run brozzle -- pair` (or `bun run access -- pair`). It shows a QR code and a link that signs in one device within 10 minutes. Once one device is signed in, **Connect a device** in its sidebar makes more links. So does `brozzle pair` on a Mac whose Brozzle app is signed in to the studio: the app makes the link, and the command shows it.
 
 - **Mac app**: choose **Studio → Change Studio…**, or **On a computer that stays on** the first time it opens, and paste the link. **Use this Mac** goes back to the Mac's own studio. In Terminal on the Mac, `brozzle use <link>` and `brozzle use mac` do the same.
 - **Phone**: scan the QR code with the camera. Add Brozzle to the home screen from the Share menu, and it opens like an app.
@@ -86,17 +86,17 @@ Every device needs Tailscale connected. The address is HTTPS because browsers al
 
 You need:
 
-- Node 24 and `solidcraft-cli` 0.63.0
+- Bun 1.5+, Node 24 and `solidcraft-cli` 0.63.0
 - a paid ChatGPT plan or an [OpenAI-compatible API token](#connect-an-ai) for built-in chat, or [your own AI client over MCP](agents.md)
 - a Bambu Lab X1C, X1, X1E, P1P, P1S, P2S, A1, A1 mini, A2L or H2S to print; designing works without one
 
 ```sh
-npm ci && (cd web && npm ci && npm run build)
-npm run engines   # the slicer, local dictation and SolidCraft's editor for the browser
-npm start
+bun install --frozen-lockfile && bun run --cwd web build
+bun run engines   # the slicer, local dictation and SolidCraft's editor for the browser
+bun run start
 ```
 
-Open the link from `npm run brozzle -- pair` ([Sign in](#sign-in)). On a computer of its own, set `ORIGIN` to its exact HTTPS origin without a trailing slash, and run `tailscale serve --bg http://127.0.0.1:8080` or your own reverse proxy. Without an HTTPS `ORIGIN`, **Connect a device** sets up Tailscale itself, as on the Mac ([Use it from another device](devices.md)). [Settings](settings.md) lists every setting and its default. Then [connect a printer](printers.md).
+Open the link from `bun run brozzle -- pair` ([Sign in](#sign-in)). On a computer of its own, set `ORIGIN` to its exact HTTPS origin without a trailing slash, and run `tailscale serve --bg http://127.0.0.1:8080` or your own reverse proxy. Without an HTTPS `ORIGIN`, **Connect a device** sets up Tailscale itself, as on the Mac ([Use it from another device](devices.md)). [Settings](settings.md) lists every setting and its default. Then [connect a printer](printers.md).
 
 ## Devices and backups
 
@@ -134,6 +134,6 @@ To change them for one chat, choose the model and effort in its message box, suc
 
 ## Dictation
 
-In the web app, starting a recording asks the studio to load its Cohere model, and **Done** sends the recording there. The model stays loaded for 10 minutes after the last recording, and the box says where the text comes from. Brozzle processes audio in memory, one clip at a time; a second recording waits for the first. If the studio has no model ready or fails to transcribe, the browser uses multilingual Whisper Base locally (about 60 MB, cached when possible), which takes several times longer. Dictation needs HTTPS or localhost. For a source install run `npm run engines -- speech` to install Whisper.
+In the web app, starting a recording asks the studio to load its Cohere model, and **Done** sends the recording there. The model stays loaded for 10 minutes after the last recording, and the box says where the text comes from. Brozzle processes audio in memory, one clip at a time; a second recording waits for the first. If the studio has no model ready or fails to transcribe, the browser uses multilingual Whisper Base locally (about 60 MB, cached when possible), which takes several times longer. Dictation needs HTTPS or localhost. For a source install run `bun run engines -- speech` to install Whisper.
 
 The Docker image, for x86-64 and arm64 Linux, runs Cohere on CPU. On startup it checks `DATA_DIR/speech` for the model and downloads and verifies it from Hugging Face if missing. Allow 3 GB of free disk space for the first download. Set `COHERE_HELPER=` to keep browser audio on the device. Restart after a failed download to retry.

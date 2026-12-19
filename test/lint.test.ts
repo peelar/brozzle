@@ -11,7 +11,7 @@ test("the root lint command catches shortcuts across packages and allows browser
 	await symlink(resolve("node_modules"), join(cwd, "node_modules"), "dir");
 	await writeFile(join(cwd, ".gitignore"), "node_modules\n");
 	for (const dir of ["src", "test", "scripts", "desktop", "infra", "web/src"]) await mkdir(join(cwd, dir), { recursive: true });
-	for (const file of ["package.json", "oxlint.config.ts", "scripts/oxlint-plugin.mjs", "scripts/check-directives.mjs"]) await copyFile(file, join(cwd, file));
+	for (const file of ["package.json", ".oxlintrc.json", "scripts/lint-plugin.mjs", "scripts/check-directives.mjs"]) await copyFile(file, join(cwd, file));
 	const fixtures = {
 		"src/job.ts": "Promise.resolve(1);",
 		"src/portable.ts": 'import "node:fs";',
@@ -23,7 +23,7 @@ test("the root lint command catches shortcuts across packages and allows browser
 		"web/src/good.ts": 'export type { Job } from "../../src/job.ts"; import "../../src/portable.ts";',
 	};
 	for (const [file, source] of Object.entries(fixtures)) await writeFile(join(cwd, file), source);
-	const result = spawnSync("npm", ["run", "--silent", "lint", "--", "-f", "json"], { cwd, encoding: "utf8" });
+	const result = spawnSync("bun", ["run", "--silent", "lint", "--", "-f", "json"], { cwd, encoding: "utf8" });
 	assert.ifError(result.error);
 	assert.equal(result.status, 1, result.stderr);
 	const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: { filename: string; code: string }[] };
@@ -40,8 +40,8 @@ test("the root lint command catches shortcuts across packages and allows browser
 	assert.deepEqual(rules("test/job.test.ts"), ["brozzle(boundaries)"]);
 	assert.deepEqual(rules("web/src/bad.ts"), ["brozzle(boundaries)", "brozzle(effect-ui)", "brozzle(effect-ui)"]);
 	assert.deepEqual(rules("web/src/good.ts"), []);
-	await writeFile(join(cwd, "scripts/escape.js"), "/* " + "oxlint-disable */\ndebugger;");
-	const disabled = spawnSync("npm", ["run", "--silent", "lint"], { cwd, encoding: "utf8" });
+	await writeFile(join(cwd, "scripts/escape.js"), "/* " + "bun-lint-disable */\ndebugger;");
+	const disabled = spawnSync("bun", ["run", "--silent", "lint"], { cwd, encoding: "utf8" });
 	assert.equal(disabled.status, 1);
 	assert.match(disabled.stderr, /escape.js:1: Fix the violation/);
 });

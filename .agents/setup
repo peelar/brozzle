@@ -12,15 +12,23 @@ step() {
 	echo "    $name took $((SECONDS - start))s"
 }
 
-# npm ci wipes node_modules, so run it only when the lockfile changed since the last install.
-deps() {
-	local dir=$1 stamp="$1/node_modules/.amp-lock-sha" sha
-	sha=$(sha256sum "$dir/package-lock.json" | cut -d' ' -f1)
-	if [[ "$(cat "$stamp" 2>/dev/null)" == "$sha" ]]; then
-		echo "    $dir: up to date"
+bun_runtime() {
+	if command -v bun >/dev/null 2>&1 && bun --version | grep -qE '^1\.(5|[6-9])|^[2-9]\.'; then
+		echo "    bun $(bun --version): installed"
 		return
 	fi
-	npm ci --prefix "$dir" --no-audit --no-fund
+	curl -fsSL https://bun.com/install | bash
+	export PATH="$HOME/.bun/bin:$PATH"
+}
+
+deps() {
+	local stamp="node_modules/.amp-lock-sha" sha
+	sha=$(sha256sum bun.lock | cut -d' ' -f1)
+	if [[ "$(cat "$stamp" 2>/dev/null)" == "$sha" ]]; then
+		echo "    workspaces: up to date"
+		return
+	fi
+	bun install --frozen-lockfile
 	echo "$sha" >"$stamp"
 }
 
@@ -52,25 +60,22 @@ apt_packages() {
 	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends espeak-ng
 }
 
-# Playwright's headless Chromium and WebKit for `npm run test:browser` and for trying changes on a
+# Playwright's headless Chromium and WebKit for `bun run --cwd web test:browser` and for trying changes on a
 # phone's engine, as AGENTS.md asks. Playwright skips browsers it already has.
 browsers() {
-	(cd web && npx playwright install --only-shell chromium webkit)
+	bunx playwright install --only-shell chromium webkit
 	local version stamp=~/.cache/ms-playwright/.amp-deps
-	version=$(node -p 'require("./web/node_modules/playwright/package.json").version')
+	version=$(bun -e 'console.log((await import("./node_modules/playwright/package.json")).default.version)')
 	if [[ "$(cat "$stamp" 2>/dev/null)" != "$version" ]]; then
-		(cd web && sudo -E npx playwright install-deps chromium webkit)
+		sudo -E bunx playwright install-deps chromium webkit
 		echo "$version" >"$stamp"
 	fi
 }
 
 step "system packages" apt_packages
 step "solidcraft-cli" solidcraft
-step "root dependencies" deps .
-step "web dependencies" deps web
-# Type-aware lint resolves imports in every package.
-step "infra dependencies" deps infra
-step "desktop dependencies" deps desktop
+step "bun" bun_runtime
+step "workspace dependencies" deps
 step "playwright browsers" browsers
 # Every published engine, so browser tests that need one aren't skipped. Already installed ones are kept.
-step "engines" npm run engines --silent
+step "engines" bun run engines --silent

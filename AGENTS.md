@@ -14,13 +14,13 @@ The Mac app releases itself too: `.github/workflows/desktop.yml` publishes a pat
 
 ## Checks
 
-CI and the pre-commit hook only run `npm run check`. Run the checks that cover your change yourself before you push; CI won't catch the rest.
+CI and the pre-commit hook only run `bun run check`. Run the checks that cover your change yourself before you push; CI won't catch the rest.
 
 | Command | Where | Covers |
 |---|---|---|
-| `npm run check` | root | Lint, formatting (`npm run format` fixes it), types, unused code, and the quick tests, among them `test/boundaries.test.ts` and `test/docs.test.ts`. `package.json` lists them |
-| `npm run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `npm run engines` or `npm run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
-| `npm test` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`). Needs `solidcraft-cli`, `openssl` and `npm run engines -- slicer` |
+| `bun run check` | root | Lint, formatting (`bun run format` fixes it), types, unused code, and the quick tests, among them `test/boundaries.test.ts` and `test/docs.test.ts`. `package.json` lists them |
+| `bun run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `bun run engines` or `bun run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
+| `bun run test` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`). Needs `solidcraft-cli`, `openssl` and `bun run engines -- slicer` |
 
 Passing tests are not enough. Deliver irrefutable proof that what you built works: use it the way a person would, in a browser on a phone and a desktop width, and show screenshots of every state you changed and a video of every interaction. In an orb, `amp orb services ensure` serves the web app with a made-up studio (`simulator`) and a real one (`studio`).
 

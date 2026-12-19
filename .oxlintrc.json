@@ -1,0 +1,63 @@
+{
+	"ignorePatterns": [".amp/**", "**/dist/**", "infra/.web/**", "infra/public/**", "engines/**", "standalone/**", "cad/target/**", "cad/.solidcraft/**"],
+	"options": {
+		"typeAware": true
+	},
+	"jsPlugins": ["./scripts/lint-plugin.mjs"],
+	"rules": {
+		"no-async-promise-executor": "error",
+		"no-class-assign": "error",
+		"no-cond-assign": "error",
+		"no-const-assign": "error",
+		"no-debugger": "error",
+		"no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }],
+		"no-eval": "error",
+		"no-ex-assign": "error",
+		"no-fallthrough": "error",
+		"no-func-assign": "error",
+		"no-global-assign": "error",
+		"no-implied-eval": "error",
+		"no-import-assign": "error",
+		"no-new-func": "error",
+		"no-self-assign": "error",
+		"no-throw-literal": "error",
+		"no-unreachable": "error",
+		"no-unreachable-loop": "error",
+		"no-unsafe-finally": "error",
+		"no-unsafe-negation": "error",
+		"no-unsafe-optional-chaining": "error",
+		"typescript/await-thenable": "error",
+		"typescript/no-for-in-array": "error",
+		"typescript/no-implied-eval": "error",
+		"typescript/ban-ts-comment": ["error", { "ts-expect-error": true }],
+		"typescript/no-confusing-non-null-assertion": "error",
+		"typescript/no-unsafe-declaration-merging": "error",
+		"typescript/no-wrapper-object-types": "error",
+		"no-script-url": "error",
+		"eqeqeq": ["error", "always", { "null": "ignore" }],
+		"typescript/no-floating-promises": "error",
+		"typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+		"brozzle/boundaries": "error"
+	},
+	"overrides": [
+		{
+			"files": ["**/*.test.*", "**/*.e2e.*"],
+			"rules": {
+				"no-script-url": "off",
+				"typescript/no-floating-promises": [
+					"error",
+					{ "allowForKnownSafeCalls": [{ "from": "package", "package": "node", "name": ["test", "it", "describe", "suite"] }] }
+				]
+			}
+		},
+		{
+			"files": ["**/*"],
+			"excludeFiles": ["src/lan.ts", "src/mcp.ts", "test/**", "web/test/**"],
+			"rules": { "typescript/no-explicit-any": "error" }
+		},
+		{
+			"files": ["web/src/**"],
+			"rules": { "brozzle/effect-ui": "error" }
+		}
+	]
+}

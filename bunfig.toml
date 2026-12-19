@@ -1,0 +1,4 @@
+[fmt]
+useTabs = true
+printWidth = 160
+ignorePatterns = ["**/*.md"]

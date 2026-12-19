@@ -9,3 +9,4 @@ cad/target
 /standalone
 /desktop/dist
 .amp/portals/
+*.tsbuildinfo

@@ -6,6 +6,7 @@ import { it } from "node:test";
 const files = ["src", "scripts"].flatMap((folder) =>
 	readdirSync(new URL(`../${folder}/`, import.meta.url), { recursive: true, encoding: "utf8" })
 		.filter((name) => name.endsWith(".ts"))
+		.toSorted()
 		.map((name) => ({ name: `${folder}/${name}`, text: readFileSync(new URL(`../${folder}/${name}`, import.meta.url), "utf8") })),
 );
 /** The files whose code, comments aside, has this in it. */
@@ -49,7 +50,7 @@ it("the image's web build gets every module the browser shares with the studio",
 	const copied = /^COPY (src\/.*) \.\.\/src\/$/m.exec(readFileSync(new URL("../Dockerfile", import.meta.url), "utf8"))![1]!.split(" ");
 	// The browser's shared modules are listed once, for the brozzle/boundaries lint rule.
 	const shared = /const shared = new Set\(\[([^\]]*)\]/
-		.exec(readFileSync(new URL("../scripts/oxlint-plugin.mjs", import.meta.url), "utf8"))![1]!
+		.exec(readFileSync(new URL("../scripts/lint-plugin.mjs", import.meta.url), "utf8"))![1]!
 		.match(/src\/[\w.-]+/g)!;
 	assert.ok(shared.length > 3);
 	for (const file of shared) assert.ok(copied.includes(file), `Dockerfile doesn't copy ${file} for the web build`);

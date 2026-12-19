@@ -100,4 +100,4 @@ Call the separate MCP tool `request_print` with the returned `queue_item_id`. Sh
 - Brozzle runs each program in a disposable Psychoscript process. Only the listed host methods are exposed. There is no shell, arbitrary file access, network client or printer start operation.
 - Use up to 100,000 characters, 150 sequential host calls, 200 steps per batch, six returned images and two minutes per program. Use a client timeout longer than two minutes. Four programs can run in one workspace, one per document.
 - Each successful change can persist even if a later call fails. Use a batch for changes that belong together. After a timeout, retry with the **same request ID**. If already submitted, inspect the draft, saved versions and queue before issuing another command. Brozzle rejects duplicates and does not cache or replay results.
-- `npm run benchmark` times fixed programs through SolidCraft directly, the studio and MCP, against calculated volumes. It runs no model and no printer.
+- `bun run benchmark` times fixed programs through SolidCraft directly, the studio and MCP, against calculated volumes. It runs no model and no printer.

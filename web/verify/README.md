@@ -5,14 +5,14 @@ Use the same machine and browser version for both revisions, one run at a time.
 Close other builds first. No printer or account is used.
 
 ```sh
-(cd web && npx playwright install chromium webkit && npm run test:browser)
+bunx playwright install chromium webkit && bun run --cwd web test:browser
 node --test web/verify/geometry.test.mjs
-npm run engines -- solidcraft
+bun run engines -- solidcraft
 node web/verify/run.mjs reference chromium
 node web/verify/run.mjs reference webkit
 ```
 
-For the worker, run `npm run cad` first. Both need the CAD engine it builds. Redirect stdout to keep the machine-readable report.
+For the worker, run `bun run cad` first. Both need the CAD engine it builds. Redirect stdout to keep the machine-readable report.
 
 ```sh
 node --test web/verify/sharing.test.mjs

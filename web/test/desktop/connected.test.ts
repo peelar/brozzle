@@ -261,7 +261,7 @@ it("keeps the renderer sandboxed and opens the studio file picker from the deskt
 	assert.equal(await app.evaluate(() => window.open("data:text/html,another-window") === null), true);
 	// The studio keeps its own links in the page, so a new window, even for one of its pages, is only offered to the browser.
 	await desktopApp.evaluate(({ dialog }) => {
-		const shown = dialog.showMessageBox;
+		const shown: unknown = Reflect.get(dialog, "showMessageBox");
 		(globalThis as { offered?: unknown }).offered = shown;
 		dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as never;
 	});

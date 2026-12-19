@@ -1,15 +1,15 @@
 services:
   # The web app with the browser tests' made-up server: no account, model or printer, and it resets when restarted.
   simulator:
-    command: npm run build --prefix web && node web/test/browser/fake-server.ts
+    command: bun run --cwd web build && node web/test/browser/fake-server.ts
     portal:
       title: Simulator
       description: The web app with a made-up studio behind it. Resets on restart.
   studio:
     # Builds the web app the server serves, then serves it at the portal's address.
     # The server takes an exact origin, without PUBLIC_URL's trailing slash. The supervisor expands % itself, so no ${var%/}.
-    command: npm run build --prefix web && ORIGIN="$(node -p 'new URL(process.env.PUBLIC_URL).origin')" npm start
+    command: bun run --cwd web build && ORIGIN="$(node -p 'new URL(process.env.PUBLIC_URL).origin')" bun run start
     health: /api/health
     portal:
       title: Studio
-      description: Sign in with the link from `npm run access -- pair`.
+      description: Sign in with the link from `bun run access -- pair`.

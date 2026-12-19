@@ -5,8 +5,8 @@
 	"scripts": {
 		"dev": "vite",
 		"build": "vite build",
-		"check": "tsc --noEmit",
-		"test": "node --test test/*.test.ts",
+		"check": "bun check --no-script",
+		"test": "bun test --parallel test/*.test.ts",
 		"test:browser": "vite build && node --test --test-concurrency=1 test/browser/*.test.ts"
 	},
 	"dependencies": {
@@ -15,17 +15,17 @@
 		"@fontsource/sedgwick-ave-display": "5.3.1",
 		"@fontsource/space-mono": "5.3.1",
 		"@fugood/node-whisper-wasm": "1.2.0-rc.3",
-		"effect": "4.2.1",
+		"effect": "catalog:",
 		"three": "0.187.0"
 	},
 	"devDependencies": {
-		"@types/node": "26.6.12",
+		"@types/node": "catalog:",
 		"@types/three": "0.187.0",
-		"playwright": "1.66.0",
-		"typescript": "7.0.2",
+		"playwright": "catalog:",
 		"vite": "8.4.2"
 	},
 	"engines": {
+		"bun": ">=1.5",
 		"node": ">=24"
 	}
 }

@@ -17,17 +17,14 @@ This site has no accounts. Each browser keeps its saved designs in one IndexedDB
 Use a Node version that `engines` in `infra/package.json` allows. From the repository root, install the app and build the engines once. The CAD build needs Rustup, Git and about 4 GB of free space.
 
 ```sh
-npm ci
-npm ci --prefix web
-npm run engines
-npm run cad
-cd infra
-npm ci
-npx playwright install chromium
-npm test
+bun install --frozen-lockfile
+bun run engines
+bun run cad
+bunx playwright install chromium
+bun run --cwd infra test
 ```
 
-Run `npm run dev` to start the Alchemy stack locally without a Cloudflare login.
+Run `bun run --cwd infra dev` to start the Alchemy stack locally without a Cloudflare login.
 
 The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. `verify.mjs` and `verify-landing.mjs` say what it checks. The manual Browser engines workflow runs this check without deploying.
 
@@ -41,13 +38,13 @@ The workflow uses `CLOUDFLARE_API_TOKEN` from the `cloudflare-production` GitHub
 
 Set `BROZZLE_REMOTE_STATE=1` for any manual production plan or deploy, so it uses the same state as CI.
 
-From `infra/`, run the following commands. Choose OAuth in the Alchemy prompt and confirm the intended account. The optional `npm run account` checks the separate Cloudflare CLI login with `cf auth whoami`. Alchemy manages the Worker directly and uses its own profile.
+From `infra/`, run the following commands. Choose OAuth in the Alchemy prompt and confirm the intended account. The optional `bun run account` checks the separate Cloudflare CLI login with `cf auth whoami`. Alchemy manages the Worker directly and uses its own profile.
 
 ```sh
-npx alchemy profile create brozzle  # once per machine
-npx alchemy profile edit --profile brozzle --add Cloudflare
-npm run plan
-npm run deploy
+bunx alchemy profile create brozzle  # once per machine
+bunx alchemy profile edit --profile brozzle --add Cloudflare
+bun run plan
+bun run deploy
 ```
 
 Check that subsequent plans update the existing Worker in place. A custom domain is optional. Set `STUDIO_DOMAIN=studio.example.com` when planning or deploying to attach a custom domain in a Cloudflare zone of the same account. Leaving it unset uses the `workers.dev` URL for a new studio and preserves any domain already attached. Keep the Worker name and domain stable to preserve access to browser storage.
