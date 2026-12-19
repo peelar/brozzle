@@ -12,7 +12,7 @@ const files = ["src", "scripts"].flatMap((folder) =>
 const having = (pattern: RegExp) => files.filter(({ text }) => pattern.test(text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ""))).map(({ name }) => name);
 
 it("only lan-print.ts sends files to a printer and starts prints", () => {
-	assert.deepEqual(having(/\b(?:startPrint|sendFile)\b(?=.*from "\.\.?\/(?:src\/)?printers\.ts")/), ["src/lan-print.ts"]);
+	assert.deepEqual(having(/\.(?:startPrint|sendFile)\(/), ["src/lan-print.ts"]);
 	assert.deepEqual(having(/\bstartPrint\b/), ["src/lan-print.ts", "src/printers.ts"]);
 	assert.deepEqual(having(/project_file/), ["src/lan.ts"]);
 	assert.deepEqual(having(/\bclaimJob\b/), ["src/lan-print.ts", "src/library.ts"]);
@@ -25,10 +25,17 @@ it("only printers.ts opens a printer and reads the access codes", () => {
 });
 it("the print watcher only looks: a person's tap on its alert pauses, not the watcher", () => {
 	const watcher = files.find(({ name }) => name === "src/watcher.ts")!.text;
-	assert.deepEqual([...watcher.matchAll(/^import .* from "\.\/(.*)\.ts";$/gm)].map(([, module]) => module).toSorted(), ["alerts", "printers"]);
-	assert.deepEqual(/^import \{ (.*) \} from "\.\/printers\.ts";$/m.exec(watcher)![1]!.split(", ").toSorted(), ["ownPrinters", "photo"]);
-	assert.deepEqual(/^import \{ (.*) \} from "\.\/alerts\.ts";$/m.exec(watcher)![1]!.split(", ").toSorted(), ["raise", "type Problem"]);
-	assert.deepEqual(having(/\bcontrol\(/), ["src/alerts.ts", "src/lan-tools.ts", "src/lan.ts", "src/pauses.ts", "src/printers.ts"]);
+	const imports = (text: string) => [...text.matchAll(/^import .* from "\.\/(.*)\.ts";$/gm)].map(([, module]) => module).toSorted();
+	const names = (text: string, module: string) => new RegExp(`^import \\{ (.*) \\} from "\\./${module}\\.ts";$`, "m").exec(text)![1]!.split(", ").toSorted();
+	assert.deepEqual(imports(watcher), ["alerts", "print-lifecycle", "printers"]);
+	assert.deepEqual(names(watcher, "printers"), ["ownPrinters", "photo"]);
+	assert.deepEqual(names(watcher, "alerts"), ["raise", "type Problem"]);
+	assert.deepEqual(names(watcher, "print-lifecycle"), ["currentPrint"]);
+	// The print lifecycle only reads what the printers say.
+	const lifecycle = files.find(({ name }) => name === "src/print-lifecycle.ts")!.text;
+	assert.deepEqual(names(lifecycle, "printers"), ["onPrintersChanged", "ownPrinters", "type Known", "wasCancelled"]);
+	assert.deepEqual(having(/\breach\(/), ["src/alerts.ts", "src/lan-print.ts", "src/lan-tools.ts", "src/pauses.ts", "src/printers.ts"]);
+	assert.deepEqual(having(/\bcontrol\(/), ["src/lan-tools.ts", "src/lan.ts", "src/printers.ts"]);
 });
 it("nothing reads the Bambuddy keys an older setup saved: printers.ts only sees that they are there", () => {
 	assert.deepEqual(having(/BAMBUDDY_(?:URL|KEY|APPROVER_KEY)|approverKey/), []);

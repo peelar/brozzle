@@ -10,7 +10,7 @@ import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, rel
 import { text } from "./mcp.ts";
 import { swapLayer } from "./pauses.ts";
 import { APPROVAL_VALID, Decision, DECISION_KEY, finish, POLL, PrintsDoc, tell, update } from "./print-job.ts";
-import { askStatus, cameraOf, errorCode, isIdle, modelOfPrinter, ownPrinter, sendFile, startPrint, wasCancelled } from "./printers.ts";
+import { cameraOf, errorCode, isIdle, modelOfPrinter, ownPrinter, reach, wasCancelled } from "./printers.ts";
 
 /** How long the printer may take to show a print it was sent. */
 const CONFIRM = Number(process.env.CONFIRM_MS ?? 3 * 60_000);
@@ -99,7 +99,7 @@ export const LanPrint = defineTask<Input, State, null>({
 			/** Asks the printer itself, right before something depends on it. */
 			const obstacle = async (): Promise<{ status: Status } | { wait: true } | { note: string; why: string }> => {
 				if (!ownPrinter(job.printerId)) return { note: "Connection removed", why: "the printer was disconnected." };
-				const status = await askStatus(job.printerId);
+				const status = await reach(job.printerId).status();
 				if (!status) return { wait: true };
 				const wrong = misfit(file, job.printerId);
 				if (wrong) return { note: "Doesn't fit the printer", why: wrong };
@@ -128,7 +128,7 @@ export const LanPrint = defineTask<Input, State, null>({
 			const remote = remoteName(name, dispatch);
 			await update(runtime, { note: "Sending to the printer" }, context);
 			try {
-				await sendFile(job.printerId, data, remote, runtime.signal);
+				await reach(job.printerId).sendFile(data, remote, runtime.signal);
 			} catch (error) {
 				if (runtime.signal.aborted) throw error;
 				// The message may name the printer's address, so it goes to the log without it.
@@ -147,7 +147,9 @@ export const LanPrint = defineTask<Input, State, null>({
 			if (!claimJob(jobId, dispatch)) return refuse("Printer is busy", "another print was just sent to this printer.");
 			const sentAt = runtime.now();
 			// From here on the print may start, whatever goes wrong.
-			const answer = await startPrint(job.printerId, { file: remote, jobId: dispatch, tray: job.tray }).catch(() => undefined);
+			const answer = await reach(job.printerId)
+				.startPrint({ file: remote, jobId: dispatch, tray: job.tray })
+				.catch(() => undefined);
 			if (answer?.ok === false) {
 				const why = /verify/i.test(answer.reason)
 					? "the printer only takes commands from Bambu Lab's own software. Turn on Developer Mode on the printer."

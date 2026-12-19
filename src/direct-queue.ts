@@ -8,7 +8,7 @@ import { createQueue, DESIGNS, listDesigns } from "./designs.ts";
 import { fitStl, getFit } from "./fit.ts";
 import { filamentProblem, misfit } from "./lan-print.ts";
 import { addFile, addJob, claimPrepared, getFile, getJob, keepPrepared, listJobs, prepared, readChecked } from "./library.ts";
-import { getRecord } from "./print-history.ts";
+import { getRecord } from "./print-lifecycle.ts";
 import { Refused } from "./portable.ts";
 import { MODES } from "./presets.ts";
 import { ownPrinter } from "./printers.ts";

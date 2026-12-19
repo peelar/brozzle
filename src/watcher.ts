@@ -2,6 +2,7 @@
 // It only looks: it never pauses, stops or changes a print, and imports nothing that could. A person decides on the alert.
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { raise, type Problem } from "./alerts.ts";
+import { currentPrint } from "./print-lifecycle.ts";
 import { ownPrinters, photo } from "./printers.ts";
 
 /** How often it looks during the first two layers, where most prints fail, and after them. */
@@ -56,27 +57,27 @@ export function askModel(models: Pick<Models, "completeSimple">, model: () => Pr
  * and raised when it is still there.
  */
 export function watchPrints(look: Look, isOn: () => boolean): () => void {
-	const plans = new Map<number, { job: string; at: number; doubt?: Problem }>();
+	const plans = new Map<number, { print: number; at: number; doubt?: Problem }>();
 	let isLooking = false;
 	const tick = async () => {
 		if (isLooking) return;
 		isLooking = true;
 		try {
 			for (const { id, name, hasPhotos, status } of ownPrinters()) {
-				if (!hasPhotos || status?.state !== "RUNNING" || !isOn()) {
+				const print = currentPrint(id)?.id;
+				if (!hasPhotos || status?.state !== "RUNNING" || print === undefined || !isOn()) {
 					plans.delete(id);
 					continue;
 				}
-				const job = `${status.job.id}:${status.job.name}`;
 				const plan = plans.get(id);
-				if (plan?.job === job && Date.now() < plan.at) continue;
-				const doubt = plan?.job === job ? plan.doubt : undefined;
-				plans.set(id, { job, at: Date.now() + ((status.layer ?? 0) <= 2 ? EARLY : LATER) });
+				if (plan?.print === print && Date.now() < plan.at) continue;
+				const doubt = plan?.print === print ? plan.doubt : undefined;
+				plans.set(id, { print, at: Date.now() + ((status.layer ?? 0) <= 2 ? EARLY : LATER) });
 				const picture = await photo(id).catch(() => undefined);
 				const verdict = picture && (await look(picture).catch(() => undefined));
 				if (!picture || !verdict?.problem) continue;
 				if (verdict.sure || doubt === verdict.problem) raise({ printer: id, name, status, problem: verdict.problem, why: verdict.why, picture });
-				else plans.set(id, { job, at: Date.now() + EARLY, doubt: verdict.problem });
+				else plans.set(id, { print, at: Date.now() + EARLY, doubt: verdict.problem });
 			}
 		} catch (error) {
 			console.error("The print watcher couldn't look:", (error as Error).message);

@@ -4,6 +4,7 @@ import { SWAP } from "./lan-print.ts";
 import { getFile, type Job, type LibraryFile, listJobs, listPauses } from "./library.ts";
 import { minutesTo, printOf, swapLayer } from "./pauses.ts";
 import { historyItems } from "./print-history.ts";
+import { currentPrint, type PrintRecord } from "./print-lifecycle.ts";
 import { cameraOf, hasOwnPrinters, type Known, ownPrinter, ownPrinters } from "./printers.ts";
 
 /** Whether the printer stopped the print it is on. A problem stops it too, as on the Printing page's printer panel. */
@@ -31,12 +32,12 @@ function swaps({ id, status }: Known, file?: LibraryFile): Partial<BoardItem> {
 	};
 }
 
-/** The print a printer is on that it didn't get from here, such as one started on its screen. Only its status tells of it. */
-function outside(printer: Printer, designs: Design[]): BoardItem {
+/** A running print without a job of this studio, such as one started on the printer's screen: its record and the printer's status. */
+function outside(printer: Known, print: PrintRecord, designs: Design[]): BoardItem {
 	const { job, problem } = printer;
 	return {
 		id: `printer-${printer.id}`,
-		title: job?.name ?? "A print",
+		title: print.name,
 		printer: printer.name,
 		state: "printing",
 		note: problem ?? "Started outside Brozzle",
@@ -85,9 +86,11 @@ export function board(designs: Design[]): Board {
 		planned: jobs.filter(({ state }) => state === "held").map(item),
 		printing: [
 			...printing.map(item),
-			...ownPrinters()
-				.filter(({ id, job }) => job && !printing.some(({ printerId }) => printerId === id))
-				.map((printer) => ({ ...outside(printer, designs), ...swaps(printer), ...(cameraOf(printer) && { camera: cameraOf(printer) }) })),
+			...ownPrinters().flatMap((printer) => {
+				const print = currentPrint(printer.id);
+				if (!print || !printer.job || printing.some(({ printerId }) => printerId === printer.id)) return [];
+				return [{ ...outside(printer, print, designs), ...swaps(printer), ...(cameraOf(printer) && { camera: cameraOf(printer) }) }];
+			}),
 		],
 		// Jobs that ended before the history was kept, or without the printer showing them, have no record.
 		done: [...history, ...jobs.filter((job) => job.state !== "held" && !isPrinting(job) && !recorded.has(`queue-${job.id}`)).map(item)].sort((a, b) =>

@@ -5,7 +5,8 @@ import type { Status } from "./lan.ts";
 import { addPause, cancelPause, claimPause, endPause, gcodeOf, getFile, listJobs, listPauses, notePause } from "./library.ts";
 import { notify } from "./notices.ts";
 import { Refused } from "./portable.ts";
-import { control, isIdle, type Known, onPrintersChanged, ownPrinter, ownPrinters } from "./printers.ts";
+import { onPrintEvent } from "./print-lifecycle.ts";
+import { isIdle, type Known, onPrintersChanged, ownPrinter, reach } from "./printers.ts";
 import { clockIn, zoneName } from "./clock.ts";
 import { layersOf, type PauseAt, pauseLayer } from "./slicer.ts";
 
@@ -75,49 +76,48 @@ export function swapLayer(printerId: number, status: Status | undefined): number
 	return isSliced || isScheduled ? layer : undefined;
 }
 
-/** The layer each printer was last seen paused at for a swap, so that each swap is told once. */
-const swapping = new Map<number, number | undefined>();
-
-function check(): void {
-	const paused = new Set<number>();
-	for (const pause of listPauses("waiting")) {
-		const printer = ownPrinter(pause.printerId);
-		if (!printer) {
-			endPause(pause.id, "The printer was disconnected");
-			continue;
-		}
-		const { status } = printer;
-		if (!status) continue;
-		if (isIdle(status) || printOf(status) !== pause.print) {
-			endPause(pause.id, "The print ended before that layer");
-			continue;
-		}
-		if (status.layer === null || status.layer < pause.layer) continue;
+/** Sends the pause of a print that reached its layer, once, also across restarts. */
+function pauseAt(printer: Known, status: Status): void {
+	let isSent = status.state === "PAUSE";
+	for (const pause of listPauses({ printerId: printer.id, print: printOf(status) })) {
+		if (pause.state !== "waiting" || status.layer === null || status.layer < pause.layer) continue;
 		// Claimed before the command, so that it goes out once.
-		const isSent = status.state === "PAUSE" || paused.has(printer.id);
 		if (!claimPause(pause.id, status.layer, isSent ? "It was paused already" : null) || isSent) continue;
-		paused.add(printer.id);
-		void control(printer.id, "pause").then(
-			(answer) => answer?.ok || notePause(pause.id, answer ? `The printer refused: ${answer.reason}` : "The printer didn't confirm the pause"),
-			() => notePause(pause.id, "The printer didn't get the pause"),
-		);
-	}
-	for (const { id, name, status } of ownPrinters()) {
-		if (!status) continue;
-		const layer = swapLayer(id, status);
-		// Someone has to come to the printer. A swap that was going on before a restart was told before it.
-		if (layer !== undefined && swapping.has(id) && swapping.get(id) !== layer)
-			void notify({
-				title: `${name} waits for a filament swap`,
-				body: `Paused before layer ${layer}. Load the new filament, then resume.`,
-				url: "/prints",
-				tag: `printer-${id}`,
-				urgent: true,
-			});
-		swapping.set(id, layer);
+		isSent = true;
+		void reach(printer.id)
+			.pause()
+			.then(
+				(answer) => answer?.ok || notePause(pause.id, answer ? `The printer refused: ${answer.reason}` : "The printer didn't confirm the pause"),
+				() => notePause(pause.id, "The printer didn't get the pause"),
+			);
 	}
 }
-onPrintersChanged(check);
+
+/** A pause waiting for a print that is no longer on its printer won't be reached. */
+function endPausesOf(printerId: number, unless?: string): void {
+	for (const pause of listPauses("waiting"))
+		if (pause.printerId === printerId && pause.print !== unless) endPause(pause.id, "The print ended before that layer");
+}
+
+onPrintEvent(({ kind, printer, status, before }) => {
+	if (kind === "layer") pauseAt(printer, status);
+	else if (kind === "started") endPausesOf(printer.id, printOf(status));
+	else if (kind === "paused") {
+		const layer = swapLayer(printer.id, status);
+		// Someone has to come to the printer. A swap that was going on before a restart was told before it.
+		if (layer !== undefined && before)
+			void notify({
+				title: `${printer.name} waits for a filament swap`,
+				body: `Paused before layer ${layer}. Load the new filament, then resume.`,
+				url: "/prints",
+				tag: `printer-${printer.id}`,
+				urgent: true,
+			});
+	} else if (kind !== "error") endPausesOf(printer.id);
+});
+onPrintersChanged(() => {
+	for (const pause of listPauses("waiting")) if (!ownPrinter(pause.printerId)) endPause(pause.id, "The printer was disconnected");
+});
 
 /** The Printing page's Cancel. */
 export function cancelScheduledPause(input: unknown): object {
@@ -131,7 +131,7 @@ export async function resumeAfterSwap(input: unknown): Promise<object> {
 	const { printer: id } = (input ?? {}) as { printer?: unknown };
 	const printer = typeof id === "number" ? ownPrinter(id) : undefined;
 	if (!printer || swapLayer(printer.id, printer.status) === undefined) throw new Refused("This printer isn't waiting for a filament swap.");
-	const answer = await control(printer.id, "resume");
+	const answer = await reach(printer.id).resume();
 	if (!answer?.ok) throw new Refused(answer ? `${printer.name} refused: ${answer.reason}` : `${printer.name} didn't confirm it. Resume it on the printer.`);
 	return {};
 }

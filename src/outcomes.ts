@@ -8,7 +8,8 @@ import { type Output, text } from "./mcp.ts";
 import { checkMemory, recallChats } from "./memories.ts";
 import { Refused } from "./portable.ts";
 import { PrintsDoc } from "./print-job.ts";
-import { endedRecords, getRecord, type PrintRecord, reportOf, setOutcome } from "./print-history.ts";
+import { reportOf, setOutcome } from "./print-history.ts";
+import { endedRecords, getRecord, type PrintRecord } from "./print-lifecycle.ts";
 import { diagnosticSettings } from "./slicer.ts";
 
 const results = ["worked", "change", "failed"] as const;

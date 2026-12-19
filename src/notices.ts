@@ -2,8 +2,9 @@
 // every phone and browser that turned notifications on, and an event for the Mac app, which shows them itself.
 import { EventEmitter } from "node:events";
 import { type Notice, push } from "./push.ts";
-import { errorCode, onPrintersChanged, ownPrinters, ranOut, wasCancelled } from "./printers.ts";
+import { errorCode, ranOut } from "./printers.ts";
 import type { Status } from "./lan.ts";
+import { onPrintEvent, type PrintEvent } from "./print-lifecycle.ts";
 
 const heard = new EventEmitter().setMaxListeners(0);
 /** For the Mac app, which follows `GET /api/notifications/stream`. */
@@ -21,43 +22,35 @@ export function notify(notice: Notice, to?: Parameters<typeof push>[1]): Promise
 	});
 }
 
-const RUNS = new Set(["RUNNING", "PAUSE", "PREPARE"]);
 /** A print sent from here is `brozzle-<dispatch>-<name>.gcode.3mf` on the printer. */
 const named = ({ job }: Status) => job.name.replace(/^brozzle-\d+-/, "").replace(/(?:\.gcode)?\.3mf$/i, "") || "The print";
+const RUNS = new Set(["RUNNING", "PAUSE", "PREPARE"]);
 
-/** What to tell when a printer goes from `before` to `now`, if anything. */
-export function noticeOf(printer: { id: number; name: string }, before: Status, now: Status): Notice | undefined {
-	const job = named(RUNS.has(now.state) ? now : before);
+/** What to tell of a print event, if anything. Only what this process saw happen: not what it learns of after a restart. */
+function noticeOf({ kind, printer, status, before }: PrintEvent): Notice | undefined {
+	if (!before) return undefined;
+	const job = named(RUNS.has(status.state) ? status : before);
 	const about = { url: "/prints", tag: `printer-${printer.id}` };
-	if (RUNS.has(before.state) && now.state === "FINISH") return { ...about, title: `${job} is done`, body: `${printer.name} finished printing.` };
-	if (RUNS.has(before.state) && wasCancelled(now)) return { ...about, title: `${job} was cancelled`, body: `${printer.name} stopped printing.` };
-	if (RUNS.has(before.state) && now.state === "FAILED")
+	const wasRunning = RUNS.has(before.state);
+	if (kind === "finished" && wasRunning) return { ...about, title: `${job} is done`, body: `${printer.name} finished printing.` };
+	if (kind === "cancelled" && wasRunning) return { ...about, title: `${job} was cancelled`, body: `${printer.name} stopped printing.` };
+	if (kind === "failed" && wasRunning)
 		return {
 			...about,
 			title: `${job} failed`,
-			body: `${printer.name} stopped${now.error ? ` with error ${errorCode(now.error)}` : ""}.`,
+			body: `${printer.name} stopped${status.error ? ` with error ${errorCode(status.error)}` : ""}.`,
 			urgent: true,
 		};
-	const isNewStop = now.state === "PAUSE" && now.error !== 0 && (before.state !== "PAUSE" || before.error !== now.error);
-	if (isNewStop && ranOut(now))
+	if (kind === "error" && ranOut(status))
 		return { ...about, title: `${printer.name} ran out of filament`, body: `${job} is paused. Load a spool, then resume on the printer.`, urgent: true };
-	if (isNewStop)
-		return { ...about, title: `${printer.name} paused ${job}`, body: `It stopped with error ${errorCode(now.error)}. See its screen.`, urgent: true };
+	if (kind === "error")
+		return { ...about, title: `${printer.name} paused ${job}`, body: `It stopped with error ${errorCode(status.error)}. See its screen.`, urgent: true };
 	return undefined;
 }
 
-/** Tells every change of the printers from now on. What a printer did while it was out of reach shows when it is back. */
-export function followPrinters(): () => void {
-	const seen = new Map<number, Status>();
-	const look = () => {
-		for (const { id, name, status } of ownPrinters()) {
-			if (!status) continue;
-			const before = seen.get(id);
-			seen.set(id, status);
-			const notice = before && noticeOf({ id, name }, before, status);
-			if (notice) void notify(notice);
-		}
-	};
-	look();
-	return onPrintersChanged(look);
-}
+/** Tells what happens to the prints from now on. What a printer did while it was out of reach shows when it is back. */
+export const followPrinters = (): (() => void) =>
+	onPrintEvent((event) => {
+		const notice = noticeOf(event);
+		if (notice) void notify(notice);
+	});

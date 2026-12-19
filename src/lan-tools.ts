@@ -13,7 +13,7 @@ import { previousProblem } from "./outcomes.ts";
 import { printOf, schedulePause, swapLayer } from "./pauses.ts";
 import { PLATES } from "./presets.ts";
 import { PrintsDoc } from "./print-job.ts";
-import { control, type Known, ownPrinter, ownPrinters, photo } from "./printers.ts";
+import { type Known, ownPrinter, ownPrinters, reach } from "./printers.ts";
 import { filamentOf, presetNames } from "./profiles.ts";
 import { ChatsDoc } from "./chats.ts";
 import { clockIn, minutesUntil, zoneName } from "./clock.ts";
@@ -353,7 +353,7 @@ const deleteQueueItem = defineTool({
 
 async function order(id: number | undefined, command: Command) {
 	const printer = pickPrinter(id);
-	const answer = await control(printer.id, command);
+	const answer = await reach(printer.id).control(command);
 	if (!answer) return text(`${printer.name} didn't confirm it. Check its status.`, true);
 	return answer.ok ? text(`${printer.name} took it.`) : text(`${printer.name} refused: ${answer.reason}`, true);
 }
@@ -415,7 +415,7 @@ const cameraSnapshot = defineTool({
 		const printer = pickPrinter(printer_id);
 		if (!printer.hasPhotos) return text(`The camera of a ${printer.model} can't be read here.`, true);
 		try {
-			return { output: [{ type: "image" as const, data: (await photo(printer.id)).toString("base64"), mimeType: "image/jpeg" }] };
+			return { output: [{ type: "image" as const, data: (await reach(printer.id).still()).toString("base64"), mimeType: "image/jpeg" }] };
 		} catch {
 			// What went wrong may name the printer's address.
 			return text(`${printer.name}'s camera doesn't answer.`, true);

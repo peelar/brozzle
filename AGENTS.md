@@ -26,7 +26,7 @@ Passing tests are not enough. Deliver irrefutable proof that what you built work
 
 ## Rules
 
-- Only a person starts a print, with the button on its approval card. No agent tool sends a file to a printer or starts a print: `sendFile` and `startPrint` are called only in `src/lan-print.ts`, for the job a person approved.
+- Only a person starts a print, with the button on its approval card. Features reach a printer only through `reach()` in `src/printers.ts`, and learn what its prints do only from `src/print-lifecycle.ts`. No agent tool sends a file to a printer or starts a print: `reach().sendFile` and `reach().startPrint` are called only in `src/lan-print.ts`, for the job a person approved.
 - The printers' access codes (`printers.json`) are read only in `src/printers.ts`, and no tool may reach them or their file. `test/boundaries.test.ts` checks this.
 - A printer prints what it is sent, twice if it is sent twice. So a job is claimed on the disk before the command is sent, and never sent again. Run the print tests after any change to these files.
 - Never start a print on a real printer from a test.

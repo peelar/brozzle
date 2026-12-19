@@ -162,7 +162,6 @@ function linkOf(id: number): PrinterLink {
 	if (!found) throw new Error(`There is no printer ${id}`);
 	return found.link;
 }
-export const control = (id: number, command: Command): Promise<Answer | undefined> => linkOf(id).control(command);
 
 /** The last picture of each camera, and the one on its way. */
 const frames = new Map<number, { link: PrinterLink; at: number; frame: Promise<Buffer>; isTaking: boolean }>();
@@ -183,11 +182,34 @@ export function photo(id: number, fresh = 1_000): Promise<Buffer> {
 	);
 	return taking.frame;
 }
-/** What the printer says now, not what it last said. */
-export const askStatus = (id: number): Promise<Status | undefined> => linkOf(id).refresh();
-
-export const sendFile = (id: number, data: Buffer, name: string, signal: AbortSignal): Promise<void> => linkOf(id).upload(data, name, signal);
-export const startPrint = (id: number, command: StartCommand): Promise<Answer | undefined> => linkOf(id).start(command);
+/**
+ * The one way features reach a printer. What it last said is in `ownPrinter`. Nothing here starts a print without
+ * `sendFile` and `startPrint`, which only lan-print.ts calls, for a job a person approved on its card.
+ */
+export type PrinterPort = {
+	/** What the printer says now, not what it last said. */
+	status(): Promise<Status | undefined>;
+	/** A picture from its camera, shared as `photo` shares it. */
+	still(fresh?: number): Promise<Buffer>;
+	pause(): Promise<Answer | undefined>;
+	resume(): Promise<Answer | undefined>;
+	/** What else may be asked of it without an approval, such as its light or speed. */
+	control(command: Command): Promise<Answer | undefined>;
+	sendFile(data: Buffer, name: string, signal: AbortSignal): Promise<void>;
+	startPrint(command: StartCommand): Promise<Answer | undefined>;
+};
+export function reach(id: number): PrinterPort {
+	const link = linkOf(id);
+	return {
+		status: () => link.refresh(),
+		still: (fresh) => photo(id, fresh),
+		pause: () => link.control("pause"),
+		resume: () => link.control("resume"),
+		control: (command) => link.control(command),
+		sendFile: (data, name, signal) => link.upload(data, name, signal),
+		startPrint: (command) => link.start(command),
+	};
+}
 
 export type Found = { serial: string; model: string };
 export async function findPrinter(where: Pick<Address, "host" | "ports" | "ca">): Promise<Found> {

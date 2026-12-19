@@ -9,7 +9,7 @@ import { DATA_DIR, writeSecret } from "./auth.ts";
 import type { Status } from "./lan.ts";
 import { notify } from "./notices.ts";
 import { Refused } from "./portable.ts";
-import { control, ownPrinter } from "./printers.ts";
+import { ownPrinter, reach } from "./printers.ts";
 
 export type Problem = Alert["problem"];
 const FILE = join(DATA_DIR, "alerts.json");
@@ -105,7 +105,7 @@ export async function pause(id: unknown): Promise<void> {
 	pausing.add(alert.id);
 	try {
 		if (status.state === "RUNNING") {
-			const answer = await control(alert.printerId, "pause");
+			const answer = await reach(alert.printerId).pause();
 			if (!answer) throw new Refused(`${alert.printer} didn't confirm the pause. Look at the printer.`);
 			if (!answer.ok) throw new Refused(`${alert.printer} refused to pause: ${answer.reason}`);
 		}
