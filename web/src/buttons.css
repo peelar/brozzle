@@ -14,6 +14,8 @@
  * One size: every button is at least 44 px tall, and as wide, so that a finger hits it. Every bordered level has the same
  * border and ink shadow, so buttons side by side look the same size whatever their level; a group doesn't restyle them.
  * Each level shows when it is pointed at, focused from the keyboard and pressed, and only by colour when motion is reduced.
+ * A page's add action in its header (.bar-action: New design, New project, Add item) is a secondary, and on a phone its icon
+ * alone, so that the page's own main action, such as Connect a printer, is the one primary on the screen.
  * A group (.actions) puts the primary first, then the secondaries, then text buttons.
  * Two equal bordered buttons side by side are a smell: decide which one matters and demote the other.
  * The browser tests check that no group has two primaries or a primary after another button.

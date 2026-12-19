@@ -277,7 +277,10 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 			.children(
 				h.h1.class("tag").children("Printing"),
 				h.span.class("gap"),
-				h.a.class("button primary add-item").attr("href", AppRoute.Slicing.href()).children(Icon(h, "plus"), "Add item"),
+				h.a
+					.class("button bar-action")
+					.attrs({ href: AppRoute.Slicing.href(), "aria-label": "Add item", title: "Add item" })
+					.children(Icon(h, "plus"), h.span.class("bar-action-label").children("Add item")),
 			),
 		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
 		model.alerts.length > 0 &&

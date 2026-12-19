@@ -187,8 +187,8 @@ export const NewDesign = Html.component({
 				view: (popup) =>
 					h.div.children(
 						popup
-							.trigger({ element: h.button.class("button primary new-design").attrs({ "aria-label": "New design", title: "New design" }) })
-							.children(Icon(h, "plus"), h.span.class("new-design-label").children("New design")),
+							.trigger({ element: h.button.class("button bar-action").attrs({ "aria-label": "New design", title: "New design" }) })
+							.children(Icon(h, "plus"), h.span.class("bar-action-label").children("New design")),
 						popup.portal(h.div)?.children(
 							popup.positioner(h.div).children(
 								popup.popup(h.div.class("design-actions")).children(

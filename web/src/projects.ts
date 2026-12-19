@@ -175,12 +175,12 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		failed,
 		context: { project, projects, designs, chats },
 	} = h.props;
-	const action = (action: Edit["action"] | "copy", label: string, icon: IconName, index = -1, primary = false, owner = "") =>
+	const action = (action: Edit["action"] | "copy", label: string, icon: IconName, index = -1, labelled = false, owner = "") =>
 		h.button
-			.class(primary ? "button primary" : "icon-button")
+			.class(labelled ? "button bar-action" : "icon-button")
 			.attrs({ "aria-label": label, title: label })
 			.on("click", () => (action === "copy" ? Page.Copy() : Page.Open({ action, index, project: owner })))
-			.children(Icon(h, icon), primary && label);
+			.children(Icon(h, icon), labelled && h.span.class("bar-action-label").children(label));
 	const header = h.header
 		.class("bar")
 		.children(

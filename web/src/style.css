@@ -2197,39 +2197,32 @@ button.design-version[aria-expanded="true"] {
 	.bar:has(.back) {
 		padding-left: 8px;
 	}
-	.bar .new-design {
-		position: relative;
-		isolation: isolate;
-		gap: 6px;
-		padding: 0 11px;
-		border: 0;
+	/* A page's add action is its icon alone, as an icon button, so that the page's own main action stands out. */
+	.bar .bar-action {
+		width: 44px;
+		padding: 0;
+		border-color: transparent;
 		background: transparent;
 		box-shadow: none;
-		font-size: 14px;
 	}
-	/* Inset the visible button while keeping its full touch target. */
-	.bar .new-design::before {
-		content: "";
-		position: absolute;
-		inset: 4px 0;
-		z-index: -1;
-		border: 2px solid var(--ink);
-		border-radius: var(--radius);
-		background: var(--accent);
-		box-shadow: 2px 2px var(--ink);
+	.bar .bar-action-label {
+		display: none;
 	}
-	.bar .new-design .icon {
-		width: 18px;
-		height: 18px;
+	@media (hover: hover) {
+		.bar .bar-action:hover:not(:disabled) {
+			translate: none;
+			box-shadow: none;
+			background: color-mix(in srgb, currentColor 10%, transparent);
+		}
+	}
+	.bar .bar-action:active:not(:disabled) {
+		translate: none;
+		box-shadow: none;
+		background: color-mix(in srgb, currentColor 18%, transparent);
+		transform: scale(0.93);
 	}
 	.page:not(:has(> .bar)) {
 		padding-top: 57px;
-	}
-}
-
-@media (max-width: 370px) {
-	.bar .new-design-label {
-		display: none;
 	}
 }
 
