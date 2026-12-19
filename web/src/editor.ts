@@ -91,7 +91,7 @@ export const Editor = Html.component({
 		const problem = engine && cad ? error : "SolidCraft isn't installed here.";
 		return h.main.class("page editor").children(
 			h.header.class("bar").children(
-				IconLink(h, { icon: "back", label: "Back", href: back }),
+				IconLink(h, { icon: "back", label: design.name, href: back }),
 				h.h1.class("tag").children(design.name),
 				h.span.class("sticker").children(`v${version}`),
 				h.span.class("gap"),
@@ -103,7 +103,7 @@ export const Editor = Html.component({
 					}),
 			),
 			problem
-				? Blank(h, "Can't open it", problem, [h.a.class("button").attr("href", back).children("Back")])
+				? Blank(h, "Can't open it", problem)
 				: h.div
 						.class("editor-frame")
 						.attr("aria-busy", ready ? undefined : "true")

@@ -213,7 +213,7 @@ export const Bench = Html.component({
 		const canMove = setup.connected && origin?.id != null && isLocal(origin.id);
 		return h.main.class("page bench").children(
 			h.header.class("bar").children(
-				IconLink(h, { icon: "back", label: "Back", href: back }),
+				IconLink(h, { icon: "back", label: design?.design.name ?? "All designs", href: back }),
 				h.h1.class("tag").children(origin?.name ?? design?.design.name ?? "Opening"),
 				design && h.span.class("sticker").children(`v${design.version}`),
 				h.span.class("gap"),
@@ -227,7 +227,7 @@ export const Bench = Html.component({
 					}),
 			),
 			!shown && error
-				? Blank(h, "Can't open it", error, [h.a.class("button").attr("href", back).children("Back")])
+				? Blank(h, "Can't open it", error)
 				: h.div.class("bench-work").children(
 						// An empty view while the design is built, so that the 3D view starts meanwhile.
 						ModelView(h, { stl: shown?.url ?? "", view: design?.design.id ?? "new", label: origin?.name ?? "The model", busy }, [

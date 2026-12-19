@@ -223,12 +223,13 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 );
 
 /** Connecting closes the step: the server checks the printer again and the studio opens. */
-export const printerStep = (h: H) =>
+/** Its title heads a section of the chat, or the whole welcome page. */
+export const printerStep = (h: H, page = false) =>
 	h.div
 		.class("step first-step printer-step")
 		.children(
 			h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
-			h.h3("Connect a printer?"),
+			page ? h.h1("Connect a printer?") : h.h2("Connect a printer?"),
 			h.p("Queue and approve prints from Brozzle. Without one, you can still design and download files."),
 			guide(h),
 			ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),

@@ -295,7 +295,7 @@ const DesignPage = Html.component({
 									Button(h, { onPress: PageMessage.ConfirmedDelete(), props: { disabled: model.removing } })
 										.class("button danger")
 										.children(model.removing && h.span.class("spinner"), "Delete"),
-									dialog.initialFocus(dialog.close(h.button.class("button"))).children("Keep it"),
+									dialog.initialFocus(dialog.close(h.button.class("button"))).children("Cancel"),
 								),
 							),
 						),
@@ -652,7 +652,10 @@ export const designView = StudioDef.fragment(
 					: h.main
 							.class("page")
 							.children(
-								Blank(h, "Design missing", "This design is gone.", [h.a.class("button").attr("href", AppRoute.Designs.href()).children("All designs")]),
+								h.header
+									.class("bar")
+									.children(IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }), h.h1.class("tag").children("Design")),
+								Blank(h, "Design missing", "This design is gone."),
 							);
 			},
 		}),

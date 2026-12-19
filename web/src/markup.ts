@@ -215,7 +215,7 @@ export const ChatMarkUp = Html.component({
 			.attrs({ "aria-label": "Mark up", "data-markup": design.id })
 			.children(
 				h.p.class("eyebrow").children(`Mark up · ${design.name} v${version.number}`),
-				h.h3(request ?? "Show where you mean"),
+				h.h2(request ?? "Show where you mean"),
 				still
 					? MarkUp(h, {
 							key: still.src,

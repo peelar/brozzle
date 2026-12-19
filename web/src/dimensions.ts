@@ -155,7 +155,7 @@ export const Dimensions = Html.component({
 			.on("submit", ({ fields }) => Change.Submit({ values: (isOwn ? names : part.fields).map((_, i) => Number(fields[i])), skip: false }))
 			.children(
 				h.p.class("eyebrow").children("Measurements · mm"),
-				h.h3(part.title),
+				h.h2(part.title),
 				h.p
 					.class("meta")
 					.children(

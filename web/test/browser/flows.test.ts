@@ -21,6 +21,48 @@ after(async () => {
 	close();
 });
 
+/** Every page, empty and alone, and what opens on them, as `path|button|button`. */
+const RULED = [
+	"/",
+	"/chats/7",
+	"/chats/7/draft",
+	"/chats/99",
+	"/projects",
+	"/projects?view=shopping",
+	"/projects/lamp",
+	"/designs",
+	"/designs/headphone-hook",
+	"/designs/headphone-hook/adjust",
+	"/designs/headphone-hook/editor?v=3",
+	"/designs/cable-box/instructions/cccccccccccccccccccccccccccccccc?step=2",
+	"/designs/cable-box/instructions/cccccccccccccccccccccccccccccccc?step=4",
+	"/designs/cable-box/instructions/0",
+	"/designs/gone",
+	"/remix",
+	"/open",
+	"/slicing",
+	"/slicing?job=c3",
+	"/prints",
+	"/prints/history/gone",
+	"/agents",
+	"/printer",
+	"/nope",
+	"empty:/projects",
+	"empty:/designs",
+	"empty:/prints",
+	"empty:/slicing",
+	"alone:/open",
+	"/prints|Menu",
+	"/chats/7|Add",
+	"/designs|New design",
+	"/designs/headphone-hook|Design version v3",
+	"/designs/headphone-hook|Design actions",
+	"/designs/headphone-hook|Design actions|Delete",
+	"/designs/headphone-hook|Design actions|Share",
+	"/projects|New project",
+	"/projects/lamp|Delete project",
+	"/projects/lamp|Edit ESP32-C3 board",
+];
 const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;
 const log = () => fake<string[]>("log");
 
@@ -1047,45 +1089,77 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Attach STL").waitFor();
 		});
 
-		it("has touch targets of at least 44 px", async () => {
-			const small: string[] = [];
-			for (const path of ["/", "/chats", "/chats/7", "/designs", "/designs/headphone-hook", "/slicing", "/prints", "/agents", "/printer"]) {
-				await start(path);
-				if (mobile && path === "/prints") await openMenu(page);
-				small.push(
-					...(await page.evaluate(() =>
-						[...document.querySelectorAll("button, main a:not(:is(h2, h3) a), .side a")]
-							.filter((element) => element.checkVisibility() && !element.closest(".prose"))
-							.map((element) => ({ element, box: element.getBoundingClientRect() }))
-							.filter(({ box }) => box.height < 43.5 || box.width < 43.5)
-							.map(({ element, box }) => `${location.pathname} ${element.className || element.textContent} ${Math.round(box.width)}x${Math.round(box.height)}`),
-					)),
-				);
-			}
-			assert.deepEqual(small, []);
-		});
-
-		// buttons.css: a group has at most one primary action, and it comes first.
-		it("leads each group of buttons with its one primary action", async () => {
+		// The page rules in docs/development.md, on every page and the menus and dialogs that open on them.
+		it("follows the page rules on every page", async () => {
 			const wrong: string[] = [];
-			for (const path of ["/", "/chats/7", "/designs", "/designs/headphone-hook", "/slicing", "/slicing?job=c3", "/prints", "/agents", "/printer", "/open"]) {
-				await start(path);
-				wrong.push(
-					...(await page.evaluate(() =>
-						[
-							...new Set(
-								[...document.querySelectorAll(".button:is(.primary, .danger)")]
-									.filter((element) => element.checkVisibility())
-									.map((element) => element.parentElement!),
-							),
-						].flatMap((group) => {
-							const buttons = [...group.children].filter((element) => element.matches(".button, .text-button") && element.checkVisibility());
-							const primaries = buttons.filter((element) => element.matches(".button:is(.primary, .danger)"));
-							const texts = buttons.map((element) => element.textContent!.trim()).join(" | ");
-							return primaries.length > 1 || (primaries.length && buttons[0] !== primaries[0]) ? [`${location.pathname} ${texts}`] : [];
-						}),
-					)),
-				);
+			for (const state of RULED) {
+				const [where, ...presses] = state.replace(/^(empty|alone):/, "").split("|");
+				if (!mobile && presses.includes("Menu")) continue;
+				await start(where, state.startsWith("empty:") ? "reset?empty" : "reset");
+				if (state.startsWith("alone:")) {
+					await fake("alone");
+					await page.reload();
+					await page.waitForTimeout(400);
+				}
+				for (const name of presses) {
+					if (name === "Menu") await openMenu(page);
+					else
+						await page
+							.getByRole("button", { name, exact: true })
+							.or(page.getByRole("link", { name, exact: true }))
+							.filter({ visible: true })
+							.first()
+							.click();
+					await page.waitForTimeout(400);
+				}
+				const broken = await page.evaluate(() => {
+					const broken: string[] = [];
+					const shown = (element: Element) => element.checkVisibility() && !element.closest("[inert]");
+					const words = (element: Element) => element.textContent!.trim().replace(/\s+/g, " ");
+					const dialogs = "[role=dialog], [role=alertdialog], dialog[open]";
+					const main = document.querySelector("main")!;
+					// One primary per screen: the page, or the dialog or menu open over it. Items in a list may each have the same one.
+					const screen = [...document.querySelectorAll(dialogs)].filter(shown).at(-1) ?? main;
+					const primaries = [...screen.querySelectorAll(".button.primary")].filter(
+						(element) => shown(element) && (screen !== main || !element.closest(dialogs)),
+					);
+					if (new Set(primaries.map(words)).size > 1) broken.push(`primaries ${primaries.map(words).join(" | ")}`);
+					// In a group, the primary or danger button comes first; in steps, the step forward comes last.
+					for (const group of new Set([...document.querySelectorAll(".button:is(.primary, .danger)")].filter(shown).map((element) => element.parentElement!))) {
+						const buttons = [...group.children].filter((element) => element.matches(".button, .text-button") && shown(element));
+						const lead = buttons.filter((element) => element.matches(".button:is(.primary, .danger)"));
+						if (lead.length > 1 || lead[0] !== (group.matches(".steps") ? buttons.at(-1) : buttons[0])) broken.push(`group ${buttons.map(words).join(" | ")}`);
+					}
+					// A page opens with its header: the way back, naming where it goes, then the page's one title.
+					const bar = main.querySelector(":scope > .bar");
+					if (!bar?.querySelector("h1")) broken.push("no header with a title");
+					if ([...document.querySelectorAll("h1")].filter((h1) => h1.checkVisibility()).length !== 1) broken.push("not one h1");
+					const back = bar?.querySelector(".back");
+					if (back && (bar!.firstElementChild !== back || back.getAttribute("aria-label") === "Back")) broken.push(`back ${back.getAttribute("aria-label")}`);
+					// Headings go down one level at a time, outside dialogs, which have their own.
+					let level = 0;
+					for (const heading of main.querySelectorAll(":is(h1, h2, h3, h4)")) {
+						if (!shown(heading) || heading.closest(dialogs)) continue;
+						if (Number(heading.tagName[1]) > level + 1) broken.push(`${heading.tagName} ${words(heading)} after h${level}`);
+						level = Number(heading.tagName[1]);
+					}
+					// An empty state offers at most one way on, and not the header's way back.
+					for (const empty of [...document.querySelectorAll(".empty-library")].filter(shown)) {
+						const actions = empty.querySelectorAll(".button, .text-button");
+						if (actions.length > 1 || (back && [...actions].some((action) => action.getAttribute("href") === back.getAttribute("href"))))
+							broken.push(`empty state ${words(empty)}`);
+					}
+					// An icon alone has a name, and every control is big enough for a finger.
+					for (const element of document.querySelectorAll("button, a.button, .icon-button"))
+						if (shown(element) && !words(element) && !element.getAttribute("aria-label")) broken.push(`unnamed ${element.className}`);
+					for (const element of document.querySelectorAll("button, main a:not(:is(h2, h3) a), .side a, [role=dialog] a")) {
+						const box = element.getBoundingClientRect();
+						if (shown(element) && !element.closest(".prose") && (box.height < 43.5 || box.width < 43.5))
+							broken.push(`small ${element.className || words(element)} ${Math.round(box.width)}x${Math.round(box.height)}`);
+					}
+					return broken;
+				});
+				wrong.push(...broken.map((problem) => `${state}: ${problem}`));
 			}
 			assert.deepEqual(wrong, []);
 		});

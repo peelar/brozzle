@@ -2,7 +2,7 @@
  * Buttons, for the app (style.css) and the settings and sign-in pages (portal.css) alike.
  *
  * Each group of actions has a hierarchy, highest first:
- *   .button.primary  The one main action of a view or group: yellow. At most one per group.
+ *   .button.primary  The one main action of a screen: yellow. At most one per screen, and first in its group.
  *   .button          Secondary: bordered, the alternative to the primary.
  *   .text-button     Tertiary: words only, for lesser choices such as Skip, Sign out, Revoke or Use an API token.
  *                    `.text-button.quiet` shows a setting in place, such as the model in the message box: muted words
@@ -14,11 +14,13 @@
  * One size: every button is at least 44 px tall, and as wide, so that a finger hits it. Every bordered level has the same
  * border and ink shadow, so buttons side by side look the same size whatever their level; a group doesn't restyle them.
  * Each level shows when it is pointed at, focused from the keyboard and pressed, and only by colour when motion is reduced.
- * A page's add action in its header (.bar-action: New design, New project, Add item) is a secondary, and on a phone its icon
- * alone, so that the page's own main action, such as Connect a printer, is the one primary on the screen.
- * A group (.actions) puts the primary first, then the secondaries, then text buttons.
+ * A screen, a page or the dialog or menu open over it, has one primary: the one thing to do there. A page's add action in its
+ * header (.bar-action: New design, New project, Add item) is a secondary, and on a phone its icon alone, so that the page's own
+ * main action, such as Connect a printer, is that primary.
+ * A group (.actions) puts the primary first, then the secondaries, then text buttons; steps (.steps) put Back first and the step
+ * forward last. A dialog leads with its action and ends with Cancel; a confirmation's action is .danger and names what it does.
  * Two equal bordered buttons side by side are a smell: decide which one matters and demote the other.
- * The browser tests check that no group has two primaries or a primary after another button.
+ * The page rules in docs/development.md (Pages and buttons) say the rest, and a browser test checks them on every page.
  */
 button {
 	font: inherit;

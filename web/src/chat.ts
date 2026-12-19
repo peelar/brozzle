@@ -486,7 +486,7 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
 		.attrs({ "aria-label": `Print ${facts.file}`, "data-status": status })
 		.children(
 			h.header(
-				h.h3.class("tag").children(isAsking ? "Print this?" : "Print job"),
+				h.h2.class("tag").children(isAsking ? "Print this?" : "Print job"),
 				h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]),
 			),
 			h.p.class("approval-file").children(facts.file),
@@ -585,7 +585,7 @@ const welcome = (h: H, { account, connection, printerLater }: StudioModel) => {
 							.class("first-step")
 							.children(
 								h.p.class("eyebrow").children("Step 1 of 2"),
-								h.h3("Connect AI"),
+								h.h2("Connect AI"),
 								!account.link && h.p("Design in chat with a paid ChatGPT plan or an OpenAI-compatible API token."),
 								signIn(h, account),
 							)
@@ -863,7 +863,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					isSignedOut &&
 						!isBlank &&
 						model.account &&
-						h.section.class("first-step").attr("aria-label", "Sign in").children(h.h3("Sign in to go on"), signIn(h, model.account)),
+						h.section.class("first-step").attr("aria-label", "Sign in").children(h.h2("Sign in to go on"), signIn(h, model.account)),
 					h.div.ref(LogEnd),
 				),
 			)

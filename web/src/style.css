@@ -1204,7 +1204,7 @@ code {
 	justify-content: space-between;
 	gap: 12px;
 }
-.approval h3 {
+.approval h2 {
 	font-size: 26px;
 }
 .approval .sticker {
@@ -1828,7 +1828,12 @@ button.design-version[aria-expanded="true"] {
 	animation: view-in 150ms ease-out;
 }
 .column h2 {
-	display: none;
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 .column-blank {
 	padding: 20px 16px;
@@ -2352,6 +2357,12 @@ button.design-version[aria-expanded="true"] {
 		animation: none;
 	}
 	.column h2 {
+		position: static;
+		width: auto;
+		height: auto;
+		overflow: visible;
+		clip-path: none;
+		white-space: normal;
 		display: flex;
 		justify-content: space-between;
 		padding-bottom: 10px;
@@ -2459,7 +2470,7 @@ button.design-version[aria-expanded="true"] {
 	overflow-wrap: anywhere;
 	min-width: 0;
 }
-.approval h3 {
+.approval h2 {
 	font-size: clamp(17px, 5vw, 26px);
 }
 .approval .sticker {
@@ -3421,7 +3432,7 @@ button.design-version[aria-expanded="true"] {
 .welcome.setup .first-step {
 	gap: 20px;
 }
-.welcome.setup h3 {
+.welcome.setup :is(h1, h2) {
 	font: var(--display);
 	font-size: clamp(20px, 5.6vw, 28px);
 }
@@ -3434,7 +3445,7 @@ button.design-version[aria-expanded="true"] {
 		justify-content: center;
 	}
 }
-.first-step h3,
+.first-step :is(h1, h2),
 .connections h2 {
 	font-size: 21px;
 	font-weight: 750;
@@ -4116,9 +4127,15 @@ button.design-version[aria-expanded="true"] {
 .chat-tool > .fit-test {
 	margin-top: 0;
 }
-.chat-tool h3,
 .chat-tool .eyebrow {
 	margin: 0;
+}
+.chat-tool h2 {
+	margin: 0;
+}
+.chat-tool h2,
+.measurements h2 {
+	font-size: 1.17em;
 }
 .chat-markup .model-view {
 	aspect-ratio: 4 / 3;

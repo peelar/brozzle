@@ -127,7 +127,7 @@ export const Fit = Html.component({
 			.class("fit-test")
 			.attr("aria-label", "Opening fit test")
 			.children(
-				h.h3.children(h.span.class("tag").children("Fit test"), " · ", parameter),
+				h.h2.children(h.span.class("tag").children("Fit test"), " · ", parameter),
 				h.p.class("meta").children(h.a.attr("href", designLink(design, version)).children("v" + version), ` · Upright · ${height} mm high · ${wall} mm wall`),
 				h.canvas
 					.key(String(selected))
@@ -362,7 +362,7 @@ export const NewFit = Html.component({
 						.class("fit-form")
 						.on("submit", () => Create.Submit())
 						.children(
-							h.h3.class("tag").children("Test an opening"),
+							h.h2.class("tag").children("Test an opening"),
 							lengths?.length === 0 && h.p("This needs a named width between 2 and 60 mm. Ask the designer to add one."),
 							!!lengths?.length && [
 								h.p("Choose the width of a rectangular opening in an upright wall. All sizes in mm."),

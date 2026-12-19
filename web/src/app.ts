@@ -105,6 +105,8 @@ const jobsOf = (model: StudioModel) => ({
 	printing: Object.values(model.prints).filter(({ status }) => status === "printing"),
 });
 
+const deadEnd = <M>(h: Html.H<M>) =>
+	h.main.class("page").children(h.header.class("bar").children(h.h1.class("tag").children("Dead end")), Blank(h, "Page missing", "This page doesn’t exist."));
 const inCloud = () => typeof document !== "undefined" && !!document.documentElement.dataset.library;
 const inDesktop = () => globalThis.navigator?.userAgent.includes("Electron/");
 
@@ -588,7 +590,7 @@ const StudioNoDeps = StudioDef.make({
 												h.p("Connect AI to design parts in chat. Choose a paid ChatGPT plan or an OpenAI-compatible API token."),
 												signIn(h, account),
 											]
-										: printerStep(h),
+										: printerStep(h, true),
 								),
 								!account.signedIn &&
 									h.footer.children(
@@ -634,7 +636,7 @@ const StudioNoDeps = StudioDef.make({
 						case "Connections":
 							return settingsView(h, model, setup, "Printer");
 						case "NotFound":
-							return h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist."));
+							return deadEnd(h);
 						default:
 							return open();
 					}
@@ -689,7 +691,7 @@ const StudioNoDeps = StudioDef.make({
 				Connections: () => settingsView(h, model, setup, "Printer"),
 				Memories: () => settingsView(h, model, setup, "Memories"),
 				Integrations: () => settingsView(h, model, setup, "Integrations"),
-				NotFound: () => h.main.class("page").children(Blank(h, "Dead end", "This page doesn’t exist.")),
+				NotFound: () => deadEnd(h),
 			}),
 		);
 	},

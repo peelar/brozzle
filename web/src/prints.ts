@@ -243,7 +243,7 @@ const alertCard = (h: H, alert: Alert, { alertBusy }: StudioModel) => {
 		.attrs({ "aria-label": `Print watcher: ${SAW[alert.problem]}`, "data-status": alert.state })
 		.children(
 			h.header(
-				h.h3.class("tag").children(SAW[alert.problem]),
+				h.h2.class("tag").children(SAW[alert.problem]),
 				h.span
 					.class("sticker")
 					.attr("role", "status")
@@ -361,10 +361,7 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 			onFailure: () => Failed(h, "The print history couldn't be loaded.", Message.ClickedReload()),
 			onSuccess: ({ value: board }) => {
 				const item = board.done.find((one) => one.id === id);
-				if (!item)
-					return Blank(h, "Not in Done", "This print isn't in the history any more.", [
-						h.a.class("button").attr("href", AppRoute.Prints.href()).children("Printing"),
-					]);
+				if (!item) return Blank(h, "Not in Done", "This print isn't in the history any more.");
 				const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 				const job = finishedJobs(model).get(item.id);
 				const print = job ? model.prints[job] : undefined;

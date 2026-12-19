@@ -330,7 +330,7 @@ export const remixPage = StudioDef.fragment((h, connected: boolean | undefined, 
 		h.header.class("bar").children(
 			IconLink(h, {
 				icon: "back",
-				label: "Back",
+				label: design && version ? "Design" : "All designs",
 				href: design && version ? AppRoute.Design.href({ params: { id: design }, search: { v: version } }) : AppRoute.Designs.href(),
 			}),
 			h.h1.class("tag").children("Scale or move a hole"),

@@ -114,10 +114,10 @@
 .fit-response .model-view canvas {
 	height: 100%;
 }
-.fit-test h3 .tag {
+.fit-test h2 .tag {
 	font-size: 16px;
 }
-.fit-test h3 {
+.fit-test h2 {
 	font-size: 16px;
 }
 .estimate-pair p:not(.credit) {
@@ -240,7 +240,7 @@
 	font: inherit;
 	color: inherit;
 	cursor: pointer;
-	min-height: 36px;
+	min-height: 44px;
 }
 .assembly-guide-head h2 {
 	font-size: 19px;

@@ -238,7 +238,7 @@ const Player = Html.component({
 						),
 						row(total + 1, "Built", [h.p(`All ${parts.length} parts are in place. Check the fit on the printed parts.`)]),
 					),
-				h.footer.class("assembly-guide-nav").children(
+				h.footer.class("assembly-guide-nav steps").children(
 					current &&
 						h.button
 							.class("button")
@@ -275,9 +275,7 @@ export const instructionsView = StudioDef.fragment((h, design: string, id: strin
 							h.h1.attr("title", guide?.title ?? "").children(guide?.title ?? "Instructions"),
 							guide && h.span.class("design-version").children(`v${guide.version}`),
 						),
-					guide
-						? Player(h, { key: guide.id, props: { guide, back } })
-						: Blank(h, "Instructions missing", "These instructions are gone.", [h.a.class("button").attr("href", back).children("Back to the design")]),
+					guide ? Player(h, { key: guide.id, props: { guide, back } }) : Blank(h, "Instructions missing", "These instructions are gone."),
 				);
 		},
 	}),
