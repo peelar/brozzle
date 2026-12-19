@@ -12,6 +12,7 @@ Tell it what you need. It designs the part, slices it and queues it. Nothing pri
 
 - **Designs.** It models in [SolidCraft](https://github.com/tangency-labs/solidcraft) and saves every version with pictures, an STL and the editable source.
 - **Slices for the purpose.** Prototype to check the fit, standard for one-offs, production for the finished product.
+- **Compares orientations.** Ask whether a part prints better on its side or without supports. Brozzle slices each option for time, filament and likely problems, without saving them, and the approval card says when the part was turned. The saved design stays as it is.
 - **Flags risks before you print.** Local slices flag overhangs without supports and warnings from the saved design, such as thin walls or holes that miss their targets. With memories on, a directly connected printer’s approval card also shows if you last marked the same version or slice as failed or needing changes with that printer, material, nozzle and plate.
 - **Lets you step in.** Change a design's named dimensions, edit it in SolidCraft, or look through the layers of a slicing. The chat and these tabs show the same job.
 - **Asks first.** Every print gets a card with its time, filament and plate. Only the button on that card starts it.

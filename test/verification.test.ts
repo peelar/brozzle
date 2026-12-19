@@ -65,6 +65,13 @@ describe("SolidCraft verification", { skip: !hasCad && "solidcraft-cli is not in
 			assert.match(bare.facts.warnings!.join(" "), /overhang.*supports/);
 			const supported = await slice(model, "shelf", { ...job, settings: { enable_support: "1" } });
 			assert.doesNotMatch((supported.facts.warnings ?? []).join(" "), /overhang/);
+			// Upside down the ledge lies on the plate. The CAD check measured the saved orientation, so it no longer counts.
+			const verification = { engine: "SolidCraft", checks: [{ kind: "overhang" as const, status: "warning" as const, detail: "1 face beyond 45°" }] };
+			const flipped = await slice(model, "shelf", { ...job, verification, rotation: [180, 0, 0] });
+			assert.deepEqual(flipped.facts.rotation, [180, 0, 0]);
+			assert.doesNotMatch((flipped.facts.warnings ?? []).join(" "), /overhang/);
+			assert.match((await slice(model, "shelf", { ...job, verification })).facts.warnings!.join(" "), /overhang/);
+			assert.equal(bare.facts.rotation, undefined);
 		}),
 	);
 

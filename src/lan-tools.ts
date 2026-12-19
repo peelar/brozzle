@@ -28,6 +28,25 @@ const pauseAt = (minutes: string) => ({
 	after_minutes: opt(num({ description: `Pause at the first layer that starts this many minutes ${minutes}` })),
 	at: opt(str({ description: "Pause at the first layer that starts after this time on the user's clock, HH:MM, such as 18:30" })),
 });
+const ROTATION =
+	"Turn the model on the plate, in degrees: rotate_x first, then rotate_y, then rotate_z. 90 about X lays a part that stood up onto its back. Default 0 each, the saved orientation.";
+const rotation = {
+	rotate_x: opt(num({ description: "Degrees about X" })),
+	rotate_y: opt(num({ description: "Degrees about Y" })),
+	rotate_z: opt(num({ description: "Degrees about Z" })),
+};
+const turnOf = ({
+	rotate_x = 0,
+	rotate_y = 0,
+	rotate_z = 0,
+}: {
+	rotate_x?: number | undefined;
+	rotate_y?: number | undefined;
+	rotate_z?: number | undefined;
+}) => [rotate_x, rotate_y, rotate_z] as [number, number, number];
+const settingsOf = (settings: Record<string, string | number | boolean> = {}) =>
+	Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, typeof value === "boolean" ? (value ? "1" : "0") : String(value)]));
+
 /** A clock time read on the user's clock, as minutes from now. */
 function readAt({ at, ...rest }: PauseAt & { at?: string | undefined }, zone: string | undefined): PauseAt {
 	if (at === undefined) return rest;
@@ -82,8 +101,7 @@ const findPresets = defineTool({
 
 const sliceModel = defineTool({
 	name: "slice_model",
-	description:
-		"Slice an STL, STEP or 3MF from the library into a print-ready file, and get its print time and filament use. The model is printed as it stands, in one filament, unless pauses let the user swap filament by hand. Creates a new library file; prints nothing. Modes: prototype (0.28 mm layers, 2 walls, 8% infill), standard (Bambu's 0.20 mm defaults), production (0.08 mm high quality, 4 walls, 20% infill).",
+	description: `Slice an STL, STEP or 3MF from the library into a print-ready file, and get its print time and filament use. The model is printed in its saved orientation unless rotated, in one filament, unless pauses let the user swap filament by hand. Creates a new library file; prints nothing. Modes: prototype (0.28 mm layers, 2 walls, 8% infill), standard (Bambu's 0.20 mm defaults), production (0.08 mm high quality, 4 walls, 20% infill). ${ROTATION}`,
 	parameters: obj({
 		file_id: int({ description: "Library file to slice" }),
 		mode: oneOf(["prototype", "standard", "production"]),
@@ -102,6 +120,7 @@ const sliceModel = defineTool({
 			}),
 		),
 		printer: printerProfile,
+		...rotation,
 	}),
 	replay: "safe",
 	execute: async (args, tool, context) => {
@@ -135,9 +154,7 @@ const sliceModel = defineTool({
 		let isStarted = false;
 		try {
 			const base = file.name.replace(/\.[^.]+$/, "");
-			const settings = Object.fromEntries(
-				Object.entries(args.settings ?? {}).map(([name, value]) => [name, typeof value === "boolean" ? (value ? "1" : "0") : String(value)]),
-			);
+			const settings = settingsOf(args.settings);
 			const model = await toStl(data, pathOf(file));
 			const verification = source ? (await versionFile(source.design, source.version)).verification : undefined;
 			const sliced = await runSlicer(
@@ -152,6 +169,7 @@ const sliceModel = defineTool({
 					settings,
 					plate: args.build_plate ?? "Textured PEI Plate",
 					pauses: args.pauses?.map((at) => readAt(at, zone)),
+					rotation: turnOf(args),
 				},
 				(progress, stage) => {
 					isStarted = true;
@@ -171,6 +189,7 @@ const sliceModel = defineTool({
 				process_preset: process,
 				settings,
 				build_plate: facts.plate,
+				...(facts.rotation && { rotation_degrees: facts.rotation }),
 				...(facts.pauses && { pauses_for_filament_swap: describePauses(facts.pauses, zone), time_zone: zoneName(zone) }),
 				warnings,
 			});
@@ -179,6 +198,51 @@ const sliceModel = defineTool({
 			if (isStarted) show({ status: "failed", error: signal?.aborted ? "Stopped" : error instanceof Error ? error.message : String(error) });
 			throw error;
 		}
+	},
+});
+
+const compareSlices = defineTool({
+	name: "compare_slices",
+	description: `Slice one model several ways to compare print time, filament and likely problems before choosing, for example as saved with supports against turned onto its back without them. Saves nothing and prints nothing; slice the chosen option with slice_model, using the same rotation and supports. ${ROTATION}`,
+	parameters: obj({
+		file_id: int({ description: "Library file to slice, a model rather than a sliced file" }),
+		mode: oneOf(["prototype", "standard", "production"]),
+		filament_preset: str({ description: "The exact name of one filament preset" }),
+		build_plate: opt(oneOf(PLATES, { description: "Default: Textured PEI Plate" })),
+		printer: printerProfile,
+		options: arr(obj({ label: str({ description: "Short name, such as 'on its back'" }), supports: bool(), ...rotation }), { minItems: 2, maxItems: 4 }),
+	}),
+	replay: "safe",
+	execute: async (args, _tool, { abortSignal: signal }) => {
+		const file = getFile(args.file_id);
+		if (!file) throw new Error(`There is no library file ${args.file_id}`);
+		if (file.facts) throw new Error(`${file.name} is sliced already. Compare the model it was made from.`);
+		const printer = pickProfile(args.printer);
+		const data = readChecked(file);
+		const source = await savedSource(file.name, data);
+		const verification = source ? (await versionFile(source.design, source.version)).verification : undefined;
+		const model = await toStl(data, pathOf(file));
+		const results = [];
+		// One at a time: each slicer process takes a whole core and its own memory.
+		for (const option of args.options) {
+			const job = {
+				printer,
+				mode: args.mode,
+				verification,
+				filament: args.filament_preset,
+				plate: args.build_plate ?? "Textured PEI Plate",
+				settings: { enable_support: option.supports ? "1" : "0" },
+				rotation: turnOf(option),
+			};
+			try {
+				const { facts } = await runSlicer(model, "Compare", job, undefined, signal);
+				results.push({ ...option, print_time_minutes: facts.minutes, filament_grams: facts.grams, warnings: facts.warnings ?? [] });
+			} catch (error) {
+				if (signal?.aborted) throw error;
+				results.push({ ...option, error: error instanceof Error ? error.message : String(error) });
+			}
+		}
+		return text({ options: results, note: "Warnings are evidence from the slice, not a guarantee. A missing warning is not a pass." });
 	},
 });
 
@@ -427,6 +491,7 @@ export const lanTools: Tool[] = [
 	designFile,
 	findPresets,
 	sliceModel,
+	compareSlices,
 	printerStatus,
 	listLibrary,
 	queueOverview,

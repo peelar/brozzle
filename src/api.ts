@@ -206,6 +206,8 @@ export type Print = {
 		layer: string;
 		plate: string;
 		ignoresFilamentCheck: boolean;
+		/** Degrees about X, Y and Z, when the model was turned on the plate. */
+		rotation?: [number, number, number];
 		/** Pauses sliced into the file for a filament swap, with the minutes from the start of the print to each. */
 		pauses?: { layer: number; minutes: number }[];
 	};

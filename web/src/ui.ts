@@ -140,6 +140,12 @@ export const IconLink = <M>(h: Html.H<M>, { icon, label, href }: { icon: IconNam
 		.attrs({ href, "aria-label": label, title: label })
 		.children(Icon(h, icon));
 
+/** "Turned 90° about X", or nothing for the saved orientation. */
+export const turned = (rotation?: readonly number[]) => {
+	const turns = (rotation ?? []).flatMap((degrees, axis) => (degrees % 360 ? [`${degrees}° about ${"XYZ"[axis]}`] : []));
+	return turns.length ? `Turned ${turns.join(", then ")}` : undefined;
+};
+
 export const Preflight = <M>(h: Html.H<M>, warnings?: readonly string[]) =>
 	!!warnings?.length &&
 	h.div.class("preflight").children(

@@ -914,7 +914,10 @@ const server = createServer(async (request, response) => {
 			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
-			if (searchParams.has("overhang")) s.prints[41]!.warnings = ["The overhang may sag. Try turning on supports or rotating the part."];
+			if (searchParams.has("overhang")) {
+				s.prints[41]!.warnings = ["The overhang may sag. Try turning on supports or rotating the part."];
+				s.prints[41]!.facts = { ...s.prints[41]!.facts, rotation: [90, 0, 0] };
+			}
 			return json(200, {});
 		case "/fake/drop":
 			disconnect();

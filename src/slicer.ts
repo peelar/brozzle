@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { Mode, Verification } from "./api.ts";
 import { MODES } from "./presets.ts";
 import { filamentOf, machineOf, pickPreset, presetNames, processSettings } from "./profiles.ts";
-import { pack } from "./project.ts";
+import { pack, type Rotation } from "./project.ts";
 import type { SliceInfo, SlicerAnswer } from "./slicer-process.ts";
 import { zipFiles } from "./zip.ts";
 
@@ -54,6 +54,8 @@ export type PrintFacts = {
 	plate: string;
 	/** Where the file pauses for a filament swap, read from its G-code. */
 	pauses?: Pause[];
+	/** How the model was turned on the plate, when it was. */
+	rotation?: Rotation;
 };
 /** A pause before a layer starts. `height` is that layer's top in mm, `minutes` the estimate from the start of the print to it. */
 export type Pause = { layer: number; height: number; minutes: number };
@@ -68,6 +70,7 @@ export type SliceJob = {
 	settings?: Record<string, string> | undefined;
 	plate: string;
 	pauses?: PauseAt[] | undefined;
+	rotation?: Rotation | undefined;
 };
 
 /** The layers in Bambu's G-code with the estimated minutes from the start of the print to each, and the layers it pauses before. */
@@ -136,9 +139,10 @@ function configOf(gcode: Buffer): Map<string, string> {
 	);
 }
 
-function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, verification?: Verification) {
+function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, verification: Verification | undefined, turned: boolean) {
 	const warnings = new Set<string>();
-	const checks = verification?.checks.filter((check) => check.status === "warning") ?? [];
+	// The CAD overhang check measured the saved orientation. A turned part has only the slicer's evidence.
+	const checks = verification?.checks.filter((check) => check.status === "warning" && !(turned && check.kind === "overhang")) ?? [];
 	// The engine reports support_used even when supports were enabled but none were generated.
 	const overhang = checks.some(({ kind }) => kind === "overhang") || gcode.includes("\n; FEATURE: Overhang wall");
 	if (overhang && !gcode.includes("\n; FEATURE: Support")) {
@@ -178,6 +182,7 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		filamentType: filamentOf(filament).type,
 		plate: job.plate,
 		settings,
+		...(job.rotation && { rotation: job.rotation }),
 	};
 	// A pause goes before a layer, so the layers come first: from the same slice without pauses.
 	let wanted: Pause[] = [];
@@ -198,6 +203,7 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 	if (!grams) throw new Error("The sliced file reports no filament use, so its filament preset is wrong");
 
 	const bytes = Buffer.from(gcode.buffer, gcode.byteOffset, gcode.byteLength);
+	const turned = !!job.rotation?.some(Boolean);
 	const config = configOf(bytes);
 	const ignored = Object.keys(settings).filter((name) => !config.has(name));
 	if (ignored.length) throw new Error(`The slicer doesn't know these settings: ${ignored.join(", ")}`);
@@ -216,9 +222,10 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		layer: `${config.get("layer_height")} mm`,
 		plate: config.get("curr_bed_type") ?? "",
 		...(pauses.length ? { pauses: pauses.map((layer) => layers[layer - 1]!) } : {}),
+		...(turned && { rotation: job.rotation }),
 	};
 	if (facts.model !== machine.model || facts.nozzle !== machine.nozzle || !facts.filamentType) throw new Error("The slicer made a file for another printer");
-	const warnings = preflight(bytes, config, info, job.verification);
+	const warnings = preflight(bytes, config, info, job.verification, turned);
 	if (warnings.length) facts.warnings = warnings;
 	return { file: printFile(gcode, info, facts, name), facts, process };
 }

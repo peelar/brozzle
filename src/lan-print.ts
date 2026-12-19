@@ -305,6 +305,7 @@ export const requestLanPrint = defineTool({
 				layer: facts!.layer,
 				plate: facts!.plate,
 				ignoresFilamentCheck,
+				...(facts!.rotation && { rotation: facts!.rotation }),
 				...(facts!.pauses && { pauses: facts!.pauses.map(({ layer, minutes }) => ({ layer, minutes })) }),
 			},
 			status: "awaiting_approval",

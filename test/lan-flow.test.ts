@@ -36,6 +36,26 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		const [{ trays, profile }] = await use("get_printer_status");
 		assert.equal(profile, "Bambu Lab A1 mini 0.4 nozzle");
 		assert.match(trays[0].preset, /^Bambu PLA Basic @BBL A1M/);
+		const files = (await use("list_files")).length;
+		const compared = await use("compare_slices", {
+			file_id: model,
+			mode: "prototype",
+			filament_preset: trays[0].preset,
+			options: [
+				{ label: "as saved", supports: false },
+				{ label: "on its side", supports: true, rotate_y: 90 },
+			],
+		});
+		assert.deepEqual(
+			compared.options.map((o: { label: string }) => o.label),
+			["as saved", "on its side"],
+		);
+		for (const option of compared.options) assert.ok(option.print_time_minutes > 0 && option.filament_grams > 0, JSON.stringify(option));
+		assert.notEqual(
+			compared.options[0].print_time_minutes * 1000 + compared.options[0].filament_grams,
+			compared.options[1].print_time_minutes * 1000 + compared.options[1].filament_grams,
+		);
+		assert.equal((await use("list_files")).length, files, "a comparison saves nothing");
 		const sliced = await use("slice_model", {
 			file_id: model,
 			mode: "prototype",

@@ -4,7 +4,7 @@ import { BrowserHost, Html } from "effect/ui/html";
 import type { Print } from "../../src/api.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
 import { LiveCamera } from "./camera.ts";
-import { IconLink, Preflight, swapPause } from "./ui.ts";
+import { IconLink, Preflight, swapPause, turned } from "./ui.ts";
 import css from "./portal.css?inline";
 
 // Built with the app's, so that both share buttons.css.
@@ -214,6 +214,7 @@ function review(h: H, card: Review, busy: boolean) {
 		Filament: f.filament,
 		Plate: f.plate,
 		Layer: f.layer,
+		...(turned(f.rotation) && { Orientation: turned(f.rotation) }),
 		Time: f.minutes && f.minutes + " min",
 		Material: f.grams && f.grams + " g",
 		...(f.pauses?.length && {

@@ -72,6 +72,28 @@ export function stlCorners(stl: Uint8Array): Float32Array {
 /** Width, depth and height a printer can print, in mm. */
 export type Space = [number, number, number];
 
+/** Degrees about X, then Y, then Z. The saved model stays as it is; only the copy on the plate turns. */
+export type Rotation = [number, number, number];
+
+function rotate(corners: Float32Array, [x, y, z]: Rotation): Float32Array {
+	if (!x && !y && !z) return corners;
+	const [cx, sx, cy, sy, cz, sz] = [x, y, z].flatMap((degrees) => {
+		const radians = (degrees * Math.PI) / 180;
+		// Quarter turns are exact, so a part laid on a flat face stays flat on the plate.
+		return [Math.round(Math.cos(radians) * 1e12) / 1e12, Math.round(Math.sin(radians) * 1e12) / 1e12];
+	}) as [number, number, number, number, number, number];
+	const turned = new Float32Array(corners.length);
+	for (let at = 0; at < corners.length; at += 3) {
+		const [a, b, c] = [corners[at]!, corners[at + 1]!, corners[at + 2]!];
+		const [b1, c1] = [b * cx - c * sx, b * sx + c * cx];
+		const [a2, c2] = [a * cy + c1 * sy, -a * sy + c1 * cy];
+		turned[at] = a2 * cz - b1 * sz;
+		turned[at + 1] = a2 * sz + b1 * cz;
+		turned[at + 2] = c2;
+	}
+	return turned;
+}
+
 /** The mesh, in the middle of the plate and standing on it. */
 function mesh(corners: Float32Array, space: Space): string {
 	const low = [Infinity, Infinity, Infinity];
@@ -157,13 +179,15 @@ export type Presets = {
 	filamentType: string;
 	plate: string;
 	settings: Record<string, string>;
+	/** How to turn the model on the plate. */
+	rotation?: Rotation;
 	/** Heights in mm to pause at, before the layer there, as Bambu Studio's "Add pause" does. The engine writes the printer's pause G-code. */
 	pauses?: number[];
 };
 
 export function pack(
 	stl: Uint8Array,
-	{ printer, model, nozzle, space, process, filament, filamentType, plate, settings, pauses = [] }: Presets,
+	{ printer, model, nozzle, space, process, filament, filamentType, plate, settings, pauses = [], rotation = [0, 0, 0] }: Presets,
 ): Uint8Array<ArrayBuffer> {
 	const config = {
 		printer_model: model,
@@ -179,7 +203,7 @@ export function pack(
 	return zip({
 		"[Content_Types].xml": `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="text/xml"/></Types>`,
 		"_rels/.rels": `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`,
-		"3D/3dmodel.model": `${XML}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.08.02.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources><object id="1" type="model">${mesh(stlCorners(stl), space)}</object><object id="2" type="model"><components><component objectid="1"/></components></object></resources><build><item objectid="2" printable="1"/></build></model>`,
+		"3D/3dmodel.model": `${XML}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.08.02.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources><object id="1" type="model">${mesh(rotate(stlCorners(stl), rotation), space)}</object><object id="2" type="model"><components><component objectid="1"/></components></object></resources><build><item objectid="2" printable="1"/></build></model>`,
 		"Metadata/model_settings.config": `${XML}<config><object id="2"><metadata key="name" value="Part"/><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"><metadata key="name" value="Part"/></part></object><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/><metadata key="locked" value="false"/><model_instance><metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/></model_instance></plate></config>`,
 		"Metadata/project_settings.config": JSON.stringify(config),
 		// Type 1 is a pause. Bambu Studio writes the same, and the engine puts the printer profile's pause G-code there.

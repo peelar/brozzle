@@ -288,6 +288,7 @@ for (const [label, viewport, mobile] of [
 			const card = page.locator(".approval");
 			await card.getByText(/The overhang may sag/).waitFor();
 			await card.getByText(/Filament check is off/).waitFor();
+			await card.getByText("Turned 90° about X").waitFor();
 			await card.locator(".primary").evaluate((approve: HTMLButtonElement) => {
 				approve.click();
 				approve.click();

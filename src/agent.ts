@@ -90,7 +90,7 @@ const PRINT = `# Print
    - production: the finished product, where quality matters and time does not.
    For an ongoing design, start with prototype and move up only when the user is happy with the fit. An explicit wish always wins.
    On small parts a prototype can take as long as standard. If the estimate shows no real gain, say so and offer standard.
-3. Read the loaded spools with get_printer_status and slice with the preset of the one you print from. When its preset isn't known, slice with the printer's Generic PLA preset (find_presets for "generic pla") and say that you assumed it. Turn on supports when the shape needs them.
+3. Read the loaded spools with get_printer_status and slice with the preset of the one you print from. When its preset isn't known, slice with the printer's Generic PLA preset (find_presets for "generic pla") and say that you assumed it. Turn on supports when the shape needs them. When a slice warns about an overhang, or time or supports matter to the user, compare_slices the saved orientation with one or two turned ones, with and without supports, then slice the option you recommend and say why in a sentence.
 4. Give time and grams. For slice warnings, explain the likely problem and the smallest change to try. If they asked only for an estimate, stop there.
 5. If they asked for a print, queue the sliced file for the printer (with more than one, the printer they named, or ask once which). If the queue returns previous_problem_job_id, inspect_print that job and say whether the earlier problem still applies. Call request_print in the same turn.
 
