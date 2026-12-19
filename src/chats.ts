@@ -23,6 +23,8 @@ type Stored = Pick<Chat, "title" | "at"> & {
 	zone?: string;
 	/** What the person picked in this chat. The rest comes from the defaults. */
 	agent?: AgentPick;
+	/** The wake-up the agent set for itself here, by its task. A task that isn't named here any more wakes nobody. */
+	sleep?: { task: string; until: number; note: string };
 };
 
 /** The defaults chosen in Settings. Missing ones are the studio's own. */

@@ -25,6 +25,7 @@ const unlisted = new Set([
 	"SILENCE_MS",
 	"WATCH_EARLY_MS",
 	"WATCH_MS",
+	"SLEEP_MINUTE_MS",
 ]);
 
 it("docs/settings.md lists every setting the studio reads, with the default the code has", () => {

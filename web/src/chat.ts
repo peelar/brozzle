@@ -19,7 +19,7 @@ import { printerCapabilities } from "../../src/capabilities.ts";
 import { printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
+import { Blank, clock, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 
@@ -189,6 +189,8 @@ const TOOLS: Record<string, { doing: string; stopped: string }> = {
 	request_print: { doing: "Asking to print", stopped: "The print request stopped before it reached you." },
 	add_to_queue: { doing: "Queueing", stopped: "Queueing stopped before it finished." },
 	camera_snapshot: { doing: "Looking through the camera", stopped: "The camera picture didn’t come through." },
+	sleep: { doing: "Planning to come back", stopped: "Couldn’t plan to come back." },
+	notify_user: { doing: "Notifying you", stopped: "The notification didn’t go out." },
 	get_printer_status: { doing: "Checking the printer", stopped: "Checking the printer stopped before it finished." },
 	print_history: { doing: "Checking past prints", stopped: "Couldn’t look up past prints." },
 	inspect_print: { doing: "Checking the print and its settings", stopped: "Couldn’t inspect that print." },
@@ -340,6 +342,16 @@ const sliceLink = (h: H, { id, file, stage, progress }: Slice) =>
 		progress,
 	}).key(id);
 
+/** When the agent set itself to come back, and what for, from what `sleep` answered. */
+function wakeUp(text: string): { at: string; note: string } | undefined {
+	try {
+		const { at, note } = JSON.parse(text) as Record<string, unknown>;
+		return typeof at === "string" && typeof note === "string" && !Number.isNaN(Date.parse(at)) ? { at, note } : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 const assistantParts = (
 	h: H,
 	chat: string | null,
@@ -405,6 +417,16 @@ const assistantParts = (
 					.children(result.text, " ", h.a.attrs({ href: "/memories", rel: "external" }).children("Manage memories"))
 			);
 		}
+		if (part.name === "sleep" && !result?.isError) {
+			const wake = result && wakeUp(result.text);
+			return (
+				wake &&
+				h.p
+					.key(part.id)
+					.class("meta wake-up")
+					.children(Icon(h, "clock"), h.span(`Comes back about ${clock(wake.at)}: ${wake.note}`))
+			);
+		}
 		if (part.name === "ask_choice" && !result?.isError) return result ? answeredQuestion(h, part, result) : false;
 		// A taken offer shows as the saved project's card that follows.
 		if (part.name === "offer_project" && !result?.isError)
@@ -459,7 +481,7 @@ const entryView = (
 					Icon(h, "prints"),
 					h.div.class("print-feedback").children(h.span(`${print.facts.file} · ${print.note}`), outcomeCard(h, entry.job, print, print.chat)),
 				);
-			return row.children(Icon(h, "prints"), h.span(entry.text));
+			return row.children(Icon(h, entry.wake ? "clock" : "prints"), h.span(entry.text));
 		case "topic":
 			return row.children(h.span("New topic"));
 		// Shown with its call.

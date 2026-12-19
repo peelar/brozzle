@@ -190,6 +190,8 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		},
 		decide: () => harness.signal(args.job, Decision, DECISION_KEY, { allow: args.allow, at: Date.now() }, context),
 		events: async () => (await read()).filter(({ kind }) => kind === "studio.event").map(({ data }) => (data as { text: string }).text),
+		/** What the agent was told with each event, which may be more than the person is shown. */
+		heard: async () => (await read()).filter(({ kind }) => kind === "studio.event").map(({ model }) => JSON.stringify(model?.[0]?.content)),
 		/** How each design call ended, oldest first. */
 		results: async () =>
 			(await read()).toReversed().flatMap(({ model }) => {

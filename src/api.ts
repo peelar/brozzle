@@ -178,7 +178,7 @@ export type ChatEntry =
 			saved?: SavedVersion & { size: number[] };
 	  }
 	/** Something that happened without a message, such as a finished print. */
-	| { id: string; type: "event"; text: string; job?: string }
+	| { id: string; type: "event"; text: string; job?: string; /** The agent came back by itself, as it had planned. */ wake?: boolean }
 	/** The agent started with a clean memory from here. Only in chats from before there could be several. */
 	| { id: string; type: "topic" };
 

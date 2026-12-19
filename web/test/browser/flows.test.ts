@@ -1057,6 +1057,21 @@ for (const [label, viewport, mobile] of [
 			assert.equal((await log()).filter((line) => line === "POST /api/queue/resume").length, 1);
 		});
 
+		it("shows when the agent plans to come back to the chat, and when it did", async () => {
+			await start();
+			await fake("wake");
+			const note = "Look at the first layer of the shelf bracket through the camera, and say if a corner lifts";
+			const planned = page.locator(".wake-up", { hasText: new RegExp(String.raw`^Comes back about \d\d:\d\d(?: [AP]M)?: ${note}$`) });
+			await planned.waitFor();
+			await planned.scrollIntoViewIfNeeded();
+			await shot("wake-up-planned");
+			await fake("wake?woke");
+			const came = page.locator(".entry.event", { hasText: `Came back: ${note}` });
+			await came.waitFor();
+			await page.getByText("The front left corner has lifted a little.").scrollIntoViewIfNeeded();
+			await shot("wake-up-came-back");
+		});
+
 		it("takes a print to the chat and says when the board can't be loaded", async () => {
 			await start("/prints");
 			await shot("prints");

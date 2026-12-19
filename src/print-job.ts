@@ -22,14 +22,17 @@ export const PrintsDoc = defineDoc<{ prints: Record<string, Print> }>({
 	checkpointWhen: () => false,
 });
 
-/** An input from the system rather than the person. The UI shows it as an event. */
-export function event(text: string, requestId: string, job?: string): SubmissionDraft {
+/**
+ * An input from the system rather than the person. The UI shows it as an event: with the same text, unless `shown` has a
+ * shorter one for the person, and with what else `shown` says of it.
+ */
+export function event(text: string, requestId: string, shown: { job?: string; text?: string; wake?: true } = {}): SubmissionDraft {
 	return {
 		type: "input",
 		requestId,
 		onAbort: "keep",
 		content: `[Studio event] ${text}`,
-		entry: { kind: "studio.event", data: job ? { text, job } : { text } },
+		entry: { kind: "studio.event", data: { text, ...shown } },
 	};
 }
 
@@ -57,7 +60,7 @@ export async function finish<Input, State>(
 		Object.assign(print, { status: "done", note });
 		if (state === "completed" || state === "failed") print.finished = { state, at: new Date(runtime.now()).toISOString() };
 		if (!(await tx.doc(ChatsDoc)).chats[String(runtime.conversationId)]?.external) {
-			await conversation.admit(tx, event(message, `print-${job}-end`, print.finished ? job : undefined));
+			await conversation.admit(tx, event(message, `print-${job}-end`, print.finished ? { job } : {}));
 		}
 		return { status: "terminal", outcome: { status: "completed", result: null } };
 	}, context);

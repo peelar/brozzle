@@ -676,6 +676,9 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"preview_remix",
 			"save_remix",
 			"import_makerworld",
+			"sleep",
+			"cancel_sleep",
+			"notify_user",
 		]);
 		connect(printer);
 		assert.ok((await ask<string[]>("tools")).includes("add_to_queue"));
@@ -704,6 +707,9 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"preview_remix",
 			"save_remix",
 			"import_makerworld",
+			"sleep",
+			"cancel_sleep",
+			"notify_user",
 		]);
 	});
 
@@ -814,6 +820,64 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await wait(1_000);
 		assert.equal(count("pause"), 1, "a restart doesn't send it again");
 		assert.equal(count("resume"), 0);
+	});
+
+	it("wakes the chat once, at the time the agent set, with its note and what the printer does then, also after a restart", async () => {
+		await kill();
+		// A minute of 400 ms.
+		const quick = { SLEEP_MINUTE_MS: "400" };
+		await open(quick);
+		await outside();
+		await until("the studio sees the print", async () => (await printing())?.title === "vase");
+		const woke = async () => (await ask<string[]>("events")).filter((text) => text.startsWith("Came back"));
+		const sleep = async (args: object, chat?: string) => {
+			const { text, isError } = await ask<{ text: string; isError: boolean }>("use", { tool: "sleep", args, chat });
+			assert.equal(isError, false, text);
+			return JSON.parse(text) as { in_minutes: number; note: string; replaced_wake_up?: string; wakes_at: string; time_zone: string };
+		};
+		assert.match((await use("sleep", { note: "no time" })).text, /one of minutes or at/);
+		assert.match((await use("sleep", { minutes: 5, at: "18:30", note: "two times" })).text, /one of minutes or at/);
+		assert.match((await use("cancel_sleep")).text, /No wake-up waits/);
+
+		// A chat has one wake-up: the second replaces the first, which then wakes nobody.
+		assert.equal((await sleep({ minutes: 4, note: "look at the brim" })).replaced_wake_up, undefined);
+		const second = await sleep({ minutes: 9, note: " look at the\n first layer " });
+		assert.deepEqual([second.replaced_wake_up, second.note, second.in_minutes], ["look at the brim", "look at the first layer", 9]);
+		// Another chat's wake-up is its own.
+		await sleep({ minutes: 9, note: "remind them of the spool" }, "other");
+
+		await kill();
+		await open(quick);
+		await until("the restarted studio wakes the chat", async () => (await woke()).length > 0, 15);
+		await until("the other chat woke too", async () => (await ask<string[]>("events", { chat: "other" })).includes("Came back: remind them of the spool"));
+		await wait(1_500);
+		assert.deepEqual(await woke(), ["Came back: look at the first layer"]);
+		// The agent gets its note, and what the printer does at that moment rather than when it went to sleep.
+		const [heard] = (await ask<string[]>("heard")).filter((text) => text.includes("You set a wake-up"));
+		assert.match(heard!, /^"\[Studio event\] You set a wake-up \d+ min ago, and it is \d\d:\d\d \(.+\) now.*\. Your note: \\"look at the first layer\\"\\n/);
+		assert.match(heard!, /\\"printing\\":\\"vase\\",\\"progress\\":\d+,\\"minutes_left\\":80,\\"layer\\":5,\\"layers\\":45/);
+		assert.match(heard!, /No other wake-up waits/);
+		assert.doesNotMatch(heard!, /trays/);
+
+		// A cancelled one wakes nobody, and waking sent the printer nothing.
+		await sleep({ minutes: 2, note: "look once more" });
+		assert.match((await use("cancel_sleep")).text, /Cancelled/);
+		await wait(1_500);
+		assert.deepEqual(await woke(), ["Came back: look at the first layer"]);
+		assert.deepEqual(printer.commands, []);
+		assert.equal(printer.starts.length, 0);
+	});
+
+	it("reads a wake-up's clock time on the clock of the browser the user chats from", async () => {
+		const zone = "Pacific/Kiritimati";
+		const at = new Date(Date.now() + 90 * 60_000).toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+		const set = await ask<{ text: string; isError: boolean }>("use", { tool: "sleep", args: { at, note: "see how far it is" }, zone });
+		assert.equal(set.isError, false, set.text);
+		const { wakes_at, time_zone, in_minutes } = JSON.parse(set.text);
+		assert.deepEqual([wakes_at, time_zone], [at, zone]);
+		assert.ok(in_minutes >= 89 && in_minutes <= 91, `${in_minutes} min isn't an hour and a half`);
+		assert.match((await use("sleep", { at: "25:00", note: "never" })).text, /HH:MM/);
+		assert.match((await use("cancel_sleep")).text, /Cancelled/);
 	});
 
 	it("reads a clock time on the clock of the browser the user chats from, and on the studio's without one", async () => {

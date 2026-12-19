@@ -254,8 +254,8 @@ const compareSlices = defineTool({
 	},
 });
 
-/** What a printer does now, as the agent reads it. */
-const printerNow = ({ id, name, model, profile, state, problem, hasPhotos, status }: Known) => ({
+/** What a printer does now, as the agent reads it: from get_printer_status, and with a wake-up it set. */
+export const printerNow = ({ id, name, model, profile, state, problem, hasPhotos, status }: Known) => ({
 	printer_id: id,
 	name,
 	model,

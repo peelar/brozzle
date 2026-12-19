@@ -47,6 +47,12 @@ While a P1 or A1 connected directly prints, the studio shows its camera to your 
 
 The watcher only alerts. It has no way to pause, stop or change a print: only your tap pauses, and only the print it saw. It is on unless you turn off **Settings → Printer → Watch prints for failures**, and it looks only while an AI is connected under **Settings → Agents**. Each look is one small request with a picture on your AI plan, about 12 an hour, so about 45 for a 3-hour print. An AI can miss a failure or see one that isn't there, so it doesn't replace looking at the printer.
 
+## Ask the agent to look in on a print
+
+The watcher looks for three failures on its own schedule. For anything else, ask in a chat: "tell me if the brim lifts", "look at it when it reaches the lettering", "remind me at 18:30 to take it off the plate". The agent sets itself a time to come back to that chat, and the chat shows when, and what for. When the time comes it reads what the printer reports, looks through the camera of a P1 or A1 if it needs to, and decides for itself what to tell you and whether to look again. When you should hear of it while you are away, it sends a [notification](devices.md#notifications) that opens the chat. Say "stop watching" to end it.
+
+Each time it comes back is a turn of that chat on your AI plan, as if you had asked. A chat has one such time at a time, at least a minute and at most a week ahead, and it survives a restart of the studio. The agent tells you what it saw and leaves the print to you. It pauses a print by itself only when you asked for that in the chat, such as "pause it if a corner lifts", and it never resumes, stops or starts one because of what it saw.
+
 ## Moving from Bambuddy
 
 brozzle no longer prints through [Bambuddy](https://github.com/maziggy/bambuddy). A studio that was set up for it starts as before, keeps its designs, chats and print history, and says in **Settings → Printer** and on **Printing** that the printer has to be connected directly. [Connect the printer](#connect-a-printer) with its IP address and access code.

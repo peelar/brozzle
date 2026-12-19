@@ -940,6 +940,35 @@ const server = createServer(async (request, response) => {
 			prints();
 			return json(200, {});
 		}
+		/** The agent plans to come back to a print, and with `?woke` has come back and found something. */
+		case "/fake/wake": {
+			const note = "Look at the first layer of the shelf bracket through the camera, and say if a corner lifts";
+			if (searchParams.has("woke"))
+				chat!.entries.push(
+					{ id: id(), type: "event", text: `Came back: ${note}`, wake: true },
+					{
+						id: id(),
+						type: "assistant",
+						parts: [{ type: "text", text: "The front left corner has lifted a little. I left it running: pause it on the Printing page if you want to stop." }],
+					},
+				);
+			else {
+				const call = { type: "call" as const, id: id(), name: "sleep", args: { minutes: 6, note } };
+				chat!.entries.push(
+					{ id: id(), type: "assistant", parts: [{ type: "text", text: "I’ll look at the first layer in a few minutes." }, call] },
+					{
+						id: id(),
+						type: "result",
+						callId: call.id,
+						text: JSON.stringify({ wakes_at: "18:36", in_minutes: 6, at: new Date(Date.now() + 6 * 60_000).toISOString(), note }),
+						isError: false,
+						pictures: [],
+					},
+				);
+			}
+			all();
+			return json(200, {});
+		}
 		case "/fake/fail":
 			fails[searchParams.get("path")!] = true;
 			return json(200, {});

@@ -73,6 +73,24 @@ describe("a phone hears what happens on the printer", () => {
 		assert.deepEqual(titles(), ["Big one ran out of filament", "Big one paused hook-v2"]);
 	});
 
+	it("when the agent has something to tell while the person is away, with a link to its chat", async () => {
+		const sent = await studio.ask<{ text: string; isError: boolean }>("use", {
+			tool: "notify_user",
+			args: { title: "A corner lifted", body: "The front left corner of hook-v2 came off the plate. Have a look.", urgent: true },
+		});
+		assert.deepEqual(sent, { text: "Sent to 1 of their devices.", isError: false });
+		const chat = await studio.ask<string>("chat");
+		const { signedFor: _signedFor, ...notice } = await heard(/corner lifted/);
+		assert.deepEqual(notice, {
+			title: "A corner lifted",
+			body: "The front left corner of hook-v2 came off the plate. Have a look.",
+			url: `/chats/${chat}`,
+			tag: `chat-${chat}`,
+			urgent: true,
+			urgency: "high",
+		});
+	});
+
 	it("when it waits at a planned pause, with what the pause is for, once", async () => {
 		await printer.say({ layer_num: 5, total_layer_num: 45, mc_remaining_time: 80 });
 		await new Promise((resolve) => setTimeout(resolve, 300));

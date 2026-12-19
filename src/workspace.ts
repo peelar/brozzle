@@ -154,7 +154,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 		? message.content.flatMap((part, index) => (part.type === "image" ? [`api/images/${id}/${index}`] : []))
 		: [];
 	if (kind === "studio.message") return { id, type: "user", ...(entry.data as MessageData), pictures };
-	if (kind === "studio.event") return { id, type: "event", ...(entry.data as { text: string; job?: string }) };
+	if (kind === "studio.event") return { id, type: "event", ...(entry.data as { text: string; job?: string; wake?: boolean }) };
 	if (kind === "pi.reset") return { id, type: "topic" };
 	if (message?.role === "assistant") {
 		return {

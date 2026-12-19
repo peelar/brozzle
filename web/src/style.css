@@ -920,6 +920,11 @@ code {
 	color: var(--dust);
 	font-size: 15px;
 }
+.wake-up {
+	flex-wrap: nowrap;
+	gap: 8px;
+	font-size: 15px;
+}
 .entry.topic {
 	display: flex;
 	align-items: center;
