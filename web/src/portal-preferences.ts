@@ -171,6 +171,7 @@ export const Memories = Html.component({
 	view: (h, { state, editing, deleting, draft, busy, error }) => {
 		if (!state) return notice(h, error);
 		const { enabled, memories } = state;
+		const doomed = memories.find((item) => item.id === deleting);
 		const button = (name: keyof typeof icons, label: string, id = "", labeled = false) =>
 			h.button
 				.disabled(busy)
@@ -246,33 +247,38 @@ export const Memories = Html.component({
 				memories.map((item) =>
 					editing === item.id
 						? editor(item)
-						: deleting === item.id
-							? h.div
-									.key(item.id)
-									.class("memory-confirm")
-									.children(
-										h.p(`Delete “${item.text}”?`),
-										h.div.class("actions").children(
-											h.button
-												.class("button danger")
-												.disabled(busy)
-												.attrs({ type: "button" })
-												.on("click", MemoryMessage.Change({ change: { action: "delete", id: item.id } }))
-												.children("Delete"),
-											h.button
-												.class("button")
-												.attrs({ type: "button" })
-												.on("click", MemoryMessage.AskedDelete({ id: null }))
-												.children("Cancel"),
-										),
-									)
-							: h.div
-									.key(item.id)
-									.class("memory-item")
-									.children(h.span(item.text), editing === null && [button("edit", "Edit memory", item.id), button("delete", "Delete memory", item.id)]),
+						: h.div
+								.key(item.id)
+								.class("memory-item")
+								.children(h.span(item.text), editing === null && [button("edit", "Edit memory", item.id), button("delete", "Delete memory", item.id)]),
 				),
 				!memories.length && editing === null && button("add", "Add first memory", "", true),
 			),
+			doomed &&
+				h.dialog
+					.key("delete-" + doomed.id)
+					.class("memory-dialog")
+					.attr("aria-labelledby", "memory-delete-title")
+					.modal(true)
+					.on("cancel", () => MemoryMessage.AskedDelete({ id: null }))
+					.on("close", () => MemoryMessage.AskedDelete({ id: null }))
+					.children(
+						h.h2.attr("id", "memory-delete-title").children("Delete this memory?"),
+						h.p.class("memory-quote").children(`“${doomed.text}”`),
+						h.div.class("actions").children(
+							h.button
+								.class("button danger")
+								.disabled(busy)
+								.attrs({ type: "button" })
+								.on("click", MemoryMessage.Change({ change: { action: "delete", id: doomed.id } }))
+								.children("Delete"),
+							h.button
+								.class("button")
+								.attrs({ type: "button", autofocus: "" })
+								.on("click", MemoryMessage.AskedDelete({ id: null }))
+								.children("Cancel"),
+						),
+					),
 		);
 	},
 });

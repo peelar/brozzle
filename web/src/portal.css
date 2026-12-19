@@ -245,14 +245,38 @@ summary {
 	color: var(--red);
 }
 .memory-item,
-.memory-confirm,
 #memory-save {
 	padding: 12px 0;
 	border-top: 1px solid #ccc9be;
 }
-.memory-confirm {
-	display: grid;
-	gap: 10px;
+/* As the app's confirmations: the question, what goes, then the red action and Cancel. */
+.memory-dialog {
+	width: min(calc(100% - 32px), 420px);
+	padding: 22px;
+	border: 2px solid var(--ink);
+	border-radius: 8px;
+	background: var(--slab);
+	color: var(--ink);
+	box-shadow: 4px 6px 0 rgb(0 0 0 / 0.5);
+	overflow-wrap: anywhere;
+}
+.memory-dialog::backdrop {
+	background: rgb(20 20 18 / 0.7);
+}
+.memory-dialog h2 {
+	margin: 0 0 10px;
+	font:
+		400 26px/1.1 Bungee,
+		system-ui,
+		sans-serif;
+	text-transform: uppercase;
+}
+.memory-dialog p {
+	margin: 0;
+}
+.memory-dialog .actions {
+	justify-content: flex-end;
+	margin-top: 20px;
 }
 .memory-item {
 	gap: 0;

@@ -127,8 +127,12 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await shot("recall-off");
 	assert.equal(await page.getByText(first).count(), 0);
 	await button("Delete memory").last().click();
-	await button("Delete").click();
-	await page.getByText(second).waitFor({ state: "detached" });
+	const confirm = page.getByRole("dialog", { name: "Delete this memory?" });
+	await confirm.getByText(`“${second}”`).waitFor();
+	await shot("memory-delete");
+	await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+	await page.getByText(second, { exact: true }).waitFor({ state: "detached" });
+	await confirm.waitFor({ state: "detached" });
 	await enabled.click();
 	await page.getByRole("switch", { checked: true }).waitFor();
 	await page.reload();
