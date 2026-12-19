@@ -1,7 +1,7 @@
 import { BrowserPrinter } from "./browser-printer.ts";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { Account, Connection } from "../../src/api.ts";
+import type { Account, Connection, ProviderStatus } from "../../src/api.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { AccountPanel, workspace } from "./account-panel.ts";
@@ -28,66 +28,102 @@ const PROBLEM = {
 /** The studio may run on this computer. ChatGPT's last page reaches it then. */
 const isHere = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
-/** The one step to an agent that answers. */
-export const signIn = (h: H, { link, error, signedIn, api, usingToken, email, legacy }: Account, settings = false) => {
-	const finish = () => ConnectionForm(h, { props: { path: "sign-in/finish" } });
+const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primary: boolean) => {
+	const { id, name, link, error, connected, email, legacy } = provider;
+	const finish = () => ConnectionForm(h, { props: { path: "sign-in/finish", provider: id } });
 	return link
 		? h.div
-				.key("link")
+				.key(`${id}-link`)
 				.class("step")
 				.children(
-					h.p("Allow Brozzle in ChatGPT. Use an account on a paid plan."),
+					h.p(`Allow Brozzle in ${name}. Use an account on a paid plan.`),
 					h.div
 						.class("actions")
 						.children(
-							h.a.class("button primary").attrs({ href: link, target: "_blank", rel: "noopener noreferrer" }).children("Open ChatGPT"),
-							isHere() && h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), "Waiting for ChatGPT"),
+							h.a.class("button primary").attrs({ href: link, target: "_blank", rel: "noopener noreferrer" }).children(`Open ${name}`),
+							isHere() && h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), `Waiting for ${name}`),
 						),
 					isHere()
 						? h.details.children(
 								h.summary.class("text-button").children("Stuck after allowing it?"),
-								h.p("If ChatGPT’s last page didn’t load, copy its address from the browser and paste it here."),
+								h.p(`If ${name}’s last page didn’t load, copy its address from the browser and paste it here.`),
 								finish(),
 							)
 						: h.div.children(
-								h.p("ChatGPT then sends you to a page that can’t load, because Brozzle runs on another computer. Copy that page’s address and paste it here."),
+								h.p(`${name} then sends you to a page that can’t load, because Brozzle runs on another computer. Copy that page’s address and paste it here.`),
 								finish(),
 							),
 				)
 		: h.div
-				.key("start")
+				.key(`${id}-start`)
 				.class("step")
 				.children(
 					error &&
 						h.p
 							.class("note-error")
 							.attr("role", "alert")
-							.children(PROBLEM[error], error === "unrevoked" && [" ", outside(h, USAGE, "Open ChatGPT settings")]),
+							.children(PROBLEM[error], error === "unrevoked" && [" ", outside(h, USAGE, `Open ${name} settings`)]),
 					legacy &&
 						h.p
 							.attr("role", "status")
 							.children("Brozzle now connects to ChatGPT as its own app. Sign in again to move over from the Codex sign-in. Chat keeps working until you do."),
 					h.div.class("actions").children(
-						(!signedIn || usingToken || legacy) &&
-							Button(h, { onPress: Message.ClickedSignIn({ another: false }) })
-								.class("button", (!signedIn || legacy) && "primary")
-								.children(legacy ? "Sign in again" : "Continue with ChatGPT"),
-						((signedIn && !usingToken && !legacy) || (!signedIn && email)) &&
-							Button(h, { onPress: Message.ClickedSignIn({ another: true }) })
-								.class(signedIn ? "button" : "text-button")
+						(!connected || legacy) &&
+							Button(h, { onPress: Message.ClickedSignIn({ provider: id, another: false }) })
+								.class("button", primary && "primary")
+								.children(legacy ? "Sign in again" : `Continue with ${name}`),
+						((connected && !legacy) || (!connected && email)) &&
+							Button(h, { onPress: Message.ClickedSignIn({ provider: id, another: true }) })
+								.class(connected ? "button" : "text-button")
 								.children("Use another account"),
-						settings && signedIn && Button(h, { onPress: Message.ClickedDisconnect() }).class("text-button").children(Icon(h, "unplug"), "Disconnect AI"),
+						settings &&
+							connected &&
+							Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
+								.class("text-button")
+								.children(Icon(h, "unplug"), "Disconnect"),
 					),
-					api &&
-						h.details
-							.class("api-token")
-							.children(
-								h.summary.class("text-button").children(usingToken ? "Update API token" : "Use an API token"),
-								h.p("The studio saves your token on the server. A short test request may incur a charge."),
-								h.p.class("meta").children(api.modelId, " · ", api.baseUrl),
-								ConnectionForm(h, { props: { path: "token" } }),
-							),
 				);
+};
+
+const apiKeyControls = (h: H, provider: ProviderStatus, settings: boolean, primary: boolean) => {
+	const { id, connected, api } = provider;
+	return h.div
+		.key(`${id}-api`)
+		.class("step")
+		.children(
+			h.details
+				.class("api-token")
+				.children(
+					h.summary.class("text-button").children(connected ? "Update API key" : settings ? "Add API key" : "Use an API key"),
+					h.p("The studio saves your key on the server. A short test request may incur a charge."),
+					api && h.p.class("meta").children(api.modelId, " · ", api.baseUrl),
+					ConnectionForm(h, { props: { path: "token", provider: id, primary } }),
+				),
+			settings &&
+				connected &&
+				h.div.class("actions").children(
+					Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
+						.class("text-button")
+						.children(Icon(h, "unplug"), "Disconnect"),
+				),
+		);
+};
+
+/** The one step to an agent that answers, shown in onboarding and when no provider is connected. */
+export const signIn = (h: H, account: Account) => {
+	const linking = account.providers.find((provider) => provider.auth === "oauth" && provider.link);
+	if (linking) return oauthControls(h, linking, false, true);
+	const primaryId = account.providers.find((provider) => provider.auth === "oauth")?.id ?? account.providers[0]?.id;
+	return h.div
+		.key("providers-sign-in")
+		.class("step")
+		.children(
+			account.providers.map((provider) =>
+				provider.auth === "oauth"
+					? oauthControls(h, provider, false, !account.signedIn && provider.id === primaryId)
+					: apiKeyControls(h, provider, false, false),
+			),
+		);
 };
 
 const command = (h: H, text: string, copied: string | null) =>
@@ -159,34 +195,63 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 	);
 };
 
-function accountHelp(h: H, account: Account | null) {
-	if (!account?.signedIn) return "Use your ChatGPT plan or an OpenAI-compatible API token.";
-	if (account.usingToken) return "Chat and design use the studio’s API token.";
+function providerHelp(h: H, provider: ProviderStatus) {
+	if (provider.auth === "api-key") {
+		if (provider.connected) return provider.api ? `Connected to ${provider.api.baseUrl}.` : "Connected with your API key.";
+		return "Use an API key on its own, or as a fallback when another provider runs out of tokens.";
+	}
+	if (!provider.connected) return `Use your paid ${provider.name} plan.`;
 	return [
-		account.email ? `Signed in as ${account.email}. Brozzle uses your ChatGPT plan. ` : "Brozzle uses your ChatGPT plan. ",
-		outside(h, USAGE, "Manage usage").class("text-button"),
+		provider.email ? `Signed in as ${provider.email}. Brozzle uses your ${provider.name} plan. ` : `Brozzle uses your ${provider.name} plan. `,
+		provider.id === "chatgpt" && outside(h, USAGE, "Manage usage").class("text-button"),
 	];
 }
 
-export const agentsView = StudioDef.fragment((h, { account }: StudioModel) =>
-	h.div.class("connections").children(
-		h.section.attrs({ "aria-labelledby": "chatgpt", "aria-busy": account ? undefined : "true" }).children(
-			h.header(
-				h.h2.attr("id", "chatgpt").children(account?.usingToken ? "API token" : "ChatGPT"),
-				account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Connected"),
-			),
-			!account?.link && h.p(accountHelp(h, account)),
-			account && signIn(h, account, workspace()),
-			// The models are the account's, so they show once there is one.
-			account?.signedIn &&
-				workspace() &&
-				h.div
-					.key(account.usingToken ? "api" : "chatgpt")
-					.class("account-panel", "model-panel")
-					.onMount(AccountPanel({ path: AppRoute.Agents.href() })),
-		),
-	),
-);
+export const agentsView = StudioDef.fragment((h, { account }: StudioModel) => {
+	if (!account) {
+		return h.div
+			.class("connections")
+			.children(
+				h.section
+					.attrs({ "aria-labelledby": "providers", "aria-busy": "true" })
+					.children(h.header(h.h2.attr("id", "providers").children("Providers")), h.p("Checking connected providers…")),
+			);
+	}
+	const primaryId = !account.signedIn
+		? (account.providers.find((provider) => provider.auth === "oauth")?.id ?? account.providers[0]?.id)
+		: account.providers.find((provider) => provider.legacy)?.id;
+	const connectedKey = account.providers
+		.filter((provider) => provider.connected)
+		.map((provider) => provider.id)
+		.join(",");
+	return h.div.class("connections").children(
+		account.providers.map((provider) => {
+			const headingId = `provider-${provider.id}`;
+			const isPrimary = provider.id === primaryId;
+			return h.section
+				.key(provider.id)
+				.attrs({ "aria-labelledby": headingId })
+				.children(
+					h.header(
+						h.h2.attr("id", headingId).children(provider.name),
+						provider.connected && h.span.class("sticker").attr("data-state", "ready").children("Connected"),
+					),
+					!provider.link && h.p(providerHelp(h, provider)),
+					provider.limitedUntil !== undefined &&
+						provider.limitedUntil > Date.now() &&
+						h.p.class("meta").attr("role", "status").children("Token limit reached recently. Requests use your fallback while it cools down."),
+					provider.auth === "oauth" ? oauthControls(h, provider, workspace(), isPrimary) : apiKeyControls(h, provider, workspace(), false),
+				);
+		}),
+		// The models come from every connected provider, so they show once at least one is connected.
+		account.signedIn &&
+			workspace() &&
+			h.div
+				.key("models-" + connectedKey)
+				.class("model-section")
+				.children(h.div.class("account-panel", "model-panel").onMount(AccountPanel({ path: AppRoute.Agents.href() }))),
+	);
+});
 
 export const printerView = StudioDef.fragment((h, { connection, checkingConnection, copied, sliceSettings }: StudioModel, setup: Setup | undefined) =>
 	setup?.connected === false

@@ -1,28 +1,39 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { AgentChange, AgentChoices, AgentPick, Effort } from "../../src/api.ts";
+import type { AgentChange, AgentChoices, AgentModel, AgentPick, Effort, ResolvedAgentPick } from "../../src/api.ts";
 import { effortName, fitEffort } from "../../src/portable.ts";
 import { attempt, notice, request, submit, wire } from "./portal-common.ts";
 
-type Role = "chat" | "designer";
-type Pick = Required<AgentPick>;
+type Role = "chat" | "designer" | "fallback";
+type Picks = { chat: ResolvedAgentPick; designer: ResolvedAgentPick; fallback: ResolvedAgentPick | null };
+type SavePayload = { chat: AgentChange; designer: AgentChange; fallback: AgentChange | null };
+
+const encodeModel = (provider: string, model: string) => `${provider}/${model}`;
+const decodeModel = (value: string): { provider: string; model: string } => {
+	const sep = value.indexOf("/");
+	return sep < 0 ? { provider: "", model: value } : { provider: value.slice(0, sep), model: value.slice(sep + 1) };
+};
+const sameModel = (a: { provider: string; model: string }, b: { provider: string; model: string }) => a.provider === b.provider && a.model === b.model;
+const findModel = (models: readonly AgentModel[], provider: string, id: string) => models.find((m) => m.provider === provider && m.id === id);
+
 const ModelMessage = UiSchema.TaggedEnum({
 	Loaded: { choices: wire<AgentChoices>(), saved: Schema.Boolean },
 	Picked: { role: wire<Role>(), pick: wire<AgentPick>() },
 	Save: {},
 	Failed: { reason: Schema.String },
 });
-const ChatModels = Command.make("ChatModels", { args: { change: wire<Record<Role, AgentChange> | null>() } }, ({ change }) =>
+const ChatModels = Command.make("ChatModels", { args: { change: wire<SavePayload | null>() } }, ({ change }) =>
 	attempt(
 		async (signal) => ModelMessage.Loaded({ choices: await request<AgentChoices>(signal, "/api/chat-model", change), saved: !!change }),
 		ModelMessage.Failed,
 	),
 );
 /** What a role runs with once `pick` changes it: an effort the new model doesn't take moves to one it does. */
-const changed = ({ models }: AgentChoices, from: Pick, pick: AgentPick): Pick => {
+const changed = ({ models }: AgentChoices, from: ResolvedAgentPick, pick: AgentPick): ResolvedAgentPick => {
+	const provider = pick.provider ?? from.provider;
 	const model = pick.model ?? from.model;
-	return { model, effort: fitEffort(models.find(({ id }) => id === model)?.efforts ?? ["off"], pick.effort ?? from.effort) };
+	return { provider, model, effort: fitEffort(findModel(models, provider, model)?.efforts ?? ["off"], pick.effort ?? from.effort) };
 };
 
 export const Models = Html.component({
@@ -32,7 +43,7 @@ export const Models = Html.component({
 	model: Schema.Struct({
 		choices: Schema.NullOr(wire<AgentChoices>()),
 		/** What the form shows, saved or not. */
-		picks: Schema.NullOr(wire<Record<Role, Pick>>()),
+		picks: Schema.NullOr(wire<Picks>()),
 		busy: Schema.Boolean,
 		saved: Schema.Boolean,
 		error: Schema.String,
@@ -40,43 +51,80 @@ export const Models = Html.component({
 }).make({
 	init: ($) => $.set({ choices: null, picks: null, busy: false, saved: false, error: "" }).run(ChatModels.make({ change: null })),
 	update: {
-		Loaded: ($, { choices, saved }) => $.evolve({ choices, picks: { chat: choices.chat, designer: choices.designer }, saved, busy: false }),
+		Loaded: ($, { choices, saved }) =>
+			$.evolve({ choices, picks: { chat: choices.chat, designer: choices.designer, fallback: choices.fallback }, saved, busy: false }),
 		Picked: ($, { role, pick }) => {
 			const { choices, picks } = $.model;
-			return choices && picks ? $.evolve({ picks: { ...picks, [role]: changed(choices, picks[role], pick) }, saved: false }) : $.model;
+			if (!choices || !picks) return $.model;
+			if (role === "fallback") {
+				if (pick.model === "") return $.evolve({ picks: { ...picks, fallback: null }, saved: false });
+				const base = picks.fallback ?? { provider: pick.provider ?? choices.chat.provider, model: pick.model ?? choices.chat.model, effort: "low" as Effort };
+				return $.evolve({ picks: { ...picks, fallback: changed(choices, base, pick) }, saved: false });
+			}
+			return $.evolve({ picks: { ...picks, [role]: changed(choices, picks[role], pick) }, saved: false });
 		},
 		Save: ($) => {
 			const { choices, picks, busy } = $.model;
 			if (busy || !choices || !picks) return $.model;
 			// The built-in value is saved as no choice, so the studio's default goes on applying.
-			const change = (role: Role): AgentChange => ({
-				model: picks[role].model === choices.builtIn[role].model ? "" : picks[role].model,
-				effort: picks[role].effort === changed(choices, choices.builtIn[role], { model: picks[role].model }).effort ? "" : picks[role].effort,
-			});
-			return $.evolve({ busy: true, saved: false, error: "" }).run(ChatModels.make({ change: { chat: change("chat"), designer: change("designer") } }));
+			const change = (role: "chat" | "designer"): AgentChange => {
+				const current = picks[role];
+				const builtIn = choices.builtIn[role];
+				const isDefaultModel = sameModel(current, builtIn);
+				const defaultEffort = changed(choices, builtIn, { provider: current.provider, model: current.model }).effort;
+				return {
+					...(isDefaultModel ? { provider: "", model: "" } : { provider: current.provider, model: current.model }),
+					effort: current.effort === defaultEffort ? "" : current.effort,
+				};
+			};
+			const fallback: AgentChange | null = picks.fallback
+				? { provider: picks.fallback.provider, model: picks.fallback.model, effort: picks.fallback.effort }
+				: null;
+			return $.evolve({ busy: true, saved: false, error: "" }).run(
+				ChatModels.make({ change: { chat: change("chat"), designer: change("designer"), fallback } }),
+			);
 		},
 		Failed: ($, { reason }) => $.evolve({ busy: false, error: reason }),
 	},
 	view: (h, { choices, picks, saved, busy, error }) => {
 		if (!choices || !picks) return notice(h, error);
-		const { models, usingToken, builtIn } = choices;
-		const pickable = (role: Role) => {
-			const { model, effort } = picks[role];
-			const efforts = models.find(({ id }) => id === model)?.efforts ?? [];
-			const fallback = changed(choices, builtIn[role], { model });
-			const option = (value: string, label: string, chosen: string, isDefault: boolean) =>
-				h.option
-					.key(value)
-					.attrs({ value, selected: value === chosen ? "" : undefined })
-					.children(isDefault ? `${label} (default)` : label);
+		const { models, providers, builtIn } = choices;
+		const multiProvider = providers.length > 1;
+		const option = (value: string, label: string, chosen: string, isDefault = false) =>
+			h.option
+				.key(value)
+				.attrs({ value, selected: value === chosen ? "" : undefined })
+				.children(isDefault ? `${label} (default)` : label);
+
+		const modelOptions = (chosen: string, builtInPick?: ResolvedAgentPick) => {
+			const renderItem = (m: AgentModel) => {
+				const value = encodeModel(m.provider, m.id);
+				const isDefault = builtInPick !== undefined && m.provider === builtInPick.provider && m.id === builtInPick.model;
+				const label = multiProvider ? `${m.name} · ${m.providerName}` : m.name;
+				return option(value, label, chosen, isDefault);
+			};
+			if (!multiProvider) return models.map(renderItem);
+			return providers.map((provider) =>
+				h.optgroup
+					.key(provider.id)
+					.attr("label", provider.name)
+					.children(models.filter((m) => m.provider === provider.id).map(renderItem)),
+			);
+		};
+
+		const pickable = (role: "chat" | "designer") => {
+			const current = picks[role];
+			const efforts = findModel(models, current.provider, current.model)?.efforts ?? [];
+			const defaultForModel = changed(choices, builtIn[role], { provider: current.provider, model: current.model });
+			const chosenValue = encodeModel(current.provider, current.model);
 			return h.div.class("agent-pick").children(
 				models.length > 1 &&
 					h.label.children(
 						role === "chat" ? "Conversation" : "Design",
 						h.select
 							.attr("name", role + "-model")
-							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: { model: value } }))
-							.children(models.map((m) => option(m.id, m.name, model, m.id === builtIn[role].model))),
+							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: decodeModel(value) }))
+							.children(modelOptions(chosenValue, builtIn[role])),
 					),
 				efforts.length > 1 &&
 					h.label.children(
@@ -84,10 +132,36 @@ export const Models = Html.component({
 						h.select
 							.attr("name", role + "-effort")
 							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: { effort: value as Effort } }))
-							.children(efforts.map((e) => option(e, effortName(e), effort, e === fallback.effort))),
+							.children(efforts.map((e) => option(e, effortName(e), current.effort, e === defaultForModel.effort))),
 					),
 			);
 		};
+
+		const fallbackRow = () => {
+			if (models.length < 2) return false;
+			const current = picks.fallback;
+			const chosenValue = current ? encodeModel(current.provider, current.model) : "";
+			const efforts = current ? (findModel(models, current.provider, current.model)?.efforts ?? []) : [];
+			return h.div.class("agent-pick").children(
+				h.label.children(
+					"Fallback",
+					h.select
+						.attr("name", "fallback-model")
+						.on("change", ({ value }) => ModelMessage.Picked({ role: "fallback", pick: value === "" ? { provider: "", model: "" } : decodeModel(value) }))
+						.children(option("", "None", chosenValue), modelOptions(chosenValue)),
+				),
+				current &&
+					efforts.length > 1 &&
+					h.label.children(
+						"Effort",
+						h.select
+							.attr("name", "fallback-effort")
+							.on("change", ({ value }) => ModelMessage.Picked({ role: "fallback", pick: { effort: value as Effort } }))
+							.children(efforts.map((e) => option(e, effortName(e), current.effort))),
+					),
+			);
+		};
+
 		const single = models.length < 2 && models.every(({ efforts }) => efforts.length < 2);
 		return h.div.children(
 			notice(h, error),
@@ -97,18 +171,15 @@ export const Models = Html.component({
 					.on("submit", () => ModelMessage.Save())
 					.children(
 						h.div.class("row").children(h.h2("Models"), !single && submit(h, "Save", busy, false)),
-						!single && [pickable("chat"), pickable("designer")],
+						!single && [pickable("chat"), pickable("designer"), fallbackRow()],
 						h.p
 							.class("meta")
 							.attr("role", "status")
 							.children(
 								saved && "Saved. ",
 								single
-									? `Your API token uses ${models[0]?.name ?? builtIn.chat.model} for conversation and design.`
-									: [
-											usingToken ? "The models your API token can use. " : "With your ChatGPT subscription. ",
-											"New chats start with the conversation model and effort, and every chat follows them until you pick others in its message box. The design ones apply to the next part the designer starts.",
-										],
+									? `${providers[0]?.name ?? "Your provider"} uses ${models[0]?.name ?? builtIn.chat.model} for conversation and design. Connect another provider to pick more models or set a fallback.`
+									: "New chats start with the conversation model and effort, and every chat follows them until you pick others in its message box. Design applies to the next part the designer starts. Fallback is used if a model runs out of tokens.",
 							),
 					),
 			),

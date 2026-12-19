@@ -12,12 +12,16 @@ const on = process.env.WEB_SEARCH !== "0";
 /** The models whose account or workspace refused the tool. They go on without it until the studio restarts. */
 const refused = new Set<string>();
 const key = ({ provider, modelId }: { provider: string; modelId: string }) => `${provider}/${modelId}`;
-const searching = (provider: string) => [CHATGPT, CODEX].includes(provider) || (provider === API && responses);
+let searching = (provider: string) => [CHATGPT, CODEX].includes(provider) || (provider === API && responses);
+
+/** Lets the studio's provider registry supply per-provider web search support. */
+export function setWebSearchCheck(check: (piProviderId: string) => boolean) {
+	searching = check;
+}
 
 function unavailable(model: { provider: string; modelId: string } | undefined): string | undefined {
 	if (!on) return "the studio's host turned web search off";
-	if (!model || !searching(model.provider))
-		return "it works only with Sign in with ChatGPT or an OpenAI API token, and this studio's API token is for another provider";
+	if (!model || !searching(model.provider)) return "it works only with Sign in with ChatGPT or an OpenAI API key, and this model's provider doesn't support it";
 	if (refused.has(key(model))) return "OpenAI refused it for this account or model";
 	return undefined;
 }

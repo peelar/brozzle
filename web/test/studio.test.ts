@@ -82,7 +82,7 @@ test("an approval is sent once, and again only after it failed", () => {
 
 test("nothing is sent while the agent is signed out, and the text stays", () => {
 	const story = start();
-	story.send(Message.ReceivedAccount({ account: { signedIn: false } })).send(Message.UpdatedText({ text: "Slice it" }));
+	story.send(Message.ReceivedAccount({ account: { signedIn: false, providers: [] } })).send(Message.UpdatedText({ text: "Slice it" }));
 	story.send(Message.SubmittedMessage({ id: "first" }));
 	assert.equal(story.pending.length, 0);
 	assert.equal(draftOf(story.model, "7").text, "Slice it");

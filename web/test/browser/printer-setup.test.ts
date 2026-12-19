@@ -12,7 +12,19 @@ test("printer setup works without AI, clears rejected codes and allows a second 
 	mkdirSync("screenshots", { recursive: true });
 	for (const width of [390, 320, 1440]) {
 		await fetch(url + "/fake/reset?empty=1");
-		await fetch(url + "/fake/account?is=" + encodeURIComponent(JSON.stringify({ signedIn: false })));
+		await fetch(
+			url +
+				"/fake/account?is=" +
+				encodeURIComponent(
+					JSON.stringify({
+						signedIn: false,
+						providers: [
+							{ id: "chatgpt", name: "ChatGPT", auth: "oauth", connected: false },
+							{ id: "openai-api", name: "OpenAI API", auth: "api-key", connected: false, api: { baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1" } },
+						],
+					}),
+				),
+		);
 		await fetch(url + "/fake/connection?is=" + encodeURIComponent(JSON.stringify({ step: "unconfigured", printers: [] })));
 		const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: width < 400, hasTouch: width < 400 });
 		page.setDefaultTimeout(6000);

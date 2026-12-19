@@ -2,21 +2,19 @@ import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createModels, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
-import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
+import { createModels } from "@earendil-works/pi-ai";
 import { type AgentChange, createRegistry, defineExtension, Harness, section } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { AgentChoices, AgentModel, AgentPick, Connection, Effort } from "./api.ts";
-import { apiModels, apiProvider, apiSettings, listApiModels, studioModel } from "./api-provider.ts";
-import { CHATGPT, CODEX, DATA_DIR, FileCredentialStore, savedToken } from "./auth.ts";
+import type { AgentChoices, AgentModel, AgentPick, Connection, ResolvedAgentPick } from "./api.ts";
+import { DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { hasPrinter, printerLines, UNKNOWN_PRINTER } from "./backend.ts";
 import { importMakerWorldTool } from "./makerworld.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
 import { proposeFit, showChecks } from "./visuals.ts";
 import { askChoice, askDimensions, askFitTest, askMarkup, offerProject } from "./asks.ts";
-import { defaultDesignerModel, design, designer, designerAgent } from "./designer.ts";
+import { design, designer, designerAgent } from "./designer.ts";
 import { type AgentDefaults, ChatsDoc, createChats } from "./chats.ts";
+import { type FallbackNotice, type FallbackTarget, withFallback } from "./fallback.ts";
 import { fitEffort } from "./portable.ts";
 import { listDesignsTool } from "./designs.ts";
 import { loadDrafts } from "./draft.ts";
@@ -30,12 +28,13 @@ import type { Tool } from "./mcp.ts";
 import { PrintJob, PrintsDoc } from "./print-job.ts";
 import { keepHistory } from "./print-history.ts";
 import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryPrinters, usePrinters } from "./printers.ts";
+import { createChatGptProvider, createOpenAiApiProvider, createProviderRegistry } from "./providers.ts";
 import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProjectTool } from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
 import { cancelSleep, notifyUser, Sleep, sleep } from "./sleep.ts";
 import { readThread, searchThreads } from "./threads.ts";
 import { upgrade } from "./upgrade.ts";
-import { webSearch } from "./web-search.ts";
+import { setWebSearchCheck, webSearch } from "./web-search.ts";
 
 const PROMPT = `You are Brozzle, the studio of one person who designs and 3D-prints things on their Bambu Lab printers.
 
@@ -228,19 +227,34 @@ const AGENT = {
 	maxTurns: 60,
 } satisfies AgentChange;
 
-export async function openStudio(models = createModels({ credentials: new FileCredentialStore() })) {
+export async function openStudio(baseModels = createModels({ credentials: new FileCredentialStore() })) {
 	mkdirSync(DATA_DIR, { recursive: true });
-	models.setProvider(apiProvider());
-	const codex = openaiCodexProvider();
-	if (!models.getProvider(CHATGPT)) models.setProvider(openaiProvider());
-	if (!models.getProvider(CODEX)) models.setProvider(codex);
-	// OpenAI's API has many more models. These are the ones for a ChatGPT plan.
-	const plan = new Set(codex.getModels().map(({ id }) => id));
-	const chatModels = () =>
-		models
-			.getModels(CHATGPT)
-			.filter(({ id }) => plan.has(id))
-			.map(({ id, name }) => ({ id, name }));
+	let getFallback: () => Promise<FallbackTarget | undefined> = async () => undefined;
+	let onFallbackNotice: (notice: FallbackNotice) => void = () => {};
+	const fallback = withFallback(baseModels, {
+		getFallback: () => getFallback(),
+		onFallback: (notice) => onFallbackNotice(notice),
+	});
+	const { models } = fallback;
+
+	let reconfigure = async () => {};
+	const providers = createProviderRegistry(
+		[
+			createChatGptProvider(models, async () => {
+				fallback.clearCooldown();
+				await reconfigure();
+			}),
+			createOpenAiApiProvider(),
+		],
+		(piProviderId) => fallback.limitedUntil(piProviderId),
+	);
+	providers.registerAll(models);
+	setWebSearchCheck((piProviderId) => providers.ownerOf(piProviderId)?.webSearch === true);
+	onFallbackNotice = ({ from, to, error }) => {
+		console.warn(`Model ${from.provider}/${from.id} hit a token limit (${error}); falling back to ${to.provider}/${to.id}.`);
+		providers.emitChange();
+	};
+
 	const harness = await Harness.open(
 		await openNodeSqliteStorage(join(DATA_DIR, "studio.sqlite")),
 		// ChatGPT sometimes goes silent in the middle of an answer. Without a limit the agent waits for ever; with it, it asks again.
@@ -252,61 +266,81 @@ export async function openStudio(models = createModels({ credentials: new FileCr
 		await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc), tx.doc(MemoriesDoc), tx.doc(ProjectsDoc)]);
 	}, context);
 	await upgrade(harness);
-	const chatgptModel = process.env.AGENT_MODEL || "gpt-6.2-sol";
-	/** What chats and the designer ran with before anyone could choose. A token has one model of its own. */
-	const builtIn = () => ({
-		chat: { model: savedToken() ? apiSettings.modelId : chatgptModel, effort: "low" as Effort },
-		designer: { model: savedToken() ? apiSettings.modelId : defaultDesignerModel, effort: "medium" as Effort },
-	});
-	/** The connected account's models, newest first, with the efforts each takes. A model that doesn't reason takes only "off". */
-	const offered = (): AgentModel[] =>
-		(savedToken() ? apiModels() : chatModels().toReversed()).map(({ id, name }) => {
-			const ref = studioModel(id);
-			const model = models.getModel(ref.provider, ref.modelId);
-			return { id, name, efforts: model ? (getSupportedThinkingLevels(model) as Effort[]) : ["off"] };
-		});
-	/**
-	 * The first model in `picks` the account offers, and the first effort they name, fitted to that model. A saved choice
-	 * the account no longer offers, such as after an upgrade or another sign-in, falls through to the next.
-	 */
-	const resolve = (role: "chat" | "designer", ...picks: (AgentPick | undefined)[]): Required<AgentPick> => {
-		const list = offered();
-		const all = [...picks, builtIn()[role]];
-		const model = all.map((pick) => list.find(({ id }) => id === pick?.model)).find(Boolean);
-		const effort = all.map((pick) => pick?.effort).find(Boolean)!;
-		return { model: model?.id ?? builtIn()[role].model, effort: fitEffort(model?.efforts ?? ["off"], effort) };
+
+	const findModel = (list: AgentModel[], pick: AgentPick | undefined) => {
+		if (!pick?.model) return undefined;
+		if (pick.provider) return list.find((model) => model.provider === pick.provider && model.id === pick.model);
+		return list.find((model) => model.id === pick.model);
 	};
-	const chosen = (doc: AgentDefaults, role: "chat" | "designer") =>
-		role === "chat" ? { model: doc.chatModel, effort: doc.chatEffort } : { model: doc.designerModel, effort: doc.designerEffort };
-	const settings = ({ model, effort }: Required<AgentPick>) => ({ model: studioModel(model), thinkingLevel: effort });
+
+	/**
+	 * The first model in `picks` the connected providers offer, and the first effort they name, fitted to that model. A
+	 * saved choice no longer offered, such as after disconnecting a provider, falls through to the next.
+	 */
+	const resolve = (role: "chat" | "designer", ...picks: (AgentPick | undefined)[]): ResolvedAgentPick => {
+		const list = providers.offered(models);
+		const builtIn = providers.builtIn()[role];
+		const all = [...picks, builtIn];
+		const matched = all.map((pick) => findModel(list, pick)).find(Boolean) ?? list[0];
+		const effort = all.map((pick) => pick?.effort).find(Boolean) ?? builtIn.effort;
+		return {
+			provider: matched?.provider ?? builtIn.provider,
+			model: matched?.id ?? builtIn.model,
+			effort: fitEffort(matched?.efforts ?? ["off"], effort),
+		};
+	};
+	const resolveFallback = (doc: AgentDefaults): ResolvedAgentPick | null => {
+		if (!doc.fallbackModel) return null;
+		const matched = findModel(providers.offered(models), { provider: doc.fallbackProvider, model: doc.fallbackModel });
+		if (!matched) return null;
+		return {
+			provider: matched.provider,
+			model: matched.id,
+			effort: fitEffort(matched.efforts, doc.fallbackEffort ?? "low"),
+		};
+	};
+	getFallback = async () => {
+		const doc = (await harness.snapshot(ChatsDoc, context))!;
+		const pick = resolveFallback(doc);
+		if (!pick) return undefined;
+		const owner = providers.get(pick.provider);
+		if (!owner?.connected()) return undefined;
+		const ref = owner.modelRef(pick.model);
+		const model = baseModels.getModel(ref.provider, ref.modelId);
+		if (!model) return undefined;
+		return { model, effort: pick.effort, webSearch: owner.webSearch };
+	};
+
+	const chosen = (doc: AgentDefaults, role: "chat" | "designer"): AgentPick =>
+		role === "chat"
+			? { provider: doc.chatProvider, model: doc.chatModel, effort: doc.chatEffort }
+			: { provider: doc.designerProvider, model: doc.designerModel, effort: doc.designerEffort };
+	const settings = (pick: ResolvedAgentPick) => ({ model: providers.modelRef(pick), thinkingLevel: pick.effort });
 	designerAgent.settings = (doc) => settings(resolve("designer", chosen(doc, "designer")));
 	const chats = createChats(harness, (doc, own) => ({ ...AGENT, ...settings(resolve("chat", own, chosen(doc, "chat"))) }));
+	reconfigure = () => chats.configure();
 	const choices = async (): Promise<AgentChoices> => {
 		const doc = (await harness.snapshot(ChatsDoc, context))!;
 		return {
-			models: offered(),
-			usingToken: !!savedToken(),
+			models: providers.offered(models),
+			providers: providers.activeProviders(),
 			chat: resolve("chat", chosen(doc, "chat")),
 			designer: resolve("designer", chosen(doc, "designer")),
+			fallback: resolveFallback(doc),
 			builtIn: { chat: resolve("chat"), designer: resolve("designer") },
 		};
 	};
-	/** The model of chats that keep the defaults, for what isn't in a chat, such as the print watcher's pictures. */
-	const chatModel = async () => (await choices()).chat.model;
-	/** A token's models come from its provider, which says which ones it may use. Chats then run with what it offers. */
-	const refreshApiModels = async () => {
-		const key = savedToken()?.key;
-		if (key) await listApiModels(key);
-		models.setProvider(apiProvider());
-		await chats.configure();
-	};
+	/** The pi-ai model ref of chats that keep the defaults, for what isn't in a chat, such as the print watcher's pictures. */
+	const chatModel = async () => providers.modelRef((await choices()).chat);
+
+	await providers.checkAll(models);
+	await Promise.race([providers.refreshModels(models), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	await chats.configure();
-	await Promise.race([refreshApiModels(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	await loadDrafts();
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	harness.resume();
-	return { harness, chats, models, choices, chatModel, refreshApiModels };
+	return { harness, chats, models, providers, choices, chatModel, clearCooldown: fallback.clearCooldown };
 }
 
 /** A check already in progress may have read the old printer list. */

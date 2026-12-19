@@ -17,11 +17,9 @@ import {
 } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
-import { API, CODEX, FileCredentialStore, savedToken, storeToken } from "./auth.ts";
 import { printerSetup } from "./printer-setup.ts";
-import { apiSettings, checkToken, studioModel } from "./api-provider.ts";
-import { createAccount } from "./account.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
+import { CHATGPT_PROVIDER, OPENAI_API_PROVIDER } from "./providers.ts";
 import type {
 	AgentChange,
 	ArchiveRequest,
@@ -92,33 +90,34 @@ const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
 const setupPrinter = printerSetup(refreshPrinters);
-const { harness, chats, models, choices, chatModel, refreshApiModels } = await openStudio();
+const { harness, chats, models, providers, choices, chatModel, clearCooldown } = await openStudio();
 
-/** A change of model or effort, checked against what the connected account offers. */
+/** A change of model or effort, checked against what the connected providers offer. */
 async function agentChange(input: unknown): Promise<AgentChange> {
-	const { model, effort } = (input ?? {}) as Record<string, unknown>;
-	const { models } = await choices();
-	if (model !== undefined && model !== "" && !models.some(({ id }) => id === model)) throw new BadRequest("Choose a model from the list.");
+	const { provider, model, effort } = (input ?? {}) as Record<string, unknown>;
+	const { models: offered } = await choices();
 	if (effort !== undefined && effort !== "" && !(EFFORTS as readonly unknown[]).includes(effort)) throw new BadRequest("Choose an effort from the list.");
-	return { ...(typeof model === "string" && { model }), ...(effort !== undefined && { effort: effort as Effort | "" }) };
+	if (model === "") return { provider: "", model: "", ...(effort !== undefined && { effort: effort as Effort | "" }) };
+	if (model !== undefined) {
+		const matched =
+			typeof provider === "string" && provider
+				? offered.find((item) => item.provider === provider && item.id === model)
+				: offered.find((item) => item.id === model);
+		if (!matched) throw new BadRequest("Choose a model from the list.");
+		return { provider: matched.provider, model: matched.id, ...(effort !== undefined && { effort: effort as Effort | "" }) };
+	}
+	return { ...(effort !== undefined && { effort: effort as Effort | "" }) };
 }
 
 const browserId = (request: IncomingMessage) => String(request.headers["x-brozzle-session"] ?? "");
-const account = createAccount(models, undefined, async () => {
-	const credentials = new FileCredentialStore();
-	await credentials.delete(API);
-	await credentials.delete(CODEX);
-	await chats.configure();
-});
-await account.check();
 followPrinters();
-// Only while an AI is connected: the watcher asks it about each picture.
+// Only while an AI provider is connected: the watcher asks it about each picture.
 watchPrints(
 	askModel(models, async () => {
-		const active = studioModel(await chatModel());
+		const active = await chatModel();
 		return models.getModel(active.provider, active.modelId);
 	}),
-	() => isWatching() && account.get().signedIn,
+	() => isWatching() && providers.isSignedIn(),
 );
 void harness.closed.then((end) => {
 	console.error("The agent stopped:", end);
@@ -142,8 +141,10 @@ function assistantParts(content: Content): AssistantPart[] {
 	});
 }
 
-// Compatible providers can include the submitted token in an error response.
-const apiFailure = "The API request failed. Check the token and model in Settings → Agents.";
+// Compatible providers can include the submitted API key in an error response.
+const apiFailure = "The API request failed. Check the API key and model in Settings → Agents.";
+
+const shouldRedact = (piProviderId: string | undefined) => (piProviderId ? providers.ownerOf(piProviderId)?.redactErrors === true : false);
 
 /** A transcript entry as the page shows it, or nothing for bookkeeping. Pictures are loaded separately. */
 function chatEntry(entry: EntryRecord): ChatEntry | undefined {
@@ -161,7 +162,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 			id,
 			type: "assistant",
 			parts: assistantParts(message.content),
-			...(message.errorMessage ? { error: message.provider.startsWith("studio-api-") ? apiFailure : message.errorMessage } : {}),
+			...(message.errorMessage ? { error: shouldRedact(message.provider) ? apiFailure : message.errorMessage } : {}),
 		};
 	}
 	if (message?.role === "toolResult") {
@@ -235,7 +236,7 @@ async function answerMarkup(form: FormData) {
 	const file = form.get("file");
 	let drawing = {};
 	if (file instanceof File) {
-		const active = studioModel(await chatModel());
+		const active = await chatModel();
 		const fitted = await fitImage(new Uint8Array(await file.arrayBuffer()), file.type, imageLimits(models.getModel(active.provider, active.modelId)), images);
 		if (fitted.kind !== "fitted") throw new BadRequest(fitted.note);
 		drawing = { data: fitted.image.data, mimeType: fitted.image.mimeType };
@@ -331,10 +332,17 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 		for (const { id } of added) sent.add(String(id));
 		const live = liveOf(docs);
 		const inbox = docs["pi.inbox"] as unknown as { items: { entry?: { kind?: string; data?: MessageData } }[] } | undefined;
+		const agentDoc = docs["pi.agent"] as unknown as { model?: { provider?: string } } | undefined;
+		const lastError = entries.findLast(({ model }) => model?.[0]?.role === "assistant" && model[0].errorMessage)?.model?.[0];
+		const failingProvider = (lastError?.role === "assistant" ? lastError.provider : undefined) ?? agentDoc?.model?.provider;
 		const failure =
-			live?.runFailure && live.runFailure.reason !== "aborted" ? (savedToken() ? apiFailure : (live.runFailure.detail ?? live.runFailure.reason)) : undefined;
-		// The sign-in may be what failed.
-		if (failure) void account.check();
+			live?.runFailure && live.runFailure.reason !== "aborted"
+				? shouldRedact(failingProvider)
+					? apiFailure
+					: (live.runFailure.detail ?? live.runFailure.reason)
+				: undefined;
+		// A provider sign-in may be what failed.
+		if (failure) void providers.checkAll(models);
 		const ask = pendingAsk(live);
 		const update: ChatUpdate = {
 			...(ask && { ask }),
@@ -421,7 +429,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	});
 
 	const browser = browserId(request);
-	const accountView = () => ({ ...account.get(browser), api: apiSettings });
+	const accountView = () => providers.account(browser);
 	response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
 	const send: Send = (name, data) => void response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
 	const ping = setInterval(() => response.write(":\n\n"), 20_000);
@@ -429,7 +437,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	untilClosed(onFitsChanged(() => send("designs", null)));
 	untilClosed(onInstructionsChanged(() => send("designs", null)));
 	untilClosed(onDesignsChanged(() => send("designs", null)));
-	untilClosed(account.onChange(() => send("account", accountView())));
+	untilClosed(providers.onChange(() => send("account", accountView())));
 	untilClosed(onConnectionChanged(() => send("connection", getConnection())));
 	untilClosed(onSlicesChanged(() => send("slices", getSlices())));
 	untilClosed(onAlertsChanged(() => send("alerts", openAlerts())));
@@ -440,7 +448,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 		if (call.kind === "value") send("projects", null);
 	});
 	untilClosed(() => void projects.stop());
-	await account.check();
+	await providers.checkAll(models);
 	send("account", accountView());
 	send("connection", getConnection());
 	send("slices", getSlices());
@@ -469,7 +477,7 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	if (typeof requestId !== "string" || typeof body !== "string") throw new BadRequest("Invalid message");
 	const text = body.trim();
 	const known = form.has("chat") ? await chatOf(form.get("chat")) : undefined;
-	const active = studioModel(await chatModel());
+	const active = await chatModel();
 	const limits = imageLimits(models.getModel(active.provider, active.modelId));
 	const notes: string[] = [];
 	const files: string[] = [];
@@ -510,8 +518,10 @@ async function message(form: FormData): Promise<MessageAnswer> {
 		whenBusy: "steer",
 	};
 	// What the person picked in a new chat before its first message.
-	const own = known ? {} : await agentChange({ model: form.get("model") ?? undefined, effort: form.get("effort") ?? undefined });
-	const pick = { ...(own.model && { model: own.model }), ...(own.effort && { effort: own.effort }) };
+	const own = known
+		? {}
+		: await agentChange({ provider: form.get("provider") ?? undefined, model: form.get("model") ?? undefined, effort: form.get("effort") ?? undefined });
+	const pick = { ...(own.provider && { provider: own.provider }), ...(own.model && { model: own.model }), ...(own.effort && { effort: own.effort }) };
 	const chat = known ?? (await chats.start(requestId, titleOf({ text, files }), false, undefined, pick));
 	// A question the agent waits on is answered by the message, which it reads next.
 	const question = known && pendingAsk(liveOf(await docsOf(known)));
@@ -611,7 +621,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	}
 	if (pathname === "/api/chat-model") return json(response, 200, await choices());
 	if (pathname === "/api/notifications")
-		return json(response, 200, { publicKey: publicKey(), watching: isWatching(), connected: account.get().signedIn } satisfies NotificationSettings);
+		return json(response, 200, { publicKey: publicKey(), watching: isWatching(), connected: providers.isSignedIn() } satisfies NotificationSettings);
 	const alert = /^\/api\/alerts\/([a-f0-9-]{36})\.jpg$/.exec(pathname)?.[1];
 	if (alert) {
 		const picture = (() => {
@@ -633,7 +643,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (pathname === "/api/makerworld") return json(response, 200, makerWorldAccount());
 	if (pathname === "/api/queue/printers") return json(response, 200, directPrinters(getConnection()));
 	if (pathname === "/api/board") return json(response, 200, board(await listDesigns()));
-	if (pathname === "/api/health") return json(response, 200, { signedIn: account.get().signedIn } satisfies Health);
+	if (pathname === "/api/health") return json(response, 200, { signedIn: providers.isSignedIn() } satisfies Health);
 
 	const [, kept] = /^\/api\/photos\/([a-f0-9-]{36}\.jpg)$/.exec(pathname) ?? [];
 	const photo = kept && readPhoto(kept);
@@ -743,25 +753,49 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			if (typeof archived !== "boolean") throw new BadRequest("Say whether to archive the chat");
 			return chats.archive(await chatOf(chat), archived);
 		}
-		case "/api/sign-in":
-			if (checkingToken) throw new Refused("Another sign-in is in progress.");
+		case "/api/sign-in": {
+			const input = await body.json().catch(() => null);
+			const providerId = typeof input?.provider === "string" && input.provider ? input.provider : CHATGPT_PROVIDER;
+			const target = providers.get(providerId);
+			if (!target?.signIn) throw new BadRequest("Unknown sign-in provider.");
+			if (providers.busy()) throw new Refused("Another sign-in is in progress.");
 			if (!browserId(request)) throw new Refused("Enable cookies and reload the studio to sign in.");
-			return account.signIn(browserId(request), (await body.json().catch(() => null))?.another === true);
-		case "/api/sign-in/finish":
-			return account.finish(browserId(request), (await body.json().catch(() => null))?.address);
+			return target.signIn(browserId(request), input?.another === true);
+		}
+		case "/api/sign-in/finish": {
+			const input = await body.json().catch(() => null);
+			const providerId = typeof input?.provider === "string" && input.provider ? input.provider : CHATGPT_PROVIDER;
+			const target = providers.get(providerId);
+			if (!target?.finishSignIn) throw new BadRequest("Unknown sign-in provider.");
+			return target.finishSignIn(browserId(request), input?.address);
+		}
 		case "/api/chat-model": {
 			const input = await body.json().catch(() => null);
 			const [chat, designer] = [await agentChange(input?.chat), await agentChange(input?.designer)];
-			await chats.configure({ chatModel: chat.model, chatEffort: chat.effort, designerModel: designer.model, designerEffort: designer.effort });
+			const hasFallback = !!input && Object.hasOwn(input, "fallback");
+			const fb = hasFallback ? (input.fallback === null ? { provider: "", model: "", effort: "" as const } : await agentChange(input.fallback)) : undefined;
+			await chats.configure({
+				chatProvider: chat.provider,
+				chatModel: chat.model,
+				chatEffort: chat.effort,
+				designerProvider: designer.provider,
+				designerModel: designer.model,
+				designerEffort: designer.effort,
+				...(fb && { fallbackProvider: fb.provider, fallbackModel: fb.model, fallbackEffort: fb.effort }),
+			});
+			clearCooldown();
 			return choices();
 		}
 		case "/api/chats/agent": {
 			const input = await body.json().catch(() => null);
-			return chats.choose(await chatOf(input?.chat), await agentChange({ model: input?.model, effort: input?.effort }));
+			return chats.choose(await chatOf(input?.chat), await agentChange({ provider: input?.provider, model: input?.model, effort: input?.effort }));
 		}
 		case "/api/disconnect": {
-			if (checkingToken || account.busy()) throw new Refused("Wait for sign-in to finish.");
-			await account.signOut();
+			const input = await body.json().catch(() => null);
+			if (providers.busy()) throw new Refused("Wait for sign-in to finish.");
+			const providerId = typeof input?.provider === "string" && input.provider ? input.provider : undefined;
+			await providers.disconnect(providerId, models);
+			clearCooldown();
 			await chats.configure();
 			return;
 		}
@@ -802,22 +836,18 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 	}
 }
 
-let checkingToken = false;
 async function connectToken(browser: string, request: IncomingMessage) {
 	if (!browser) throw new Refused("Enable cookies and reload the studio.");
-	if (checkingToken || account.busy()) throw new Refused("Another sign-in is in progress.");
-	checkingToken = true;
-	try {
-		const input = await new Response(Readable.toWeb(request) as ReadableStream).json().catch(() => null);
-		const key = typeof input?.key === "string" ? input.key.trim() : "";
-		if (!key || /\s/.test(key)) throw new Refused("Enter an API token.");
-		await checkToken(key);
-		storeToken(key);
-		await refreshApiModels();
-		account.tokenConnected();
-	} finally {
-		checkingToken = false;
-	}
+	if (providers.busy()) throw new Refused("Another sign-in is in progress.");
+	const input = await new Response(Readable.toWeb(request) as ReadableStream).json().catch(() => null);
+	const providerId = typeof input?.provider === "string" && input.provider ? input.provider : OPENAI_API_PROVIDER;
+	const target = providers.get(providerId);
+	if (!target?.connectKey) throw new Refused("Unknown API provider.");
+	const key = typeof input?.key === "string" ? input.key.trim() : "";
+	if (!key || /\s/.test(key)) throw new Refused("Enter an API key.");
+	await target.connectKey(key, models);
+	clearCooldown();
+	await chats.configure();
 }
 
 async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {

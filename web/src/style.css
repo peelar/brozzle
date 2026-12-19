@@ -3495,7 +3495,8 @@ button.design-version[aria-expanded="true"] {
 .connections {
 	max-width: 800px;
 }
-.connections section + section {
+.connections section + section,
+.connections .model-section {
 	margin-top: 32px;
 	padding-top: 28px;
 	border-top: 1px solid var(--line);
@@ -4178,6 +4179,9 @@ button.design-version[aria-expanded="true"] {
 	letter-spacing: 0.06em;
 	text-transform: uppercase;
 	color: var(--dust);
+}
+.agent-models .agent-heading:not(:first-child) {
+	margin-top: 14px;
 }
 .agent-menu .design-action {
 	gap: 8px;

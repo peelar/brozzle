@@ -28,7 +28,17 @@ type Stored = Pick<Chat, "title" | "at"> & {
 };
 
 /** The defaults chosen in Settings. Missing ones are the studio's own. */
-export type AgentDefaults = { chatModel?: string; chatEffort?: Effort; designerModel?: string; designerEffort?: Effort };
+export type AgentDefaults = {
+	chatProvider?: string;
+	chatModel?: string;
+	chatEffort?: Effort;
+	designerProvider?: string;
+	designerModel?: string;
+	designerEffort?: Effort;
+	fallbackProvider?: string;
+	fallbackModel?: string;
+	fallbackEffort?: Effort;
+};
 
 /** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
 export const ChatsDoc = defineDoc<{ chats: Record<string, Stored> } & AgentDefaults>({

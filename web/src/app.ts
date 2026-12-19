@@ -397,13 +397,18 @@ const StudioNoDeps = StudioDef.make({
 
 		ReceivedAccount: ($, { account }) => {
 			const before = $.model.account;
-			// Another sign-in or a token offers other models.
-			const isOther = before !== null && (before.signedIn !== account.signedIn || !!before.usingToken !== !!account.usingToken);
+			const keyOf = (state: typeof account) =>
+				`${state.signedIn}:${state.providers
+					.filter((provider) => provider.connected)
+					.map((provider) => provider.id)
+					.join(",")}`;
+			// Connecting or disconnecting a provider changes the offered models.
+			const isOther = before !== null && keyOf(before) !== keyOf(account);
 			return isOther ? $.evolve({ account }).run(ReloadAgentModels.make()) : $.evolve({ account });
 		},
 		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),
-		ClickedSignIn: ($, { another }) => $.run(SignIn.make({ another })),
-		ClickedDisconnect: ($) => $.run(Disconnect.make()),
+		ClickedSignIn: ($, { provider, another }) => $.run(SignIn.make({ provider, another })),
+		ClickedDisconnect: ($, { provider }) => $.run(Disconnect.make({ provider })),
 		ClickedCopy: ($, { text }) => $.run(Copy.make({ text })),
 		Copied: ($, { text }) => $.evolve({ copied: text }),
 		ClickedCheck: ($) => ($.model.checkingConnection ? $.model : $.evolve({ checkingConnection: true }).run(Check.make())),
@@ -587,7 +592,7 @@ const StudioNoDeps = StudioDef.make({
 										? [
 												h.p.class("eyebrow").children("Step 1 of 2"),
 												h.h1("Welcome to Brozzle"),
-												h.p("Connect AI to design parts in chat. Choose a paid ChatGPT plan or an OpenAI-compatible API token."),
+												h.p("Connect an AI provider to design parts in chat. Choose a paid ChatGPT plan or an OpenAI-compatible API key."),
 												signIn(h, account),
 											]
 										: printerStep(h, true),

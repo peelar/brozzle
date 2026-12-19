@@ -254,8 +254,8 @@ export const Message = UiSchema.TaggedEnum({
 	SavedDesign: { design: Schema.String, version: Schema.Number },
 	ReceivedAccount: { account: wire<Account>() },
 	ReceivedConnection: { connection: wire<Connection>() },
-	ClickedSignIn: { another: Schema.Boolean },
-	ClickedDisconnect: {},
+	ClickedSignIn: { provider: Schema.String, another: Schema.Boolean },
+	ClickedDisconnect: { provider: Schema.String },
 	ClickedCopy: { text: Schema.String },
 	Copied: { text: Schema.NullOr(Schema.String) },
 	ClickedCheck: {},
@@ -396,8 +396,10 @@ export const Archive = Command.make("Archive", { args: { chat: Schema.String, ar
 export const ChooseAgent = Command.make("ChooseAgent", { args: { chat: Schema.String, pick: wire<AgentPick>() } }, ({ chat, pick }) =>
 	send("chats/agent", { chat, ...pick }),
 );
-export const Disconnect = Command.make("Disconnect", {}, () => send("disconnect", {}));
-export const SignIn = Command.make("SignIn", { args: { another: Schema.Boolean } }, ({ another }) => send("sign-in", { another }));
+export const Disconnect = Command.make("Disconnect", { args: { provider: Schema.String } }, ({ provider }) => send("disconnect", { provider }));
+export const SignIn = Command.make("SignIn", { args: { provider: Schema.String, another: Schema.Boolean } }, ({ provider, another }) =>
+	send("sign-in", { provider, another }),
+);
 
 export const Check = Command.make("Check", { args: {} }, () =>
 	request("connection", {}).pipe(

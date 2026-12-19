@@ -18,6 +18,7 @@ test(
 		const replacement = crypto.randomUUID();
 		const finished = Promise.withResolvers<void>();
 		const answered = Promise.withResolvers<void>();
+		const fellBack = Promise.withResolvers<void>();
 		/** Which model and effort each request of the chat and of the designer asked for. */
 		const asked: { by: "chat" | "designer"; model: string; effort?: string }[] = [];
 		const calls = [
@@ -27,6 +28,7 @@ test(
 			["save_version", { name: "Box", kind: "one-off", note: "First version" }],
 		] as const;
 		let turn = 0;
+		let exhaustPrimary = false;
 		const api = createServer(async (request, response) => {
 			if (![key, replacement].some((value) => request.headers.authorization === "Bearer " + value)) {
 				response.writeHead(401).end(JSON.stringify({ error: request.headers.authorization }));
@@ -39,6 +41,10 @@ test(
 			const input = JSON.parse(body);
 			assert.equal(request.url, "/v1/chat/completions");
 			if (!input.stream) return response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+			if (exhaustPrimary && input.model === "gpt-5.6-sol") {
+				response.writeHead(429, { "Content-Type": "application/json" });
+				return response.end(JSON.stringify({ error: { message: "You exceeded your current quota (insufficient_quota)", type: "insufficient_quota" } }));
+			}
 			response.writeHead(200, { "Content-Type": "text/event-stream" });
 			if (JSON.stringify(input.messages).includes("Name this chat")) {
 				// It names the chat from both sides of the first exchange, and its Markdown never reaches the list.
@@ -60,6 +66,7 @@ test(
 			response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
 			if (turn === 6) finished.resolve();
 			if (turn === 7) answered.resolve();
+			if (turn === 8) fellBack.resolve();
 		});
 		api.listen(0, "127.0.0.1");
 		await once(api, "listening");
@@ -128,22 +135,29 @@ test(
 		await exit;
 		studio = await start();
 		const second = await browser();
-		assert.match(second.text, /"usingToken":true/);
+		assert.match(second.text, /"id":"openai-api"[^}]*"connected":true/);
 		const settings = await (await fetch(studio.origin + "/api/chat-model", { headers: { cookie } })).json();
-		assert.equal(settings.usingToken, true);
-		// The token's own model first, then what its provider lists. Only a model pi-ai knows to reason has efforts.
+		assert.deepEqual(settings.providers, [{ id: "openai-api", name: "OpenAI compatible" }]);
+		// The API key's own model first, then what its provider lists. Only a model pi-ai knows to reason has efforts.
 		assert.deepEqual(
-			settings.models.map(({ id, efforts }: { id: string; efforts: string[] }) => [id, efforts.join(" ")]),
+			settings.models.map(({ provider, id, efforts }: { provider: string; id: string; efforts: string[] }) => [provider, id, efforts.join(" ")]),
 			[
-				["test-model", "off"],
-				["embed-small", "off"],
-				["gpt-5.6-sol", "off low medium high xhigh max"],
+				["openai-api", "test-model", "off"],
+				["openai-api", "embed-small", "off"],
+				["openai-api", "gpt-5.6-sol", "off low medium high xhigh max"],
 			],
 		);
-		// ChatGPT's model isn't the token's, so chats fall back to the token's model.
-		assert.deepEqual(settings.chat, { model: "test-model", effort: "off" });
-		const designer = await access(studio.origin, "/api/chat-model", { designer: { model: "gpt-5.6-sol", effort: "max" } }, cookie);
-		assert.deepEqual((await designer.json()).designer, { model: "gpt-5.6-sol", effort: "max" });
+		// ChatGPT's model isn't the API provider's, so chats fall back to the API provider's model.
+		assert.deepEqual(settings.chat, { provider: "openai-api", model: "test-model", effort: "off" });
+		const designer = await access(
+			studio.origin,
+			"/api/chat-model",
+			{ designer: { model: "gpt-5.6-sol", effort: "max" }, fallback: { provider: "openai-api", model: "test-model" } },
+			cookie,
+		);
+		const updated = await designer.json();
+		assert.deepEqual(updated.designer, { provider: "openai-api", model: "gpt-5.6-sol", effort: "max" });
+		assert.deepEqual(updated.fallback, { provider: "openai-api", model: "test-model", effort: "off" });
 		const say = async (text: string, fields: Record<string, string>) => {
 			const form = new FormData();
 			form.set("id", crypto.randomUUID());
@@ -169,6 +183,11 @@ test(
 		await say("Thanks", { chat });
 		await answered.promise;
 		assert.deepEqual(asked.at(-1), { by: "chat", model: "gpt-5.6-sol", effort: "low" });
+		// When the primary model runs out of tokens, the request falls back to the configured fallback model.
+		exhaustPrimary = true;
+		await say("One more check", { chat });
+		await fellBack.promise;
+		assert.deepEqual(asked.at(-1), { by: "chat", model: "test-model", effort: undefined });
 		await browser(cookie, '"title":"Box for screws"');
 		const [design] = await (await fetch(studio.origin + "/api/designs", { headers: { cookie } })).json();
 		assert.equal(design.versions[0].libraryFileId, null);
@@ -177,9 +196,9 @@ test(
 
 		assert.equal((await connect(first.cookie, replacement)).status, 200);
 		assert.equal((await connect("", replacement)).status, 401);
-		assert.ok((await access(studio.origin, "/api/disconnect", {}, cookie)).ok);
+		assert.ok((await access(studio.origin, "/api/disconnect", { provider: "openai-api" }, cookie)).ok);
 		const disconnected = await browser();
 		assert.match(disconnected.text, /"signedIn":false/);
-		assert.doesNotMatch(disconnected.text, /"usingToken":true/);
+		assert.match(disconnected.text, /"id":"openai-api"[^}]*"connected":false/);
 	},
 );

@@ -75,30 +75,46 @@ function planModels(): AgentChoices {
 		["gpt-6.2-sol", "GPT-6.2 Sol", "low"],
 		["gpt-6.3-astra", "GPT-6.3 Astra", "low"],
 	]
-		.map(([id, name, lowest]) => ({ id: id!, name: name!, efforts: from(lowest as Effort) }))
+		.map(([id, name, lowest]) => ({ provider: "chatgpt", providerName: "ChatGPT", id: id!, name: name!, efforts: from(lowest as Effort) }))
 		.toReversed();
-	const builtIn = { chat: { model: "gpt-6.2-sol", effort: "low" as Effort }, designer: { model: "gpt-6.3-astra", effort: "medium" as Effort } };
-	return { models, usingToken: false, ...builtIn, builtIn };
+	const builtIn = {
+		chat: { provider: "chatgpt", model: "gpt-6.2-sol", effort: "low" as Effort },
+		designer: { provider: "chatgpt", model: "gpt-6.3-astra", effort: "medium" as Effort },
+	};
+	return { models, providers: [{ id: "chatgpt", name: "ChatGPT" }], fallback: null, ...builtIn, builtIn };
 }
-/** An API token for a provider that offers one model, which doesn't reason. */
+/** An API key for a provider that offers one model, which doesn't reason. */
 function tokenModel(): AgentChoices {
-	const only = { model: "gpt-4.1", effort: "off" as Effort };
+	const only = { provider: "openai-api", model: "gpt-4.1", effort: "off" as Effort };
 	return {
-		models: [{ id: "gpt-4.1", name: "GPT-4.1", efforts: ["off"] }],
-		usingToken: true,
+		models: [{ provider: "openai-api", providerName: "OpenAI API", id: "gpt-4.1", name: "GPT-4.1", efforts: ["off"] }],
+		providers: [{ id: "openai-api", name: "OpenAI API" }],
 		chat: only,
 		designer: only,
+		fallback: null,
 		builtIn: { chat: only, designer: only },
 	};
 }
 /** Sets or clears what `change` names, "" clearing it. */
-function changePick(pick: AgentPick, { model, effort }: AgentChange): AgentPick {
+function changePick(pick: AgentPick, { provider, model, effort }: AgentChange): AgentPick {
 	const next = { ...pick };
+	if (provider === "") delete next.provider;
+	else if (provider) next.provider = provider;
 	if (model === "") delete next.model;
 	else if (model) next.model = model;
 	if (effort === "") delete next.effort;
 	else if (effort) next.effort = effort;
 	return next;
+}
+
+function defaultAccount(chatgptConnected = true, apiConnected = false): Account {
+	return {
+		signedIn: chatgptConnected || apiConnected,
+		providers: [
+			{ id: "chatgpt", name: "ChatGPT", auth: "oauth", connected: chatgptConnected },
+			{ id: "openai-api", name: "OpenAI API", auth: "api-key", connected: apiConnected, api: { baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1" } },
+		],
+	};
 }
 
 /** Stands in for the CAD program: a box as wide as the parameter `span`. */
@@ -524,7 +540,7 @@ function reset(empty = false) {
 		board: empty ? { planned: [], printing: [], done: [] } : board(),
 		slices: empty ? [] : [sliced()],
 		projects: empty ? [] : projects(),
-		account: { signedIn: true },
+		account: defaultAccount(true, false),
 		agents: planModels(),
 		connection: { step: "ready", printers: [{ id: 1, name: "Workshop", model: "P1S", state: "ready" }], slicer: true },
 		makerworld: { signedIn: false, account: null },
@@ -1209,17 +1225,31 @@ const server = createServer(async (request, response) => {
 		}
 		if (name === "token") {
 			if (data.key !== "test-only") return json(400, { error: "Check your token." });
-			s.account = { signedIn: true, usingToken: true };
+			const providers = s.account.providers.map((provider) => (provider.id === "openai-api" ? { ...provider, connected: true } : provider));
+			s.account = { signedIn: providers.some((provider) => provider.connected), providers };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
 		if (name === "sign-in") {
 			log.push(`sign-in${data.another ? " with another account" : ""}`);
-			s.account = { ...s.account, link: "https://example.com/authorize" };
+			const providers = s.account.providers.map((provider) =>
+				provider.id === (data.provider ?? "chatgpt") ? { ...provider, link: "https://example.com/authorize" } : provider,
+			);
+			s.account = { ...s.account, providers };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
 		if (name === "sign-in/finish") {
 			if (!data.address.startsWith("http://127.0.0.1:53682/")) return json(400, { error: "Copy the whole address." });
-			s.account = { signedIn: true };
+			const providers = s.account.providers.map((provider) => {
+				if (provider.id !== (data.provider ?? "chatgpt")) return provider;
+				const { link: _, error: __, ...rest } = provider;
+				return { ...rest, connected: true };
+			});
+			s.account = { signedIn: true, providers };
+			clients.forEach((client) => emit(client, "account", s.account));
+		}
+		if (name === "disconnect") {
+			const providers = s.account.providers.map((provider) => (!data.provider || provider.id === data.provider ? { ...provider, connected: false } : provider));
+			s.account = { signedIn: providers.some((provider) => provider.connected), providers };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
 		if (name === "connection") {
@@ -1281,8 +1311,17 @@ const server = createServer(async (request, response) => {
 		}
 		if (name === "chat-model") {
 			const { builtIn } = s.agents;
-			const saved = (role: "chat" | "designer") => ({ ...builtIn[role], ...changePick({}, data[role] ?? {}) }) as Required<AgentPick>;
-			s.agents = { ...s.agents, chat: saved("chat"), designer: saved("designer") };
+			const saved = (role: "chat" | "designer") => ({ ...builtIn[role], ...changePick({}, data[role] ?? {}) }) as typeof builtIn.chat;
+			const fallback = Object.hasOwn(data, "fallback")
+				? data.fallback === null || data.fallback?.model === ""
+					? null
+					: ({
+							provider: data.fallback.provider ?? builtIn.chat.provider,
+							model: data.fallback.model,
+							effort: data.fallback.effort ?? "low",
+						} as typeof builtIn.chat)
+				: s.agents.fallback;
+			s.agents = { ...s.agents, chat: saved("chat"), designer: saved("designer"), fallback };
 			return json(200, s.agents);
 		}
 		if (name === "chats/agent") {

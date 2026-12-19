@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Models } from "@earendil-works/pi-ai";
-import type { Account } from "./api.ts";
-import { API, CHATGPT, CODEX, chatgptProvider, FileCredentialStore, savedToken } from "./auth.ts";
+import type { ProviderStatus } from "./api.ts";
+import { CHATGPT, CODEX, chatgptProvider, FileCredentialStore } from "./auth.ts";
 import { type Attempt, register, registration, revoke, SignInError, startSignIn } from "./chatgpt.ts";
 import { Refused } from "./portable.ts";
 
@@ -19,6 +19,14 @@ const VALID = 15 * 60_000;
 
 type Open = { stop: AbortController; ready: Promise<void>; link?: string; enter?: Attempt["enter"] };
 
+export type ChatGptState = {
+	signedIn: boolean;
+	email?: string;
+	legacy?: boolean;
+	link?: string;
+	error?: ProviderStatus["error"];
+};
+
 /**
  * The ChatGPT sign-in. It runs here, so it finishes even if the page that asked for it is closed. Each browser has its
  * own, and the first to finish ends the others.
@@ -27,8 +35,8 @@ export function createAccount(models: Pick<Models, "getAuth">, valid = VALID, on
 	const credentials = new FileCredentialStore();
 	const changes = new EventEmitter().setMaxListeners(0);
 	const open = new Map<string, Open>();
-	let state: Account = { signedIn: true };
-	const set = (next: Account) => {
+	let state: ChatGptState = { signedIn: false };
+	const set = (next: ChatGptState) => {
 		if (JSON.stringify(next) === JSON.stringify(state)) return;
 		state = next;
 		changes.emit("change");
@@ -36,16 +44,14 @@ export function createAccount(models: Pick<Models, "getAuth">, valid = VALID, on
 
 	/** Reads the stored sign-in again and renews it if it expired. A sign-in with another account may have failed while this one still works. */
 	const check = async (error = state.error) => {
-		const usingToken = !!savedToken();
 		const provider = chatgptProvider();
-		const auth = usingToken ? undefined : await models.getAuth(provider).catch(() => undefined);
+		const auth = await models.getAuth(provider).catch(() => undefined);
 		// OpenAI signs a free account in and then refuses the models used here.
 		const free = plan(auth?.auth.apiKey) === "free";
-		const email = usingToken ? undefined : registration()?.email;
+		const email = registration()?.email;
 		const problem = free ? "free" : error;
 		set({
-			signedIn: usingToken || (!!auth && !free),
-			...(usingToken && { usingToken: true }),
+			signedIn: !!auth && !free,
 			...(email && { email }),
 			...(auth && !free && provider === CODEX && { legacy: true }),
 			...(problem && { error: problem }),
@@ -116,7 +122,7 @@ export function createAccount(models: Pick<Models, "getAuth">, valid = VALID, on
 	};
 
 	return {
-		get: (browser = ""): Account => {
+		get: (browser = ""): ChatGptState => {
 			const link = open.get(browser)?.link;
 			return link ? { ...state, link } : state;
 		},
@@ -131,16 +137,12 @@ export function createAccount(models: Pick<Models, "getAuth">, valid = VALID, on
 		/** Ends the session at OpenAI and forgets it here. The registration stays, so signing in again doesn't make another. */
 		async signOut() {
 			const confirmed = await revoke(await credentials.read(CHATGPT));
-			for (const id of [API, CHATGPT, CODEX]) await credentials.delete(id);
+			for (const id of [CHATGPT, CODEX]) await credentials.delete(id);
 			const kept = registration();
 			if (kept) register({ ...kept, idToken: undefined });
 			const { error: __, ...rest } = state;
 			state = rest;
 			await check(confirmed ? undefined : "unrevoked");
-		},
-		tokenConnected() {
-			state = { signedIn: true, usingToken: true };
-			changes.emit("change");
 		},
 		onChange: (listener: () => void) => {
 			changes.on("change", listener);

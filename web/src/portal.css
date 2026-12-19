@@ -313,19 +313,33 @@ summary {
 }
 #chat-model select {
 	height: 46px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
-/* A model and how hard it thinks, side by side where they fit. */
+/* A model and how hard it thinks, side by side in one row. */
 .agent-pick {
 	display: grid;
 	grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-	gap: 0 12px;
+	gap: 0 10px;
+}
+.agent-pick > label {
+	min-width: 0;
 }
 .agent-pick > :only-child {
 	grid-column: 1 / -1;
 }
 @media (max-width: 480px) {
 	.agent-pick {
-		grid-template-columns: minmax(0, 1fr);
+		grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+		gap: 0 8px;
+	}
+	#chat-model select {
+		padding-left: 10px;
+		padding-right: 30px;
+		background-position:
+			right 14px center,
+			right 8px center;
 	}
 }
 #chat-model h2,

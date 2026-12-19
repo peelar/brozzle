@@ -1,7 +1,7 @@
 import { bool, obj, str } from "@earendil-works/pi-schema";
 import { configure, type ConversationId, defineExtension, defineTool, type EntryRecord, ResetEntry, section, type Tx } from "@earendil-works/pi-durable";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
-import { studioModel } from "./api-provider.ts";
+import { CHATGPT } from "./auth.ts";
 import type { Effort } from "./api.ts";
 import { type AgentDefaults, ChatsDoc } from "./chats.ts";
 import { printerLines, UNKNOWN_PRINTER } from "./backend.ts";
@@ -51,7 +51,7 @@ const MAX_MESSAGES = 10;
 export const defaultDesignerModel = process.env.DESIGNER_MODEL || "gpt-6.3-astra";
 /** The model and effort chosen in Settings. The studio, which knows the account's models, sets this. */
 export const designerAgent = {
-	settings: (_defaults: AgentDefaults) => ({ model: studioModel(defaultDesignerModel), thinkingLevel: "medium" as Effort }),
+	settings: (_defaults: AgentDefaults) => ({ model: { provider: CHATGPT, modelId: defaultDesignerModel }, thinkingLevel: "medium" as Effort }),
 };
 
 /** The newest entries the agent still knows, newest first. Chats from before there could be several have resets. */

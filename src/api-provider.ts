@@ -2,7 +2,7 @@ import { createProvider, envApiKeyAuth } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
-import { API, apiBase as baseUrl, chatgptProvider, savedToken } from "./auth.ts";
+import { API, apiBase as baseUrl } from "./auth.ts";
 import { Refused } from "./portable.ts";
 
 // The host chooses where credentials and design conversations may go.
@@ -26,6 +26,9 @@ const catalog = new Map(
 /** What the token's provider listed last. OPENAI_MODEL stays first, also when the list can't be read. */
 let listed: string[] = [];
 export const apiModels = () => [modelId, ...listed.filter((id) => id !== modelId)].map((id) => ({ id, name: catalog.get(id)?.name ?? id }));
+export const clearApiModels = () => {
+	listed = [];
+};
 
 /**
  * Asks the provider which models the token may use. OpenAI also lists models that don't chat, such as for pictures and
@@ -52,7 +55,7 @@ export async function listApiModels(key: string) {
 export const apiProvider = () =>
 	createProvider({
 		id: API,
-		name: responses ? "OpenAI" : "OpenAI compatible",
+		name: responses ? "OpenAI API" : "OpenAI compatible",
 		baseUrl,
 		auth: { apiKey: envApiKeyAuth("API token", []) },
 		models: apiModels().map(({ id, name }) => {
@@ -74,8 +77,8 @@ export const apiProvider = () =>
 		api: responses ? openAIResponsesApi() : openAICompletionsApi(),
 	});
 
-/** Where a model id goes: to the token's provider when there is a token, else to ChatGPT. */
-export const studioModel = (id: string) => ({ provider: savedToken() ? API : chatgptProvider(), modelId: id });
+/** Builds a pi-ai ModelRef for this API-key provider. */
+export const apiModelRef = (id: string) => ({ provider: API, modelId: id });
 
 export async function checkToken(key: string) {
 	const url = endpoint;

@@ -77,7 +77,8 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await tab("Agents").click();
 	await page.waitForURL(origin + "/agents");
 	await model.waitFor();
-	await button("Disconnect AI").waitFor();
+	await page.getByRole("region", { name: "ChatGPT" }).getByRole("button", { name: "Disconnect", exact: true }).waitFor();
+	await page.getByRole("heading", { name: "OpenAI API", level: 2 }).waitFor();
 	await shot("agents");
 	await more.click();
 	await extra("Memories").waitFor();
@@ -89,17 +90,21 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.2 Sol (default)");
 	const designer = page.getByRole("combobox", { name: "Design", exact: true });
 	assert.equal(await designer.locator("option:checked").innerText(), "GPT-6.3 Astra (default)");
-	for (const [id, design] of [
-		["gpt-6.1-terra", "gpt-6.2-astra"],
-		["gpt-6.2-sol", "gpt-6.3-astra"],
+	const fallback = page.getByRole("combobox", { name: "Fallback", exact: true });
+	assert.equal(await fallback.locator("option:checked").innerText(), "None");
+	for (const [id, design, fb] of [
+		["chatgpt/gpt-6.1-terra", "chatgpt/gpt-6.2-astra", "chatgpt/gpt-6-sol"],
+		["chatgpt/gpt-6.2-sol", "chatgpt/gpt-6.3-astra", ""],
 	]) {
 		await model.selectOption(id);
 		await designer.selectOption(design);
+		await fallback.selectOption(fb);
 		await button("Save").click();
 		await page.getByText(/^Saved\./).waitFor();
 		await page.reload();
 		assert.equal(await model.inputValue(), id);
 		assert.equal(await designer.inputValue(), design);
+		assert.equal(await fallback.inputValue(), fb);
 	}
 	await more.click();
 	await extra("Memories").click();

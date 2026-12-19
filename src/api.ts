@@ -46,11 +46,12 @@ export type NotificationSettings = { publicKey: string; watching: boolean; conne
 /** `GET /api/health`. An address that answers anything else is the web app without a studio behind it. */
 export type Health = { signedIn: boolean; dictation?: "cohere" };
 
-/** Studio AI access. */
-export type Account = {
-	api?: { baseUrl: string; modelId: string };
-	usingToken?: boolean;
-	signedIn: boolean;
+/** One AI provider's connection state. Never contains secrets. */
+export type ProviderStatus = {
+	id: string;
+	name: string;
+	auth: "oauth" | "api-key";
+	connected: boolean;
 	/** The ChatGPT account Brozzle is registered with. It stays after signing out, for signing in again. */
 	email?: string;
 	/** Signed in through Codex's app, from before Brozzle registered as its own. It works until the person signs in again. */
@@ -63,6 +64,17 @@ export type Account = {
 	 * than the one Brozzle is registered with, and `unrevoked` a sign-out that ChatGPT didn't confirm.
 	 */
 	error?: "expired" | "failed" | "free" | "declined" | "other-account" | "unrevoked";
+	/** For API-key providers: where requests go and the default model. */
+	api?: { baseUrl: string; modelId: string };
+	/** Epoch ms until which requests skip this provider because it ran out of tokens and fell back. */
+	limitedUntil?: number;
+};
+
+/** Studio AI access across all configured providers. */
+export type Account = {
+	/** True while at least one provider is connected. */
+	signedIn: boolean;
+	providers: ProviderStatus[];
 };
 
 /** The way to the printers, which the studio works by itself over the local network. `step` is the first thing that has to be fixed. */
@@ -99,22 +111,24 @@ export type Chat = {
 
 /** How long a model reasons before it answers, in pi-ai's words. "off" is none. */
 export type Effort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-export type AgentPick = { model?: string; effort?: Effort };
-/** A model the connected account offers, with the efforts it takes, lowest first. */
-export type AgentModel = { id: string; name: string; efforts: Effort[] };
+export type AgentPick = { provider?: string; model?: string; effort?: Effort };
+export type ResolvedAgentPick = { provider: string; model: string; effort: Effort };
+/** A model a connected provider offers, with the efforts it takes, lowest first. */
+export type AgentModel = { provider: string; providerName: string; id: string; name: string; efforts: Effort[] };
 /**
- * What the connected account offers, and what chats and the designer start with: as saved in Settings, and as they were
- * before anyone chose. A chat's own pick goes over `chat`.
+ * What the connected providers offer, and what chats and the designer start with: as saved in Settings, and as they were
+ * before anyone chose. A chat's own pick goes over `chat`, and `fallback` is used if a model runs out of tokens.
  */
 export type AgentChoices = {
 	models: AgentModel[];
-	usingToken: boolean;
-	chat: Required<AgentPick>;
-	designer: Required<AgentPick>;
-	builtIn: { chat: Required<AgentPick>; designer: Required<AgentPick> };
+	providers: { id: string; name: string }[];
+	chat: ResolvedAgentPick;
+	designer: ResolvedAgentPick;
+	fallback: ResolvedAgentPick | null;
+	builtIn: { chat: ResolvedAgentPick; designer: ResolvedAgentPick };
 };
 /** What Settings or a chat changes. "" goes back to the default. */
-export type AgentChange = { model?: string; effort?: Effort | "" };
+export type AgentChange = { provider?: string; model?: string; effort?: Effort | "" };
 
 export type DimensionRequest = {
 	task: string;

@@ -22,7 +22,41 @@ after(async () => {
 });
 
 const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;
-const account = (is: object) => fake(`account?is=${encodeURIComponent(JSON.stringify(is))}`);
+const account = (is: {
+	signedIn: boolean;
+	email?: string;
+	legacy?: boolean;
+	link?: string;
+	error?: string;
+	api?: { baseUrl: string; modelId: string };
+	apiConnected?: boolean;
+}) =>
+	fake(
+		`account?is=${encodeURIComponent(
+			JSON.stringify({
+				signedIn: is.signedIn,
+				providers: [
+					{
+						id: "chatgpt",
+						name: "ChatGPT",
+						auth: "oauth",
+						connected: is.signedIn && !is.apiConnected,
+						...(is.email && { email: is.email }),
+						...(is.legacy && { legacy: is.legacy }),
+						...(is.link && { link: is.link }),
+						...(is.error && { error: is.error }),
+					},
+					{
+						id: "openai-api",
+						name: "OpenAI API",
+						auth: "api-key",
+						connected: !!is.apiConnected,
+						api: is.api ?? { baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1" },
+					},
+				],
+			}),
+		)}`,
+	);
 const connection = (is: object) => fake(`connection?is=${encodeURIComponent(JSON.stringify(is))}`);
 const willFind = (is: object) => fake(`connection?next&is=${encodeURIComponent(JSON.stringify(is))}`);
 const posts = async () => (await fake<string[]>("log")).filter((line) => line.startsWith("POST "));
@@ -63,7 +97,10 @@ for (const [label, viewport, mobile] of [
 			await link("Settings").click();
 			await page.waitForURL("**/agents");
 			await page.locator(".menu").waitFor({ state: "detached" });
-			await page.getByRole("heading", { level: 2, name: /ChatGPT|API token/ }).waitFor();
+			await page
+				.getByRole("heading", { level: 2, name: /ChatGPT|OpenAI API/ })
+				.first()
+				.waitFor();
 			await link("Printer").click();
 			await page.waitForURL("**/printer");
 		};
@@ -116,9 +153,9 @@ for (const [label, viewport, mobile] of [
 			await page.goto(url);
 			await page.getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
 			await shot("onboarding-ai");
-			await page.getByText("Use an API token", { exact: true }).click();
+			await page.getByText("Use an API key", { exact: true }).click();
 			await shot("onboarding-token");
-			const token = page.getByLabel("API token", { exact: true });
+			const token = page.getByLabel("API key", { exact: true });
 			await token.fill("invalid");
 			await button("Check and save").click();
 			await page.getByText("Check your token.").waitFor();

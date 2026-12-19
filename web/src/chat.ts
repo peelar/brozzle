@@ -608,7 +608,7 @@ const welcome = (h: H, { account, connection, printerLater }: StudioModel) => {
 							.children(
 								h.p.class("eyebrow").children("Step 1 of 2"),
 								h.h2("Connect AI"),
-								!account.link && h.p("Design in chat with a paid ChatGPT plan or an OpenAI-compatible API token."),
+								!account.providers.some((provider) => provider.link) && h.p("Design in chat with a paid ChatGPT plan or an OpenAI-compatible API key."),
 								signIn(h, account),
 							)
 					: printerStep(h),
@@ -956,11 +956,20 @@ const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: bo
 const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, disabled: boolean) => {
 	if (!choices || model.account?.signedIn === false) return false;
 	const own = model.chat === null ? model.newAgent : (model.chats?.find(({ id }) => id === model.chat)?.agent ?? {});
-	const { models, chat: defaults } = choices;
-	const current = models.find(({ id }) => id === own.model) ?? models.find(({ id }) => id === defaults.model);
+	const { models, providers, chat: defaults } = choices;
+	const find = (pick: AgentPick) =>
+		pick.model
+			? pick.provider
+				? models.find((m) => m.provider === pick.provider && m.id === pick.model)
+				: models.find((m) => m.id === pick.model)
+			: undefined;
+	const current = find(own) ?? find(defaults) ?? models[0];
 	if (!current || (models.length < 2 && current.efforts.length < 2)) return false;
 	const effort = fitEffort(current.efforts, own.effort ?? defaults.effort);
 	const defaultEffort = fitEffort(current.efforts, defaults.effort);
+	const multiProvider = providers.length > 1;
+	const ambiguousName = multiProvider && models.filter((m) => m.name === current.name).length > 1;
+	const triggerModel = ambiguousName ? `${current.providerName} · ${current.name}` : current.name;
 	const item = (key: string, label: string, chosen: boolean, isDefault: boolean, pick: AgentPick) =>
 		Button(h, { onPress: Message.PickedAgent({ pick }) })
 			.key(key)
@@ -984,12 +993,12 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 					.trigger({
 						element: h.button.class("text-button", "quiet").attrs({
 							id: "agent-choice",
-							"aria-label": `Model: ${current.name}${current.efforts.length > 1 ? `, effort ${effortName(effort)}` : ""}. Change it for this chat`,
+							"aria-label": `Model: ${triggerModel}${current.efforts.length > 1 ? `, effort ${effortName(effort)}` : ""}. Change it for this chat`,
 							title: "Model and effort for this chat",
 							disabled: disabled ? "" : undefined,
 						}),
 					})
-					.children(current.efforts.length > 1 ? `${current.name} · ${effortName(effort)}` : current.name),
+					.children(current.efforts.length > 1 ? `${triggerModel} · ${effortName(effort)}` : triggerModel),
 				popup.portal(h.div)?.children(
 					popup.positioner(h.div).children(
 						popup.popup(h.div.class("design-actions agent-menu")).children(
@@ -1000,8 +1009,35 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 									.attr("role", "group")
 									.attr("aria-label", "Model")
 									.children(
-										h.p.class("agent-heading").children("Model"),
-										models.map((m) => item(`model-${m.id}`, m.name, m.id === current.id, m.id === defaults.model, { model: m.id })),
+										multiProvider
+											? providers.flatMap((provider) => {
+													const group = models.filter((m) => m.provider === provider.id);
+													if (!group.length) return [];
+													return [
+														h.p.key(`provider-${provider.id}`).class("agent-heading").children(provider.name),
+														...group.map((m) =>
+															item(
+																`model-${m.provider}-${m.id}`,
+																m.name,
+																m.provider === current.provider && m.id === current.id,
+																m.provider === defaults.provider && m.id === defaults.model,
+																{ provider: m.provider, model: m.id },
+															),
+														),
+													];
+												})
+											: [
+													h.p.class("agent-heading").children("Model"),
+													...models.map((m) =>
+														item(
+															`model-${m.provider}-${m.id}`,
+															m.name,
+															m.provider === current.provider && m.id === current.id,
+															m.provider === defaults.provider && m.id === defaults.model,
+															{ provider: m.provider, model: m.id },
+														),
+													),
+												],
 									),
 							current.efforts.length > 1 &&
 								h.div

@@ -108,25 +108,29 @@ Stop the studio before backing up all of `DATA_DIR`. Keep the account database, 
 
 ## Connect an AI
 
+Brozzle connects to AI **providers** in **Settings → Agents**. **ChatGPT** (Sign in with ChatGPT) and **OpenAI API** (an OpenAI or OpenAI-compatible API key) are independent providers and can be connected on their own or together.
+
 Choose **Continue with ChatGPT** in the first chat or in **Settings → Agents**. The first sign-in adds Brozzle to the apps in your ChatGPT account. ChatGPT sends you back to an address on `127.0.0.1`, which reaches Brozzle only when it runs on the computer with your browser. Otherwise that last page can't load: copy its address and paste it into Brozzle. See and limit what Brozzle uses of your plan, or disconnect it, in [ChatGPT's settings](https://chatgpt.com/settings/usage).
 
-OpenAI's [terms for Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms) allow a plan to be used only from a computer its owner controls, for their own requests. On a server that runs studios for other people, each of them signs in to their own studio, or uses an API token.
+OpenAI's [terms for Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms) allow a plan to be used only from a computer its owner controls, for their own requests. On a server that runs studios for other people, each of them signs in to their own studio, or uses an API key.
 
 Studios that signed in before Brozzle had its own sign-in go through Codex's. They keep working, and **Settings → Agents** asks to sign in again.
 
-Or choose **Use an API token**, over HTTPS or on localhost. Brozzle shows the model and destination before you submit. **Check and save** sends a short test request that may incur a charge. The studio saves the token on the server, and built-in chat in this workspace uses your API quota.
+Or add an **OpenAI API** key, over HTTPS or on localhost. Brozzle shows the model and destination before you submit. **Check and save** sends a short test request that may incur a charge. The studio saves the key on the server.
 
-A token for OpenAI goes to its Responses API. For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle; Brozzle talks to it over Chat Completions. Use a model with streaming, tool calls and image input. Brozzle asks the provider which models the token can use and lists them next to `OPENAI_MODEL`; for OpenAI only its chat models. Effort is offered for the models Brozzle knows reason, such as OpenAI's GPT-5 and later; another provider's models run at their own default. Changing the endpoint requires entering a token for that endpoint.
+A key for OpenAI goes to its Responses API. For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle; Brozzle talks to it over Chat Completions. Use a model with streaming, tool calls and image input. Brozzle asks the provider which models the key can use and lists them next to `OPENAI_MODEL`; for OpenAI only its chat models. Effort is offered for the models Brozzle knows reason, such as OpenAI's GPT-5 and later; another provider's models run at their own default. Changing the endpoint requires entering a key for that endpoint.
 
-With ChatGPT or an OpenAI API token, chat and design search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI runs the search; a workspace whose admin turned it off goes on without. With a token for another provider they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
+With ChatGPT or an OpenAI API key, chat and design search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI runs the search; a workspace whose admin turned it off goes on without. With a key for another provider they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
 
 Neither is needed when [your own AI client](agents.md) does the thinking over MCP.
 
-### Models and effort
+### Models, effort and fallback
 
-Once Brozzle is connected, **Settings → Agents → Models** lists the models your ChatGPT plan or API token offers. Choose the **Conversation** model and effort that chats start with, and the **Design** model and effort for the helper that models parts. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models that reason offer it. Until you choose, chats run `AGENT_MODEL` at low effort and design runs `DESIGNER_MODEL` at medium, or `OPENAI_MODEL` with a token ([Settings](settings.md)).
+Once at least one provider is connected, **Settings → Agents → Models** lists the models from every connected provider. Choose the **Conversation** model and effort that chats start with, the **Design** model and effort for the helper that models parts, and an optional **Fallback** model and effort. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models that reason offer it. Until you choose, chats run `AGENT_MODEL` at low effort and design runs `DESIGNER_MODEL` at medium on ChatGPT, or `OPENAI_MODEL` with an API key ([Settings](settings.md)).
 
-To change them for one chat, choose the model and effort in its message box, such as **GPT-6.2 Sol · Low**. That chat keeps them from its next message on, and its designer keeps the Design defaults. Every other chat, including those an MCP client starts, follows the defaults. The message box shows no choice when the account offers one model that doesn't reason.
+When a **Fallback** model is set and the primary model runs out of tokens or hits its usage or quota limit, Brozzle switches to the fallback automatically — including across providers, such as falling back from ChatGPT to an OpenAI API key.
+
+To change them for one chat, choose the model and effort in its message box, such as **GPT-6.2 Sol · Low**. That chat keeps them from its next message on, and its designer keeps the Design defaults. Every other chat, including those an MCP client starts, follows the defaults. The message box shows no choice when only one model that doesn't reason is available.
 
 ## Dictation
 

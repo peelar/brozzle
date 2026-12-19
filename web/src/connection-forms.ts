@@ -13,75 +13,84 @@ const Change = UiSchema.TaggedEnum({
 });
 
 // Credentials go directly from unnamed fields to the request. Only the outcome enters Effect UI's message history.
-const Submit = Mount.makeStream("SubmitConnection", { args: { path: Path } }, (form: HTMLFormElement, { path }) =>
-	Stream.callback<typeof Change.Type>((queue) =>
-		Effect.gen(function* () {
-			const controller = new AbortController();
-			const { signal } = controller;
-			let busy = false;
-			const send = (change: typeof Change.Type) => Queue.offerUnsafe(queue, change);
-			form.addEventListener(
-				"submit",
-				async (event) => {
-					event.preventDefault();
-					if (busy) return;
-					if (path === "token" && !window.isSecureContext) {
-						send(Change.Retry({ error: "Open the studio over HTTPS or on localhost to use an API token." }));
-						return;
-					}
-					const fields = form.querySelectorAll("input");
-					const body = JSON.stringify(
-						path === "printer-setup/connect"
-							? { host: fields[0].value.trim(), code: fields[1].value, name: fields[2].value.trim() }
-							: path === "token"
-								? { key: fields[0].value.trim() }
-								: { address: fields[0].value },
-					);
-					fields[path === "printer-setup/connect" ? 1 : 0].value = "";
-					busy = true;
-					send(Change.Checking());
-					try {
-						const response = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body, redirect: "error", signal });
-						const result = await response.json();
-						if (signal.aborted) return;
-						if (!response.ok || result.error) {
-							const fallback =
-								path === "token"
-									? "Couldn’t save the token."
-									: path === "sign-in/finish"
-										? "Couldn’t finish the sign-in."
-										: "Couldn’t save the printer. Try again.";
-							send(Change.Failed({ error: result.error || fallback }));
-						} else if (result.problem) send(Change.Retry({ error: result.problem }));
-						else {
-							if (path === "token") form.closest("details")!.open = false;
-							send(Change.Saved({ name: result.name ?? "" }));
+const Submit = Mount.makeStream(
+	"SubmitConnection",
+	{ args: { path: Path, provider: Schema.optional(Schema.String) } },
+	(form: HTMLFormElement, { path, provider }) =>
+		Stream.callback<typeof Change.Type>((queue) =>
+			Effect.gen(function* () {
+				const controller = new AbortController();
+				const { signal } = controller;
+				let busy = false;
+				const send = (change: typeof Change.Type) => Queue.offerUnsafe(queue, change);
+				form.addEventListener(
+					"submit",
+					async (event) => {
+						event.preventDefault();
+						if (busy) return;
+						if (path === "token" && !window.isSecureContext) {
+							send(Change.Retry({ error: "Open the studio over HTTPS or on localhost to use an API key." }));
+							return;
 						}
-					} catch {
-						if (!signal.aborted)
-							send(
-								Change.Failed({
-									error:
-										path === "printer-setup/connect"
-											? "Couldn’t reach the studio. Check your connection and try again."
-											: "Couldn’t reach the studio. Try again.",
-								}),
-							);
-					} finally {
-						busy = false;
-					}
-				},
-				{ signal },
-			);
-			yield* Effect.addFinalizer(() => Effect.sync(() => controller.abort()));
-		}),
-	),
+						const fields = form.querySelectorAll("input");
+						const body = JSON.stringify(
+							path === "printer-setup/connect"
+								? { host: fields[0].value.trim(), code: fields[1].value, name: fields[2].value.trim() }
+								: path === "token"
+									? { key: fields[0].value.trim(), ...(provider && { provider }) }
+									: { address: fields[0].value, ...(provider && { provider }) },
+						);
+						fields[path === "printer-setup/connect" ? 1 : 0].value = "";
+						busy = true;
+						send(Change.Checking());
+						try {
+							const response = await fetch(`/api/${path}`, {
+								method: "POST",
+								headers: { "Content-Type": "application/json" },
+								body,
+								redirect: "error",
+								signal,
+							});
+							const result = await response.json();
+							if (signal.aborted) return;
+							if (!response.ok || result.error) {
+								const fallback =
+									path === "token"
+										? "Couldn’t save the API key."
+										: path === "sign-in/finish"
+											? "Couldn’t finish the sign-in."
+											: "Couldn’t save the printer. Try again.";
+								send(Change.Failed({ error: result.error || fallback }));
+							} else if (result.problem) send(Change.Retry({ error: result.problem }));
+							else {
+								if (path === "token") form.closest("details")!.open = false;
+								send(Change.Saved({ name: result.name ?? "" }));
+							}
+						} catch {
+							if (!signal.aborted)
+								send(
+									Change.Failed({
+										error:
+											path === "printer-setup/connect"
+												? "Couldn’t reach the studio. Check your connection and try again."
+												: "Couldn’t reach the studio. Try again.",
+									}),
+								);
+						} finally {
+							busy = false;
+						}
+					},
+					{ signal },
+				);
+				yield* Effect.addFinalizer(() => Effect.sync(() => controller.abort()));
+			}),
+		),
 );
 
 const idle = { pending: false, error: "", name: "", editing: false };
 export const ConnectionForm = Html.component({
 	name: "ConnectionForm",
-	props: Schema.Struct({ path: Path }),
+	props: Schema.Struct({ path: Path, provider: Schema.optional(Schema.String), primary: Schema.optional(Schema.Boolean) }),
 	message: Change,
 	model: Schema.Struct({ pending: Schema.Boolean, error: Schema.String, name: Schema.String, editing: Schema.Boolean }),
 	restore: false,
@@ -96,10 +105,10 @@ export const ConnectionForm = Html.component({
 		Saved: (_, { name }) => ({ ...idle, name }),
 	},
 	view: (h, { editing, pending, error, name }) => {
-		const { path } = h.props;
+		const { path, provider, primary } = h.props;
 		const alert = h.p.class("note-error").attr("role", "alert").children(error);
 		const disabled = pending ? "" : undefined;
-		const form = h.form.attrs({ autocomplete: "off" }).onMount(Submit({ path }));
+		const form = h.form.attrs({ autocomplete: "off" }).onMount(Submit({ path, provider }));
 		if (path === "sign-in/finish")
 			return form
 				.class("fields finish-sign-in")
@@ -114,10 +123,10 @@ export const ConnectionForm = Html.component({
 				);
 		if (path === "token")
 			return form.class("fields").children(
-				h.label.children("API token", h.input.attrs({ type: "password", required: "", autocomplete: "off", maxlength: "900" })),
+				h.label.children("API key", h.input.attrs({ type: "password", required: "", autocomplete: "off", maxlength: "900" })),
 				alert,
 				h.button
-					.class("button primary")
+					.class("button", primary && "primary")
 					.attrs({ type: "submit", disabled })
 					.children(pending ? "Checking…" : "Check and save"),
 			);
