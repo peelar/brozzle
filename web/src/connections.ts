@@ -177,7 +177,8 @@ export const agentsView = StudioDef.fragment((h, { account }: StudioModel) =>
 			),
 			!account?.link && h.p(accountHelp(h, account)),
 			account && signIn(h, account, workspace()),
-			account &&
+			// The models are the account's, so they show once there is one.
+			account?.signedIn &&
 				workspace() &&
 				h.div
 					.key(account.usingToken ? "api" : "chatgpt")

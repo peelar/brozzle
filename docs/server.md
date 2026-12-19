@@ -124,7 +124,7 @@ Neither is needed when [your own AI client](agents.md) does the thinking over MC
 
 ### Models and effort
 
-**Settings → Agents → Models** lists the models your ChatGPT plan or API token offers. Choose the **Conversation** model and effort that chats start with, and the **Design** model and effort for the helper that models parts. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models that reason offer it. Until you choose, chats run `AGENT_MODEL` at low effort and design runs `DESIGNER_MODEL` at medium, or `OPENAI_MODEL` with a token ([Settings](settings.md)).
+Once Brozzle is connected, **Settings → Agents → Models** lists the models your ChatGPT plan or API token offers. Choose the **Conversation** model and effort that chats start with, and the **Design** model and effort for the helper that models parts. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models that reason offer it. Until you choose, chats run `AGENT_MODEL` at low effort and design runs `DESIGNER_MODEL` at medium, or `OPENAI_MODEL` with a token ([Settings](settings.md)).
 
 To change them for one chat, choose the model and effort in its message box, such as **GPT-6.2 Sol · Low**. That chat keeps them from its next message on, and its designer keeps the Design defaults. Every other chat, including those an MCP client starts, follows the defaults. The message box shows no choice when the account offers one model that doesn't reason.
 
