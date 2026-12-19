@@ -63,11 +63,11 @@ apt_packages() {
 # Playwright's headless Chromium and WebKit for `bun run --cwd web test:browser` and for trying changes on a
 # phone's engine, as AGENTS.md asks. Playwright skips browsers it already has.
 browsers() {
-	bunx playwright install --only-shell chromium webkit
+	(cd web && ./node_modules/.bin/playwright install --only-shell chromium webkit)
 	local version stamp=~/.cache/ms-playwright/.amp-deps
-	version=$(bun -e 'console.log((await import("./node_modules/playwright/package.json")).default.version)')
+	version=$(bun -e 'console.log((await import("./web/node_modules/playwright/package.json")).default.version)')
 	if [[ "$(cat "$stamp" 2>/dev/null)" != "$version" ]]; then
-		sudo -E bunx playwright install-deps chromium webkit
+		(cd web && sudo -E ./node_modules/.bin/playwright install-deps chromium webkit)
 		echo "$version" >"$stamp"
 	fi
 }

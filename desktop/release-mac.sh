@@ -3,7 +3,7 @@ set -eu
 
 bundle=dist/Brozzle-darwin-arm64
 app="$bundle/Brozzle.app"
-version=$(node -p 'require("./package.json").version')
+version=$(bun -e 'console.log((await import("./package.json")).default.version)')
 out="dist/v$version"
 asset=brozzle-macos-arm64.zip
 
