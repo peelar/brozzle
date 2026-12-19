@@ -4,6 +4,7 @@
 	"ignoreBinaries": ["openssl", "say", "espeak-ng"],
 	"workspaces": {
 		".": {
+			"entry": ["src/studio-entry.ts"],
 			"project": ["src/**", "test/**", "scripts/**"]
 		},
 		"web": {
@@ -12,7 +13,7 @@
 			"ignoreUnresolved": ["/engines/cad/brozzle_cad.js"]
 		},
 		"desktop": {
-			"entry": ["*.cjs", "setup.js"],
+			"entry": ["*.cjs", "setup.js", "update.d.mts"],
 			"ignoreDependencies": ["@electron/packager"],
 			"ignoreBinaries": ["electron", "electron-packager"]
 		},

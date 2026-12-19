@@ -1,10 +1,11 @@
-import { fork, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ownerWorkspace, root } from "./accounts.ts";
+import { spawnWorker } from "./runtime.ts";
 
 export const directory = (id: string) => join(root, "workspaces", id);
 
@@ -38,7 +39,7 @@ export function worker(id: string, origin: string): Promise<string> {
 		if (process.env[key]) env[key] = process.env[key];
 	}
 	env.HOME = directory(id);
-	const child = fork(new URL("workspace.ts", import.meta.url), [], { env, execArgv: [] });
+	const child = spawnWorker("workspace", new URL("workspace.ts", import.meta.url), { env, execArgv: [] });
 	const ready = new Promise<string>((resolve, reject) => {
 		const timer = setTimeout(() => child.kill(), 60000);
 		child.once("message", () => {

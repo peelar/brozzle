@@ -1,9 +1,9 @@
-// A per-user launchd job runs this with the app's bundled Node, even when Electron is closed.
+// A per-user launchd job runs this with the app's compiled studio binary, even when Electron is closed.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, realpathSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -12,7 +12,7 @@ export function agentConfig(bundle, dir) {
 	const runtime = join(bundle, "Contents/Resources/studio");
 	return {
 		Label: label,
-		ProgramArguments: [join(runtime, "bin/node"), join(runtime, "update.mjs"), dir],
+		ProgramArguments: [join(runtime, "bin/brozzle-studio"), "--brozzle-update", dir],
 		RunAtLoad: true,
 		StartInterval: 3600,
 		QueueDirectories: [join(dir, "requests")],
@@ -172,9 +172,9 @@ export async function update({ app, dir, swap, get = download, busy = running, r
 	}
 }
 
-if (import.meta.main) {
-	const app = resolve(import.meta.dirname, "../../..");
-	const dir = process.argv[2];
+export async function runUpdater(dir) {
+	const runtimeDir = import.meta.url.startsWith("file:///$bunfs/") ? resolve(dirname(realpathSync(process.execPath)), "..") : import.meta.dirname;
+	const app = resolve(runtimeDir, "../../..");
 	await mkdir(dir, { recursive: true, mode: 0o700 });
 	// launchd runs only one copy. Remove incomplete downloads left by a logout or interrupted check.
 	for (const name of await readdir(dir)) {
@@ -182,11 +182,15 @@ if (import.meta.main) {
 	}
 	const result = join(dir, "result.json");
 	try {
-		await update({ app, dir, swap: join(import.meta.dirname, "bin/swap") });
+		await update({ app, dir, swap: join(runtimeDir, "bin/swap") });
 		await writeState(result, { time: Date.now(), ok: true });
 	} catch (error) {
 		await writeState(result, { time: Date.now(), ok: false });
 		console.error(error.message);
 		process.exitCode = 1;
 	}
+}
+
+if (import.meta.main) {
+	await runUpdater(process.argv[2]);
 }

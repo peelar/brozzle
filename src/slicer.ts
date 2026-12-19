@@ -1,15 +1,14 @@
 // Slices a model into a file a Bambu Lab printer takes, without any other server.
-import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import type { Mode, Verification } from "./api.ts";
 import { MODES } from "./presets.ts";
 import { filamentOf, machineOf, pickPreset, presetNames, processSettings } from "./profiles.ts";
 import { pack, type Rotation } from "./project.ts";
+import { spawnWorker } from "./runtime.ts";
 import type { SliceInfo, SlicerAnswer } from "./slicer-process.ts";
 import { zipFiles } from "./zip.ts";
 
-const MAIN = fileURLToPath(new URL("./slicer-process.ts", import.meta.url));
+const MAIN = new URL("./slicer-process.ts", import.meta.url);
 const LIMIT = 15 * 60_000;
 
 type Progress = (percent: number, stage: string) => void;
@@ -18,7 +17,10 @@ function run(input: Uint8Array, onProgress: Progress, signal?: AbortSignal): Pro
 	signal?.throwIfAborted();
 	const { PATH = "", ENGINES_DIR, TMPDIR } = process.env;
 	// Nothing else of the environment, so that no key reaches the slicer.
-	const child = fork(MAIN, { serialization: "advanced", env: { PATH, ...(ENGINES_DIR ? { ENGINES_DIR } : {}), ...(TMPDIR ? { TMPDIR } : {}) } });
+	const child = spawnWorker("slicer", MAIN, {
+		serialization: "advanced",
+		env: { PATH, ...(ENGINES_DIR ? { ENGINES_DIR } : {}), ...(TMPDIR ? { TMPDIR } : {}) },
+	});
 	const stop = () => child.kill("SIGKILL");
 	signal?.addEventListener("abort", stop);
 	const timer = setTimeout(stop, LIMIT);

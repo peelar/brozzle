@@ -4,14 +4,14 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { fileURLToPath } from "node:url";
 import { createGunzip } from "node:zlib";
 import type { Engines } from "./api.ts";
 import pins from "./engines.json" with { type: "json" };
+import { STUDIO_ROOT } from "./runtime.ts";
 
-const WEB = fileURLToPath(new URL("../web/dist", import.meta.url));
-/** What `npm run engines` installed. */
-export const ENGINES = process.env.ENGINES_DIR ?? fileURLToPath(new URL("../engines", import.meta.url));
+const WEB = join(STUDIO_ROOT, "web/dist");
+/** What `bun run engines` installed. */
+export const ENGINES = process.env.ENGINES_DIR ?? join(STUDIO_ROOT, "engines");
 
 export const TYPES: Record<string, string> = {
 	".html": "text/html; charset=utf-8",

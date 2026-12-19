@@ -81,7 +81,8 @@ const isMac = process.platform === "darwin";
 /** Where the Mac app keeps its things, as Electron's userData for Brozzle. */
 const APP_DATA = join(homedir(), "Library/Application Support/Brozzle");
 /** The app this command came with. */
-const BUNDLE = /^(.+?\.app)\/Contents\/Resources\/studio\//.exec(`${import.meta.dirname}/`)?.[1];
+const HERE = import.meta.url.startsWith("file:///$bunfs/") ? dirname(realpathSync(process.execPath)) : import.meta.dirname;
+const BUNDLE = /^(.+?\.app)\/Contents\/Resources\/studio\//.exec(`${HERE}/`)?.[1];
 const LAUNCHER = "Contents/Resources/studio/bin/brozzle";
 if (BUNDLE) process.env.DATA_DIR ??= join(APP_DATA, "studio");
 const DATA = resolve(process.env.DATA_DIR ?? "data");
@@ -171,7 +172,7 @@ async function pair() {
 		throw new Problem(
 			BUNDLE || isDesktopStudio()
 				? "This Mac’s studio isn’t running. Open Brozzle (open -a Brozzle), then run brozzle pair again."
-				: "The studio isn’t running. Start it first: cd ~/brozzle && docker compose up -d, or npm start from source.",
+				: "The studio isn’t running. Start it first: cd ~/brozzle && docker compose up -d, or bun run start from source.",
 		);
 	const id = await openWorkspace();
 	const { loginCode } = await import("../src/accounts.ts");

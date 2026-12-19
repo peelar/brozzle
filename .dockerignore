@@ -12,6 +12,7 @@ engines
 standalone
 cad
 .env*
-infra
+infra/*
+!infra/package.json
 desktop/node_modules
 desktop/dist

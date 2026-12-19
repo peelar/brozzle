@@ -1,29 +1,45 @@
 # Builds for linux/amd64 and linux/arm64. Only SolidCraft and the dictation helper are native; they come from the stage for the target.
 ARG SOLIDCRAFT=0.63.0
 
-FROM --platform=$BUILDPLATFORM node:24-slim AS web
+FROM --platform=$BUILDPLATFORM oven/bun:1.5-slim AS web
+WORKDIR /app
+COPY package.json bun.lock ./
+COPY web/package.json ./web/package.json
+COPY desktop/package.json ./desktop/package.json
+COPY infra/package.json ./infra/package.json
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --filter brozzle-web --ignore-scripts
 WORKDIR /app/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
 COPY src/api.ts src/assembly.ts src/capabilities.ts src/fit-geometry.ts src/presets.ts src/portable.ts src/project.ts ../src/
 COPY web ./
 # The commit this image is built from, shown in the studio's sidebar. CI passes it; without it nothing is shown.
 ARG REVISION=""
-RUN VITE_REVISION="$REVISION" npm run build
+RUN VITE_REVISION="$REVISION" bun run build
 
-FROM node:24-slim AS cad-amd64
+FROM oven/bun:1.5-slim AS studio
+WORKDIR /app
+COPY package.json bun.lock ./
+COPY web/package.json ./web/package.json
+COPY desktop/package.json ./desktop/package.json
+COPY infra/package.json ./infra/package.json
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --production --frozen-lockfile --filter brozzle --ignore-scripts
+COPY src ./src
+COPY scripts ./scripts
+COPY desktop/update.mjs ./desktop/update.mjs
+RUN bun run compile -- --outfile /app/bin/brozzle-studio
+
+FROM debian:bookworm-slim AS cad-amd64
 ARG SOLIDCRAFT
 ARG SHA256=c4e82654b3daebd7582a21390eb3b99dabf0190133ff210037d19600fdd8bb19
 ADD --checksum=sha256:${SHA256} https://github.com/tangency-labs/solidcraft/releases/download/v${SOLIDCRAFT}/solidcraft-cli-${SOLIDCRAFT}-linux-x86_64.tar.gz /solidcraft.tar.gz
 
-FROM node:24-slim AS cad-arm64
+FROM debian:bookworm-slim AS cad-arm64
 ARG SOLIDCRAFT
 ADD --checksum=sha256:cf8df8289130d36967988f9d4aeb3160f4e575d9940a6e8c0a29179b7de594d1 https://github.com/tangency-labs/solidcraft/releases/download/v${SOLIDCRAFT}/solidcraft-cli-${SOLIDCRAFT}-linux-aarch64.tar.gz /solidcraft.tar.gz
 
 FROM cad-${TARGETARCH} AS cad
 RUN tar -xzf /solidcraft.tar.gz --strip-components=1 -C /usr/local/bin --wildcards '*/solidcraft-cli'
 
-FROM node:24-slim AS speech-base
+FROM debian:bookworm-slim AS speech-base
 WORKDIR /build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
 
@@ -39,27 +55,26 @@ COPY desktop/cohere.c .
 RUN mkdir /speech && tar -xzf native.tar.gz -C /speech --strip-components=1 --exclude='*/libggml-vulkan.so' \
     && gcc -O2 -Wall -Werror cohere.c -L/speech -ltranscribe -Wl,-rpath,'$ORIGIN' -o /speech/cohere
 
-FROM --platform=$BUILDPLATFORM node:24-slim AS engines
+FROM --platform=$BUILDPLATFORM oven/bun:1.5-slim AS engines
 WORKDIR /app
 COPY package.json ./
 COPY scripts ./scripts
 COPY src ./src
-RUN npm run engines
+RUN bun run engines
 
-FROM node:24-slim
+FROM debian:bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data COHERE_HELPER=/opt/speech/cohere
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 node \
+    && mkdir /data && chown node:node /data
 COPY --from=speech /speech /opt/speech
-RUN mkdir /data && chown node /data
 COPY --from=cad /usr/local/bin/solidcraft-cli /usr/local/bin/
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
-COPY src ./src
-COPY scripts ./scripts
+COPY --from=studio /app/bin/brozzle-studio /app/bin/brozzle-studio
 # The brozzle command: docker compose exec brozzle brozzle status
-RUN ln -s /app/scripts/brozzle.ts /usr/local/bin/brozzle
+RUN printf '#!/bin/sh\nexec /app/bin/brozzle-studio --brozzle-cli "$@"\n' > /usr/local/bin/brozzle && chmod +x /usr/local/bin/brozzle
 COPY --from=web /app/web/dist ./web/dist
 COPY --from=engines /app/engines ./engines
 USER node
 VOLUME /data
-CMD ["node", "src/server.ts"]
+CMD ["/app/bin/brozzle-studio"]

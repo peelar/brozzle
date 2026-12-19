@@ -1,5 +1,5 @@
 #!/bin/sh
-# The brozzle command in the app, run with the app's own Node. `brozzle install` links it into ~/.local/bin.
+# The brozzle command in the app, run with the app's compiled studio binary. `brozzle install` links it into ~/.local/bin.
 set -eu
 self=$0
 while [ -L "$self" ]; do
@@ -10,4 +10,4 @@ while [ -L "$self" ]; do
 	esac
 done
 studio=$(cd "$(dirname "$self")/.." && pwd)
-exec "$studio/bin/node" "$studio/scripts/brozzle.ts" "$@"
+exec "$studio/bin/brozzle-studio" --brozzle-cli "$@"

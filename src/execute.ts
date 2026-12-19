@@ -1,8 +1,8 @@
-import { fork } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DATA_DIR } from "./auth.ts";
+import { spawnWorker } from "./runtime.ts";
 
 let database: DatabaseSync | undefined;
 const running = new Set<string>();
@@ -29,7 +29,7 @@ export async function execute(
 		.digest("hex");
 	if (!database.prepare("INSERT OR IGNORE INTO calls VALUES (?, ?)").run(id, Date.now()).changes)
 		throw new Error("Already submitted. Inspect the document, versions and queue before issuing another request.");
-	const child = fork(new URL("sandbox.ts", import.meta.url), [], {
+	const child = spawnWorker("sandbox", new URL("sandbox.ts", import.meta.url), {
 		env: {},
 		execArgv: ["--max-old-space-size=96", "--disable-proto=throw"],
 		stdio: ["ignore", "ignore", "ignore", "ipc"],

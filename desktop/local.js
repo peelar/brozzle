@@ -1,9 +1,9 @@
-import { fork } from "node:child_process";
+import { fork, spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app } from "electron";
 
-// Keep the renderer sandboxed. The server and its slicer run under ordinary Node,
+// Keep the renderer sandboxed. The server and its slicer run outside Electron,
 // with no Electron flags, shell credentials or inherited printer configuration.
 export async function startLocal(onStopped) {
 	const root = app.isPackaged ? join(process.resourcesPath, "studio") : join(import.meta.dirname, "..");
@@ -11,24 +11,22 @@ export async function startLocal(onStopped) {
 	await mkdir(data, { recursive: true, mode: 0o700 });
 	const portFile = join(data, "port");
 	const port = Number(await readFile(portFile, "utf8").catch(() => 0));
-	const child = fork(join(root, "src/server.ts"), [], {
-		cwd: root,
-		execPath: app.isPackaged ? join(root, "bin/node") : "node",
-		execArgv: [],
-		env: {
-			HOME: app.getPath("home"),
-			TMPDIR: app.getPath("temp"),
-			PATH: app.isPackaged ? "/usr/bin:/bin:/usr/sbin:/sbin" : process.env.PATH,
-			SOLIDCRAFT: app.isPackaged ? join(root, "solidcraft/solidcraft-cli") : process.env.SOLIDCRAFT,
-			TAILSCALE: process.env.TAILSCALE,
-			OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
-			OPENAI_MODEL: process.env.OPENAI_MODEL,
-			DATA_DIR: data,
-			HOST: "127.0.0.1",
-			BROZZLE_DESKTOP: "1",
-			PORT: String(Number.isInteger(port) && port > 1023 && port <= 65535 ? port : 0),
-		},
-	});
+	const env = {
+		HOME: app.getPath("home"),
+		TMPDIR: app.getPath("temp"),
+		PATH: app.isPackaged ? "/usr/bin:/bin:/usr/sbin:/sbin" : process.env.PATH,
+		SOLIDCRAFT: app.isPackaged ? join(root, "solidcraft/solidcraft-cli") : process.env.SOLIDCRAFT,
+		TAILSCALE: process.env.TAILSCALE,
+		OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
+		OPENAI_MODEL: process.env.OPENAI_MODEL,
+		DATA_DIR: data,
+		HOST: "127.0.0.1",
+		BROZZLE_DESKTOP: "1",
+		PORT: String(Number.isInteger(port) && port > 1023 && port <= 65535 ? port : 0),
+	};
+	const child = app.isPackaged
+		? spawn(join(root, "bin/brozzle-studio"), [], { cwd: root, stdio: ["ignore", "inherit", "inherit", "ipc"], env })
+		: fork(join(root, "src/server.ts"), [], { cwd: root, execPath: "node", execArgv: [], env });
 	let stopping = false;
 	/** Waiting for a login code from the server, in order. */
 	const asked = [];
