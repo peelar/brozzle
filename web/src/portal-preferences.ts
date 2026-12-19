@@ -122,14 +122,13 @@ type Change = { action: "toggle"; enabled: boolean } | { action: "delete"; id: s
 const MemoryMessage = UiSchema.TaggedEnum({
 	Loaded: { state: wire<Preferences>(), keepDraft: Schema.Boolean },
 	Edit: { id: Schema.NullOr(Schema.String) },
+	AskedDelete: { id: Schema.NullOr(Schema.String) },
 	Typed: { draft: Schema.String },
 	Change: { change: wire<Change>() },
 	Failed: { reason: Schema.String },
-	Cancelled: {},
 });
 const Remember = Command.make("UpdateMemories", { args: { change: wire<Change | null>() } }, ({ change }) =>
 	attempt(async (signal) => {
-		if (change?.action === "delete" && !confirm("Delete this memory from your workspace?")) return MemoryMessage.Cancelled();
 		const state = await request<Preferences>(signal, "/api/memories", change);
 		return MemoryMessage.Loaded({ state, keepDraft: change?.action === "toggle" });
 	}, MemoryMessage.Failed),
@@ -152,21 +151,24 @@ export const Memories = Html.component({
 	model: Schema.Struct({
 		state: Schema.NullOr(wire<Preferences>()),
 		editing: Schema.NullOr(Schema.String),
+		/** The memory whose deletion waits for a yes. */
+		deleting: Schema.NullOr(Schema.String),
 		draft: Schema.String,
 		busy: Schema.Boolean,
 		error: Schema.String,
 	}),
 }).make({
-	init: ($) => $.set({ state: null, editing: null, draft: "", busy: false, error: "" }).run(Remember.make({ change: null })),
+	init: ($) => $.set({ state: null, editing: null, deleting: null, draft: "", busy: false, error: "" }).run(Remember.make({ change: null })),
 	update: {
-		Loaded: ($, { state, keepDraft }) => $.evolve({ state, busy: false, editing: keepDraft ? $.model.editing : null, draft: keepDraft ? $.model.draft : "" }),
-		Edit: ($, { id }) => $.evolve({ editing: id, draft: $.model.state?.memories.find((item) => item.id === id)?.text ?? "", error: "" }),
+		Loaded: ($, { state, keepDraft }) =>
+			$.evolve({ state, busy: false, deleting: null, editing: keepDraft ? $.model.editing : null, draft: keepDraft ? $.model.draft : "" }),
+		AskedDelete: ($, { id }) => $.evolve({ deleting: id, error: "" }),
+		Edit: ($, { id }) => $.evolve({ editing: id, deleting: null, draft: $.model.state?.memories.find((item) => item.id === id)?.text ?? "", error: "" }),
 		Typed: ($, { draft }) => $.evolve({ draft }),
 		Change: ($, { change }) => ($.model.busy ? $.model : $.evolve({ busy: true, error: "" }).run(Remember.make({ change }))),
-		Cancelled: ($) => $.evolve({ busy: false }),
 		Failed: ($, { reason }) => $.evolve({ busy: false, error: reason }),
 	},
-	view: (h, { state, editing, draft, busy, error }) => {
+	view: (h, { state, editing, deleting, draft, busy, error }) => {
 		if (!state) return notice(h, error);
 		const { enabled, memories } = state;
 		const button = (name: keyof typeof icons, label: string, id = "", labeled = false) =>
@@ -174,7 +176,7 @@ export const Memories = Html.component({
 				.disabled(busy)
 				.class(labeled ? "button primary" : "icon-button")
 				.attrs({ type: "button", "data-do": "memory-" + name, "aria-label": labeled ? undefined : label, title: labeled ? undefined : label })
-				.on("click", name === "delete" ? MemoryMessage.Change({ change: { action: "delete", id } }) : MemoryMessage.Edit({ id }))
+				.on("click", name === "delete" ? MemoryMessage.AskedDelete({ id }) : MemoryMessage.Edit({ id }))
 				.children(
 					h.svg
 						.attrs({
@@ -244,10 +246,30 @@ export const Memories = Html.component({
 				memories.map((item) =>
 					editing === item.id
 						? editor(item)
-						: h.div
-								.key(item.id)
-								.class("memory-item")
-								.children(h.span(item.text), editing === null && [button("edit", "Edit memory", item.id), button("delete", "Delete memory", item.id)]),
+						: deleting === item.id
+							? h.div
+									.key(item.id)
+									.class("memory-confirm")
+									.children(
+										h.p(`Delete “${item.text}” from your workspace?`),
+										h.div.class("actions").children(
+											h.button
+												.class("button danger")
+												.disabled(busy)
+												.attrs({ type: "button" })
+												.on("click", MemoryMessage.Change({ change: { action: "delete", id: item.id } }))
+												.children("Delete"),
+											h.button
+												.class("button")
+												.attrs({ type: "button" })
+												.on("click", MemoryMessage.AskedDelete({ id: null }))
+												.children("Cancel"),
+										),
+									)
+							: h.div
+									.key(item.id)
+									.class("memory-item")
+									.children(h.span(item.text), editing === null && [button("edit", "Edit memory", item.id), button("delete", "Delete memory", item.id)]),
 				),
 				!memories.length && editing === null && button("add", "Add first memory", "", true),
 			),

@@ -121,8 +121,8 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await page.getByText(/won’t save preferences or look up past chats/).waitFor();
 	await shot("recall-off");
 	assert.equal(await page.getByText(first).count(), 0);
-	page.once("dialog", (dialog) => dialog.accept());
 	await button("Delete memory").last().click();
+	await button("Delete").click();
 	await page.getByText(second).waitFor({ state: "detached" });
 	await enabled.click();
 	await page.getByRole("switch", { checked: true }).waitFor();

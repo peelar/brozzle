@@ -245,9 +245,14 @@ summary {
 	color: var(--red);
 }
 .memory-item,
+.memory-confirm,
 #memory-save {
 	padding: 12px 0;
 	border-top: 1px solid #ccc9be;
+}
+.memory-confirm {
+	display: grid;
+	gap: 10px;
 }
 .memory-item {
 	gap: 0;
