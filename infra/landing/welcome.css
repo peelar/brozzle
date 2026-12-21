@@ -137,6 +137,71 @@ h1,
 	font-stretch: 82%;
 	margin-left: -0.035em;
 }
+h1 {
+	line-height: 1.05;
+}
+.verbs {
+	position: relative;
+	display: inline-grid;
+	width: 3.55em;
+	margin-left: 0.06em;
+	clip-path: inset(0 -5% -5%);
+	text-align: center;
+	vertical-align: top;
+}
+.verbs:before {
+	content: "";
+	position: absolute;
+	inset: 8% -3% 3%;
+	background: var(--accent);
+	clip-path: polygon(0 10%, 96% 0, 94% 6%, 100% 4%, 98% 93%, 3% 100%, 5% 94%, 0 96%);
+}
+.verbs span {
+	position: relative;
+	grid-area: 1 / 1;
+	font-stretch: 89%;
+}
+.verbs span:nth-child(2) {
+	font-stretch: 72%;
+	animation-delay: -7.5s;
+}
+.verbs span:nth-child(3) {
+	font-stretch: 75%;
+	animation-delay: -5s;
+}
+.verbs span:nth-child(4) {
+	font-stretch: 100%;
+	animation-delay: -2.5s;
+}
+.verbs span:not(:first-child) {
+	opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.verbs span {
+		animation: roll 10s ease-in-out infinite;
+	}
+	.intro[inert] .verbs span {
+		animation-play-state: paused;
+	}
+}
+@keyframes roll {
+	0%,
+	21%,
+	100% {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	25%,
+	50% {
+		opacity: 0;
+		transform: translateY(-105%);
+	}
+	51%,
+	96% {
+		opacity: 0;
+		transform: translateY(105%);
+	}
+}
 .brush {
 	position: relative;
 }
