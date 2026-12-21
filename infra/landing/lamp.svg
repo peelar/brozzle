@@ -4,13 +4,17 @@
 		<g id="quarter"><use href="#light"/><use href="#light" transform="rotate(22.5)"/><use href="#light" transform="rotate(45)"/><use href="#light" transform="rotate(67.5)"/></g>
 	</defs>
 	<!-- Registration lines from the rim of the shade. -->
+	<g id="guides">
 	<path d="M202 200v235M398 200v235M248 300v83M352 300v83" stroke-dasharray="5 9" stroke-width="1.8"/>
 	<g fill="#201d20">
 		<path d="m153 143 5 16 16 5-16 5-5 16-5-16-16-5 16-5Z"/>
 		<path d="m118 186 3 9 9 3-9 3-3 9-3-9-9-3 9-3Z"/>
 		<path d="m431 52 4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/>
 	</g>
+	<path d="M419 152q47-3 61-35m-61 35 14-12m-14 12 17 6M226 312l-49 9-34-19m83 10-16-6m16 6-12 10M389 380l61-18m-61 18 11-13m-11 13 16 5M165 449q-31 2-55-13m55 13-13-9m13 9-15 8" stroke-width="2.5"/>
+	</g>
 	<!-- Casing and its USB cutout. -->
+	<g id="base">
 	<ellipse cx="313" cy="464" rx="130" ry="51" fill="#201d20"/>
 	<path d="M174 432h252v32a126 48 0 0 1-252 0Z" fill="#ffcf16"/>
 	<path d="M377 468v32q49-13 49-36v-32Z" fill="#dc8c00" stroke="none"/>
@@ -19,7 +23,9 @@
 	<path d="M202 445a98 36 0 0 1 196 0 105 38 0 0 1-196 0Z" fill="#ffda24"/>
 	<path d="M189 463v11m7-7v11m7-7v11m7-8v11m7-8v11m7-8v11" stroke-width="2"/>
 	<path d="M339 486q15-2 30-7v12q-15 5-30 7Z" fill="#201d20"/>
+	</g>
 	<!-- Controller board, headers and socket. -->
+	<g id="board">
 	<path d="m220 370 60-24 100 41v7l-60 25-100-41Z" fill="#201d20"/>
 	<path d="m220 370 60-24 100 41-60 25Z" fill="#4caa86"/>
 	<path d="m236 371 84 34m-40-52 84 34" stroke="#ffe271" stroke-dasharray="1 8" stroke-width="5"/>
@@ -28,7 +34,9 @@
 	<path d="m311 382 12-5 15 6-12 5Z" fill="#201d20"/>
 	<path d="m326 392 21-9 18 7v11l-21 9-18-7Z" fill="#fffdf6"/>
 	<path d="m344 399 21-9v11l-21 9Z" fill="#201d20"/>
+	</g>
 	<!-- LED ring. -->
+	<g id="ring">
 	<ellipse cx="300" cy="301" rx="69" ry="29" fill="#201d20"/>
 	<g transform="translate(300 294) scale(1 .42)">
 		<circle r="69" fill="#398369" stroke-width="4"/>
@@ -36,6 +44,5 @@
 		<use href="#quarter"/><use href="#quarter" transform="rotate(90)"/><use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
 	</g>
 	<path d="m209 293 9 2m-11-24 14 8m169 14-9 2m11-24-14 8"/>
-	<!-- Leader lines to the hand-lettered labels. -->
-	<path d="M419 152q47-3 61-35m-61 35 14-12m-14 12 17 6M226 312l-49 9-34-19m83 10-16-6m16 6-12 10M389 380l61-18m-61 18 11-13m-11 13 16 5M165 449q-31 2-55-13m55 13-13-9m13 9-15 8" stroke-width="2.5"/>
+	</g>
 </svg>

@@ -24,7 +24,8 @@ export async function verifyLanding(browser, origin) {
 	const desktop = await browser.newPage({ permissions: ["clipboard-write", "clipboard-read"] });
 	desktop.setDefaultTimeout(7500);
 	await desktop.goto(origin);
-	await desktop.getByRole("button", { name: "Get Brozzle for Mac" }).click();
+	assert.match(await desktop.getByRole("link", { name: "Install on Linux" }).getAttribute("href"), /\/docs\/server\.md$/);
+	await desktop.getByRole("button", { name: "Install on Mac" }).click();
 	const installer = desktop.getByRole("dialog", { name: "Install Brozzle" });
 	await installer.getByRole("button", { name: "Copy command" }).click();
 	await installer.getByText("Copied").waitFor();
@@ -34,6 +35,17 @@ export async function verifyLanding(browser, origin) {
 	);
 	await desktop.keyboard.press("Escape");
 	await installer.waitFor({ state: "hidden" });
+	const model = (page) => page.locator(".cup").evaluate((canvas) => canvas.toDataURL());
+	const cup = await model(desktop);
+	await desktop.mouse.wheel(0, 650);
+	await desktop.waitForFunction(() => getComputedStyle(document.querySelector(".labels")).opacity === "1");
+	assert.ok(
+		await desktop.locator(".parts use").evaluateAll((parts) => parts.every((part) => part.getBBox().width > 0 && getComputedStyle(part).opacity === "1")),
+	);
+	assert.notEqual(await model(desktop), cup);
+	await desktop.getByRole("link", { name: "Back to top" }).click();
+	await desktop.waitForFunction(() => scrollY === 0 && getComputedStyle(document.querySelector(".plate")).opacity === "1");
+	assert.equal(await model(desktop), cup);
 	await desktop.close();
 
 	const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -42,14 +54,15 @@ export async function verifyLanding(browser, origin) {
 	phone.on("pageerror", (e) => errors.push(e.message));
 	await phone.goto(origin);
 	await phone.getByText("scan the code with this phone").waitFor();
-	assert.equal(await phone.getByText("Get Brozzle for Mac").isVisible(), false);
+	assert.equal(await phone.getByText("Install on Mac").isVisible(), false);
 	assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-	await phone.locator(".assembly img").evaluate((image) => image.decode());
-	const shade = () => phone.locator(".assembly canvas").evaluate((canvas) => canvas.toDataURL());
-	const original = await shade();
+	await phone.emulateMedia({ reducedMotion: "reduce" });
+	await phone.evaluate(() => scrollTo(0, 420));
+	await phone.waitForFunction(() => getComputedStyle(document.querySelector(".labels")).opacity === "1");
+	const original = await model(phone);
 	await phone.locator("#twist").fill("45");
 	await phone.getByText("45°").waitFor();
-	assert.notEqual(await shade(), original);
+	assert.notEqual(await model(phone), original);
 	const downloaded = phone.waitForEvent("download");
 	await phone.locator("#stl").click();
 	const file = await downloaded;

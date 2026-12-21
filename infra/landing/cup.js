@@ -10,17 +10,16 @@ const ring = (z, twist, inside = false) =>
 		const radius = 37 + 4 * wave + z * 0.05 - (inside ? 3.2 : 0);
 		return [radius * Math.cos(a), radius * Math.sin(a), z];
 	});
-const project = ([x, y, z]) => [300 + x * 4, 351 + y * 1.65 - z * 3.43];
 
-export function draw(canvas, degrees, angle, inverted = false) {
+function drawing(canvas) {
 	const c = canvas.getContext("2d");
 	c.setTransform(2, 0, 0, 2, 0, 0);
-	c.clearRect(0, 0, 600, 500);
+	c.clearRect(0, 0, 600, 520);
 	c.lineJoin = "round";
 	c.lineCap = "round";
 	const path = (points, fill, color = ink, line = 2) => {
 		c.beginPath();
-		for (const point of points) c.lineTo(...point);
+		for (const [x, y] of points) c.lineTo(x, y);
 		if (fill) {
 			c.closePath();
 			c.fillStyle = fill;
@@ -32,33 +31,30 @@ export function draw(canvas, degrees, angle, inverted = false) {
 			c.stroke();
 		}
 	};
-	if (inverted) {
-		// The same part, flipped onto its rim over the lamp electronics.
-		c.translate(120, -5);
-		c.scale(0.6, 0.6);
-	} else plateAndGuides(c, path);
+	return { c, path };
+}
+
+export function draw(canvas, degrees, angle, turn) {
+	const { c, path } = drawing(canvas);
+	// Tip the rim out of sight as the cup rolls. Past halfway we see its underside.
+	const inverted = turn > 0.5;
+	const roll = Math.PI * (turn - Number(inverted));
+	const pitch = Math.cos(roll);
+	c.translate(300, 221 - 94 * turn ** 2);
+	c.rotate(roll);
+	const scale = 1 - 0.4 * turn;
+	c.scale(scale, scale);
 	const twist = ((inverted ? -degrees : degrees) * Math.PI) / 180;
+	const cos = Math.cos(angle),
+		sin = Math.sin(inverted ? -angle : angle);
 	const outline = (z, inner) =>
-		ring(inverted ? height - z : z, twist, inner).map(([x, y]) =>
-			project([x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z]),
-		);
-	// Ink the silhouette first so the layers meet without black seams between them.
-	const layers = Array.from({ length: height + 1 }, (_, z) => outline(z));
-	for (const row of layers) path(row, ink, ink, 10);
-	for (const row of layers) {
-		path(row, "#ec4887", "#a01050", 5.8);
-		for (let i = 0; i < count; i++) {
-			const p = row[i],
-				q = row[(i + 1) % count];
-			if (q[0] > p[0]) continue;
-			const dx = (q[0] - p[0]) / 4,
-				dy = (q[1] - p[1]) / 1.65;
-			const light = (-dy * 0.83 - dx * 0.55) / Math.hypot(dx, dy);
-			const brightness = Math.round(55 + 28 * light);
-			path([p, q], null, `hsl(337 98% ${brightness}%)`, 5);
-		}
-	}
-	path(layers[height], "#ffb3cf", ink, 3);
+		ring(inverted ? height - z : z, twist, inner).map(([x, y]) => [
+			(x * cos - y * sin) * 4,
+			(x * sin + y * cos) * 1.65 * pitch + (height / 2 - z) * (3.9 - 0.47 * pitch),
+			x * sin + y * cos,
+		]);
+	drawWall(c, outline, pitch);
+	path(outline(height), "#ffb3cf", ink, 3);
 	if (inverted) return;
 	const inner = outline(height, true);
 	path(inner, "#271522");
@@ -69,7 +65,61 @@ export function draw(canvas, degrees, angle, inverted = false) {
 	path(inner, null, ink, 2);
 }
 
-function plateAndGuides(c, path) {
+// Reuse one double-resolution texture across frames. Stroking every edge
+// separately costs thousands of canvas calls per scroll frame.
+const width = 760,
+	rows = 880;
+let wall;
+function drawWall(c, outline, pitch) {
+	wall ??= new OffscreenCanvas(width, rows);
+	const ctx = wall.getContext("2d");
+	const image = ctx.createImageData(width, rows);
+	const pixels = new Uint32Array(image.data.buffer);
+	const edge = new Int32Array(width),
+		previous = new Int32Array(width),
+		color = new Uint32Array(width);
+	for (let z = 0; z <= height; z++) {
+		const row = outline(z);
+		edge.fill(0);
+		for (let i = 0; i < count; i++) {
+			const p = row[i],
+				q = row[(i + 1) % count];
+			const dx = (q[0] - p[0]) / 4,
+				dy = q[2] - p[2];
+			if (dx >= 0) continue;
+			const light = (-dy * 0.83 * pitch - dx * 0.55) / Math.hypot(dx, dy);
+			const pink = 0xff000000 | Math.min(255, 280 + 140 * light) | (Math.max(0, 26 + 140 * light) << 8) | ((118 + 86 * light) << 16);
+			const left = width / 2 + q[0] * 2,
+				right = width / 2 + p[0] * 2;
+			for (let x = Math.ceil(left); x < right; x++) {
+				const y = Math.round(rows / 2 + 2 * (q[1] + ((p[1] - q[1]) * (x - left)) / (right - left)));
+				if (y < edge[x]) continue;
+				edge[x] = y;
+				color[x] = pink;
+			}
+		}
+		// Join the frontmost edge to the preceding layer in each column.
+		for (let x = 0; x < width; x++) {
+			const end = previous[x] || edge[x] + 6;
+			previous[x] = edge[x];
+			if (!edge[x]) continue;
+			for (let y = edge[x] - 5; y < end; y++) {
+				const i = y * width + x;
+				pixels[i] = color[x];
+				pixels[i - 5] ||= 0xff201d20;
+				pixels[i + 5] ||= 0xff201d20;
+				pixels[i + 5 * width] ||= 0xff201d20;
+				pixels[i - 5 * width] ||= 0xff201d20;
+			}
+			pixels[(end - 1) * width + x] = 0xff6510b0;
+		}
+	}
+	ctx.putImageData(image, 0, 0);
+	c.drawImage(wall, -width / 4, -rows / 4, width / 2, rows / 2);
+}
+
+export function drawPlate(canvas) {
+	const { c, path } = drawing(canvas);
 	const plane = (u, v) => [300 + 136 * (u - v), 351 + 60 * (u + v)];
 	const plate = [plane(-1, -1), plane(1, -1), plane(1, 1), plane(-1, 1)];
 	path(

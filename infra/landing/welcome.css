@@ -115,8 +115,10 @@ main {
 	display: grid;
 	grid-template-columns: 52% 48%;
 	align-items: center;
-	row-gap: clamp(36px, 5svh, 70px);
-	padding-block: clamp(24px, 4svh, 64px);
+	min-height: calc(100svh + 280px);
+	grid-template-rows: minmax(min(66svh, 43vw, 680px), auto) auto;
+	row-gap: clamp(72px, 12svh, 144px);
+	padding-block: clamp(24px, 4svh, 64px) clamp(54px, 8svh, 100px);
 }
 h1 {
 	font-size: min(8.65vw, 131px);
@@ -149,6 +151,7 @@ h1 {
 	max-width: min(22em, 93%);
 	margin: 2em 0 1.35em;
 	letter-spacing: -0.018em;
+	text-wrap: balance;
 }
 .intro .actions {
 	font-size: clamp(16px, 1.36vw, 20px);
@@ -160,13 +163,17 @@ h1 {
 .on-phone {
 	display: none;
 }
+.stage {
+	grid-area: 1 / 2 / 3;
+	align-self: stretch;
+}
 figure {
-	width: min(100%, max(370px, 65svh));
-	justify-self: center;
-	position: relative;
+	width: min(100%, max(270px, 65svh));
+	margin-inline: auto;
+	position: sticky;
+	top: clamp(12px, 15svh, 180px);
 	container-type: inline-size;
 }
-figure:before,
 .assembly:before {
 	content: "";
 	position: absolute;
@@ -190,22 +197,37 @@ figure:before,
 	margin: 0.22em 0 0 1.5em;
 	stroke-width: 3;
 }
+.flip-hint {
+	position: absolute;
+	top: calc(100% + 34px);
+	width: 100%;
+	text-align: center;
+	font: 21px/1 Marker;
+	transform: rotate(-5deg);
+	pointer-events: none;
+}
+.flip-hint svg {
+	width: 29px;
+	height: auto;
+	vertical-align: middle;
+	margin-left: 8px;
+}
 canvas,
-.assembly img {
+.parts {
 	display: block;
 	width: 100%;
 	height: auto;
 }
-figure canvas {
+.cup {
 	touch-action: pan-y;
 	cursor: grab;
 }
-figure canvas:active {
+.cup:active {
 	cursor: grabbing;
 }
 figcaption {
 	gap: 14px;
-	margin: 2px auto 0;
+	margin: 18px auto 0;
 	width: min(94%, 370px);
 	font-weight: 700;
 }
@@ -244,19 +266,11 @@ input::-moz-range-thumb {
 	padding: 0 14px;
 }
 .project {
-	grid-column: 1 / -1;
-	display: grid;
-	grid-template-columns: 46% 50%;
-	justify-content: space-between;
-	border-top: 2px solid;
-	padding-block: clamp(36px, 5vw, 80px) 24px;
+	padding-right: 5%;
 }
-.idea {
-	align-self: center;
-}
-.idea h2 {
+.project h2 {
 	position: relative;
-	margin: 0 auto 1em;
+	margin: 0 0 1.4em;
 	max-width: 11em;
 	border: 2px solid;
 	border-radius: 0.45em;
@@ -269,7 +283,7 @@ input::-moz-range-thumb {
 	text-wrap: balance;
 	transform: rotate(-2deg);
 }
-.idea h2:after {
+.project h2:after {
 	content: "";
 	position: absolute;
 	top: calc(100% - 2px);
@@ -282,11 +296,29 @@ input::-moz-range-thumb {
 }
 .assembly {
 	position: relative;
-	container-type: inline-size;
 }
-.assembly canvas {
+.plate,
+.parts {
 	position: absolute;
 	inset: 0;
+}
+.parts {
+	stroke: #201d20;
+	stroke-width: 3;
+}
+.parts use,
+.labels {
+	opacity: 0;
+}
+.parts use {
+	transform-box: fill-box;
+	transform-origin: center;
+}
+.cup {
+	position: relative;
+}
+.labels {
+	pointer-events: none;
 }
 .assembly span {
 	position: absolute;
@@ -311,7 +343,6 @@ input::-moz-range-thumb {
 }
 .thread {
 	--icon: clamp(48px, 4.6vw, 68px);
-	align-self: center;
 	list-style: none;
 	margin: 0;
 	padding: 0;
@@ -370,6 +401,17 @@ q {
 	border-radius: 50%;
 	vertical-align: -0.3em;
 	margin-right: 0.4em;
+}
+footer {
+	border-top: 2px solid;
+	display: flex;
+	align-items: center;
+	gap: clamp(14px, 3vw, 42px);
+	padding-block: 24px max(24px, env(safe-area-inset-bottom));
+}
+footer img {
+	margin-right: auto;
+	border-radius: 50%;
 }
 dialog {
 	width: min(90%, 550px);
@@ -430,6 +472,7 @@ code {
 	}
 	main {
 		grid-template-columns: 100%;
+		grid-template-rows: auto;
 		row-gap: 24px;
 		padding-block: 34px;
 	}
@@ -445,8 +488,17 @@ code {
 		max-width: 22em;
 		text-wrap: pretty;
 	}
+	.stage {
+		grid-area: auto;
+	}
+	.stage:after {
+		content: "";
+		display: block;
+		height: clamp(96px, 16svh, 170px);
+	}
 	figure {
-		width: min(100%, 460px);
+		top: 10svh;
+		width: min(100%, 460px, max(270px, 78svh));
 	}
 	.hint {
 		left: -1%;
@@ -458,21 +510,25 @@ code {
 	#stl {
 		padding-inline: 10px;
 	}
+	footer {
+		flex-wrap: wrap;
+		font-size: 14px;
+	}
 	.on-phone {
 		display: block;
+		width: 100%;
+		font-size: 16px;
+		padding-inline: max(0px, 50% - 12em);
 		text-align: center;
 		text-wrap: balance;
-		max-width: 25em;
-		margin: 4px auto;
 	}
 	.project {
-		grid-template-columns: 100%;
-		gap: 32px;
-	}
-	.idea,
-	.thread {
 		width: min(100%, 490px);
 		margin: auto;
+		padding: 0;
+	}
+	.project h2 {
+		margin-inline: auto;
 	}
 	.thread {
 		--icon: 40px;

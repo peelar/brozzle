@@ -16,7 +16,7 @@
 		<script type="module" src="/welcome.js"></script>
 	</head>
 	<body>
-		<header>
+		<header id="top">
 			<a href="/" class="logo" aria-label="Brozzle"
 				><span aria-hidden="true"
 					>Brozz<svg class="wordmark-l" viewBox="0 0 30 55">
@@ -49,7 +49,7 @@
 					><span class="dot">.</span>
 				</h1>
 				<p>
-					Tell Brozzle what you want to build. One AI agent designs the parts, slices them for your Bambu Lab printer and watches the print. You press Start.
+					Tell Brozzle what to build. One self-hosted AI agent designs the parts, slices them for your Bambu Lab printer and watches the print. You press Start.
 				</p>
 				<div class="actions">
 					<button class="button primary" id="install" aria-haspopup="dialog">
@@ -58,38 +58,51 @@
 								d="M16.8 1c.1 1.3-.4 2.6-1.2 3.5-.8 1-2.1 1.8-3.4 1.7-.2-1.3.5-2.7 1.2-3.5.9-1 2.3-1.7 3.4-1.7ZM21 17.1c-.5 1.4-1 2.5-1.9 3.8-1 1.5-2 2.2-3.3 2.1-1.2 0-1.7-.8-3.5-.8-1.7 0-2.4.8-3.5.8-1.2.1-2.4-1-3.4-2.4C2.6 16.6 2 11 4.3 8.3c1.2-1.4 2.6-2.1 4.2-2.1 1.5 0 2.6.9 3.7.9s2.9-1.1 4.5-1c1.7.2 3 .9 3.9 2.2-3.5 2.1-3.5 6.9.4 8.8Z"
 							/>
 						</svg>
-						Get Brozzle for Mac
+						Install on Mac
 					</button>
 					<a class="text-button" href="https://github.com/peelar/brozzle/blob/main/docs/server.md"
-						>Self-host <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13" /></svg
+						>Install on Linux <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13" /></svg
 					></a>
 				</div>
 			</div>
-			<figure>
-				<div class="hint" aria-hidden="true">
-					Drag to spin<svg viewBox="0 0 90 54"><path d="M7 2Q-7 35 79 44M67 31L81 44L62 50" /></svg>
-				</div>
-				<canvas width="1200" height="1000" role="img" aria-label="A ribbed pink pencil cup on a build plate. Adjust the twist below."></canvas>
-				<figcaption>
-					<label for="twist">Twist</label><input id="twist" type="range" min="0" max="120" value="65" step="5" /><output for="twist">65°</output>
-					<button class="button" id="stl" title="Download the cup as an STL" aria-label="Download STL">
-						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>STL
-					</button>
-				</figcaption>
-			</figure>
-			<p class="on-phone">On your Mac, choose <strong>Connect a device</strong> in Brozzle and scan the code with this phone.</p>
-			<section class="project" aria-labelledby="project-title">
-				<div class="idea">
-					<h2 id="project-title">Could we turn this cup into a lamp?</h2>
-					<div class="assembly">
-						<img src="/lamp.svg" width="600" height="520" alt="The cup upside down over an LED ring, an ESP32 board and a printed base with a USB opening." />
-						<canvas width="1200" height="520" aria-hidden="true"></canvas>
-						<span class="shade">Your cup</span>
-						<span class="ring">LED ring</span>
-						<span class="board">ESP32</span>
-						<span class="base">Printed base</span>
+			<div class="stage">
+				<figure>
+					<div
+						class="assembly"
+						role="img"
+						aria-label="A pencil cup becomes a lampshade over an LED ring, an ESP32 board and a printed base with a USB opening."
+					>
+						<canvas class="plate" width="1200" height="1040"></canvas>
+						<div class="hint" aria-hidden="true">
+							Drag to spin<svg viewBox="0 0 90 54"><path d="M7 2Q-7 35 79 44M67 31L81 44L62 50" /></svg>
+						</div>
+						<svg class="parts" viewBox="0 0 600 520" aria-hidden="true">
+							<use href="/lamp.svg#guides" />
+							<use href="/lamp.svg#base" />
+							<use href="/lamp.svg#board" />
+							<use href="/lamp.svg#ring" />
+						</svg>
+						<canvas class="cup" width="1200" height="1040"></canvas>
+						<div class="labels">
+							<span class="shade">Your cup</span>
+							<span class="ring">LED ring</span>
+							<span class="board">ESP32</span>
+							<span class="base">Printed base</span>
+						</div>
 					</div>
-				</div>
+					<figcaption>
+						<label for="twist">Twist</label><input id="twist" type="range" min="0" max="120" value="65" step="5" /><output for="twist">65°</output>
+						<button class="button" id="stl" title="Download the cup as an STL" aria-label="Download STL">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>STL
+						</button>
+					</figcaption>
+					<div class="flip-hint" aria-hidden="true">
+						Scroll to flip<svg viewBox="0 0 30 36"><path d="M2 2Q31 5 21 33M13 23l8 10 8-11" /></svg>
+					</div>
+				</figure>
+			</div>
+			<section class="project" aria-labelledby="project-title">
+				<h2 id="project-title">Could we turn this cup into a lamp?</h2>
 				<ol class="thread" aria-label="Example conversation with Brozzle">
 					<li>
 						<svg viewBox="0 0 72 72" aria-hidden="true">
@@ -156,6 +169,15 @@
 				</ol>
 			</section>
 		</main>
+		<footer>
+			<p class="on-phone">On your Mac, choose <strong>Connect a device</strong> in Brozzle and scan the code with this phone.</p>
+			<img src="/icon.svg" width="36" height="36" alt="Brozzle" />
+			<a class="text-button" href="https://github.com/peelar/brozzle/tree/main/docs">Docs</a>
+			<a class="text-button" href="https://github.com/peelar/brozzle">GitHub</a>
+			<a class="text-button" href="#top"
+				>Back to top <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3m-7 7 7-7 7 7" /></svg
+			></a>
+		</footer>
 		<dialog aria-labelledby="install-title">
 			<h2 id="install-title">Install Brozzle</h2>
 			<form method="dialog">
