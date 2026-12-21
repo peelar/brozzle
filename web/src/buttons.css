@@ -44,7 +44,6 @@ button:disabled {
 		background-color 140ms ease,
 		border-color 140ms ease,
 		color 140ms ease,
-		text-decoration-color 140ms ease,
 		opacity 140ms ease;
 }
 /*
@@ -112,7 +111,7 @@ button:disabled {
 	text-decoration-skip-ink: none;
 	cursor: pointer;
 }
-/* Pointing marks the words as a highlighter would. */
+/* Change the underline's color and shape together so it doesn't flash dark behind the words. */
 @media (hover: hover) {
 	.text-button:hover:not(:disabled) {
 		text-decoration-color: var(--accent);

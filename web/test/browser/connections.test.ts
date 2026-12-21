@@ -238,11 +238,13 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("keeps the studio open when AI disconnects and a configured printer is offline", async () => {
-			await account({ signedIn: false });
+			await account({ signedIn: false, email: "maker@example.com" });
 			await connection({ step: "unreachable", problem: "Printer offline" });
 			await page.goto(`${url}/?workspace`);
 			await page.getByText("No AI provider is connected", { exact: false }).waitFor();
 			assert.equal(await page.locator(".onboarding, .eyebrow").count(), 0);
+			assert.equal(await button("Use another account").count(), 0);
+			await link("Choose another provider").waitFor();
 			await account({ signedIn: true });
 			await message().fill("A hook");
 			await account({ signedIn: false });

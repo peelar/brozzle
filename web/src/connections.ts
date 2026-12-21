@@ -22,7 +22,7 @@ const PROBLEM = {
 	failed: "The sign-in failed. In a ChatGPT workspace, an admin may have to allow it.",
 	free: "This account is on the free plan, which doesn't include the agent's models. Sign in with one on a paid plan.",
 	declined: "ChatGPT didn't allow Brozzle to use your plan. Sign in again and allow it.",
-	"other-account": "That is another ChatGPT account than the one Brozzle is set up with. To switch, choose Use another account.",
+	"other-account": "That is a different ChatGPT account from the one Brozzle is set up with.",
 	unrevoked: "Signed out here, but ChatGPT didn't confirm it. To be sure, disconnect Brozzle in ChatGPT’s settings.",
 } as const;
 
@@ -65,7 +65,11 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 						h.p
 							.class("note-error")
 							.attr("role", "alert")
-							.children(PROBLEM[error], error === "unrevoked" && [" ", outside(h, USAGE, `Open ${name} settings`)]),
+							.children(
+								PROBLEM[error],
+								error === "other-account" && (settings ? " To switch, choose Use another account." : " To switch accounts, open ChatGPT in Agents settings."),
+								error === "unrevoked" && [" ", outside(h, USAGE, `Open ${name} settings`)],
+							),
 					legacy &&
 						h.p
 							.attr("role", "status")
@@ -75,11 +79,13 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 							Button(h, { onPress: Message.ClickedSignIn({ provider: id, another: false }) })
 								.class("button", primary && "primary")
 								.children(legacy ? "Sign in again" : `Continue with ${name}`),
-						((connected && !legacy) || (!connected && email)) &&
+						settings &&
+							((connected && !legacy) || (!connected && email)) &&
 							Button(h, { onPress: Message.ClickedSignIn({ provider: id, another: true }) })
 								.class(connected ? "button" : "text-button")
 								.children("Use another account"),
 						settings &&
+							workspace() &&
 							connected &&
 							Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
 								.class("text-button")
@@ -265,7 +271,7 @@ const providerRow = (h: H, provider: ProviderStatus, open: boolean) => {
 								: `Use your paid ${name} plan.`,
 						),
 					auth === "api-key" && connected && provider.api && h.p.children(provider.api.modelId && `${provider.api.modelId} · `, provider.api.baseUrl),
-					auth === "oauth" ? oauthControls(h, provider, workspace(), true) : apiKeyControls(h, provider),
+					auth === "oauth" ? oauthControls(h, provider, true, true) : apiKeyControls(h, provider),
 				),
 	];
 };
