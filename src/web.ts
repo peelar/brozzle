@@ -129,6 +129,16 @@ export async function serveWeb(pathname: string, request: IncomingMessage, respo
 		});
 	}
 	const path = /^(\/[\w-][\w.-]*)+$/.test(pathname) ? pathname : "/index.html";
+	if (path.startsWith("/assets/") && /\.(js|css|wasm)$/.test(path)) {
+		response.setHeader("Vary", "Accept-Encoding");
+		if (request.headers["accept-encoding"]?.split(",").some((coding) => coding.trim() === "br")) {
+			const compressed = await readFile(join(WEB, path + ".br")).catch(() => undefined);
+			if (compressed) {
+				response.setHeader("Content-Encoding", "br");
+				return sendFile(response, path, compressed, FOREVER);
+			}
+		}
+	}
 	const data = await readFile(join(WEB, path)).catch(() => undefined);
 	if (data && path !== "/index.html") return sendFile(response, path, data, path.startsWith("/assets/") ? FOREVER : "no-cache");
 	const html = await readFile(join(WEB, "index.html"), "utf8");

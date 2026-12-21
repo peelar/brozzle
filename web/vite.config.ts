@@ -1,9 +1,28 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { brotliCompressSync, constants } from "node:zlib";
 import { defineConfig } from "vite";
 
 const api = process.env.API ?? "http://localhost:8080";
 
 export default defineConfig({
 	worker: { format: "es" },
+	plugins: [
+		{
+			name: "compress-studio-assets",
+			// Vite still rewrites imports during generateBundle. Compress the final bytes.
+			async writeBundle({ dir }, bundle) {
+				for (const name of Object.keys(bundle)) {
+					if (!/^assets\/.*\.(js|css|wasm)$/.test(name)) continue;
+					const path = join(dir!, name);
+					const data = await readFile(path);
+					if (data.length < 1024) continue;
+					const source = brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } });
+					await writeFile(path + ".br", source);
+				}
+			},
+		},
+	],
 	// The server's CSP has no data: URLs, so nothing may be inlined as one.
 	build: {
 		assetsInlineLimit: 0,

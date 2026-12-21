@@ -21,6 +21,21 @@ after(async () => {
 	close();
 });
 
+it("serves the same built app with and without Brotli", async () => {
+	const html = await (await fetch(url)).text();
+	const script = /<script type="module"[^>]*src="([^"]+)"/.exec(html)![1];
+	const load = (encoding: string) => fetch(url + script, { headers: { "accept-encoding": encoding } });
+	const plain = await load("br;q=0, identity");
+	const compressed = await load("gzip, br");
+	assert.equal(plain.headers.get("content-encoding"), null);
+	assert.equal(compressed.headers.get("content-encoding"), "br");
+	for (const response of [plain, compressed]) {
+		assert.equal(response.headers.get("vary"), "Accept-Encoding");
+		assert.equal(response.headers.get("content-type"), "text/javascript");
+	}
+	assert.equal(await compressed.text(), await plain.text());
+});
+
 /** Every page, empty and alone, and what opens on them, as `path|button|button`. */
 const RULED = [
 	"/",
