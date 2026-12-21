@@ -106,7 +106,7 @@ for (const [label, viewport, mobile] of [
 		};
 		const printers = () => page.getByRole("region", { name: "Printers" });
 		const message = () => page.getByLabel("Message", { exact: true });
-		const primaries = () => page.locator(".log .primary:visible").allTextContents();
+		const primaries = () => page.locator(".log .primary:visible, .onboarding .primary:visible").allTextContents();
 
 		it("recommends connected model routes without replacing the other choices", async () => {
 			await fake("models?both");
@@ -212,8 +212,11 @@ for (const [label, viewport, mobile] of [
 			await connection({ step: "unconfigured" });
 			await page.goto(url);
 			await page.getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
+			assert.deepEqual(await primaries(), ["Continue with ChatGPT"]);
+			assert.equal(await page.locator(".api-token").count(), 0);
 			await shot("onboarding-ai");
-			await page.getByText("Use an API key", { exact: true }).click();
+			await link("Choose another provider").click();
+			await button("Other OpenAI API compatible").click();
 			await shot("onboarding-token");
 			const token = page.getByLabel("API key", { exact: true });
 			await token.fill("invalid");
@@ -232,6 +235,38 @@ for (const [label, viewport, mobile] of [
 			await button("Design a stand for a phone").click();
 			await page.locator(".send").click();
 			await page.getByText("Right. The hook").waitFor();
+		});
+
+		it("keeps the studio open when AI disconnects and a configured printer is offline", async () => {
+			await account({ signedIn: false });
+			await connection({ step: "unreachable", problem: "Printer offline" });
+			await page.goto(`${url}/?workspace`);
+			await page.getByText("No AI provider is connected", { exact: false }).waitFor();
+			assert.equal(await page.locator(".onboarding, .eyebrow").count(), 0);
+			await account({ signedIn: true });
+			await message().fill("A hook");
+			await account({ signedIn: false });
+			await button("Continue with ChatGPT").waitFor();
+			assert.equal(await message().inputValue(), "A hook");
+		});
+
+		it("retries the device list without mistaking a settings error for a lost studio", async () => {
+			let unavailable = true;
+			await page.route("**/settings", (route) =>
+				unavailable
+					? route.fulfill({ status: 503 })
+					: route.fulfill({
+							json: {
+								studio: { name: "Workshop", address: "studio.example.com", mac: false, here: false },
+								sessions: [true, false].map((current) => ({ id: String(current), current, userAgent: "Safari", createdAt: new Date().toISOString() })),
+							},
+						}),
+			);
+			await page.goto(`${url}/devices?workspace`);
+			await page.getByText("Couldn’t load the device list.", { exact: false }).waitFor();
+			unavailable = false;
+			await button("Try again").click();
+			await page.getByRole("list", { name: "Signed in to Workshop" }).waitFor();
 		});
 
 		it("connects a printer inside onboarding and opens the studio", async () => {

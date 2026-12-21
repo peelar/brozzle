@@ -89,7 +89,7 @@ export const AppRoute = Route.union({
 	/** Agent keys for MCP clients. A client's own requests to /mcp go to the server. */
 	Integrations: Route.make("/mcp"),
 	/** ChatGPT or an API token, and the model. */
-	Agents: Route.make("/agents"),
+	Agents: Route.make("/agents", { search: { from: Schema.optional(Schema.Literal("welcome")) } }),
 	Printer: Route.make("/printer"),
 	/** The old address of Agents and Printer, mostly linked for the printer. */
 	Connections: Route.make("/connections"),
@@ -260,6 +260,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedCopy: { text: Schema.String },
 	Copied: { text: Schema.NullOr(Schema.String) },
 	ClickedCheck: {},
+	ClickedRetryDevices: {},
 	SettledCheck: { error: Schema.NullOr(Schema.String) },
 	ClickedPrinterLater: {},
 	/** `id` is the session of another device. Null signs this one out. */

@@ -1,7 +1,8 @@
 import { BrowserPrinter } from "./browser-printer.ts";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { Account, Connection, ProviderStatus } from "../../src/api.ts";
+import { AsyncResult } from "effect/reactivity";
+import type { Account, Connection, Design, ProviderStatus } from "../../src/api.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { AccountPanel, workspace } from "./account-panel.ts";
@@ -85,26 +86,24 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 				);
 };
 
-const apiKeyControls = (h: H, provider: ProviderStatus, inPanel: boolean) => {
+const apiKeyControls = (h: H, provider: ProviderStatus) => {
 	const { id, name, connected, api } = provider;
 	const keyUrl = id === "openrouter" ? "https://openrouter.ai/settings/keys" : id === "opencode" ? "https://opencode.ai/console/models" : undefined;
-	const direct = inPanel && !connected;
 	return h.div
 		.key(`${id}-api`)
 		.class("step")
 		.children(
-			(direct ? h.div : h.details)
+			(connected ? h.details : h.div)
 				.class("api-token")
 				.children(
-					!direct && h.summary.class("text-button").children(connected ? "Update API key" : keyUrl ? `Use an ${name} API key` : "Use an API key"),
+					connected && h.summary.class("text-button").children("Update API key"),
 					keyUrl
 						? h.p(`The studio saves your key on the server. Checking it is free. ${name} bills for model usage. `, outside(h, keyUrl, `Get an ${name} key`))
 						: h.p("The studio saves your key on the server. A short test request may incur a charge."),
 					api && !keyUrl && !connected && h.p.class("meta").children(api.modelId && `${api.modelId} · `, api.baseUrl),
-					ConnectionForm(h, { props: { path: "token", provider: id, primary: inPanel } }),
+					ConnectionForm(h, { props: { path: "token", provider: id } }),
 				),
-			inPanel &&
-				workspace() &&
+			workspace() &&
 				connected &&
 				h.div.class("actions").children(
 					Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
@@ -114,18 +113,26 @@ const apiKeyControls = (h: H, provider: ProviderStatus, inPanel: boolean) => {
 		);
 };
 
-/** The one step to an agent that answers, shown in onboarding and when no provider is connected. */
-export const signIn = (h: H, account: Account) => {
-	const linking = account.providers.find((provider) => provider.auth === "oauth" && provider.link);
-	if (linking) return oauthControls(h, linking, false, true);
-	const primaryId = account.providers.find((provider) => provider.auth === "oauth")?.id ?? account.providers[0]?.id;
+/** A provider can disconnect long after setup. Keep an existing studio's navigation and history available. */
+export const firstRun = ({ chats, connection, printerLater, account, lost }: StudioModel, designs: AsyncResult.AsyncResult<readonly Design[], string>) => {
+	if (lost || printerLater || chats?.length || (connection && !printerCapabilities(connection.step).setup)) return false;
+	if (account && !account.signedIn && account.providers.some((p) => p.email)) return false;
+	if (!connection || !chats || AsyncResult.isInitial(designs)) return undefined;
+	return AsyncResult.isSuccess(designs) && designs.value.length === 0;
+};
+
+export const signIn = (h: H, account: Account, onboarding = false) => {
+	const chatgpt = account.providers.find((provider) => provider.id === "chatgpt");
+	if (chatgpt?.link) return oauthControls(h, chatgpt, false, true);
 	return h.div
 		.key("providers-sign-in")
 		.class("step")
 		.children(
-			account.providers.map((provider) =>
-				provider.auth === "oauth" ? oauthControls(h, provider, false, !account.signedIn && provider.id === primaryId) : apiKeyControls(h, provider, false),
-			),
+			chatgpt && oauthControls(h, chatgpt, false, true),
+			h.a
+				.class("text-button")
+				.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
+				.children("Choose another provider"),
 		);
 };
 
@@ -256,7 +263,7 @@ const providerRow = (h: H, provider: ProviderStatus, open: boolean) => {
 								: `Use your paid ${name} plan.`,
 						),
 					auth === "api-key" && connected && provider.api && h.p.children(provider.api.modelId && `${provider.api.modelId} · `, provider.api.baseUrl),
-					auth === "oauth" ? oauthControls(h, provider, workspace(), true) : apiKeyControls(h, provider, true),
+					auth === "oauth" ? oauthControls(h, provider, workspace(), true) : apiKeyControls(h, provider),
 				),
 	];
 };

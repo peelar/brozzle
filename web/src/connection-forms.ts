@@ -90,7 +90,7 @@ const Submit = Mount.makeStream(
 const idle = { pending: false, error: "", name: "", editing: false };
 export const ConnectionForm = Html.component({
 	name: "ConnectionForm",
-	props: Schema.Struct({ path: Path, provider: Schema.optional(Schema.String), primary: Schema.optional(Schema.Boolean) }),
+	props: Schema.Struct({ path: Path, provider: Schema.optional(Schema.String) }),
 	message: Change,
 	model: Schema.Struct({ pending: Schema.Boolean, error: Schema.String, name: Schema.String, editing: Schema.Boolean }),
 	restore: false,
@@ -105,7 +105,7 @@ export const ConnectionForm = Html.component({
 		Saved: (_, { name }) => ({ ...idle, name }),
 	},
 	view: (h, { editing, pending, error, name }) => {
-		const { path, provider, primary } = h.props;
+		const { path, provider } = h.props;
 		const alert = h.p.class("note-error").attr("role", "alert").children(error);
 		const disabled = pending ? "" : undefined;
 		const form = h.form.attrs({ autocomplete: "off" }).onMount(Submit({ path, provider }));
@@ -126,7 +126,7 @@ export const ConnectionForm = Html.component({
 				h.label.children("API key", h.input.attrs({ type: "password", required: "", autocomplete: "off", maxlength: "900" })),
 				alert,
 				h.button
-					.class("button", primary && "primary")
+					.class("button primary")
 					.attrs({ type: "submit", disabled })
 					.children(pending ? "Checking…" : "Check and save"),
 			);

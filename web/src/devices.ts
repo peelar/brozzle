@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import { device } from "./portal-common.ts";
 import { AppRoute, Message, type Place, type StudioModel } from "./studio.ts";
-import { Icon, type IconName } from "./ui.ts";
+import { Failed, Icon, type IconName } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 type Child = View.Children<typeof Message.Type, never>[number];
@@ -114,7 +114,8 @@ export const devicesView = (h: H, model: StudioModel, place: AsyncResult.AsyncRe
 		.children(
 			AsyncResult.match(place, {
 				onInitial: () => h.p.class("waiting").children(h.span.class("spinner"), "Looking for devices"),
-				onFailure: () => h.p.class("problem").attr("role", "status").children("The studio can't be reached. Trying again."),
+				onFailure: () =>
+					Failed(h, model.lost ? "Lost connection to the studio. Reconnecting…" : "Couldn’t load the device list. Retrying…", Message.ClickedRetryDevices()),
 				onSuccess: ({ value }) => map(h, model, value, adding),
 			}),
 		);

@@ -125,7 +125,8 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		await new Promise<void>((resolve, reject) => occupied.once("error", reject).listen(Number(new URL(origin).port), "127.0.0.1", resolve));
 		instance = await launchDesktop(clean);
 		const reopened = await instance.firstWindow();
-		await reopened.getByText("Step 1 of 2").waitFor();
+		await reopened.getByRole("heading", { name: "Connect AI" }).waitFor();
+		assert.equal(await reopened.locator(".onboarding").count(), 0);
 		assert.notEqual(new URL(reopened.url()).origin, origin);
 		await reopened.goto(new URL("/designs", reopened.url()).href);
 		await reopened.getByText("Studio sample", { exact: true }).waitFor();

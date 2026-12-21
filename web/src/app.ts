@@ -11,7 +11,7 @@ import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
 import { workspace } from "./account-panel.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
-import { printerStep, signIn } from "./connections.ts";
+import { firstRun, printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { instructionsView } from "./instructions.ts";
@@ -410,6 +410,9 @@ const StudioNoDeps = StudioDef.make({
 				return (p.link && p.link !== previous?.link) || (p.error && p.error !== previous?.error) || (p.legacy && !previous?.legacy);
 			});
 			const next = $.evolve({ account, providerPanel: attention?.id ?? (isOther ? null : $.model.providerPanel) });
+			const { route } = $.model;
+			if (route._tag === "Agents" && route.search.from === "welcome" && before?.signedIn === false && account.signedIn)
+				return next.run(ReloadAgentModels.make(), Navigation.NewChat.replace().pipe(Command.asNoop));
 			return isOther ? next.run(ReloadAgentModels.make()) : next;
 		},
 		ToggledProvider: ($, { id }) => $.evolve({ providerPanel: $.model.providerPanel === id ? null : id }),
@@ -424,6 +427,7 @@ const StudioNoDeps = StudioDef.make({
 			return error === null ? next : next.send(ToastProvider, complain("That didn't work", error));
 		},
 		ClickedPrinterLater: ($) => $.evolve({ printerLater: true }).run(PutPrinterOff.make().pipe(Command.asNoop)),
+		ClickedRetryDevices: ($) => $.run(ReloadPlace.make()),
 		ClickedSignOut: ($, { id }) => ($.model.signingOut ? $.model : $.evolve({ signingOut: true }).run(SignOut.make({ id }))),
 		SettledSignOut: ($, { error }) => {
 			const next = $.evolve({ signingOut: false }).run(ReloadPlace.make());
@@ -584,9 +588,10 @@ const StudioNoDeps = StudioDef.make({
 			!model.lost &&
 			!waiting.length
 		) {
-			const { account, connection } = model;
-			if (!account) return h.main.attr("aria-busy", "true");
-			if (!account.signedIn || (connection && printerCapabilities(connection.step).setup && !model.printerLater)) {
+			const { account } = model;
+			const onboarding = firstRun(model, h.queries.designs);
+			if (!account || onboarding === undefined) return h.main.attr("aria-busy", "true");
+			if (onboarding) {
 				return h.main
 					.class("onboarding")
 					.children(
@@ -599,8 +604,8 @@ const StudioNoDeps = StudioDef.make({
 										? [
 												h.p.class("eyebrow").children("Step 1 of 2"),
 												h.h1("Welcome to Brozzle"),
-												h.p("Connect an AI provider to design parts in chat. Choose a paid ChatGPT plan or an OpenAI-compatible API key."),
-												signIn(h, account),
+												!account.providers.some((p) => p.link) && h.p("Use your paid ChatGPT plan to design parts in chat."),
+												signIn(h, account, true),
 											]
 										: printerStep(h, true),
 								),

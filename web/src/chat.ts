@@ -15,8 +15,7 @@ import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboa
 import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { effortName, fitEffort, groupAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
-import { printerCapabilities } from "../../src/capabilities.ts";
-import { printerStep, signIn } from "./connections.ts";
+import { firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, clock, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
@@ -596,9 +595,9 @@ const Greeting = Html.component({
 	view: (h, index) => h.h2.class("tag").children("What are we ", h.span.class("lettering").children(h.img.attrs(greetings[index]!))),
 });
 
-const welcome = (h: H, { account, connection, printerLater }: StudioModel) => {
+const welcome = (h: H, { account, connection }: StudioModel, onboarding: boolean) => {
 	const isReady = connection?.step === "ready";
-	if (account?.signedIn === false || (printerCapabilities(connection?.step).setup && !printerLater)) {
+	if (account?.signedIn === false || onboarding) {
 		return h.div
 			.class("welcome setup")
 			.children(
@@ -606,10 +605,11 @@ const welcome = (h: H, { account, connection, printerLater }: StudioModel) => {
 					? h.div
 							.class("first-step")
 							.children(
-								h.p.class("eyebrow").children("Step 1 of 2"),
+								onboarding && h.p.class("eyebrow").children("Step 1 of 2"),
 								h.h2("Connect AI"),
-								!account.providers.some((provider) => provider.link) && h.p("Design in chat with a paid ChatGPT plan or an OpenAI-compatible API key."),
-								signIn(h, account),
+								!account.providers.some((provider) => provider.link) &&
+									h.p(onboarding ? "Use your paid ChatGPT plan to design parts in chat." : "No AI provider is connected to this studio. Connect one to chat."),
+								signIn(h, account, onboarding),
 							)
 					: printerStep(h),
 			);
@@ -832,7 +832,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 			.onMount(FollowEnd({}).pipe(Mount.map((atBottom) => Message.ScrolledLog({ atBottom }))))
 			.children(
 				h.div.class("log-content").children(
-					isBlank && welcome(h, model),
+					isBlank && welcome(h, model, firstRun(model, h.queries.designs) === true),
 					h.ol.class("entries").children(
 						// h.lazy keys each row by its first argument. The chat id is the same for every row.
 						entries.map((entry, index) =>

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { launch } from "../web/test/browser/launch.ts";
+import { launch, openMenu } from "../web/test/browser/launch.ts";
 import { access, signInOwner } from "./access.ts";
 import { until } from "./driver.ts";
 import { createPrinter } from "./printer.ts";
@@ -59,8 +59,10 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	};
 
 	await page.goto(origin + "/");
-	await page.getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
+	await page.getByRole("heading", { name: "Connect AI" }).waitFor();
+	assert.equal(await page.locator(".onboarding").count(), 0);
 	await shot("welcome");
+	await openMenu(page);
 	await page.getByRole("link", { name: "Printing", exact: true }).click();
 	await page.getByRole("link", { name: "Add item" }).click();
 	await page.getByRole("combobox", { name: "Printer", exact: true }).waitFor();
@@ -127,9 +129,11 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await page.getByText("The screw fits flush.").waitFor();
 	const done = page.getByRole("region", { name: "Done" });
 	const version = done.getByRole("link", { name: "Mounting plate v1" });
-	assert.equal(await version.getAttribute("href"), "/designs/mounting-plate?v=1");
+	assert.match(await version.getAttribute("href"), /^\/prints\/history\//);
 	assert.match(await done.innerText(), /PETG[\s\S]*0\.4 mm nozzle[\s\S]*prototype/);
 	await shot("saved");
+	await version.tap();
+	assert.equal(await page.getByRole("link", { name: "Open design" }).getAttribute("href"), "/designs/mounting-plate?v=1");
 	await page.goto(origin + "/memories");
 	await page.getByRole("switch", { name: "Use memories" }).waitFor();
 	assert.doesNotMatch(await page.locator("main").innerText(), /Workshop memory|The screw fits flush/);
