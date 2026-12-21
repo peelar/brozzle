@@ -129,16 +129,8 @@ export const Notifications = Html.component({
 	view: (h, { on, busy, note, error }) => {
 		const blocked = obstacle();
 		return h.section.class("notifications").children(
-			h.h2("Notifications"),
-			h.div.class("memory-mode").children(
-				h.div.children(
-					h.strong("Notifications on this device"),
-					h.p
-						.class("meta")
-						.children(
-							"When a print finishes, fails or is cancelled, when a printer stops for filament or an error, and when the print watcher sees a problem.",
-						),
-				),
+			h.div.class("settings-heading").children(
+				h.h2("Notifications on this device"),
 				!blocked &&
 					h.button
 						.class("switch")
@@ -146,6 +138,9 @@ export const Notifications = Html.component({
 						.attrs({ type: "button", role: "switch", "aria-label": "Notifications on this device", "aria-checked": on ? "true" : "false" })
 						.onMount(AskOnPress({})),
 			),
+			h.p
+				.class("meta")
+				.children("When a print finishes, fails or is cancelled, when a printer stops for filament or an error, and when the print watcher sees a problem."),
 			on &&
 				!blocked &&
 				h.div.class("row").children(h.button.class("button").attr("type", "button").disabled(busy).on("click", Change.Test()).children("Send a test")),
@@ -198,7 +193,7 @@ export const Watching = Html.component({
 			.class("notifications watching")
 			.attr("aria-labelledby", "watching")
 			.children(
-				h.div.class("memory-mode").children(
+				h.div.class("settings-heading").children(
 					h.h3.attr("id", "watching").children("Watch prints for failures"),
 					settings &&
 						h.button

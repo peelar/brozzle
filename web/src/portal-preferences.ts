@@ -160,13 +160,13 @@ export const Models = Html.component({
 		const single = models.length < 2 && models.every(({ efforts }) => efforts.length < 2);
 		return h.div.children(
 			notice(h, error),
-			h.div.attr("id", "conversation").children(
+			h.section.children(
 				h.form
 					.attr("id", "chat-model")
 					.on("submit", () => ModelMessage.Save())
 					.children(
 						h.div
-							.class("row")
+							.class("settings-heading")
 							.children(h.h2("Default models"), h.p.attr("role", "status").children(saved && "Saved."), !single && submit(h, "Save", busy, false)),
 						single
 							? h.p(`${models[0]?.name ?? builtIn.chat.model} handles conversation and design. Connect another provider for more choices.`)
@@ -280,26 +280,26 @@ export const Memories = Html.component({
 				);
 		return h.div.children(
 			notice(h, error),
-			h.div.class("memory-mode").children(
-				h.div.children(
-					h.strong("Use memories"),
-					h.p
-						.class("meta")
-						.children(
-							enabled
-								? "Brozzle remembers your preferences and can search past chats, including archived ones. Your AI provider can see relevant messages, pictures and print outcomes."
-								: "Brozzle won’t save preferences or look up past chats and prints. Your history stays here.",
-						),
+			h.section.children(
+				h.div.class("settings-heading").children(
+					h.h2("Use memories"),
+					h.button
+						.class("switch")
+						.disabled(busy)
+						.attrs({ type: "button", role: "switch", "aria-label": "Use memories", "aria-checked": enabled ? "true" : "false" })
+						.on("click", MemoryMessage.Change({ change: { action: "toggle", enabled: !enabled } })),
 				),
-				h.button
-					.class("switch")
-					.disabled(busy)
-					.attrs({ type: "button", role: "switch", "aria-label": "Use memories", "aria-checked": enabled ? "true" : "false" })
-					.on("click", MemoryMessage.Change({ change: { action: "toggle", enabled: !enabled } })),
+				h.p
+					.class("meta")
+					.children(
+						enabled
+							? "Brozzle remembers your preferences and can search past chats, including archived ones. Your AI provider can see relevant messages, pictures and print outcomes."
+							: "Brozzle won’t save preferences or look up past chats and prints. Your history stays here.",
+					),
 			),
-			h.section.class("memories").children(
+			h.section.children(
 				h.div
-					.class("memory-heading")
+					.class("settings-heading")
 					.children(
 						h.h2.children("Saved memories ", h.small(`${memories.length} / 24`)),
 						editing === null && memories.length > 0 && memories.length < 24 && button("add", "Add memory"),
@@ -313,7 +313,7 @@ export const Memories = Html.component({
 								.class("memory-item")
 								.children(h.span(item.text), editing === null && [button("edit", "Edit memory", item.id), button("delete", "Delete memory", item.id)]),
 				),
-				!memories.length && editing === null && button("add", "Add first memory", "", true),
+				!memories.length && editing === null && [h.p.class("meta").children("No saved memories yet."), button("add", "Add first memory", "", true)],
 			),
 			doomed &&
 				h.dialog

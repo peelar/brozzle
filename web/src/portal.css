@@ -1,4 +1,5 @@
 @import "./buttons.css";
+@import "./settings.css";
 @import "./preflight.css";
 @import "./camera.css";
 
@@ -68,7 +69,7 @@ main.compact {
 	max-width: 510px;
 	margin-top: 5vh;
 }
-section {
+#portal section {
 	border: 2px solid;
 	border-radius: 10px;
 	padding: clamp(16px, 4vw, 28px);
@@ -99,6 +100,17 @@ summary {
 	display: block;
 	font-weight: 650;
 	margin-bottom: 14px;
+}
+label:has(> input[type="checkbox"]) {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	margin-bottom: 8px;
+}
+input[type="checkbox"] {
+	margin: 0;
+	flex: none;
 }
 input,
 select,
@@ -178,21 +190,13 @@ details,
 summary {
 	display: list-item;
 }
-.memory-mode,
-.memory-heading,
+.settings-heading,
 .memory-item,
 .memory-actions {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-}
-.memory-mode {
-	margin: 22px 0 26px;
-}
-.memory-mode p {
-	margin: 4px 0 0;
-	max-width: 53ch;
 }
 .switch {
 	flex: none;
@@ -225,18 +229,13 @@ summary {
 	left: 29px;
 	background: #242421;
 }
-.memories {
-	padding-block: 14px;
+.settings-heading {
+	margin-bottom: 14px;
 }
-.memory-heading {
-	min-height: 44px;
-	margin-bottom: 12px;
-}
-.memory-heading h2 {
+.settings-heading h2 {
 	margin: 0;
-	font-size: 19px;
 }
-.memory-heading small {
+.settings-heading small {
 	font-weight: 500;
 	white-space: nowrap;
 	margin-left: 4px;
@@ -305,16 +304,13 @@ summary {
 	border-radius: 7px;
 	padding: 10px 12px;
 }
-#chat-model .row {
-	justify-content: space-between;
-	margin-bottom: 12px;
-	padding: 0;
-	border: 0;
-}
 #chat-model {
 	container-type: inline-size;
 }
-#chat-model .row h2 {
+#chat-model .settings-heading {
+	flex-wrap: wrap;
+}
+#chat-model h2 {
 	margin-right: auto;
 }
 .agent-pick {
@@ -410,12 +406,8 @@ summary {
 		right: 10px;
 	}
 }
-#chat-model h2,
 #chat-model p {
 	margin: 0;
-}
-#chat-model h2 {
-	font-size: clamp(17px, 5vw, 21px);
 }
 .login-code {
 	display: flex;
@@ -426,9 +418,6 @@ summary {
 .login-code > div:last-child {
 	flex: 1;
 	min-width: 220px;
-}
-#connect {
-	min-height: 190px;
 }
 .qr {
 	width: 220px;
@@ -457,8 +446,9 @@ header .icon,
 	stroke-linecap: round;
 	stroke-linejoin: round;
 }
-.watching .memory-mode {
-	margin: 0 0 8px;
+.watching {
+	border-top: 1px solid var(--line);
+	padding-top: 14px;
 }
 .watching h3 {
 	margin: 0;

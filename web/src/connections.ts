@@ -293,15 +293,17 @@ export const agentsView = StudioDef.fragment((h, { account, providerPanel }: Stu
 		.map((provider) => provider.id)
 		.join(",");
 	return h.div.class("agents").children(
-		h.h2("Providers"),
-		featured.length > 0 && h.div.class("provider-list").children(featured.flatMap((provider) => providerRow(h, provider, providerPanel === provider.id))),
-		other && providerRow(h, other, providerPanel === other.id),
+		h.section.children(
+			h.h2("Providers"),
+			featured.length > 0 && h.div.class("provider-list").children(featured.flatMap((provider) => providerRow(h, provider, providerPanel === provider.id))),
+			other && providerRow(h, other, providerPanel === other.id),
+		),
 		// The models come from every connected provider, so they show once at least one is connected.
 		account.signedIn &&
 			workspace() &&
 			h.div
 				.key("models-" + connectedKey)
-				.class("account-panel", "model-panel")
+				.class("account-panel")
 				.onMount(AccountPanel({ path: AppRoute.Agents.href() })),
 	);
 });

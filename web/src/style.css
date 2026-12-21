@@ -1,4 +1,5 @@
 @import "./buttons.css";
+@import "./settings.css";
 @import "./preflight.css";
 @import "./camera.css";
 @import "./remix.css";
@@ -3449,8 +3450,7 @@ button.design-version[aria-expanded="true"] {
 		justify-content: center;
 	}
 }
-.first-step :is(h1, h2),
-.connections h2 {
+.first-step :is(h1, h2) {
 	font-size: 21px;
 	font-weight: 750;
 }
@@ -3491,20 +3491,15 @@ button.design-version[aria-expanded="true"] {
 .copy-row .icon-button {
 	flex-shrink: 0;
 }
-.connections {
-	max-width: 800px;
-}
-.connections section + section {
-	margin-top: 32px;
-	padding-top: 28px;
-	border-top: 1px solid var(--line);
+.connections .account-panel {
+	width: 100%;
 }
 .connections :is(section, .printer-settings) > header {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
 	gap: 12px;
 	width: 100%;
-	min-height: 44px;
 }
 .connections .problem {
 	width: 100%;
@@ -3837,17 +3832,13 @@ button.design-version[aria-expanded="true"] {
 }
 .agents {
 	container-type: inline-size;
-	max-width: 850px;
 }
-.agents > h2 {
-	font-size: 21px;
-	margin-bottom: 16px;
+.agents > section > h2 {
+	margin-bottom: 14px;
 }
 .provider-list {
-	background: var(--slab);
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: var(--radius);
-	box-shadow: 3px 4px var(--ink);
 	overflow: hidden;
 }
 .provider-list h2 {
@@ -3966,9 +3957,6 @@ button.design-version[aria-expanded="true"] {
 		grid-area: 2 / 1 / auto / -1;
 	}
 }
-.model-panel {
-	margin-top: 32px;
-}
 @container (max-width: 590px) {
 	.provider-state {
 		font-size: 13px;
@@ -3982,13 +3970,6 @@ button.design-version[aria-expanded="true"] {
 	--wire: 1.5px solid var(--line);
 	--reach: 14px;
 	container-type: inline-size;
-	margin-bottom: 24px;
-	padding: clamp(16px, 4vw, 28px);
-	border: 2px solid var(--charcoal);
-	border-radius: 10px;
-	background: var(--paper);
-	box-shadow: 4px 4px var(--charcoal);
-	line-height: 1.5;
 }
 .map,
 .map ul {

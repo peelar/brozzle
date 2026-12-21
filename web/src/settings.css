@@ -1,0 +1,19 @@
+/* Account panels live in shadow roots. Both sides of that boundary use the same cards. */
+.devices,
+.agents > section,
+.connections > section,
+:host section:not(.watching) {
+	margin: 0 0 24px;
+	padding: clamp(16px, 4vw, 28px);
+	border: 2px solid var(--ink);
+	border-radius: 10px;
+	background: var(--slab);
+	box-shadow: 4px 4px var(--ink);
+	line-height: 1.5;
+}
+.agents > section > h2,
+.connections h2,
+:host h2 {
+	font-size: 21px;
+	font-weight: 750;
+}

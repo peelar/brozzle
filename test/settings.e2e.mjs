@@ -66,10 +66,17 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	assert.equal(await signedIn.count(), 1);
 	await signedIn.getByText("This device", { exact: true }).waitFor();
 	await signedIn.getByRole("button", { name: "Sign out", exact: true }).waitFor();
-	await page.getByRole("heading", { name: "Connect a device", level: 2 }).waitFor();
+	// The settings cards share a left edge, including the ones mounted in shadow roots.
+	const headingLeft = (name) => page.getByRole("heading", { name, exact: true, level: 2 }).evaluate((heading) => heading.getBoundingClientRect().left);
+	const inset = await headingLeft("Connect a device");
+	assert.equal(await headingLeft("Notifications on this device"), inset);
 	assert.equal(await model.count(), 0);
 	assert.equal(await page.getByText(/password/i).count(), 0);
 	await shot("devices");
+	await tab("Printer").click();
+	assert.equal(await headingLeft("Printer"), inset);
+	assert.equal(await headingLeft("MakerWorld"), inset);
+	await shot("printer");
 	// Links from before go to Devices.
 	await page.goto(origin + "/account");
 	await devices.waitFor();
@@ -77,8 +84,12 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await tab("Agents").click();
 	await page.waitForURL(origin + "/agents");
 	await model.waitFor();
+	assert.equal(await headingLeft("Providers"), inset);
+	assert.equal(await headingLeft("Default models"), inset);
+	await button("ChatGPT Connected").click();
 	await page.getByRole("region", { name: "ChatGPT" }).getByRole("button", { name: "Disconnect", exact: true }).waitFor();
-	await page.getByRole("heading", { name: "OpenAI API", level: 2 }).waitFor();
+	await button("Use another account").waitFor();
+	await button("Other OpenAI API compatible").waitFor();
 	await shot("agents");
 	await more.click();
 	await extra("Memories").waitFor();
@@ -87,9 +98,9 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await page.keyboard.press("Escape");
 	await extra("MCP").waitFor({ state: "hidden" });
 	assert.equal(new URL(page.url()).pathname, "/agents");
-	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.2 Sol (default)");
+	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.2 Sol (default) · For everyday designs");
 	const designer = page.getByRole("combobox", { name: "Design", exact: true });
-	assert.equal(await designer.locator("option:checked").innerText(), "GPT-6.3 Astra (default)");
+	assert.equal(await designer.locator("option:checked").innerText(), "GPT-6.3 Astra (default) · For complex designs");
 	const fallback = page.getByRole("combobox", { name: "Fallback", exact: true });
 	assert.equal(await fallback.locator("option:checked").innerText(), "None");
 	for (const [id, design, fb] of [
@@ -111,6 +122,8 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	const enabled = page.getByRole("switch", { name: "Use memories" });
 	await enabled.waitFor();
 	assert.equal(await enabled.getAttribute("aria-checked"), "true");
+	await page.getByText("No saved memories yet.").waitFor();
+	assert.equal(await headingLeft("Use memories"), inset);
 	const first = "I prefer rounded corners on storage trays.";
 	const second = "Use PETG for outdoor parts.";
 	for (const text of [first, second]) {
@@ -151,6 +164,8 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await extra("MCP").waitFor({ state: "hidden" });
 	await page.reload();
 	await page.getByLabel("Agent name").waitFor();
+	assert.equal(await headingLeft("Connect an agent"), inset);
+	assert.equal(await headingLeft("Agent keys"), inset);
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	assert.ok(
 		await more.evaluate((button) => {

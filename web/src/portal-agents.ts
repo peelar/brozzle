@@ -122,9 +122,9 @@ export function Agents() {
 			if (!keys) return notice(h, status);
 			return h.div.key("keys").children(
 				notice(h, status),
-				h.p("Connect an external client like Codex or Claude Code over MCP. Built-in chat doesn’t need an agent key."),
 				h.section.children(
 					h.h2("Connect an agent"),
+					h.p.class("meta").children("Connect an external client like Codex or Claude Code over MCP. Built-in chat doesn’t need an agent key."),
 					h.form
 						.attr("id", "key")
 						.on("submit", ({ fields }) =>
@@ -177,7 +177,7 @@ export function Agents() {
 										button("Revoke", Message.Revoke({ id: k.id }), "text-button danger"),
 									),
 							)
-						: "No agents connected yet.",
+						: h.p.class("meta").children("No agents connected yet."),
 				),
 			);
 		},
