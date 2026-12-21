@@ -40,7 +40,9 @@ An offline phone cannot report until it reconnects. If it reloads, goes into the
 
 ## Set it up with an agent
 
-An agent with a terminal can do the whole setup with the `brozzle` command, without opening Brozzle's windows. Each command takes `--json` and says what went wrong when it fails. `brozzle status` lists what is left, and which of it needs a person.
+Use `brozzle` from a terminal to check setup, pair devices, connect printers and move a studio. Commands take `--json` for scripting. `brozzle status` lists what is left and what needs a person. An agent that designs and slices parts uses [MCP](agents.md) instead.
+
+The Docker installer and the Mac app provide `brozzle`. On Docker, the studio container must be running to use commands like `status`; `import` manages stopping and starting it. From source, run `bun run brozzle -- <command>` with the same `DATA_DIR`, `PORT` and `ORIGIN` as the studio.
 
 On the computer that stays on:
 
@@ -67,7 +69,7 @@ A person still has to:
 
 - sign the computer in to Tailscale and turn on its HTTPS certificates, before the installer runs;
 - turn on LAN Only Mode and Developer Mode on the printer, and read its IP address and access code off its screen;
-- connect an AI: **Continue with ChatGPT** in the studio and agree in ChatGPT, or enter an API token there.
+- connect a provider to use built-in chat, or create a key in **Settings → MCP** to use an external agent without connecting a provider.
 
 ## Move the studio from your Mac
 

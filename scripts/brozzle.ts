@@ -54,9 +54,11 @@ On a Mac, with the app:
 /** What the person or agent has to do differently. Printed without a stack. */
 class Problem extends Error {}
 
+const args = process.argv.slice(2);
 const { values: flags, positionals } = (() => {
 	try {
 		return parseArgs({
+			args,
 			allowPositionals: true,
 			options: {
 				json: { type: "boolean" },
@@ -67,7 +69,9 @@ const { values: flags, positionals } = (() => {
 			},
 		});
 	} catch (error) {
-		console.error(`${(error as Error).message}\nbrozzle --help lists the commands.`);
+		const message = `${(error as Error).message}\nbrozzle --help lists the commands.`;
+		if (args.includes("--json")) console.log(JSON.stringify({ error: message }));
+		else console.error(message);
 		process.exit(2);
 	}
 })();
@@ -113,18 +117,33 @@ async function isRunning() {
 		const app = await askApp({ command: "status" }).catch(() => undefined);
 		if (!app || app.uses || !existsSync(join(DATA, "port"))) return false;
 	}
-	return answers();
-}
-const answers = () =>
-	new Promise<boolean>((done) => {
-		const ask = request({ host: "127.0.0.1", port: localPort(), path: "/api/health", timeout: 3000 }, (response) => {
-			response.resume();
-			done(true);
-		});
-		ask.on("timeout", () => ask.destroy());
+	return new Promise<boolean>((done) => {
+		const ask = request(
+			{
+				host: "127.0.0.1",
+				port: localPort(),
+				path: "/api/health",
+				headers: { host: new URL(origin()).host },
+				signal: AbortSignal.timeout(3000),
+			},
+			async (response) => {
+				if (response.statusCode !== 200) {
+					response.resume();
+					return done(false);
+				}
+				try {
+					let body = "";
+					for await (const chunk of response.setEncoding("utf8")) body += chunk;
+					done(typeof JSON.parse(body)?.signedIn === "boolean");
+				} catch {
+					done(false);
+				}
+			},
+		);
 		ask.on("error", () => done(false));
 		ask.end();
 	});
+}
 
 /** Read without changing anything: a studio that never started has no database yet. */
 function readAccounts() {
@@ -383,7 +402,8 @@ async function status() {
 	const printers = workspace ? printerList() : [];
 	const hasAi = !!workspace && (await new FileCredentialStore().list()).length > 0;
 	const hasSlicer = (await import("../src/profiles.ts")).hasSlicer();
-	const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"], { timeout: 10000 }).status === 0;
+	const cad = BUNDLE ? join(BUNDLE, "Contents/Resources/studio/solidcraft/solidcraft-cli") : (process.env.SOLIDCRAFT ?? "solidcraft-cli");
+	const hasCad = spawnSync(cad, ["--version"], { timeout: 10000 }).status === 0;
 
 	const app = isMac ? await askApp({ command: "status" }).catch(() => undefined) : undefined;
 	const uses = app ? (app.uses ?? null) : readText(PREFERENCE) || null;
@@ -420,11 +440,17 @@ async function status() {
 		if (!hasAi)
 			next.push({
 				who: "person",
-				step: "Connect an AI: in the studio, Settings → Agents → Continue with ChatGPT, and agree in ChatGPT. Or use an API token there.",
+				step: "For built-in chat, connect a provider in Settings → Agents. If you use your own agent, create a key in Settings → MCP instead.",
 			});
 		if (!printers.length) next.push({ who: "person", step: `${ON_THE_PRINTER}\nThen: brozzle printer add --host <IP address> --code <access code>` });
 		if (!hasSlicer) next.push({ who: "agent", step: "Install the slicer: npm run engines -- slicer" });
-		if (!hasCad) next.push({ who: "agent", step: "Install solidcraft-cli 0.63.0 for the designer to model, or set SOLIDCRAFT to its path." });
+		if (!hasCad)
+			next.push({
+				who: "agent",
+				step: BUNDLE
+					? "Reinstall Brozzle: its bundled SolidCraft CLI could not run."
+					: "Install solidcraft-cli 0.63.0 for the designer to model, or set SOLIDCRAFT to its path.",
+			});
 	}
 
 	// Which studio brozzle pair makes a link for, and whether it can now.
@@ -460,8 +486,9 @@ async function status() {
 const [command, ...rest] = positionals;
 try {
 	if (flags.help || !command || command === "help") {
-		console.log(HELP);
-		process.exit(command || flags.help ? 0 : 2);
+		const missing = !command && !flags.help;
+		console.log(missing && flags.json ? JSON.stringify({ error: "Say which command. brozzle --help lists them." }) : HELP);
+		process.exit(missing ? 2 : 0);
 	}
 	if (command === "status") await status();
 	else if (command === "pair") await pair();

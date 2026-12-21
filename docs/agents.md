@@ -6,7 +6,9 @@ Give each client a separate key. A design key can read and change the workspace 
 
 ## Connect a client
 
-Sign in to Brozzle, open **Settings → MCP**, name the client and choose an expiry. For design and slicing alone, leave the first off and untick the second, which is on by default. Enable **Allow projects, assembly checks, fit tests and remixes** to work on projects and saved meshes. **Allow printer status and held jobs** separately enables status and requests for human review. Copy the key once into your client's secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
+On the welcome screen, choose **Use an external agent (MCP)**. In an open studio, go to **Settings → MCP**. You can create a key without connecting a provider. The welcome choice is remembered in this browser for this studio; you can still add a provider later for built-in chat.
+
+Name the client and choose an expiry. For design and slicing alone, leave **Allow projects, assembly checks, fit tests and remixes** off and untick **Allow printer status and held jobs**, which is on by default. The project permission enables work on projects and saved meshes. The printer permission enables status and requests for human review. Copy the key once into your client's secret store as `BROZZLE_MCP_TOKEN`. Use **Test connection** to check it. For Codex with the default server address run
 
 ```sh
 codex mcp add brozzle --url http://localhost:8080/mcp --bearer-token-env-var BROZZLE_MCP_TOKEN

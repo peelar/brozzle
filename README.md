@@ -8,6 +8,8 @@
 
 Tell it what you need. It designs the part, slices it and queues it. Nothing prints until you say so. Brozzle runs on your Mac or a server you host and works with Bambu Lab printers over the local network.
 
+Use the [`brozzle` CLI](docs/server.md#set-it-up-with-an-agent) to check studio setup, pair devices and connect printers from a terminal.
+
 ## What it does
 
 - **Designs.** It models in [SolidCraft](https://github.com/tangency-labs/solidcraft) and saves every version with pictures, an STL and the editable source.
