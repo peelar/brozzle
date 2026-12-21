@@ -49,6 +49,14 @@
         "rolldown": "1.2.16",
       },
     },
+    "site": {
+      "name": "brozzle-site",
+      "devDependencies": {
+        "@fontsource-variable/archivo": "5.3.1",
+        "@fontsource/sedgwick-ave-display": "5.3.1",
+        "playwright": "catalog:",
+      },
+    },
     "web": {
       "name": "brozzle-web",
       "dependencies": {
@@ -553,6 +561,8 @@
     "brozzle-cloud": ["brozzle-cloud@workspace:infra"],
 
     "brozzle-desktop": ["brozzle-desktop@workspace:desktop"],
+
+    "brozzle-site": ["brozzle-site@workspace:site"],
 
     "brozzle-web": ["brozzle-web@workspace:web"],
 

@@ -1,4 +1,4 @@
-import { verifyLanding } from "./verify-landing.mjs";
+import { verifyLanding } from "../site/verify.mjs";
 import assert from "node:assert/strict";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
@@ -40,6 +40,29 @@ try {
 	const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 	try {
 		await verifyLanding(browser, origin);
+		const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+		phone.setDefaultTimeout(7500);
+		const phoneErrors = [];
+		phone.on("pageerror", (e) => phoneErrors.push(e.message));
+		const chooseServer = async () => {
+			assert.equal(await phone.locator(".shell").count(), 0);
+			await phone.getByText("scan the code with this phone").waitFor();
+			assert.equal(await phone.getByText("Connect to your studio").isVisible(), false);
+			assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+		};
+		await phone.goto(origin);
+		await phone.getByRole("link", { name: "Connect to your studio" }).click();
+		await phone.waitForURL(origin + "/chat");
+		await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
+		await chooseServer();
+		await phone.getByRole("link", { name: "Open a design file" }).click();
+		await phone.getByRole("button", { name: "Try an editable key tag" }).waitFor();
+		await phone.goto(origin + "/chat");
+		await phone.locator(".onboarding").waitFor();
+		await chooseServer();
+		assert.deepEqual(phoneErrors, []);
+		await phone.close();
+
 		const page = await browser.newPage();
 		page.setDefaultTimeout(30000);
 		const errors = [];

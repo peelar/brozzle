@@ -16,7 +16,9 @@ This site has no accounts. Each browser keeps its saved designs in one IndexedDB
 
 ## Build and test
 
-Use a Node version that `engines` in `infra/package.json` allows. From the repository root, install the app and build the engines once. The CAD build needs Rustup, Git and about 4 GB of free space.
+The public site lives in `site/`. Run `bun run --cwd site build` to make `site/dist` or `bun run --cwd site test` to check it in Chromium after installing dependencies and the browser. Neither command builds the studio or needs the CAD, speech or slicing engines. The site shares the studio's icon and button styles.
+
+For the combined Cloudflare build, use a Node version that `engines` in `infra/package.json` allows. From the repository root, install the app and build the engines once. The CAD build needs Rustup, Git and about 4 GB of free space.
 
 ```sh
 bun install --frozen-lockfile
@@ -28,13 +30,15 @@ bun run --cwd infra test
 
 Run `bun run --cwd infra dev` to start the Alchemy stack locally without a Cloudflare login.
 
-The test builds the app, typechecks the stack and runs the Worker in workerd through Miniflare. `verify.mjs` and `verify-landing.mjs` say what it checks. The manual Browser engines workflow runs this check without deploying.
+The test builds both apps, typechecks the stack and runs the Worker in workerd through Miniflare. It runs the site's checks against the Worker, then follows the link into the studio. The manual Browser engines workflow runs this check without deploying.
 
 Cloudflare [limits individual assets to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). The packer splits compressed files into content-addressed pieces below that. The Worker streams each piece in order with the original MIME type and content security policy. The client can revalidate unchanged files by ETag. Every request runs the Worker, so the Cloudflare account's request limits apply.
 
 ## Deploy
 
-GitHub Actions deploys the current `main` commit after CI passes. The Cloudflare studio workflow uses the existing production Worker's state in `brozzle-deploy-state`. The self-hosted Docker image has its own release workflow.
+GitHub Actions deploys the current `main` commit after CI passes. The site records that commit in its `revision` meta tag. The two builds share one Cloudflare deployment and roll back together. The Cloudflare studio workflow uses the existing production Worker's state in `brozzle-deploy-state`.
+
+Changing just the site's pages, scripts or tests does not release a Mac app or Docker image. The Image workflow compares Docker inputs against the revision on the published `:main` image, so a skipped CI run cannot hide an earlier studio change. It builds if it cannot read the published revision. Changes to shared build inputs such as `bun.lock` still count.
 
 The workflow uses `CLOUDFLARE_API_TOKEN` from the `cloudflare-production` GitHub Actions environment, an Edit Cloudflare Workers token scoped to the production account with Secrets Store Write for Alchemy, and stays off until the repository variable `BROZZLE_CLOUDFLARE_ACCOUNT_ID` exists.
 

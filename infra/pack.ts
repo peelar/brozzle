@@ -1,7 +1,6 @@
 // Package only the built app and pinned engines. Never copy a studio's data directory.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { extname, join } from "node:path";
 import { ENGINES, enginePolicy, installed, PAGE, TYPES } from "../src/web.ts";
 import pins from "../src/engines.json" with { type: "json" };
@@ -40,11 +39,7 @@ async function tree(dir: string, prefix: string) {
 await rm(out, { recursive: true, force: true });
 await mkdir(out);
 await tree(".web", "/");
-await tree("landing", "/");
-await add("/buttons.css", await readFile("../web/src/buttons.css"));
-const fromWeb = createRequire(new URL("../web/package.json", import.meta.url));
-await add("/archivo.woff2", await readFile(fromWeb.resolve("@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2")));
-await add("/marker.woff2", await readFile(fromWeb.resolve("@fontsource/sedgwick-ave-display/files/sedgwick-ave-display-latin-400-normal.woff2")));
+await tree("../site/dist", "/");
 const engines = await installed();
 for (const [id, pin] of Object.entries(pins)) {
 	const dir = join(ENGINES, id);

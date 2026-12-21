@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { stl } from "./landing/cup.js";
+import { stl } from "./src/cup.js";
 
 // Every directed edge has one reverse edge, including the floor and lip.
 function checkMesh(bytes) {
@@ -24,6 +24,7 @@ export async function verifyLanding(browser, origin) {
 	const desktop = await browser.newPage({ permissions: ["clipboard-write", "clipboard-read"] });
 	desktop.setDefaultTimeout(7500);
 	await desktop.goto(origin);
+	if (process.env.RELEASE_SHA) assert.equal(await desktop.locator('meta[name="revision"]').getAttribute("content"), process.env.RELEASE_SHA);
 	assert.match(await desktop.getByRole("link", { name: "Install on Linux" }).getAttribute("href"), /\/docs\/server\.md$/);
 	await desktop.getByRole("button", { name: "Install on Mac" }).click();
 	const installer = desktop.getByRole("dialog", { name: "Install Brozzle" });
@@ -93,22 +94,8 @@ export async function verifyLanding(browser, origin) {
 	assert.deepEqual(await readFile(await file.path()), Buffer.from(stl(45)));
 	await finishProject(phone);
 	assert.equal(await phone.locator("#twist").inputValue(), "45");
-	const chooseServer = async () => {
-		assert.equal(await phone.locator(".shell").count(), 0);
-		await phone.getByText("scan the code with this phone").waitFor();
-		assert.equal(await phone.getByText("Connect to your studio").isVisible(), false);
-		assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-	};
-	await phone.getByRole("link", { name: "Connect to your studio" }).click();
-	await phone.waitForURL(origin + "/chat");
-	await phone.getByRole("heading", { name: "Get started", exact: true }).waitFor();
-	await chooseServer();
-	await phone.getByRole("link", { name: "Open a design file" }).click();
-	await phone.getByRole("button", { name: "Try an editable key tag" }).waitFor();
-	await phone.goto(origin + "/chat");
-	await phone.locator(".onboarding").waitFor();
-	await chooseServer();
+	assert.equal(await phone.getByRole("link", { name: "Connect to your studio" }).getAttribute("href"), "/chat");
 	assert.deepEqual(errors, []);
 	await phone.close();
-	console.log("Landing, STL geometry and the phone's Get started passed");
+	console.log("Landing page and STL geometry passed");
 }

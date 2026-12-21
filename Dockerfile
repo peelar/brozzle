@@ -7,6 +7,7 @@ COPY package.json bun.lock ./
 COPY web/package.json ./web/package.json
 COPY desktop/package.json ./desktop/package.json
 COPY infra/package.json ./infra/package.json
+COPY site/package.json ./site/package.json
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --filter brozzle-web --ignore-scripts
 WORKDIR /app/web
 COPY src/api.ts src/assembly.ts src/capabilities.ts src/fit-geometry.ts src/presets.ts src/portable.ts src/project.ts ../src/
@@ -21,6 +22,7 @@ COPY package.json bun.lock ./
 COPY web/package.json ./web/package.json
 COPY desktop/package.json ./desktop/package.json
 COPY infra/package.json ./infra/package.json
+COPY site/package.json ./site/package.json
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --production --frozen-lockfile --filter brozzle --ignore-scripts
 COPY src ./src
 COPY scripts ./scripts

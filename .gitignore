@@ -1,5 +1,6 @@
 node_modules
 data
+site/dist
 web/dist
 web/screenshots
 .env*

@@ -17,8 +17,11 @@
 			"ignoreDependencies": ["@electron/packager"],
 			"ignoreBinaries": ["electron", "electron-packager"]
 		},
+		"site": {
+			"entry": ["src/welcome.js", "*.mjs"]
+		},
 		"infra": {
-			"entry": ["*.{ts,mjs}", "landing/*.js"],
+			"entry": ["*.{ts,mjs}"],
 			"ignoreDependencies": ["@cloudflare/workers-types", "@effect/platform-node", "cf"],
 			"ignoreBinaries": ["alchemy", "cf"]
 		}

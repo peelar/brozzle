@@ -3,7 +3,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"build": "bun run --cwd ../web build -- --outDir ../infra/.web --emptyOutDir && bun pack.ts",
+		"build": "bun run --cwd ../site build && bun run --cwd ../web build -- --outDir ../infra/.web --emptyOutDir && bun pack.ts",
 		"check": "bun check --no-script",
 		"test": "bun run build && bun run check && node verify.mjs",
 		"plan": "bun run build && alchemy plan --profile brozzle --stage prod",

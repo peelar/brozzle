@@ -1,0 +1,14 @@
+{
+	"name": "brozzle-site",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "node build.mjs",
+		"test": "bun run build && node test.mjs"
+	},
+	"devDependencies": {
+		"@fontsource-variable/archivo": "5.3.1",
+		"@fontsource/sedgwick-ave-display": "5.3.1",
+		"playwright": "catalog:"
+	}
+}

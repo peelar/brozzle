@@ -14,5 +14,7 @@ cad
 .env*
 infra/*
 !infra/package.json
+site/*
+!site/package.json
 desktop/node_modules
 desktop/dist
