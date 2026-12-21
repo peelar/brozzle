@@ -25,4 +25,4 @@ Two more are read when the web app is built, not by the server:
 | Variable | Default | |
 |---|---|---|
 | `VITE_DESKTOP_DOWNLOAD_URL` | The latest Mac release on GitHub | HTTPS installer URL that **Download for Mac** points to |
-| `VITE_REVISION` | Unset | The commit shown in the sidebar. A build without it shows none |
+| `VITE_REVISION` | Unset | The commit shown in the Settings header in the browser. A build without it shows none |

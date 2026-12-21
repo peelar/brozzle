@@ -116,16 +116,6 @@ declare global {
 	}
 }
 
-const buildLabel = () => {
-	const desktop = globalThis.window?.brozzleDesktop?.version;
-	if (desktop) return { text: `v${desktop}`, title: `Brozzle for Mac ${desktop}` };
-	const commit = (import.meta.env.VITE_REVISION as string | undefined)?.slice(0, 7);
-	if (commit) return { text: commit, title: `Studio build ${commit}` };
-};
-const buildVersion = <M>(h: Html.H<M>) => {
-	const label = buildLabel();
-	return label && h.small.class("build-version").attr("title", label.title).children(label.text);
-};
 const downloadUrl = () => (inDesktop() ? undefined : desktopDownload);
 /** The install script fetches the official release, so a build pointed at another one offers only its download. */
 const installCommand = () =>
@@ -205,7 +195,6 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 			h.footer.children(
 				download &&
 					h.a.class("mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
-				buildVersion(h),
 				settingsLink(h, model),
 			),
 	];
@@ -249,7 +238,6 @@ const menu = StudioDef.fragment((h, model: StudioModel) => {
 											h.div.class("menu-scroll").children(navigation(h, model, "menu")),
 											h.footer.children(
 												h.a.class("button primary").attr("href", AppRoute.NewChat.href()).on("click", close).children(Icon(h, "compose"), "New chat"),
-												buildVersion(h),
 												settingsLink(h, model).on("click", close),
 											),
 										),

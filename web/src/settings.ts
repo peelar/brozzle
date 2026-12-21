@@ -74,8 +74,11 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 	const connecting = path === AppRoute.Connect.href();
 	const alone = AsyncResult.match(h.queries.place, { onInitial: () => false, onFailure: () => false, onSuccess: ({ value }) => value.sessions.length < 2 });
 	const map = devices && devicesView(h, model, h.queries.place, !connecting && !alone);
+	const desktop = globalThis.window?.brozzleDesktop?.version;
+	const revision = (import.meta.env.VITE_REVISION as string | undefined)?.slice(0, 7);
+	const version = desktop ? `Mac v${desktop}` : revision && `Studio build ${revision}`;
 	return h.main.class("page settings").children(
-		h.header.class("bar").children(h.h1.class("tag").children("Settings")),
+		h.header.class("bar").children(h.h1.class("tag").children("Settings"), version && h.small.class("build-version").children(version)),
 		workspace()
 			? h.nav
 					.class("settings-tabs")
