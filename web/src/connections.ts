@@ -150,6 +150,17 @@ export const signIn = (h: H, account: Account, onboarding = false) => {
 		);
 };
 
+export const chatSetup = (h: H, account: Account, onboarding: boolean) =>
+	!workspace() || account.providers.some(({ id, link }) => id === "chatgpt" && link)
+		? signIn(h, account, onboarding)
+		: h.div.class("step").children(
+				h.a
+					.class("button primary")
+					.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
+					.children("Set up built-in chat"),
+				Button(h, { onPress: Message.ClickedMcpSetup() }).class("text-button").children("Use my own agent (MCP)"),
+			);
+
 const command = (h: H, text: string, copied: string | null) =>
 	h.div
 		.class("copy-row")
@@ -355,7 +366,7 @@ export const printerStep = (h: H, page = false) =>
 	h.div
 		.class("step first-step printer-step")
 		.children(
-			h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
+			h.p.class("eyebrow").children("Optional"),
 			page ? h.h1("Connect a printer?") : h.h2("Connect a printer?"),
 			h.p("Queue and approve prints from Brozzle. Without one, you can still design and download files."),
 			guide(h),

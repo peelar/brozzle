@@ -12,7 +12,7 @@ import { settingsLink, settingsView } from "./settings.ts";
 import { workspace } from "./account-panel.ts";
 import { isDesktopAgent } from "./portal-common.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
-import { firstRun, printerStep, signIn } from "./connections.ts";
+import { chatSetup, firstRun, printerStep } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { instructionsView } from "./instructions.ts";
@@ -586,13 +586,7 @@ const StudioNoDeps = StudioDef.make({
 		const printer = model.connection !== null && !printerCapabilities(model.connection.step).setup;
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
-		if (
-			here === "NewChat" &&
-			(inDesktop() || (typeof document !== "undefined" && document.documentElement.dataset.workspace)) &&
-			!isAlone &&
-			!model.lost &&
-			!waiting.length
-		) {
+		if (here === "NewChat" && (inDesktop() || workspace()) && !isAlone && !model.lost && !waiting.length) {
 			const { account } = model;
 			const onboarding = firstRun(model, h.queries.designs);
 			if (!account || onboarding === undefined) return h.main.attr("aria-busy", "true");
@@ -607,19 +601,17 @@ const StudioNoDeps = StudioDef.make({
 								h.section.children(
 									!account.signedIn
 										? [
-												h.p.class("eyebrow").children("Step 1 of 2"),
 												h.h1("Welcome to Brozzle"),
-												!account.providers.some((p) => p.link) && h.p("Use your paid ChatGPT plan to design parts in chat."),
-												signIn(h, account, true),
+												!account.providers.some((p) => p.link) &&
+													h.p(
+														workspace()
+															? "Design parts with Brozzle’s chat or an agent you already use."
+															: "Use your paid ChatGPT plan to design parts in chat.",
+													),
+												chatSetup(h, account, true),
 											]
 										: printerStep(h, true),
 								),
-								!account.signedIn &&
-									h.footer.children(
-										h.a.attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a design instead"),
-										h.a.attr("href", AppRoute.Prints.href()).children(Icon(h, "prints"), "Printing"),
-										document.documentElement.dataset.workspace && h.a.attrs({ href: "/devices", rel: "external" }).children("Settings"),
-									),
 							),
 					);
 			}

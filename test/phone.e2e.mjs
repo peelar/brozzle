@@ -111,7 +111,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await shot(phone, "before");
 	await phone.goto("about:blank");
 	await phone.goto(link);
-	await phone.getByText("Step 1 of 2").waitFor();
+	await phone.getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
 	assert.ok(!phone.url().includes("#"));
 	await shot(phone, "entered");
 	// The phone joins the map, and the panel that connected it makes way for the map's own link.
@@ -123,21 +123,37 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await shot(mac, "connected");
 
 	// A studio without a model works with an external agent and doesn't ask for ChatGPT again on this device.
-	const chatgpt = phone.getByRole("button", { name: "Continue with ChatGPT", exact: true });
-	assert.ok(await chatgpt.evaluate((button) => button.classList.contains("primary")));
-	await phone.getByRole("button", { name: "Use an external agent (MCP)", exact: true }).tap();
+	const chat = phone.getByRole("link", { name: "Set up built-in chat", exact: true });
+	const mcp = phone.getByRole("button", { name: "Use my own agent (MCP)", exact: true });
+	assert.ok(await chat.evaluate((link) => link.classList.contains("primary")));
+	const navigate = async (name) => {
+		await phone.getByRole("button", { name: "Menu", exact: true }).tap();
+		await phone.getByRole("dialog", { name: "Menu" }).getByRole("link", { name, exact: true }).tap();
+	};
+	const visit = async (name) => {
+		await navigate(name);
+		await phone.getByRole("heading", { name, level: 1, exact: true }).waitFor();
+	};
+	await chat.tap();
+	await phone.getByRole("button", { name: "ChatGPT Connect" }).waitFor();
+	assert.match(await phone.locator("[data-provider]").first().innerText(), /ChatGPT/);
+	await visit("Designs");
+	await visit("Printing");
+	await navigate("New chat");
+	await mcp.tap();
 	await phone.waitForURL(new URL("/mcp", link).href);
 	await phone.getByRole("heading", { name: "Connect an agent", exact: true }).waitFor();
 	await phone.goBack();
-	const provider = phone.getByRole("link", { name: "Connect a provider", exact: true });
-	await provider.waitFor();
+	const empty = phone.getByRole("heading", { name: "Built-in chat needs an AI provider" });
+	await empty.waitFor();
 	await phone.reload();
-	await provider.waitFor();
+	await empty.waitFor();
 	assert.ok(await phone.getByRole("button", { name: "Send", exact: true }).isDisabled());
-	assert.equal(await chatgpt.count(), 0);
-	await phone.getByRole("button", { name: "Menu", exact: true }).click();
-	await phone.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "Designs", exact: true }).click();
-	await phone.getByRole("heading", { name: "Designs", level: 1 }).waitFor();
+	assert.equal(await phone.locator(".onboarding").count(), 0);
+	await chat.waitFor();
+	await mcp.waitFor();
+	await visit("Printing");
+	await visit("Designs");
 
 	const current = await until("the phone opens its live connection", async () => live);
 	const reported = phone.waitForResponse((response) => response.url().endsWith("/api/diagnostics/recovery"));
@@ -191,7 +207,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	const laptop = await (await browser.newContext({ viewport: { width: 1280, height: 850 }, ignoreHTTPSErrors: true })).newPage();
 	laptop.setDefaultTimeout(8000);
 	await laptop.goto(await mac.locator("#login-link").textContent());
-	await laptop.getByText("Step 1 of 2").waitFor();
+	await laptop.getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
 	await mac.getByText("Connected · Chrome · Linux").waitFor();
 	// It says what Tailscale lacks and shows no code for an address that wouldn't answer.
 	tailscale.write({ status: { BackendState: "Running", CertDomains: [] }, serve: tailscale.read().serve });

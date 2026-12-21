@@ -90,13 +90,18 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		const started = instance.waitForEvent("window");
 		await (await instance.firstWindow()).getByRole("button", { name: "Use this Mac" }).click();
 		const first = await started;
-		await first.getByText("Step 1 of 2").waitFor();
+		const setupChat = first.getByRole("link", { name: "Set up built-in chat" });
+		await setupChat.waitFor();
+		await first.getByRole("button", { name: "Use my own agent (MCP)" }).waitFor();
 		assert.deepEqual(await warnings(), []);
 		const origin = new URL(first.url()).origin;
 		assert.equal(new URL(origin).hostname, "127.0.0.1");
 		assert.equal(await first.locator(".shell").count(), 0);
 		assert.equal((await fetch(origin + "/api/messages", { method: "POST", headers: { origin: "https://example.test" } })).status, 403);
-		await first.getByRole("link", { name: "Open a design" }).click();
+		await setupChat.click();
+		await first.getByRole("link", { name: "Designs", exact: true }).click();
+		await first.getByRole("button", { name: "New design", exact: true }).click();
+		await first.getByRole("link", { name: "Open a file", exact: true }).click();
 		const [picker] = await Promise.all([first.waitForEvent("filechooser"), first.getByText("Choose a file").click()]);
 		await picker.setFiles(join(root, "web/verify/fixtures/plate.json"));
 		await first.getByLabel("More span").click();
@@ -125,7 +130,7 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		await new Promise<void>((resolve, reject) => occupied.once("error", reject).listen(Number(new URL(origin).port), "127.0.0.1", resolve));
 		instance = await launchDesktop(clean);
 		const reopened = await instance.firstWindow();
-		await reopened.getByRole("heading", { name: "Connect AI" }).waitFor();
+		await reopened.getByRole("heading", { name: "Built-in chat needs an AI provider" }).waitFor();
 		assert.equal(await reopened.locator(".onboarding").count(), 0);
 		assert.notEqual(new URL(reopened.url()).origin, origin);
 		await reopened.goto(new URL("/designs", reopened.url()).href);
@@ -165,10 +170,10 @@ it("remembers a remote address and can switch back to this Mac", { timeout: 90_0
 		assert.equal(await settings.getByLabel("Studio address").inputValue(), url);
 		const switched = instance.waitForEvent("window");
 		await settings.getByRole("button", { name: "Use this Mac" }).click();
-		await (await switched).getByText("Step 1 of 2").waitFor();
+		await (await switched).getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
 		await instance.close();
 		instance = await launchDesktop(cleanProfile);
-		await (await instance.firstWindow()).getByText("Step 1 of 2").waitFor();
+		await (await instance.firstWindow()).getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
 	} finally {
 		await instance?.close();
 		await rm(cleanProfile, { recursive: true, force: true });

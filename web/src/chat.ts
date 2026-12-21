@@ -15,7 +15,7 @@ import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboa
 import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { effortName, fitEffort, groupAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
-import { firstRun, printerStep, signIn } from "./connections.ts";
+import { chatSetup, firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, clock, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
@@ -603,23 +603,14 @@ const providerNotice = (h: H) =>
 			h.a.class("text-button").attr("href", AppRoute.Agents.href()).children("Connect a provider"),
 		);
 
-const welcome = (h: H, { account, connection, mcpChosen }: StudioModel, onboarding: boolean) => {
+const welcome = (h: H, { account, connection }: StudioModel, onboarding: boolean) => {
 	const isReady = connection?.step === "ready";
-	if (mcpChosen && account?.signedIn === false) return h.div.class("welcome setup").children(providerNotice(h));
 	if (account?.signedIn === false || onboarding) {
 		return h.div
 			.class("welcome setup")
 			.children(
 				account?.signedIn === false
-					? h.div
-							.class("first-step")
-							.children(
-								onboarding && h.p.class("eyebrow").children("Step 1 of 2"),
-								h.h2("Connect AI"),
-								!account.providers.some((provider) => provider.link) &&
-									h.p(onboarding ? "Use your paid ChatGPT plan to design parts in chat." : "No AI provider is connected to this studio. Connect one to chat."),
-								signIn(h, account, onboarding),
-							)
+					? h.div.class("first-step").children(h.h2("Built-in chat needs an AI provider"), chatSetup(h, account, onboarding))
 					: printerStep(h),
 			);
 	}
