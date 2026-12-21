@@ -63,15 +63,36 @@ test("the Mac app's code signs one browser in, once, without a password", { time
 	db.prepare("UPDATE login_codes SET expires = ?").run(Date.now() - 1);
 	assert.equal((await use(late)).status, 403);
 
-	// The app can sign the phone out, and stays signed in itself.
-	const { sessions } = await (await get("/settings", app.cookie)).json();
+	const keyResponse = await access(origin, "/access/key", { name: "Test agent" }, app.cookie);
+	assert.equal(keyResponse.status, 200);
+	const { key } = await keyResponse.json();
+	assert.ok(key);
+	const { sessions: fresh } = await (await get("/settings", app.cookie)).json();
+	const current = fresh.find((session: { current: boolean }) => session.current).id;
+	// An active device can have been paired more than 30 days ago. Its expiry is still in the future.
+	db.prepare("UPDATE session SET createdAt = ? WHERE id = ?").run(new Date(Date.now() - 31 * 86400000).toISOString(), current);
+	assert.equal((await (await get("/access", app.cookie)).json()).workspace, app.workspace);
+	const settings = await get("/settings", app.cookie);
+	assert.equal(settings.status, 200, "an older, unexpired session can open Settings");
+	const { sessions, keys } = await settings.json();
 	assert.equal(sessions.length, 2);
+	assert.equal(sessions.find((session: { current: boolean }) => session.current)?.id, current);
+	assert.deepEqual(
+		keys.map(({ name }: { name: string }) => name),
+		["Test agent"],
+	);
+	assert.ok(!JSON.stringify(keys).includes(key));
+
+	// The older session can sign the phone out, and stays signed in itself.
 	const left = await ownerCode(server);
 	const { id } = sessions.find((session: { current: boolean }) => !session.current);
 	assert.ok((await access(origin, "/access/revoke", { id }, app.cookie)).ok);
 	assert.equal((await get("/settings", phone)).status, 401);
 	assert.equal((await get("/settings", app.cookie)).status, 200);
 	assert.equal((await use(left)).status, 403, "a code from before can't bring it back");
+	db.prepare("UPDATE session SET expiresAt = ? WHERE id = ?").run(new Date(Date.now() - 60000).toISOString(), current);
+	assert.equal((await access(origin, "/access/revoke", { id }, app.cookie)).status, 401);
+	assert.equal((await get("/settings", app.cookie)).status, 401);
 });
 
 test("a studio that had email accounts pairs its devices into the first account's workspace", { timeout: 60000 }, async (t) => {

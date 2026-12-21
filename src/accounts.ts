@@ -97,7 +97,8 @@ export async function accounts(origin: string) {
 		database: db,
 		trustedOrigins: [origin],
 		advanced: { cookiePrefix: "brozzle-" + digest(secret).slice(0, 12), defaultCookieAttributes: { sameSite: "lax", httpOnly: true } },
-		session: { expiresIn: STAYS_FOR, updateAge: 86400 },
+		// Listing and signing out devices follow the rolling expiry, regardless of when the owner paired this device.
+		session: { expiresIn: STAYS_FOR, updateAge: 86400, freshAge: 0 },
 		plugins: [loginCodes, apiKey({ defaultPrefix: "brz_", rateLimit: { enabled: true, timeWindow: 60000, maxRequests: 180 } })],
 	});
 	await (await getMigrations(auth.options)).runMigrations();
