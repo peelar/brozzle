@@ -90,9 +90,9 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		const started = instance.waitForEvent("window");
 		await (await instance.firstWindow()).getByRole("button", { name: "Use this Mac" }).click();
 		const first = await started;
-		const setupChat = first.getByRole("link", { name: "Set up built-in chat" });
+		const setupChat = first.getByRole("link", { name: "Choose an AI provider" });
 		await setupChat.waitFor();
-		await first.getByRole("button", { name: "Use my own agent (MCP)" }).waitFor();
+		await first.getByRole("button", { name: "Browse the studio" }).waitFor();
 		assert.deepEqual(await warnings(), []);
 		const origin = new URL(first.url()).origin;
 		assert.equal(new URL(origin).hostname, "127.0.0.1");

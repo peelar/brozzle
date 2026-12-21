@@ -187,7 +187,7 @@ const StudioModel = Schema.Struct({
 	connection: Schema.NullOr(wire<Connection>()),
 	checkingConnection: Schema.Boolean,
 	printerLater: Schema.Boolean,
-	mcpChosen: Schema.Boolean,
+	welcomeSkipped: Schema.Boolean,
 	/** A device is being signed out. */
 	signingOut: Schema.Boolean,
 	copied: Schema.NullOr(Schema.String),
@@ -264,7 +264,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedRetryDevices: {},
 	SettledCheck: { error: Schema.NullOr(Schema.String) },
 	ClickedPrinterLater: {},
-	ClickedMcpSetup: {},
+	ClickedBrowseStudio: {},
 	/** `id` is the session of another device. Null signs this one out. */
 	ClickedSignOut: { id: Schema.NullOr(Schema.String) },
 	SettledSignOut: { error: Schema.NullOr(Schema.String) },
@@ -421,9 +421,10 @@ const LATER = "printer-later" + workspaceId;
 export const wasPrinterPutOff = () => typeof localStorage !== "undefined" && localStorage.getItem(LATER) !== null;
 export const PutPrinterOff = Command.make("PutPrinterOff", { args: {} }, () => Effect.sync(() => localStorage.setItem(LATER, "")));
 
-const MCP_CHOSEN = "mcp-chosen" + workspaceId;
-export const choseMcp = () => typeof localStorage !== "undefined" && localStorage.getItem(MCP_CHOSEN) !== null;
-export const RememberMcp = Command.make("RememberMcp", { args: {} }, () => Effect.sync(() => localStorage.setItem(MCP_CHOSEN, "")));
+const WELCOME_SKIPPED = "welcome-skipped" + workspaceId;
+export const skippedWelcome = () =>
+	typeof localStorage !== "undefined" && (localStorage.getItem(WELCOME_SKIPPED) !== null || localStorage.getItem("mcp-chosen" + workspaceId) !== null);
+export const SkipWelcome = Command.make("SkipWelcome", { args: {} }, () => Effect.sync(() => localStorage.setItem(WELCOME_SKIPPED, "")));
 
 /** What the login page left after a pairing link signed this tab in. Read once, so a reload says nothing. */
 export const ReadPairing = Command.make("ReadPairing", { args: {} }, () =>

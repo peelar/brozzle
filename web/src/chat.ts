@@ -875,7 +875,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					model.tool && own(h, model.tool, designsOf(model, designs)),
 					model.account?.signedIn === false &&
 						!isBlank &&
-						(model.mcpChosen
+						(model.welcomeSkipped
 							? providerNotice(h)
 							: h.section.class("first-step").attr("aria-label", "Sign in").children(h.h2("Sign in to go on"), signIn(h, model.account))),
 					h.div.ref(LogEnd),

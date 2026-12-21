@@ -122,9 +122,9 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await mac.getByRole("heading", { name: "Connect a device" }).waitFor({ state: "detached" });
 	await shot(mac, "connected");
 
-	// A studio without a model works with an external agent and doesn't ask for ChatGPT again on this device.
-	const chat = phone.getByRole("link", { name: "Set up built-in chat", exact: true });
-	const mcp = phone.getByRole("button", { name: "Use my own agent (MCP)", exact: true });
+	// A studio without a model can open Designs, Printing and MCP settings.
+	const chat = phone.getByRole("link", { name: "Choose an AI provider", exact: true });
+	const browse = phone.getByRole("button", { name: "Browse the studio", exact: true });
 	assert.ok(await chat.evaluate((link) => link.classList.contains("primary")));
 	const navigate = async (name) => {
 		await phone.getByRole("button", { name: "Menu", exact: true }).tap();
@@ -140,10 +140,15 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await visit("Designs");
 	await visit("Printing");
 	await navigate("New chat");
-	await mcp.tap();
+	await browse.tap();
+	await phone.getByRole("heading", { name: "Designs", level: 1 }).waitFor();
+	await visit("Printing");
+	await navigate("Settings");
+	await phone.getByRole("button", { name: "More settings" }).tap();
+	await phone.getByRole("link", { name: "MCP", exact: true }).tap();
 	await phone.waitForURL(new URL("/mcp", link).href);
 	await phone.getByRole("heading", { name: "Connect an agent", exact: true }).waitFor();
-	await phone.goBack();
+	await navigate("New chat");
 	const empty = phone.getByRole("heading", { name: "Built-in chat needs an AI provider" });
 	await empty.waitFor();
 	await phone.reload();
@@ -151,8 +156,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	assert.ok(await phone.getByRole("button", { name: "Send", exact: true }).isDisabled());
 	assert.equal(await phone.locator(".onboarding").count(), 0);
 	await chat.waitFor();
-	await mcp.waitFor();
-	await visit("Printing");
+	assert.equal(await browse.count(), 0);
 	await visit("Designs");
 
 	const current = await until("the phone opens its live connection", async () => live);

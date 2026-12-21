@@ -123,10 +123,10 @@ const apiKeyControls = (h: H, provider: ProviderStatus) => {
 
 /** Keep navigation and history available after setup, even if a provider disconnects. */
 export const firstRun = (
-	{ chats, connection, printerLater, mcpChosen, account, lost }: StudioModel,
+	{ chats, connection, printerLater, welcomeSkipped, account, lost }: StudioModel,
 	designs: AsyncResult.AsyncResult<readonly Design[], string>,
 ) => {
-	if (lost || printerLater || mcpChosen || chats?.length || (connection && !printerCapabilities(connection.step).setup)) return false;
+	if (lost || printerLater || welcomeSkipped || chats?.length || (connection && !printerCapabilities(connection.step).setup)) return false;
 	if (account && !account.signedIn && account.providers.some((p) => p.email)) return false;
 	if (!connection || !chats || AsyncResult.isInitial(designs)) return undefined;
 	return AsyncResult.isSuccess(designs) && designs.value.length === 0;
@@ -140,13 +140,10 @@ export const signIn = (h: H, account: Account, onboarding = false) => {
 		.class("step")
 		.children(
 			chatgpt && oauthControls(h, chatgpt, false, true),
-			h.div.class("actions").children(
-				h.a
-					.class("text-button")
-					.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
-					.children("Choose another provider"),
-				workspace() && Button(h, { onPress: Message.ClickedMcpSetup() }).class("text-button").children("Use an external agent (MCP)"),
-			),
+			h.a
+				.class("text-button")
+				.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
+				.children("Choose another provider"),
 		);
 };
 
@@ -157,8 +154,8 @@ export const chatSetup = (h: H, account: Account, onboarding: boolean) =>
 				h.a
 					.class("button primary")
 					.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
-					.children("Set up built-in chat"),
-				Button(h, { onPress: Message.ClickedMcpSetup() }).class("text-button").children("Use my own agent (MCP)"),
+					.children("Choose an AI provider"),
+				onboarding && Button(h, { onPress: Message.ClickedBrowseStudio() }).class("text-button").children("Browse the studio"),
 			);
 
 const command = (h: H, text: string, copied: string | null) =>

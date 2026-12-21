@@ -125,7 +125,7 @@ Stop the studio before backing up all of `DATA_DIR`. Keep the account database, 
 
 ## Connect an AI
 
-Choose **Set up built-in chat** on the welcome screen or in empty Chat to open **Settings → Agents**. Connect **ChatGPT**, **OpenRouter**, **OpenCode Zen**, or any combination. Choose **Other** for an OpenAI API key or another OpenAI-compatible endpoint. To use an external client instead, choose **Use my own agent (MCP)** and [connect it without setting up chat](agents.md).
+On the welcome screen or in empty Chat, **Choose an AI provider** opens **Settings → Agents**. Connect **ChatGPT**, **OpenRouter**, **OpenCode Zen**, or any combination. Choose **Other** for an OpenAI API key or another OpenAI-compatible endpoint. You can also [connect an external client](agents.md) in **Settings → MCP** without setting up chat.
 
 Open **ChatGPT** in **Settings → Agents** and choose **Continue with ChatGPT**. The first sign-in adds Brozzle to the apps in your ChatGPT account. ChatGPT sends you back to an address on `127.0.0.1`, which reaches Brozzle only when it runs on the computer with your browser. Otherwise that last page can't load: copy its full address, paste it into Brozzle and select **Finish sign-in**. Wait for **ChatGPT connected** before continuing. See and limit what Brozzle uses of your plan, or disconnect it, in [ChatGPT's settings](https://chatgpt.com/settings/usage).
 
