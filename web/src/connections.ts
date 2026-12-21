@@ -211,7 +211,7 @@ const chatGptMark = (h: H) =>
 		})
 		.children([0, 60, 120, 180, 240, 300].map((angle) => h.path.attrs({ transform: `rotate(${angle} 24 24)`, d: "M17 28V15a11 11 0 0 1 20.5-5.5" })));
 
-const providerCard = (h: H, provider: ProviderStatus, open: boolean) => {
+const providerRow = (h: H, provider: ProviderStatus, open: boolean) => {
 	const { id, connected, name, auth, email, link, error, legacy, limitedUntil } = provider;
 	const limited = limitedUntil !== undefined && limitedUntil > Date.now();
 	const status = link ? "Finish sign-in" : error || legacy ? "Sign in again" : limited ? "Limit reached" : connected ? "Connected" : "Connect";
@@ -234,7 +234,7 @@ const providerCard = (h: H, provider: ProviderStatus, open: boolean) => {
 					.key(id)
 					.children(
 						toggle
-							.class("provider-card")
+							.class("provider-row")
 							.children(
 								h.span.class("provider-mark").children(id === "chatgpt" ? chatGptMark(h) : h.img.attrs({ src: `/${id}.svg`, alt: "" })),
 								h.span.class("provider-name").children(name),
@@ -279,12 +279,8 @@ export const agentsView = StudioDef.fragment((h, { account, providerPanel }: Stu
 		.join(",");
 	return h.div.class("agents").children(
 		h.h2("Providers"),
-		featured.length > 0 &&
-			h.div
-				.class("provider-grid")
-				.attr("style", `--providers: ${featured.length}`)
-				.children(featured.flatMap((provider) => providerCard(h, provider, providerPanel === provider.id))),
-		other && providerCard(h, other, providerPanel === other.id),
+		featured.length > 0 && h.div.class("provider-list").children(featured.flatMap((provider) => providerRow(h, provider, providerPanel === provider.id))),
+		other && providerRow(h, other, providerPanel === other.id),
 		// The models come from every connected provider, so they show once at least one is connected.
 		account.signedIn &&
 			workspace() &&

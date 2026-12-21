@@ -315,7 +315,7 @@ for (const [label, viewport, mobile] of [
 			const design = page.getByRole("combobox", { name: "Design", exact: true });
 			await design.selectOption("chatgpt/gpt-5.6-sol");
 			const api = page.getByRole("button", { name: /Other OpenAI API compatible/ });
-			assert.equal(await page.locator(".provider-grid").getByRole("button").count(), 1);
+			assert.equal(await page.locator(".provider-list").getByRole("button").count(), 1);
 			await api.click();
 			const field = page.getByLabel("API key", { exact: true });
 			await field.fill("unsaved");
