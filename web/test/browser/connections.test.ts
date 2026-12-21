@@ -459,27 +459,33 @@ for (const [label, viewport, mobile] of [
 			if (mobile) await openMenu(page);
 			const printing = page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Printing", exact: true });
 			const status = printing.locator(".printer-status");
-			const connected = status.and(page.locator('[data-state="connected"]'));
+			const active = status.and(page.locator('[data-state="printing"]'));
 			const attention = status.and(page.locator('[data-state="attention"]'));
-			await connected.waitFor();
-			await shot("printing-connected");
+			const busy = { ...WORKSHOP, state: "busy" };
+			await connection({ ...ready, printers: [busy] });
+			await active.waitFor();
+			assert.equal(await printing.getAttribute("aria-description"), "Print in progress");
+			await shot("printing-active");
+			await connection(ready);
+			await status.waitFor({ state: "detached" });
+			await shot("printing-idle-menu");
 			await connection({ step: "unreachable", problem: "Printer offline" });
 			await attention.waitFor();
 			await shot("printing-attention");
-			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy" }] });
-			await connected.waitFor();
+			await connection({ ...ready, printers: [busy] });
+			await active.waitFor();
 			for (const change of [{ state: "offline" }, { problem: "Check printer setup" }]) {
-				await connection({ ...ready, printers: [WORKSHOP, { ...WORKSHOP, id: 2, name: "Garage", ...change }] });
+				await connection({ ...ready, printers: [busy, { ...WORKSHOP, id: 2, name: "Garage", ...change }] });
 				await attention.waitFor();
-				await connection(ready);
-				await connected.waitFor();
+				await connection({ ...ready, printers: [busy] });
+				await active.waitFor();
 			}
 			for (const step of ["checking", "unconfigured"]) {
 				await connection({ step });
 				await status.waitFor({ state: "detached" });
 				await printing.waitFor();
-				await connection(ready);
-				await connected.waitFor();
+				await connection({ ...ready, printers: [busy] });
+				await active.waitFor();
 			}
 		});
 
@@ -491,8 +497,12 @@ for (const [label, viewport, mobile] of [
 				await printers().getByText(label, { exact: true }).waitFor();
 				await printers().locator("li", { hasText: "Workshop" }).getByText(shown, { exact: true }).waitFor();
 				assert.equal(await printers().getByRole("link", { name: "Fix in Settings" }).count(), state === "attention" ? 1 : 0);
+				assert.equal(await printers().locator(".printer-status").count(), state === "connected" ? 0 : 1);
 				// The phone's menu is closed, so only the rail shows the dot beside the page.
-				if (!mobile) assert.equal(await dot.getAttribute("data-state"), state);
+				if (!mobile) {
+					if (state === "connected") assert.equal(await dot.count(), 0);
+					else assert.equal(await dot.getAttribute("data-state"), state);
+				}
 				await shot(name);
 			};
 			await says("Printer connected", "connected", "Idle", "printing-idle");
@@ -502,7 +512,7 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await printers().locator("li").getByText("P1S", { exact: true }).count(), 1);
 			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy", job }] });
 			await printers().getByText("1 h 47 min left").waitFor();
-			await says("Printer connected", "connected", "Printing", "printing-busy");
+			await says("Print in progress", "printing", "Printing", "printing-busy");
 			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy", job: { ...job, paused: true } }] });
 			// The page hears of the pause after the fake answers, so count the time left once it shows Paused.
 			await says("Printer connected", "connected", "Paused", "printing-paused");

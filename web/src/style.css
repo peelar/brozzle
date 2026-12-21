@@ -1842,8 +1842,8 @@ button.design-version[aria-expanded="true"] {
 }
 .column-blank {
 	padding: 20px 16px;
-	border: 1.5px dashed rgb(241 238 228 / 0.16);
-	border-radius: 8px;
+	border: 1.5px solid var(--line);
+	border-radius: var(--radius);
 	background: var(--slab);
 	color: var(--dust);
 	font-size: 15px;
@@ -2344,9 +2344,6 @@ button.design-version[aria-expanded="true"] {
 		grid-column: 2;
 		margin-left: 0;
 	}
-	.page.wide {
-		max-width: 1500px;
-	}
 	.board {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2376,6 +2373,9 @@ button.design-version[aria-expanded="true"] {
 	}
 	.column h2 span {
 		color: var(--accent);
+	}
+	.column-blank {
+		margin-top: 12px;
 	}
 	.item {
 		grid-template-columns: 64px minmax(0, 1fr) 44px;
@@ -2450,7 +2450,6 @@ button.design-version[aria-expanded="true"] {
 	border-radius: var(--radius);
 }
 .column-picker,
-.column-blank,
 .item + .item,
 .column h2 {
 	border-color: var(--line);
@@ -3233,7 +3232,7 @@ button.design-version[aria-expanded="true"] {
 	font-size: 17px;
 	margin-bottom: 10px;
 }
-.page.wide .previews {
+.prints > .previews {
 	margin-top: 24px;
 }
 .item .review-print,

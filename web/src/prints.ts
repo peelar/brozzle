@@ -188,10 +188,11 @@ const printers = (h: H, { connection }: StudioModel) => {
 		.attrs({ "aria-label": "Printers", "data-state": status })
 		.children(
 			h.header.children(
-				h.span
-					.class("printer-status")
-					.attrs({ "data-state": status, "aria-hidden": "true" })
-					.children(status === "attention" && "!"),
+				status !== "connected" &&
+					h.span
+						.class("printer-status")
+						.attrs({ "data-state": status, "aria-hidden": "true" })
+						.children(status === "attention" && "!"),
 				h.strong(statusLabel[status]),
 				status === "attention" && h.a.class("button").attr("href", AppRoute.Printer.href()).children(Icon(h, "settings"), "Fix in Settings"),
 			),
@@ -271,7 +272,7 @@ const alertCard = (h: H, alert: Alert, { alertBusy }: StudioModel) => {
 };
 
 export const printsView = StudioDef.fragment((h, model: StudioModel) =>
-	h.main.class("page wide").children(
+	h.main.class("page prints").children(
 		h.header
 			.class("bar")
 			.children(

@@ -126,6 +126,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 	const { _tag: here } = model.route;
 	const download = downloadUrl();
 	const { sliced, printing } = jobsOf(model);
+	const status = model.alerts.some(({ state }) => state === "open") ? "attention" : printerStatus(model.connection);
 	const isDesigns = ["Open", "Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here);
 	type View = {
 		href: string;
@@ -148,7 +149,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 			active: here === "Slicing" || here === "Prints" || here === "PrintRecord",
 			badge: share(printing) || share(sliced),
 			about: printing.length ? "printed" : "prepared",
-			status: model.alerts.some(({ state }) => state === "open") ? "attention" : printerStatus(model.connection),
+			status: status === "connected" ? undefined : status,
 		},
 	];
 	return [

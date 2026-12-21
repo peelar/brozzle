@@ -48,7 +48,7 @@ Every page of the app and the settings pages follows these rules. The button lev
 6. **A destructive action asks first**, in a dialog: the question, a red button that names the action, and Cancel. One that can be undone, such as archiving a chat, acts at once and offers Undo.
 7. **An empty state says what is missing and offers at most one way on** (*checked*), which may be the screen's primary. The header's way back isn't repeated there.
 8. **An icon alone has a name** (*checked*): `IconButton` and `IconLink` in `web/src/ui.ts` give it one. Every control is at least 44 × 44 px (*checked*).
-9. **A page is at most 1120 px wide**, centred; Printing and the editor take the width they need. Text and forms keep to about 800 px or less, so lines stay readable.
+9. **A page is at most 1120 px wide**, centred; the editor takes the width it needs. Text and forms keep to about 800 px or less, so lines stay readable.
 
 ## The Mac app
 

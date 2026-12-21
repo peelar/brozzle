@@ -7,7 +7,8 @@ export const needsAttention = ({ state, problem }: Printer) => state === "offlin
 export function printerStatus(connection: Connection | null) {
 	if (printerCapabilities(connection?.step).needsAttention) return "attention";
 	if (connection?.step !== "ready" || !connection.printers.length) return undefined;
-	return connection.printers.some(needsAttention) ? "attention" : "connected";
+	if (connection.printers.some(needsAttention)) return "attention";
+	return connection.printers.some(({ state, job }) => state === "busy" && !job?.paused) ? "printing" : "connected";
 }
 
-export const statusLabel = { connected: "Printer connected", attention: "Printer needs attention" };
+export const statusLabel = { connected: "Printer connected", printing: "Print in progress", attention: "Printer needs attention" };
