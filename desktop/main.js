@@ -320,6 +320,25 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 			},
 			{ role: "editMenu" },
 			{ label: "View", submenu: [{ role: "reload" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+			{
+				label: "History",
+				submenu: [
+					{
+						label: "Back",
+						accelerator: "CmdOrCtrl+[",
+						click: (_, focused) => {
+							if (focused === win && contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
+						},
+					},
+					{
+						label: "Forward",
+						accelerator: "CmdOrCtrl+]",
+						click: (_, focused) => {
+							if (focused === win && contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
+						},
+					},
+				],
+			},
 			{ role: "windowMenu" },
 		]),
 	);

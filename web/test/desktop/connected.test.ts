@@ -256,6 +256,48 @@ it(
 	},
 );
 
+it("navigates the studio's history only while its window is focused", async () => {
+	const views = app.getByRole("navigation", { name: "Views" });
+	await views.getByRole("link", { name: "Designs" }).click();
+	await app.waitForURL(`${url}/designs`);
+	await views.getByRole("link", { name: "Printing" }).click();
+	await app.waitForURL(`${url}/prints`);
+	const history = async (page: Page, label: "Back" | "Forward") => {
+		const window = await desktopApp.browserWindow(page);
+		const id = await window.evaluate((win) => {
+			win.focus();
+			return win.id;
+		});
+		await desktopApp.evaluate(
+			({ Menu, BrowserWindow }, { id, label }) => {
+				const focused = BrowserWindow.getFocusedWindow();
+				if (focused?.id !== id) throw new Error("The requested window did not take focus");
+				const menu = Menu.getApplicationMenu()?.items.find(({ label }) => label === "History")?.submenu;
+				const item = menu?.items.find((item) => item.label === label);
+				if (!item) throw new Error(`${label} menu item is missing`);
+				item.click(item, focused, {} as never);
+			},
+			{ id, label },
+		);
+	};
+	try {
+		await history(app, "Back");
+		await app.waitForURL(`${url}/designs`);
+		const setup = await changeStudio(desktopApp);
+		try {
+			await setup.getByLabel("Studio address").waitFor();
+			await history(setup, "Back");
+			assert.equal(app.url(), `${url}/designs`);
+		} finally {
+			await setup.close();
+		}
+		await history(app, "Forward");
+		await app.waitForURL(`${url}/prints`);
+	} finally {
+		await app.goto(url);
+	}
+});
+
 it("keeps the renderer sandboxed and opens the studio file picker from the desktop menu", { timeout: 30_000 }, async () => {
 	await app.waitForURL(`${url}/`);
 	assert.deepEqual(await app.evaluate(() => [typeof window.require, typeof window.process]), ["undefined", "undefined"]);
