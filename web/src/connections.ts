@@ -121,9 +121,12 @@ const apiKeyControls = (h: H, provider: ProviderStatus) => {
 		);
 };
 
-/** A provider can disconnect long after setup. Keep an existing studio's navigation and history available. */
-export const firstRun = ({ chats, connection, printerLater, account, lost }: StudioModel, designs: AsyncResult.AsyncResult<readonly Design[], string>) => {
-	if (lost || printerLater || chats?.length || (connection && !printerCapabilities(connection.step).setup)) return false;
+/** Keep navigation and history available after setup, even if a provider disconnects. */
+export const firstRun = (
+	{ chats, connection, printerLater, mcpChosen, account, lost }: StudioModel,
+	designs: AsyncResult.AsyncResult<readonly Design[], string>,
+) => {
+	if (lost || printerLater || mcpChosen || chats?.length || (connection && !printerCapabilities(connection.step).setup)) return false;
 	if (account && !account.signedIn && account.providers.some((p) => p.email)) return false;
 	if (!connection || !chats || AsyncResult.isInitial(designs)) return undefined;
 	return AsyncResult.isSuccess(designs) && designs.value.length === 0;
@@ -137,10 +140,13 @@ export const signIn = (h: H, account: Account, onboarding = false) => {
 		.class("step")
 		.children(
 			chatgpt && oauthControls(h, chatgpt, false, true),
-			h.a
-				.class("text-button")
-				.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
-				.children("Choose another provider"),
+			h.div.class("actions").children(
+				h.a
+					.class("text-button")
+					.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
+					.children("Choose another provider"),
+				workspace() && Button(h, { onPress: Message.ClickedMcpSetup() }).class("text-button").children("Use an external agent (MCP)"),
+			),
 		);
 };
 

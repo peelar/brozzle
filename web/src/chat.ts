@@ -595,8 +595,17 @@ const Greeting = Html.component({
 	view: (h, index) => h.h2.class("tag").children("What are we ", h.span.class("lettering").children(h.img.attrs(greetings[index]!))),
 });
 
-const welcome = (h: H, { account, connection }: StudioModel, onboarding: boolean) => {
+const providerNotice = (h: H) =>
+	h.div
+		.class("first-step")
+		.children(
+			h.p.class("meta").children("Built-in chat needs an AI provider."),
+			h.a.class("text-button").attr("href", AppRoute.Agents.href()).children("Connect a provider"),
+		);
+
+const welcome = (h: H, { account, connection, mcpChosen }: StudioModel, onboarding: boolean) => {
 	const isReady = connection?.step === "ready";
+	if (mcpChosen && account?.signedIn === false) return h.div.class("welcome setup").children(providerNotice(h));
 	if (account?.signedIn === false || onboarding) {
 		return h.div
 			.class("welcome setup")
@@ -873,10 +882,11 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
 					// What the person opened comes last, where the + menu that opened it is.
 					model.tool && own(h, model.tool, designsOf(model, designs)),
-					isSignedOut &&
+					model.account?.signedIn === false &&
 						!isBlank &&
-						model.account &&
-						h.section.class("first-step").attr("aria-label", "Sign in").children(h.h2("Sign in to go on"), signIn(h, model.account)),
+						(model.mcpChosen
+							? providerNotice(h)
+							: h.section.class("first-step").attr("aria-label", "Sign in").children(h.h2("Sign in to go on"), signIn(h, model.account))),
 					h.div.ref(LogEnd),
 				),
 			)

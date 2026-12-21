@@ -117,7 +117,21 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await mac.getByRole("heading", { name: "Connect a device" }).waitFor({ state: "detached" });
 	await shot(mac, "connected");
 
-	await phone.goto(new URL("/designs", link).href);
+	// A studio without a model works with an external agent and doesn't ask for ChatGPT again on this device.
+	const chatgpt = phone.getByRole("button", { name: "Continue with ChatGPT", exact: true });
+	assert.ok(await chatgpt.evaluate((button) => button.classList.contains("primary")));
+	await phone.getByRole("button", { name: "Use an external agent (MCP)", exact: true }).tap();
+	await phone.waitForURL(new URL("/mcp", link).href);
+	await phone.getByRole("heading", { name: "Connect an agent", exact: true }).waitFor();
+	await phone.goBack();
+	const provider = phone.getByRole("link", { name: "Connect a provider", exact: true });
+	await provider.waitFor();
+	await phone.reload();
+	await provider.waitFor();
+	assert.ok(await phone.getByRole("button", { name: "Send", exact: true }).isDisabled());
+	assert.equal(await chatgpt.count(), 0);
+	await phone.getByRole("button", { name: "Menu", exact: true }).click();
+	await phone.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "Designs", exact: true }).click();
 	await phone.getByRole("heading", { name: "Designs", level: 1 }).waitFor();
 
 	const current = await until("the phone opens its live connection", async () => live);

@@ -124,7 +124,9 @@ export function Agents() {
 				notice(h, status),
 				h.section.children(
 					h.h2("Connect an agent"),
-					h.p.class("meta").children("Connect an external client like Codex or Claude Code over MCP. Built-in chat doesn’t need an agent key."),
+					h.p
+						.class("meta")
+						.children("Use Codex, Claude Code, or another MCP client. Your client supplies the model, so you can leave AI providers unconnected."),
 					h.form
 						.attr("id", "key")
 						.on("submit", ({ fields }) =>

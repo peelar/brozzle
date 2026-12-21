@@ -187,6 +187,7 @@ const StudioModel = Schema.Struct({
 	connection: Schema.NullOr(wire<Connection>()),
 	checkingConnection: Schema.Boolean,
 	printerLater: Schema.Boolean,
+	mcpChosen: Schema.Boolean,
 	/** A device is being signed out. */
 	signingOut: Schema.Boolean,
 	copied: Schema.NullOr(Schema.String),
@@ -263,6 +264,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedRetryDevices: {},
 	SettledCheck: { error: Schema.NullOr(Schema.String) },
 	ClickedPrinterLater: {},
+	ClickedMcpSetup: {},
 	/** `id` is the session of another device. Null signs this one out. */
 	ClickedSignOut: { id: Schema.NullOr(Schema.String) },
 	SettledSignOut: { error: Schema.NullOr(Schema.String) },
@@ -414,9 +416,14 @@ export const Copy = Command.make("Copy", { args: { text: Schema.String } }, ({ t
 	Effect.promise(async () => Message.Copied({ text: (await copy(text)) ? text : null })),
 );
 
-const LATER = "printer-later" + (typeof document === "undefined" ? "" : (document.documentElement.dataset.workspace ?? ""));
+const workspaceId = typeof document === "undefined" ? "" : (document.documentElement.dataset.workspace ?? "");
+const LATER = "printer-later" + workspaceId;
 export const wasPrinterPutOff = () => typeof localStorage !== "undefined" && localStorage.getItem(LATER) !== null;
 export const PutPrinterOff = Command.make("PutPrinterOff", { args: {} }, () => Effect.sync(() => localStorage.setItem(LATER, "")));
+
+const MCP_CHOSEN = "mcp-chosen" + workspaceId;
+export const choseMcp = () => typeof localStorage !== "undefined" && localStorage.getItem(MCP_CHOSEN) !== null;
+export const RememberMcp = Command.make("RememberMcp", { args: {} }, () => Effect.sync(() => localStorage.setItem(MCP_CHOSEN, "")));
 
 /** What the login page left after a pairing link signed this tab in. Read once, so a reload says nothing. */
 export const ReadPairing = Command.make("ReadPairing", { args: {} }, () =>

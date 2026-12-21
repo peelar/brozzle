@@ -30,6 +30,7 @@ import {
 	CHANGED,
 	ChangeDraft,
 	Check,
+	choseMcp,
 	Copy,
 	Decide,
 	Designs,
@@ -46,6 +47,7 @@ import {
 	QueueRequest,
 	AnswerAlert,
 	PutPrinterOff,
+	RememberMcp,
 	ReadPairing,
 	Projects,
 	ReloadProjects,
@@ -267,6 +269,7 @@ const StudioNoDeps = StudioDef.make({
 			connection: null,
 			checkingConnection: false,
 			printerLater: wasPrinterPutOff(),
+			mcpChosen: choseMcp(),
 			signingOut: false,
 			copied: null,
 			prints: {},
@@ -424,6 +427,7 @@ const StudioNoDeps = StudioDef.make({
 			return error === null ? next : next.send(ToastProvider, complain("That didn't work", error));
 		},
 		ClickedPrinterLater: ($) => $.evolve({ printerLater: true }).run(PutPrinterOff.make().pipe(Command.asNoop)),
+		ClickedMcpSetup: ($) => $.evolve({ mcpChosen: true }).run(RememberMcp.make().pipe(Command.asNoop), Navigation.Integrations.push().pipe(Command.asNoop)),
 		ClickedRetryDevices: ($) => $.run(ReloadPlace.make()),
 		ClickedSignOut: ($, { id }) => ($.model.signingOut ? $.model : $.evolve({ signingOut: true }).run(SignOut.make({ id }))),
 		SettledSignOut: ($, { error }) => {
