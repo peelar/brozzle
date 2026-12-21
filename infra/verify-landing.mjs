@@ -43,8 +43,16 @@ export async function verifyLanding(browser, origin) {
 		await desktop.locator(".parts use").evaluateAll((parts) => parts.every((part) => part.getBBox().width > 0 && getComputedStyle(part).opacity === "1")),
 	);
 	assert.notEqual(await model(desktop), cup);
-	await desktop.getByRole("link", { name: "Back to top" }).click();
-	await desktop.waitForFunction(() => scrollY === 0 && getComputedStyle(document.querySelector(".plate")).opacity === "1");
+	const finishProject = async (page) => {
+		await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+		await page.waitForFunction(() => getComputedStyle(document.querySelector("#result-title")).opacity === "1");
+		await page.locator(".room img").evaluate((image) => image.decode());
+		assert.ok(await page.locator(".room img").evaluate((image) => getComputedStyle(image).opacity === "1"));
+		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+		await page.getByRole("link", { name: "Back to top" }).click();
+		await page.waitForFunction(() => scrollY === 0 && getComputedStyle(document.querySelector(".plate")).opacity === "1");
+	};
+	await finishProject(desktop);
 	assert.equal(await model(desktop), cup);
 	await desktop.close();
 
@@ -68,6 +76,8 @@ export async function verifyLanding(browser, origin) {
 	const file = await downloaded;
 	assert.equal(file.suggestedFilename(), "brozzle-cup-45.stl");
 	assert.deepEqual(await readFile(await file.path()), Buffer.from(stl(45)));
+	await finishProject(phone);
+	assert.equal(await phone.locator("#twist").inputValue(), "45");
 	const chooseServer = async () => {
 		assert.equal(await phone.locator(".shell").count(), 0);
 		await phone.getByText("scan the code with this phone").waitFor();
