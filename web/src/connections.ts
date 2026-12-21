@@ -86,7 +86,8 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 };
 
 const apiKeyControls = (h: H, provider: ProviderStatus, settings: boolean, primary: boolean) => {
-	const { id, connected, api } = provider;
+	const { id, name, connected, api } = provider;
+	const router = id === "openrouter";
 	return h.div
 		.key(`${id}-api`)
 		.class("step")
@@ -94,9 +95,16 @@ const apiKeyControls = (h: H, provider: ProviderStatus, settings: boolean, prima
 			h.details
 				.class("api-token")
 				.children(
-					h.summary.class("text-button").children(connected ? "Update API key" : settings ? "Add API key" : "Use an API key"),
-					h.p("The studio saves your key on the server. A short test request may incur a charge."),
-					api && h.p.class("meta").children(api.modelId, " · ", api.baseUrl),
+					h.summary
+						.class("text-button")
+						.children(connected ? "Update API key" : settings ? "Add API key" : router ? `Use an ${name} API key` : "Use an API key"),
+					router
+						? h.p(
+								"The studio saves your key on the server. Checking it does not run a model. ",
+								outside(h, "https://openrouter.ai/settings/keys", "Get an OpenRouter key"),
+							)
+						: h.p("The studio saves your key on the server. A short test request may incur a charge."),
+					api && h.p.class("meta").children(api.modelId && `${api.modelId} · `, api.baseUrl),
 					ConnectionForm(h, { props: { path: "token", provider: id, primary } }),
 				),
 			settings &&
@@ -198,6 +206,7 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 function providerHelp(h: H, provider: ProviderStatus) {
 	if (provider.auth === "api-key") {
 		if (provider.connected) return provider.api ? `Connected to ${provider.api.baseUrl}.` : "Connected with your API key.";
+		if (provider.id === "openrouter") return "Connect your OpenRouter account to choose from its models. Usage is billed by OpenRouter.";
 		return "Use an API key on its own, or as a fallback when another provider runs out of tokens.";
 	}
 	if (!provider.connected) return `Use your paid ${provider.name} plan.`;

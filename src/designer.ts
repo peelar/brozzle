@@ -1,5 +1,15 @@
 import { bool, obj, str } from "@earendil-works/pi-schema";
-import { configure, type ConversationId, defineExtension, defineTool, type EntryRecord, ResetEntry, section, type Tx } from "@earendil-works/pi-durable";
+import {
+	AgentDoc,
+	configure,
+	type ConversationId,
+	defineExtension,
+	defineTool,
+	type EntryRecord,
+	ResetEntry,
+	section,
+	type Tx,
+} from "@earendil-works/pi-durable";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { CHATGPT } from "./auth.ts";
 import type { Effort } from "./api.ts";
@@ -52,6 +62,7 @@ export const defaultDesignerModel = process.env.DESIGNER_MODEL || "gpt-6.3-astra
 /** The model and effort chosen in Settings. The studio, which knows the account's models, sets this. */
 export const designerAgent = {
 	settings: (_defaults: AgentDefaults) => ({ model: { provider: CHATGPT, modelId: defaultDesignerModel }, thinkingLevel: "medium" as Effort }),
+	modelFailure: (error: string, _provider: string | undefined) => error,
 };
 
 /** The newest entries the agent still knows, newest first. Chats from before there could be several have resets. */
@@ -132,11 +143,16 @@ export const design = defineTool({
 			const picture = versions.findLast(({ type }) => type === "image");
 			const newest = saved.at(-1)?.model?.[0] as { details?: SaveDetails } | undefined;
 			const texts = versions.flatMap((part) => (part.type === "text" ? [part.text] : []));
+			if (settled.status !== "done") {
+				// Tool results go back to the conversation model, which can be on a different provider.
+				const last = items.find(({ model }) => model?.[0]?.role === "assistant")?.model?.[0];
+				const provider = (last?.role === "assistant" && last.errorMessage ? last.provider : undefined) ?? (await tx.doc(AgentDoc, id)).model?.provider;
+				const detail = typeof settled.detail === "string" ? settled.detail : settled.reason;
+				answer.push({ type: "text", text: `It ended early. Tell the user why: ${designerAgent.modelFailure(detail, provider)}` });
+			}
 			return {
 				output: [
-					...(settled.status === "done"
-						? answer
-						: [{ type: "text" as const, text: `It ended early. Tell the user why: ${typeof settled.detail === "string" ? settled.detail : settled.reason}` }]),
+					...answer,
 					{ type: "text" as const, text: texts.length ? `Saved versions: ${texts.join(", ")}` : "No version was saved." },
 					{ type: "text" as const, text: "This takes in what the user wrote in the meantime, so don't design again for that." },
 					...(picture ? [picture] : []),

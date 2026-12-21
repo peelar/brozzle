@@ -980,7 +980,7 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 			m.provider === current.provider && m.id === current.id,
 			m.provider === defaults.provider && m.id === defaults.model,
 			{ provider: m.provider, model: m.id },
-			showProvider ? m.providerName : undefined,
+			[showProvider && m.providerName, m.textOnly && "Text only"].filter(Boolean).join(" · "),
 		);
 	return Popover(h, {
 		// Its own ids, so that it isn't placed against the + menu's trigger.

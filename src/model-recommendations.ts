@@ -3,6 +3,9 @@ const catalog = [
 	{ id: "gpt-6.3-astra", openRouter: "openai/gpt-6.3-astra", caption: "For complex designs" },
 	{ id: "gpt-6.2-sol", openRouter: "openai/gpt-6.2-sol", caption: "For everyday designs" },
 	{ id: "gpt-6-luna", openRouter: "openai/gpt-6-luna", caption: "For simple designs", apiCaption: "Good value" },
+	{ openRouter: "google/gemini-4-neon", caption: "For complex designs" },
+	{ openRouter: "anthropic/claude-sonnet-5.5", caption: "For everyday designs" },
+	{ openRouter: "anthropic/claude-haiku-5.5", caption: "Good value for simple designs" },
 ];
 
 /** Exact route and ID only. Compatible endpoints can advertise any ID, regardless of what they run. */

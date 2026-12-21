@@ -64,8 +64,8 @@ export type ProviderStatus = {
 	 * than the one Brozzle is registered with, and `unrevoked` a sign-out that ChatGPT didn't confirm.
 	 */
 	error?: "expired" | "failed" | "free" | "declined" | "other-account" | "unrevoked";
-	/** For API-key providers: where requests go and the default model. */
-	api?: { baseUrl: string; modelId: string };
+	/** For API-key providers: where requests go, and the host's configured model if there is one. */
+	api?: { baseUrl: string; modelId?: string };
 	/** Epoch ms until which requests skip this provider because it ran out of tokens and fell back. */
 	limitedUntil?: number;
 };
@@ -120,6 +120,7 @@ export type AgentModel = {
 	id: string;
 	name: string;
 	efforts: Effort[];
+	textOnly?: boolean;
 	recommendation?: { rank: number; caption: string };
 };
 /**

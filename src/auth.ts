@@ -88,13 +88,5 @@ export function deviceId(): string {
 // Scope the stored credential to its destination, including across server restarts.
 export const apiBase = (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/+$/, "");
 export const API = "studio-api-" + createHash("sha256").update(apiBase).digest("hex");
-export function savedToken() {
-	const credential = load().credentials[API];
-	return credential?.type === "api_key" ? credential : undefined;
-}
-
-export function storeToken(key: string) {
-	const credential = { type: "api_key", key } as const;
-	save({ credentials: { ...load().credentials, [API]: credential } });
-	return credential;
-}
+// Even when OPENAI_BASE_URL points to OpenRouter, the named connection keeps its own key.
+export const OPENROUTER = "openrouter";

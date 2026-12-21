@@ -10,7 +10,7 @@ Build the web app with `bun run --cwd web build`, run `node web/test/browser/fak
 
 Edit [`src/model-recommendations.ts`](../src/model-recommendations.ts) to change the shortlist. Keep the rest of each provider's catalog selectable, and verify IDs against the provider catalog or Brozzle's pinned pi-ai catalogs for ChatGPT and OpenAI. Recommendations never select a model or change its effort. Brozzle only marks matches from a connected provider, and for API keys it requires the endpoint to list the model.
 
-Snapshot: 2026-12-21, Artificial Analysis [AA-3D v2 leaderboard](https://artificialanalysis.ai/evaluations/aa-3d) and [methodology](https://artificialanalysis.ai/methodology/aa-3d). The benchmark ranks interactive Three.js scenes built through Stirrup by blind preference votes. Use it as a signal for design work, not as a test of printable CAD, print quality, or video generation. All three runs below used the OpenAI Responses API at max effort; the results don't measure Brozzle's default efforts or the OpenRouter route.
+Snapshot: 2026-12-21, Artificial Analysis [AA-3D v2 leaderboard](https://artificialanalysis.ai/evaluations/aa-3d) and [methodology](https://artificialanalysis.ai/methodology/aa-3d). The benchmark ranks interactive Three.js scenes built through Stirrup by blind preference votes. Use it as a signal for design work, not as a test of printable CAD, print quality, or video generation. The GPT runs used the OpenAI Responses API. None of these scores measures Brozzle at its default efforts or through OpenRouter.
 
 | Model | ChatGPT and OpenAI API ID | OpenRouter ID | AA-3D v2 effort and result |
 | --- | --- | --- | --- |
@@ -18,7 +18,15 @@ Snapshot: 2026-12-21, Artificial Analysis [AA-3D v2 leaderboard](https://artific
 | GPT-6.2 Sol | `gpt-6.2-sol` | `openai/gpt-6.2-sol` | Max, 1281 Elo (#2) |
 | GPT-6 Luna | `gpt-6-luna` | `openai/gpt-6-luna` | Max, 1000 Elo (anchor); $0.19 per benchmark task |
 
-Luna gets “Good value” only for the API routes: [OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) and the [OpenRouter catalog](https://openrouter.ai/api/v1/models) both showed $0.10 per million input tokens and $0.50 per million output tokens at review time. Rates can change or vary by route. Neither the benchmark's scene cost nor those token rates estimate a Brozzle job or describe ChatGPT plan billing. Brozzle recognizes OpenRouter at `https://openrouter.ai/api/v1`; other compatible endpoints get no recommendations even if they advertise the same ID.
+The [OpenRouter catalog](https://openrouter.ai/api/v1/models) lists these IDs as supporting Chat Completions, tools, text and image input, and text output. Prices are the catalog's top-provider USD per million input/output tokens on the snapshot date. See [OpenRouter's model metadata](https://openrouter.ai/docs/guides/overview/models) for what the catalog reports.
+
+| OpenRouter ID | Caption | AA-3D v2 effort and result | Input / output |
+| --- | --- | --- | --- |
+| `google/gemini-4-neon` | For complex designs | Xhigh, 1219 Elo | $3 / $15 |
+| `anthropic/claude-sonnet-5.5` | For everyday designs | Max with default fallback, 1110 Elo | $2 / $10 |
+| `anthropic/claude-haiku-5.5` | Good value for simple designs | Max, 891 Elo | $0.10 / $0.50 |
+
+Luna gets “Good value” only for the API routes: [OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) and OpenRouter both showed $0.10 per million input tokens and $0.50 per million output tokens at review time. Rates can change or vary by route. Neither the benchmark's scene cost nor those token rates estimate a Brozzle job or describe ChatGPT plan billing. Brozzle recognizes OpenRouter at `https://openrouter.ai/api/v1`; other compatible endpoints get no recommendations even if they advertise the same ID.
 
 ## Chat tools
 

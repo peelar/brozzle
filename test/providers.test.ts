@@ -25,9 +25,17 @@ process.env.OPENAI_BASE_URL = `http://127.0.0.1:${address.port}/v1`;
 process.env.OPENAI_MODEL = "api-model-a";
 
 const { CHATGPT, FileCredentialStore } = await import("../src/auth.ts");
-const { CHATGPT_PROVIDER, OPENAI_API_PROVIDER, createChatGptProvider, createOpenAiApiProvider, createProviderRegistry } = await import("../src/providers.ts");
+const {
+	CHATGPT_PROVIDER,
+	OPENAI_API_PROVIDER,
+	OPENROUTER_PROVIDER,
+	createChatGptProvider,
+	createOpenAiApiProvider,
+	createOpenRouterProvider,
+	createProviderRegistry,
+} = await import("../src/providers.ts");
 
-test("ChatGPT and OpenAI API providers connect and disconnect independently and offer combined models", async (t) => {
+test("ChatGPT, compatible and OpenRouter connections expose separate routes and disconnect independently", async (t) => {
 	t.after(() => {
 		api.closeAllConnections();
 		api.close();
@@ -38,7 +46,8 @@ test("ChatGPT and OpenAI API providers connect and disconnect independently and 
 	const models = createModels({ credentials });
 	const chatgpt = createChatGptProvider(models);
 	const openaiApi = createOpenAiApiProvider();
-	const registry = createProviderRegistry([chatgpt, openaiApi]);
+	const openRouter = createOpenRouterProvider();
+	const registry = createProviderRegistry([chatgpt, openaiApi, openRouter]);
 	registry.registerAll(models);
 
 	// 1. Neither connected initially.
@@ -50,6 +59,7 @@ test("ChatGPT and OpenAI API providers connect and disconnect independently and 
 		[
 			[CHATGPT_PROVIDER, false],
 			[OPENAI_API_PROVIDER, false],
+			[OPENROUTER_PROVIDER, false],
 		],
 	);
 
@@ -71,6 +81,7 @@ test("ChatGPT and OpenAI API providers connect and disconnect independently and 
 		[
 			[CHATGPT_PROVIDER, true],
 			[OPENAI_API_PROVIDER, true],
+			[OPENROUTER_PROVIDER, false],
 		],
 	);
 	assert.deepEqual(
@@ -89,7 +100,52 @@ test("ChatGPT and OpenAI API providers connect and disconnect independently and 
 		registry.modelRef({ provider: OPENAI_API_PROVIDER, model: "gpt-6.2-sol" }).provider,
 	);
 
-	// 4. Disconnecting ChatGPT leaves OpenAI API connected.
+	const fetchFromNetwork = globalThis.fetch;
+	const vision = { input_modalities: ["text", "image"], output_modalities: ["text"] };
+	const chat = { architecture: vision, supported_parameters: ["tools", "reasoning"], endpoints: ["/api/v1/chat/completions"] };
+	const fetchWithRouter: typeof fetch = (url, options) => {
+		if (url !== "https://openrouter.ai/api/v1/models/user") return fetchFromNetwork(url, options);
+		const authorization = new Headers(options?.headers).get("authorization");
+		if (authorization !== "Bearer router-test-key") return Promise.resolve(Response.json({ error: authorization }, { status: 401 }));
+		return Promise.resolve(
+			Response.json({
+				data: [
+					{ ...chat, id: "google/gemini-4-neon", name: "Gemini 4 Neon" },
+					{ ...chat, id: "gpt-6.2-sol" },
+					{ ...chat, id: "test/text-only", architecture: { ...vision, input_modalities: ["text"] } },
+					{ ...chat, id: "test/image-only", architecture: { ...vision, output_modalities: ["image"] } },
+					{ ...chat, id: "test/no-tools", supported_parameters: ["reasoning"] },
+					{ ...chat, id: "test/batch", endpoints: ["/api/v1/batches"] },
+				],
+			}),
+		);
+	};
+	t.mock.method(globalThis, "fetch", fetchWithRouter);
+	await openRouter.connectKey!("router-test-key", models);
+	assert.deepEqual(
+		registry.activeProviders().map((p) => p.name),
+		["ChatGPT", "OpenAI compatible", "OpenRouter"],
+	);
+	assert.equal(registry.builtIn().chat.provider, CHATGPT_PROVIDER);
+	const routerModels = registry.offered(models).filter((m) => m.provider === OPENROUTER_PROVIDER);
+	assert.deepEqual(routerModels.map((m) => m.id).sort(), ["google/gemini-4-neon", "gpt-6.2-sol", "test/text-only"]);
+	const gemini = routerModels.find((m) => m.id === "google/gemini-4-neon")!;
+	assert.equal(gemini.recommendation?.caption, "For complex designs");
+	assert.deepEqual(gemini.efforts, ["off"]);
+	assert.equal(routerModels.find((m) => m.id === "test/text-only")?.textOnly, true);
+	const routerRef = registry.modelRef({ provider: OPENROUTER_PROVIDER, model: "gpt-6.2-sol" });
+	assert.equal((await models.getAuth(routerRef.provider))?.auth.apiKey, "router-test-key");
+	await assert.rejects(openRouter.connectKey!("echoed-replacement", models), /^(?!.*echoed-replacement).*OpenRouter/);
+	assert.equal((await models.getAuth(routerRef.provider))?.auth.apiKey, "router-test-key");
+	await registry.disconnect(OPENROUTER_PROVIDER, models);
+	assert.deepEqual(
+		registry.activeProviders().map((p) => p.id),
+		[CHATGPT_PROVIDER, OPENAI_API_PROVIDER],
+	);
+	assert.equal(await credentials.read(routerRef.provider), undefined);
+	assert.equal((await models.getAuth(registry.modelRef({ provider: OPENAI_API_PROVIDER, model: "gpt-6.2-sol" }).provider))?.auth.apiKey, "sk-test-key");
+
+	// Disconnecting ChatGPT still leaves the compatible API connected.
 	await registry.disconnect(CHATGPT_PROVIDER, models);
 	assert.equal(registry.isSignedIn(), true);
 	assert.deepEqual(
@@ -97,6 +153,7 @@ test("ChatGPT and OpenAI API providers connect and disconnect independently and 
 		[
 			[CHATGPT_PROVIDER, false],
 			[OPENAI_API_PROVIDER, true],
+			[OPENROUTER_PROVIDER, false],
 		],
 	);
 	assert.deepEqual(

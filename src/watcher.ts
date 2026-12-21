@@ -22,7 +22,7 @@ Answer with JSON only: {"problem": "none" | "spaghetti" | "detached" | "blob", "
 export function askModel(models: Pick<Models, "completeSimple">, model: () => Promise<Model<Api> | undefined>): Look {
 	return async (picture) => {
 		const chosen = await model();
-		if (!chosen) return undefined;
+		if (!chosen?.input.includes("image")) return undefined;
 		const answer = await models.completeSimple(
 			chosen,
 			{

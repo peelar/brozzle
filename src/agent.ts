@@ -28,7 +28,7 @@ import type { Tool } from "./mcp.ts";
 import { PrintJob, PrintsDoc } from "./print-job.ts";
 import { keepHistory } from "./print-history.ts";
 import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryPrinters, usePrinters } from "./printers.ts";
-import { createChatGptProvider, createOpenAiApiProvider, createProviderRegistry } from "./providers.ts";
+import { createChatGptProvider, createOpenAiApiProvider, createOpenRouterProvider, createProviderRegistry, OPENROUTER_PROVIDER } from "./providers.ts";
 import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProjectTool } from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
 import { cancelSleep, notifyUser, Sleep, sleep } from "./sleep.ts";
@@ -242,13 +242,16 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 				await reconfigure();
 			}),
 			createOpenAiApiProvider(),
+			createOpenRouterProvider(),
 		],
 		(piProviderId) => fallback.limitedUntil(piProviderId),
 	);
 	providers.registerAll(models);
+	designerAgent.modelFailure = providers.modelFailure;
 	setWebSearchCheck((piProviderId) => providers.ownerOf(piProviderId)?.webSearch === true);
 	onFallbackNotice = ({ from, to, error }) => {
-		console.warn(`Model ${from.provider}/${from.id} hit a token limit (${error}); falling back to ${to.provider}/${to.id}.`);
+		const detail = providers.ownerOf(from.provider)?.redactErrors ? "" : ` (${error})`;
+		console.warn(`Model ${from.provider}/${from.id} hit a token limit${detail}; falling back to ${to.provider}/${to.id}.`);
 		providers.emitChange();
 	};
 
@@ -267,7 +270,8 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	const findModel = (list: AgentModel[], pick: AgentPick | undefined) => {
 		if (!pick?.model) return undefined;
 		if (pick.provider) return list.find((model) => model.provider === pick.provider && model.id === pick.model);
-		return list.find((model) => model.id === pick.model);
+		// Picks saved before provider IDs existed must not bind to a new billing route by model ID alone.
+		return list.find((model) => model.provider !== OPENROUTER_PROVIDER && model.id === pick.model);
 	};
 
 	/**

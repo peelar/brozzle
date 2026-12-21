@@ -128,11 +128,6 @@ function assistantParts(content: Content): AssistantPart[] {
 	});
 }
 
-// Compatible providers can include the submitted API key in an error response.
-const apiFailure = "The API request failed. Check the API key and model in Settings → Agents.";
-
-const shouldRedact = (piProviderId: string | undefined) => (piProviderId ? providers.ownerOf(piProviderId)?.redactErrors === true : false);
-
 /** A transcript entry as the page shows it, or nothing for bookkeeping. Pictures are loaded separately. */
 function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	const { kind } = entry;
@@ -149,7 +144,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 			id,
 			type: "assistant",
 			parts: assistantParts(message.content),
-			...(message.errorMessage ? { error: shouldRedact(message.provider) ? apiFailure : message.errorMessage } : {}),
+			...(message.errorMessage ? { error: providers.modelFailure(message.errorMessage, message.provider) } : {}),
 		};
 	}
 	if (message?.role === "toolResult") {
@@ -311,9 +306,7 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 		const failingProvider = (lastError?.role === "assistant" ? lastError.provider : undefined) ?? agentDoc?.model?.provider;
 		const failure =
 			live?.runFailure && live.runFailure.reason !== "aborted"
-				? shouldRedact(failingProvider)
-					? apiFailure
-					: (live.runFailure.detail ?? live.runFailure.reason)
+				? providers.modelFailure(live.runFailure.detail ?? live.runFailure.reason, failingProvider)
 				: undefined;
 		// A provider sign-in may be what failed.
 		if (failure) void providers.checkAll(models);

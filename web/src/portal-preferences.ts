@@ -102,7 +102,7 @@ export const Models = Html.component({
 				const value = encodeModel(m.provider, m.id);
 				const isDefault = builtInPick !== undefined && m.provider === builtInPick.provider && m.id === builtInPick.model;
 				const label = multiProvider ? `${m.name} · ${m.providerName}` : m.name;
-				return option(value, label, chosen, isDefault, m.recommendation?.caption);
+				return option(value, label, chosen, isDefault, m.textOnly ? "Text only" : m.recommendation?.caption);
 			};
 			if (recommended.length) {
 				return [

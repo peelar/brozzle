@@ -5,14 +5,14 @@
  * there the agents say that they can't search.
  */
 import { defineExtension, GenerationTask, hook, section } from "@earendil-works/pi-durable";
-import { responses } from "./api-provider.ts";
+import { compatibleApi } from "./api-provider.ts";
 import { API, CHATGPT, CODEX } from "./auth.ts";
 
 const on = process.env.WEB_SEARCH !== "0";
 /** The models whose account or workspace refused the tool. They go on without it until the studio restarts. */
 const refused = new Set<string>();
 const key = ({ provider, modelId }: { provider: string; modelId: string }) => `${provider}/${modelId}`;
-let searching = (provider: string) => [CHATGPT, CODEX].includes(provider) || (provider === API && responses);
+let searching = (provider: string) => [CHATGPT, CODEX].includes(provider) || (provider === API && compatibleApi.webSearch);
 
 /** Lets the studio's provider registry supply per-provider web search support. */
 export function setWebSearchCheck(check: (piProviderId: string) => boolean) {
