@@ -47,11 +47,13 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 					isHere()
 						? h.details.children(
 								h.summary.class("text-button").children("Stuck after allowing it?"),
-								h.p(`If ${name}’s last page didn’t load, copy its address from the browser and paste it here.`),
+								h.p(`If ${name}’s last page didn’t load, copy its full address. Paste it below, then select Finish sign-in.`),
 								finish(),
 							)
 						: h.div.children(
-								h.p(`${name} then sends you to a page that can’t load, because Brozzle runs on another computer. Copy that page’s address and paste it here.`),
+								h.p(
+									`${name}’s last page won’t load because Brozzle runs on another computer. Copy its full address, paste it below, then select Finish sign-in.`,
+								),
 								finish(),
 							),
 				)

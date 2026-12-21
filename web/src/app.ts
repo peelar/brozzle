@@ -399,9 +399,17 @@ const StudioNoDeps = StudioDef.make({
 			});
 			const next = $.evolve({ account, providerPanel: attention?.id ?? (isOther ? null : $.model.providerPanel) });
 			const { route } = $.model;
-			if (route._tag === "Agents" && route.search.from === "welcome" && before?.signedIn === false && account.signedIn)
-				return next.run(ReloadAgentModels.make(), Navigation.NewChat.replace().pipe(Command.asNoop));
-			return isOther ? next.run(ReloadAgentModels.make()) : next;
+			const ready =
+				route._tag === "Agents" && route.search.from === "welcome" && before?.signedIn === false && account.signedIn
+					? next.run(ReloadAgentModels.make(), Navigation.NewChat.replace().pipe(Command.asNoop))
+					: isOther
+						? next.run(ReloadAgentModels.make())
+						: next;
+			// Only this browser saw the sign-in link. The provider status, not the callback POST, confirms the connection.
+			const completed = account.providers.find((p) => p.connected && !p.link && !p.error && before?.providers.some((old) => old.id === p.id && old.link));
+			return completed
+				? ready.send(ToastProvider, { _tag: "RequestedAdd", toast: { id: `connected-${completed.id}`, title: `${completed.name} connected`, type: "success" } })
+				: ready;
 		},
 		ToggledProvider: ($, { id }) => $.evolve({ providerPanel: $.model.providerPanel === id ? null : id }),
 		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),

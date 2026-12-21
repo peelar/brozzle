@@ -64,6 +64,8 @@ const Submit = Mount.makeStream(
 								send(Change.Failed({ error: result.error || fallback }));
 							} else if (result.problem) send(Change.Retry({ error: result.problem }));
 							else {
+								// The studio accepted the address. The account event ends the flow, not this response.
+								if (path === "sign-in/finish") return;
 								if (path === "token") form.closest("details")?.removeAttribute("open");
 								send(Change.Saved({ name: result.name ?? "" }));
 							}
@@ -77,9 +79,8 @@ const Submit = Mount.makeStream(
 												: "Couldn’t reach the studio. Try again.",
 									}),
 								);
-						} finally {
-							busy = false;
 						}
+						busy = false;
 					},
 					{ signal },
 				);
@@ -122,10 +123,18 @@ export const ConnectionForm = Html.component({
 				.children(
 					h.label.children(
 						"Address of the last page",
-						h.input.attrs({ type: "text", inputmode: "url", autocapitalize: "none", spellcheck: "false", placeholder: "http://127.0.0.1:1455/…" }),
+						h.input.attrs({ type: "text", inputmode: "url", autocapitalize: "none", spellcheck: "false", placeholder: "http://127.0.0.1:…", disabled }),
 					),
 					alert,
-					h.button.class("button").attrs({ type: "submit", disabled }).children("Finish sign-in"),
+					h.div
+						.class("fields")
+						.attr("aria-live", "polite")
+						.children(
+							h.button
+								.class("button")
+								.attrs({ type: "submit", disabled })
+								.children(pending ? "Connecting…" : "Finish sign-in"),
+						),
 				);
 		if (path === "token")
 			return form.class("fields").children(

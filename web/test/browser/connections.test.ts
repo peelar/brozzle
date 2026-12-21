@@ -302,8 +302,23 @@ for (const [label, viewport, mobile] of [
 				await button("Finish sign-in").click();
 				await page.getByText("Copy the whole address.").waitFor();
 				assert.equal(await address.inputValue(), "");
+				// The studio accepts the address before ChatGPT answers. Keep the two responses separate.
+				await page.route("**/api/sign-in/finish", (route) => route.fulfill({ json: {} }), { times: 1 });
 				await address.fill("http://127.0.0.1:53682/auth/callback?code=x");
+				const accepted = page.waitForResponse("**/api/sign-in/finish");
 				await button("Finish sign-in").click();
+				assert.equal((await accepted).status(), 200);
+				await shot("sign-in-accepted");
+				assert.ok(await button("Connecting…").isDisabled(), "the form waits for ChatGPT after the studio accepts the address");
+				assert.equal(await address.inputValue(), "");
+				assert.equal(await page.getByText("ChatGPT connected", { exact: true }).count(), 0);
+				await account({ signedIn: false, error: "failed" });
+				await page.getByRole("alert").filter({ hasText: "The sign-in failed." }).waitFor();
+				assert.equal(await page.getByText("ChatGPT connected", { exact: true }).count(), 0);
+				await button("Continue with ChatGPT").click();
+				await address.fill("http://127.0.0.1:53682/auth/callback?code=retry");
+				await button("Finish sign-in").click();
+				await page.getByText("ChatGPT connected", { exact: true }).waitFor();
 				await address.waitFor({ state: "detached" });
 				await message().fill("Hello");
 				await page.locator(".send").click();
