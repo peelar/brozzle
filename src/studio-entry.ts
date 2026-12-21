@@ -3,6 +3,9 @@
 const mode = process.argv[2];
 
 if (mode === "--brozzle-worker=workspace") {
+	// pi-ai loads OAuth modules by filename in development. Standalone builds must embed them.
+	const { registerBunOAuthFlows } = await import("@earendil-works/pi-ai/bun-oauth");
+	registerBunOAuthFlows();
 	await import("./workspace.ts");
 } else if (mode === "--brozzle-worker=sandbox") {
 	await import("./sandbox.ts");
