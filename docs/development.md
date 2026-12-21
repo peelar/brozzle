@@ -18,6 +18,8 @@ Snapshot: 2026-12-21, Artificial Analysis [AA-3D v2 leaderboard](https://artific
 | GPT-6.2 Sol | `gpt-6.2-sol` | `openai/gpt-6.2-sol` | Max, 1281 Elo (#2) |
 | GPT-6 Luna | `gpt-6-luna` | `openai/gpt-6-luna` | Max, 1000 Elo (anchor); $0.19 per benchmark task |
 
+For [OpenCode Zen](https://opencode.ai/docs/console/api/models/), match the workspace catalog to the bundled OpenCode adapter by exact ID. Zen uses the GPT IDs above, `gemini-4-neon`, `claude-sonnet-5-5` and `claude-haiku-5-5`. Only recommend models with image input and tools. The benchmark did not test the Zen route.
+
 The [OpenRouter catalog](https://openrouter.ai/api/v1/models) lists these IDs as supporting Chat Completions, tools, text and image input, and text output. Prices are the catalog's top-provider USD per million input/output tokens on the snapshot date. See [OpenRouter's model metadata](https://openrouter.ai/docs/guides/overview/models) for what the catalog reports.
 
 | OpenRouter ID | Caption | AA-3D v2 effort and result | Input / output |

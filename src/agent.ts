@@ -28,7 +28,15 @@ import type { Tool } from "./mcp.ts";
 import { PrintJob, PrintsDoc } from "./print-job.ts";
 import { keepHistory } from "./print-history.ts";
 import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryPrinters, usePrinters } from "./printers.ts";
-import { createChatGptProvider, createOpenAiApiProvider, createOpenRouterProvider, createProviderRegistry, OPENROUTER_PROVIDER } from "./providers.ts";
+import {
+	CHATGPT_PROVIDER,
+	createChatGptProvider,
+	createOpenAiApiProvider,
+	createOpenRouterProvider,
+	createProviderRegistry,
+	createZenProvider,
+	OPENAI_API_PROVIDER,
+} from "./providers.ts";
 import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProjectTool } from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
 import { cancelSleep, notifyUser, Sleep, sleep } from "./sleep.ts";
@@ -243,6 +251,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 			}),
 			createOpenAiApiProvider(),
 			createOpenRouterProvider(),
+			createZenProvider(),
 		],
 		(piProviderId) => fallback.limitedUntil(piProviderId),
 	);
@@ -271,7 +280,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 		if (!pick?.model) return undefined;
 		if (pick.provider) return list.find((model) => model.provider === pick.provider && model.id === pick.model);
 		// Picks saved before provider IDs existed must not bind to a new billing route by model ID alone.
-		return list.find((model) => model.provider !== OPENROUTER_PROVIDER && model.id === pick.model);
+		return list.find((model) => (model.provider === CHATGPT_PROVIDER || model.provider === OPENAI_API_PROVIDER) && model.id === pick.model);
 	};
 
 	/**

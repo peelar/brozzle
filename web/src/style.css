@@ -3880,8 +3880,12 @@ button.design-version[aria-expanded="true"] {
 [data-provider="openrouter"] .provider-mark {
 	--wash: #ceb7ff;
 }
+[data-provider="opencode"] .provider-mark {
+	--wash: #a8d6fa;
+	--mark-width: 34px;
+}
 .provider-mark :is(svg, img) {
-	width: 46px;
+	width: var(--mark-width, 46px);
 }
 .other-provider {
 	margin-top: 12px;
@@ -3983,8 +3987,11 @@ button.design-version[aria-expanded="true"] {
 		border: 0;
 		border-right: 2px solid var(--ink);
 	}
+	[data-provider="opencode"] .provider-mark {
+		--mark-width: 23px;
+	}
 	.provider-mark :is(svg, img) {
-		width: 32px;
+		width: var(--mark-width, 32px);
 	}
 	.provider-name {
 		justify-self: start;

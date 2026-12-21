@@ -1,7 +1,8 @@
-import { createProvider, envApiKeyAuth, type Model } from "@earendil-works/pi-ai";
+import { createProvider, envApiKeyAuth, type Api, type Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { opencodeProvider } from "@earendil-works/pi-ai/providers/opencode";
 import { API, OPENROUTER, apiBase as baseUrl } from "./auth.ts";
 import { modelRecommendation } from "./model-recommendations.ts";
 import { Refused } from "./portable.ts";
@@ -23,7 +24,7 @@ const catalog = new Map(
 		.getModels()
 		.map((model) => [model.id, model]),
 );
-type ApiModel = Model<"openai-responses" | "openai-completions"> & { recommendation?: { rank: number; caption: string } };
+type ApiModel = Model<Api> & { recommendation?: { rank: number; caption: string } };
 
 export type ApiConnection = {
 	piId: string;
@@ -36,15 +37,21 @@ export type ApiConnection = {
 	loadModels(key: string): Promise<ApiModel[]>;
 };
 
-export const apiProvider = ({ piId, name, baseUrl, webSearch }: ApiConnection, models: ApiModel[]) =>
-	createProvider({
+const zen = opencodeProvider();
+
+export const apiProvider = ({ piId, name, baseUrl, webSearch }: ApiConnection, models: ApiModel[]) => {
+	const auth = { apiKey: envApiKeyAuth(`${name} key`, []) };
+	// Zen dispatches each model to its own protocol. Use only the studio key, never the host's OPENCODE_API_KEY.
+	if (piId === zen.id) return { ...zen, auth, getModels: () => models, getAllModels: () => models };
+	return createProvider({
 		id: piId,
 		name,
 		baseUrl,
-		auth: { apiKey: envApiKeyAuth(`${name} key`, []) },
+		auth,
 		models,
 		api: webSearch ? openAIResponsesApi() : openAICompletionsApi(),
 	});
+};
 
 /** The limits stay the ones every compatible model had before, so that a known model only adds how it reasons. */
 function compatibleModel(id: string, listed = false): ApiModel {
@@ -188,4 +195,41 @@ export const openRouterApi: ApiConnection = {
 	webSearch: false,
 	initialModels: [],
 	loadModels: listRouterModels,
+};
+
+const zenBase = "https://opencode.ai/inference/v1";
+
+export const zenApi: ApiConnection = {
+	piId: zen.id,
+	name: "OpenCode Zen",
+	baseUrl: zenBase,
+	webSearch: false,
+	initialModels: [],
+	async loadModels(key) {
+		let data: { id: string; type: string; capabilities?: { tools?: { supported?: boolean } }; modalities?: { input?: string[]; output?: string[] } }[];
+		try {
+			const response = await get(`${zenBase}/models`, key, 10_000);
+			if (!response.ok) throw new Error();
+			const result = await response.json();
+			if (!Array.isArray(result?.data)) throw new Error();
+			data = result.data;
+		} catch {
+			throw new Refused("Couldn’t load OpenCode Zen models. Check your Console key and its Models read permission.");
+		}
+		// The workspace decides availability. Only the pinned adapter supplies destinations and request formats.
+		const available = new Map(
+			data
+				.filter((m) => m?.type === "chat" && m.capabilities?.tools?.supported && m.modalities?.input?.includes("text") && m.modalities.output?.includes("text"))
+				.map((m) => [m.id, m]),
+		);
+		const models: ApiModel[] = [];
+		for (const model of zen.getModels()) {
+			const entry = available.get(model.id);
+			if (!entry) continue;
+			const image = model.input.includes("image") && entry.modalities?.input?.includes("image/jpeg");
+			models.push({ ...model, input: image ? ["text", "image"] : ["text"], recommendation: image ? modelRecommendation("opencode", model.id) : undefined });
+		}
+		if (!models.length) throw new Refused("No supported OpenCode Zen chat models with tools are available to this key.");
+		return models.sort((a, b) => Number(b.id === "gpt-6-luna") - Number(a.id === "gpt-6-luna") || a.name.localeCompare(b.name));
+	},
 };

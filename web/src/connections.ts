@@ -87,7 +87,7 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 
 const apiKeyControls = (h: H, provider: ProviderStatus, inPanel: boolean) => {
 	const { id, name, connected, api } = provider;
-	const router = id === "openrouter";
+	const keyUrl = id === "openrouter" ? "https://openrouter.ai/settings/keys" : id === "opencode" ? "https://opencode.ai/console/models" : undefined;
 	const direct = inPanel && !connected;
 	return h.div
 		.key(`${id}-api`)
@@ -96,14 +96,11 @@ const apiKeyControls = (h: H, provider: ProviderStatus, inPanel: boolean) => {
 			(direct ? h.div : h.details)
 				.class("api-token")
 				.children(
-					!direct && h.summary.class("text-button").children(connected ? "Update API key" : router ? `Use an ${name} API key` : "Use an API key"),
-					router
-						? h.p(
-								"The studio saves your key on the server. Checking it does not run a model. ",
-								outside(h, "https://openrouter.ai/settings/keys", "Get an OpenRouter key"),
-							)
+					!direct && h.summary.class("text-button").children(connected ? "Update API key" : keyUrl ? `Use an ${name} API key` : "Use an API key"),
+					keyUrl
+						? h.p(`The studio saves your key on the server. Checking it is free. ${name} bills for model usage. `, outside(h, keyUrl, `Get an ${name} key`))
 						: h.p("The studio saves your key on the server. A short test request may incur a charge."),
-					api && !router && !connected && h.p.class("meta").children(api.modelId && `${api.modelId} · `, api.baseUrl),
+					api && !keyUrl && !connected && h.p.class("meta").children(api.modelId && `${api.modelId} · `, api.baseUrl),
 					ConnectionForm(h, { props: { path: "token", provider: id, primary: inPanel } }),
 				),
 			inPanel &&
@@ -239,7 +236,7 @@ const providerCard = (h: H, provider: ProviderStatus, open: boolean) => {
 						toggle
 							.class("provider-card")
 							.children(
-								h.span.class("provider-mark").children(id === "openrouter" ? h.img.attrs({ src: "/openrouter.svg", alt: "" }) : chatGptMark(h)),
+								h.span.class("provider-mark").children(id === "chatgpt" ? chatGptMark(h) : h.img.attrs({ src: `/${id}.svg`, alt: "" })),
 								h.span.class("provider-name").children(name),
 								h.span.class("provider-state").children(Icon(h, connected ? "check" : "plus"), status),
 							),

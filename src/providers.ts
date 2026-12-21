@@ -8,7 +8,7 @@ import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-code
 import type { ModelRef } from "@earendil-works/pi-durable";
 import { createAccount } from "./account.ts";
 import type { Account, AgentModel, Effort, ProviderStatus, ResolvedAgentPick } from "./api.ts";
-import { apiProvider, compatibleApi, openRouterApi, type ApiConnection } from "./api-provider.ts";
+import { apiProvider, compatibleApi, openRouterApi, zenApi, type ApiConnection } from "./api-provider.ts";
 import { CHATGPT, CODEX, chatgptProvider, FileCredentialStore } from "./auth.ts";
 import { defaultDesignerModel } from "./designer.ts";
 import { modelRecommendation } from "./model-recommendations.ts";
@@ -121,6 +121,7 @@ export function createChatGptProvider(models: Pick<Models, "getAuth">, onLogin?:
 /** OpenAI API key (or any OpenAI-compatible endpoint set via OPENAI_BASE_URL). */
 export const createOpenAiApiProvider = () => createApiKeyProvider(OPENAI_API_PROVIDER, compatibleApi);
 export const createOpenRouterProvider = () => createApiKeyProvider(OPENROUTER_PROVIDER, openRouterApi);
+export const createZenProvider = () => createApiKeyProvider(zenApi.piId, zenApi);
 
 function createApiKeyProvider(id: string, api: ApiConnection): StudioProvider {
 	const { piId, name, baseUrl, modelId, webSearch, initialModels } = api;

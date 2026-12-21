@@ -32,10 +32,11 @@ const {
 	createChatGptProvider,
 	createOpenAiApiProvider,
 	createOpenRouterProvider,
+	createZenProvider,
 	createProviderRegistry,
 } = await import("../src/providers.ts");
 
-test("ChatGPT, compatible and OpenRouter connections expose separate routes and disconnect independently", async (t) => {
+test("connected providers expose separate routes and disconnect independently", async (t) => {
 	t.after(() => {
 		api.closeAllConnections();
 		api.close();
@@ -47,7 +48,8 @@ test("ChatGPT, compatible and OpenRouter connections expose separate routes and 
 	const chatgpt = createChatGptProvider(models);
 	const openaiApi = createOpenAiApiProvider();
 	const openRouter = createOpenRouterProvider();
-	const registry = createProviderRegistry([chatgpt, openaiApi, openRouter]);
+	const zen = createZenProvider();
+	const registry = createProviderRegistry([chatgpt, openaiApi, openRouter, zen]);
 	registry.registerAll(models);
 
 	// 1. Neither connected initially.
@@ -60,6 +62,7 @@ test("ChatGPT, compatible and OpenRouter connections expose separate routes and 
 			[CHATGPT_PROVIDER, false],
 			[OPENAI_API_PROVIDER, false],
 			[OPENROUTER_PROVIDER, false],
+			["opencode", false],
 		],
 	);
 
@@ -82,6 +85,7 @@ test("ChatGPT, compatible and OpenRouter connections expose separate routes and 
 			[CHATGPT_PROVIDER, true],
 			[OPENAI_API_PROVIDER, true],
 			[OPENROUTER_PROVIDER, false],
+			["opencode", false],
 		],
 	);
 	assert.deepEqual(
@@ -103,9 +107,24 @@ test("ChatGPT, compatible and OpenRouter connections expose separate routes and 
 	const fetchFromNetwork = globalThis.fetch;
 	const vision = { input_modalities: ["text", "image"], output_modalities: ["text"] };
 	const chat = { architecture: vision, supported_parameters: ["tools", "reasoning"], endpoints: ["/api/v1/chat/completions"] };
-	const fetchWithRouter: typeof fetch = (url, options) => {
-		if (url !== "https://openrouter.ai/api/v1/models/user") return fetchFromNetwork(url, options);
+	const fetchCatalog: typeof fetch = (url, options) => {
 		const authorization = new Headers(options?.headers).get("authorization");
+		if (url === "https://opencode.ai/inference/v1/models") {
+			if (authorization !== "Bearer zen-test-key") return Promise.resolve(Response.json({ error: authorization }, { status: 401 }));
+			const entry = { type: "chat", capabilities: { tools: { supported: true } }, modalities: { input: ["text", "image/jpeg"], output: ["text"] } };
+			return Promise.resolve(
+				Response.json({
+					data: [
+						{ ...entry, id: "claude-sonnet-5-5" },
+						{ ...entry, id: "gemini-4-neon", modalities: { input: ["text"], output: ["text"] } },
+						{ ...entry, id: "gpt-6-luna" },
+						{ ...entry, id: "gpt-6.2-sol", capabilities: {} },
+						{ ...entry, id: "unknown-model" },
+					],
+				}),
+			);
+		}
+		if (url !== "https://openrouter.ai/api/v1/models/user") return fetchFromNetwork(url, options);
 		if (authorization !== "Bearer router-test-key") return Promise.resolve(Response.json({ error: authorization }, { status: 401 }));
 		return Promise.resolve(
 			Response.json({
@@ -120,7 +139,7 @@ test("ChatGPT, compatible and OpenRouter connections expose separate routes and 
 			}),
 		);
 	};
-	t.mock.method(globalThis, "fetch", fetchWithRouter);
+	t.mock.method(globalThis, "fetch", fetchCatalog);
 	await openRouter.connectKey!("router-test-key", models);
 	assert.deepEqual(
 		registry.activeProviders().map((p) => p.name),
@@ -136,6 +155,22 @@ test("ChatGPT, compatible and OpenRouter connections expose separate routes and 
 	const routerRef = registry.modelRef({ provider: OPENROUTER_PROVIDER, model: "gpt-6.2-sol" });
 	assert.equal((await models.getAuth(routerRef.provider))?.auth.apiKey, "router-test-key");
 	await assert.rejects(openRouter.connectKey!("echoed-replacement", models), /^(?!.*echoed-replacement).*OpenRouter/);
+	await zen.connectKey!("zen-test-key", models);
+	assert.equal(zen.defaults().designer.model, "gpt-6-luna");
+	assert.equal(registry.builtIn().chat.provider, CHATGPT_PROVIDER);
+	const zenModels = registry.offered(models).filter((m) => m.provider === "opencode");
+	assert.equal(zenModels.length, 3);
+	assert.equal(zenModels.find((m) => m.id === "claude-sonnet-5-5")?.recommendation?.caption, "For everyday designs");
+	assert.equal(zenModels.find((m) => m.id === "gemini-4-neon")?.textOnly, true);
+	assert.equal(models.getModel("opencode", "claude-sonnet-5-5")?.api, "anthropic-messages");
+	assert.equal(models.getModel("opencode", "gemini-4-neon")?.api, "google-generative-ai");
+	assert.equal(models.getModel("opencode", "gpt-6-luna")?.api, "openai-responses");
+	assert.equal(models.getModel("opencode", "gpt-6.2-sol"), undefined);
+	await assert.rejects(zen.connectKey!("echoed-replacement", models), /^(?!.*echoed-replacement).*OpenCode Zen/);
+	assert.equal((await models.getAuth("opencode"))?.auth.apiKey, "zen-test-key");
+	await registry.disconnect("opencode", models);
+	assert.equal(await credentials.read("opencode"), undefined);
+	assert.equal(models.getModels("opencode").length, 0);
 	assert.equal((await models.getAuth(routerRef.provider))?.auth.apiKey, "router-test-key");
 	await registry.disconnect(OPENROUTER_PROVIDER, models);
 	assert.deepEqual(
@@ -154,6 +189,7 @@ test("ChatGPT, compatible and OpenRouter connections expose separate routes and 
 			[CHATGPT_PROVIDER, false],
 			[OPENAI_API_PROVIDER, true],
 			[OPENROUTER_PROVIDER, false],
+			["opencode", false],
 		],
 	);
 	assert.deepEqual(

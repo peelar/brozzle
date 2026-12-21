@@ -292,6 +292,23 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("What is the printer doing?").waitFor();
 		});
 
+		it("connects OpenCode Zen without changing the compatible connection", async () => {
+			const providers = [
+				{ id: "chatgpt", name: "ChatGPT", auth: "oauth", connected: true },
+				{ id: "openai-api", name: "OpenAI API", auth: "api-key", connected: false },
+				{ id: "openrouter", name: "OpenRouter", auth: "api-key", connected: false },
+				{ id: "opencode", name: "OpenCode Zen", auth: "api-key", connected: false },
+			];
+			await fake(`account?is=${encodeURIComponent(JSON.stringify({ signedIn: true, providers }))}`);
+			await page.goto(`${url}/agents?workspace`);
+			await button("OpenCode Zen Connect").click();
+			assert.equal(await link("Get an OpenCode Zen key").getAttribute("href"), "https://opencode.ai/console/models");
+			await page.getByLabel("API key", { exact: true }).fill("test-only");
+			await button("Check and save").click();
+			await button("OpenCode Zen Connected").waitFor();
+			await button("Other OpenAI API compatible").waitFor();
+		});
+
 		it("opens one provider at a time and keeps the model choices in place", async () => {
 			await account({ signedIn: true });
 			await page.goto(`${url}/agents?workspace`);

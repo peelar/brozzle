@@ -1245,7 +1245,7 @@ const server = createServer(async (request, response) => {
 		}
 		if (name === "token") {
 			if (data.key !== "test-only") return json(400, { error: "Check your token." });
-			const providers = s.account.providers.map((provider) => (provider.id === "openai-api" ? { ...provider, connected: true } : provider));
+			const providers = s.account.providers.map((provider) => (provider.id === (data.provider ?? "openai-api") ? { ...provider, connected: true } : provider));
 			s.account = { signedIn: providers.some((provider) => provider.connected), providers };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}

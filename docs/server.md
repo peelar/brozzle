@@ -108,7 +108,7 @@ Stop the studio before backing up all of `DATA_DIR`. Keep the account database, 
 
 ## Connect an AI
 
-Brozzle connects to AI **providers** in **Settings → Agents**. You can connect **ChatGPT**, **OpenAI API** (or **OpenAI compatible**), and **OpenRouter** on their own or together.
+In **Settings → Agents**, connect **ChatGPT**, **OpenRouter**, **OpenCode Zen**, or any combination. Choose **Other** for an OpenAI API key or another OpenAI-compatible endpoint.
 
 Choose **Continue with ChatGPT** in the first chat or in **Settings → Agents**. The first sign-in adds Brozzle to the apps in your ChatGPT account. ChatGPT sends you back to an address on `127.0.0.1`, which reaches Brozzle only when it runs on the computer with your browser. Otherwise that last page can't load: copy its address and paste it into Brozzle. See and limit what Brozzle uses of your plan, or disconnect it, in [ChatGPT's settings](https://chatgpt.com/settings/usage).
 
@@ -120,7 +120,9 @@ Or add an **OpenAI API** key, over HTTPS or on localhost. Brozzle shows the mode
 
 A key for OpenAI goes to its Responses API. For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle; Brozzle talks to it over Chat Completions. Use a model with streaming, tool calls and image input. Brozzle asks the provider which models the key can use and lists them next to `OPENAI_MODEL`; for OpenAI only its chat models. Effort is offered for the models Brozzle knows reason, such as OpenAI's GPT-5 and later; another provider's models run at their own default. Changing the endpoint requires entering a key for that endpoint.
 
-For **OpenRouter**, choose **Add API key** on its own card and enter an [OpenRouter key](https://openrouter.ai/settings/keys). The check reads your account’s model catalog without running a model. Brozzle lists models that take text and can answer in text with tools, marks models that don’t take images as **Text only**, and leaves reasoning at the provider’s default. Choose an image-capable Conversation model to use the print watcher.
+For **OpenRouter** or **OpenCode Zen**, open the provider card and enter an [OpenRouter key](https://openrouter.ai/settings/keys) or [OpenCode Console key](https://opencode.ai/console/models). Zen needs Models read permission to list models and inference access to use them. **Check and save** reads the catalog without running a model. Model usage is billed separately from ChatGPT.
+
+Brozzle lists supported chat models with tools from your account, marks models that don’t take images as **Text only**, and leaves reasoning at the provider’s default for OpenRouter. Choose an image-capable Conversation model to use the print watcher.
 
 If `OPENAI_BASE_URL` already points to OpenRouter, the **OpenAI compatible** connection still uses its saved key, model picks and billing route. Adding the **OpenRouter** connection does not move anything, and disconnecting it does not touch the compatible key. To move over, connect the new card and choose its models before changing or removing the compatible slot.
 
@@ -132,7 +134,7 @@ Neither is needed when [your own AI client](agents.md) does the thinking over MC
 
 Once at least one provider is connected, **Settings → Agents → Models** lists the models from every connected provider. Choose the **Conversation** model and effort that chats start with, the **Design** model and effort for the helper that models parts, and an optional **Fallback** model and effort. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models Brozzle can set offer it. Until you choose, chats run `AGENT_MODEL` at low effort and design runs `DESIGNER_MODEL` at medium on ChatGPT, or `OPENAI_MODEL` with the OpenAI-compatible key ([Settings](settings.md)). If only OpenRouter is connected, both start with the first eligible model by name.
 
-When a **Fallback** model is set and the primary model runs out of tokens or hits its usage or quota limit, Brozzle switches to the fallback automatically, including across providers. Connecting OpenRouter does not set it as a fallback.
+With only Zen connected, both start with GPT-6 Luna when available, otherwise the first supported model by name. Connecting a provider never sets it as a fallback. When you choose a **Fallback** model and the primary model runs out of tokens or hits its usage or quota limit, Brozzle switches to the fallback automatically, including across providers.
 
 To change them for one chat, choose the model and effort in its message box, such as **GPT-6.2 Sol · Low**. That chat keeps them from its next message on, and its designer keeps the Design defaults. Every other chat, including those an MCP client starts, follows the defaults. The message box shows no choice when only one model that doesn't reason is available.
 
