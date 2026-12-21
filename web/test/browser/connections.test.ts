@@ -297,7 +297,8 @@ for (const [label, viewport, mobile] of [
 			await page.goto(`${url}/agents?workspace`);
 			const design = page.getByRole("combobox", { name: "Design", exact: true });
 			await design.selectOption("chatgpt/gpt-5.6-sol");
-			const api = page.getByRole("button", { name: /OpenAI API Connect/ });
+			const api = page.getByRole("button", { name: /Other OpenAI API compatible/ });
+			assert.equal(await page.locator(".provider-grid").getByRole("button").count(), 1);
 			await api.click();
 			const field = page.getByLabel("API key", { exact: true });
 			await field.fill("unsaved");
@@ -309,7 +310,7 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await design.inputValue(), "chatgpt/gpt-5.6-sol");
 			await field.fill("test-only");
 			await button("Check and save").click();
-			await page.getByRole("button", { name: /OpenAI API Connected/, expanded: false }).waitFor();
+			await page.getByRole("button", { name: /Other OpenAI API compatible · Connected/, expanded: false }).waitFor();
 			assert.equal(await field.count(), 0);
 		});
 

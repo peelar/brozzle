@@ -3868,7 +3868,7 @@ button.design-version[aria-expanded="true"] {
 	overflow: hidden;
 }
 .provider-mark {
-	--wash: #b6ccff;
+	--wash: #a0e4c8;
 	display: grid;
 	place-items: center;
 	width: 100%;
@@ -3877,14 +3877,32 @@ button.design-version[aria-expanded="true"] {
 		var(--wash);
 	border-bottom: 2px solid var(--ink);
 }
-[data-provider="chatgpt"] .provider-mark {
-	--wash: #a0e4c8;
-}
 [data-provider="openrouter"] .provider-mark {
 	--wash: #ceb7ff;
 }
-.provider-mark svg {
+.provider-mark :is(svg, img) {
 	width: 46px;
+}
+.other-provider {
+	margin-top: 12px;
+	text-align: left;
+	text-decoration: none;
+}
+.other-provider .meta {
+	font-weight: 500;
+	margin-left: 4px;
+}
+.other-provider .icon {
+	width: 18px;
+}
+.other-provider > span:first-of-type {
+	text-decoration: underline 1.5px;
+	text-underline-offset: 3px;
+}
+.other-provider:is(:hover, [aria-expanded="true"]) > span:first-of-type {
+	text-decoration-color: var(--accent);
+	text-decoration-thickness: 0.45em;
+	text-underline-offset: -0.2em;
 }
 .provider-name {
 	padding: 14px 8px 4px;
@@ -3965,7 +3983,7 @@ button.design-version[aria-expanded="true"] {
 		border: 0;
 		border-right: 2px solid var(--ink);
 	}
-	.provider-mark svg {
+	.provider-mark :is(svg, img) {
 		width: 32px;
 	}
 	.provider-name {

@@ -201,7 +201,7 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 	);
 };
 
-const providerMark = (h: H, id: string) =>
+const chatGptMark = (h: H) =>
 	h.svg
 		.attrs({
 			viewBox: "0 0 48 48",
@@ -212,35 +212,38 @@ const providerMark = (h: H, id: string) =>
 			"stroke-linecap": "round",
 			"stroke-linejoin": "round",
 		})
-		.children(
-			id === "chatgpt"
-				? [0, 60, 120, 180, 240, 300].map((angle) => h.path.attrs({ transform: `rotate(${angle} 24 24)`, d: "M17 28V15a11 11 0 0 1 20.5-5.5" }))
-				: h.path.attr(
-						"d",
-						id === "openrouter"
-							? "M4 24h7c12 0 11-13 23-13h9m-8-7 8 7-8 7M11 24c12 0 11 13 23 13h9m-8-7 8 7-8 7"
-							: "M7 7h34a3 3 0 0 1 3 3v28a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3ZM12 17l7 7-7 7m12 0h11",
-					),
-		);
+		.children([0, 60, 120, 180, 240, 300].map((angle) => h.path.attrs({ transform: `rotate(${angle} 24 24)`, d: "M17 28V15a11 11 0 0 1 20.5-5.5" })));
 
 const providerCard = (h: H, provider: ProviderStatus, open: boolean) => {
 	const { id, connected, name, auth, email, link, error, legacy, limitedUntil } = provider;
 	const limited = limitedUntil !== undefined && limitedUntil > Date.now();
 	const status = link ? "Finish sign-in" : error || legacy ? "Sign in again" : limited ? "Limit reached" : connected ? "Connected" : "Connect";
+	const toggle = Button(h, { onPress: Message.ToggledProvider({ id }) }).attrs({
+		id: `provider-${id}`,
+		"aria-expanded": open ? "true" : "false",
+		"data-provider": id,
+	});
 	return [
-		h.h2
-			.key(id)
-			.attr("id", `provider-${id}`)
-			.children(
-				Button(h, { onPress: Message.ToggledProvider({ id }) })
-					.class("provider-card")
-					.attrs({ "aria-expanded": open ? "true" : "false", "data-provider": id })
+		id === "openai-api"
+			? toggle
+					.key(id)
+					.class("text-button", "other-provider")
 					.children(
-						h.span.class("provider-mark").children(providerMark(h, id)),
-						h.span.class("provider-name").children(name),
-						h.span.class("provider-state").children(Icon(h, connected ? "check" : "plus"), status),
+						Icon(h, connected ? "check" : "plus"),
+						h.span("Other"),
+						h.span.class("meta").children("OpenAI API compatible", (connected || limited) && ` · ${status}`),
+					)
+			: h.h2
+					.key(id)
+					.children(
+						toggle
+							.class("provider-card")
+							.children(
+								h.span.class("provider-mark").children(id === "openrouter" ? h.img.attrs({ src: "/openrouter.svg", alt: "" }) : chatGptMark(h)),
+								h.span.class("provider-name").children(name),
+								h.span.class("provider-state").children(Icon(h, connected ? "check" : "plus"), status),
+							),
 					),
-			),
 		open &&
 			h.section
 				.key(`${id}-panel`)
@@ -271,16 +274,20 @@ export const agentsView = StudioDef.fragment((h, { account, providerPanel }: Stu
 					.children(h.header(h.h2.attr("id", "providers").children("Providers")), h.p("Checking connected providers…")),
 			);
 	}
+	const other = account.providers.find(({ id }) => id === "openai-api");
+	const featured = account.providers.filter((provider) => provider !== other);
 	const connectedKey = account.providers
 		.filter((provider) => provider.connected)
 		.map((provider) => provider.id)
 		.join(",");
 	return h.div.class("agents").children(
 		h.h2("Providers"),
-		h.div
-			.class("provider-grid")
-			.attr("style", `--providers: ${account.providers.length}`)
-			.children(account.providers.flatMap((provider) => providerCard(h, provider, providerPanel === provider.id))),
+		featured.length > 0 &&
+			h.div
+				.class("provider-grid")
+				.attr("style", `--providers: ${featured.length}`)
+				.children(featured.flatMap((provider) => providerCard(h, provider, providerPanel === provider.id))),
+		other && providerCard(h, other, providerPanel === other.id),
 		// The models come from every connected provider, so they show once at least one is connected.
 		account.signedIn &&
 			workspace() &&
