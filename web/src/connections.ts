@@ -85,29 +85,29 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 				);
 };
 
-const apiKeyControls = (h: H, provider: ProviderStatus, settings: boolean, primary: boolean) => {
+const apiKeyControls = (h: H, provider: ProviderStatus, inPanel: boolean) => {
 	const { id, name, connected, api } = provider;
 	const router = id === "openrouter";
+	const direct = inPanel && !connected;
 	return h.div
 		.key(`${id}-api`)
 		.class("step")
 		.children(
-			h.details
+			(direct ? h.div : h.details)
 				.class("api-token")
 				.children(
-					h.summary
-						.class("text-button")
-						.children(connected ? "Update API key" : settings ? "Add API key" : router ? `Use an ${name} API key` : "Use an API key"),
+					!direct && h.summary.class("text-button").children(connected ? "Update API key" : router ? `Use an ${name} API key` : "Use an API key"),
 					router
 						? h.p(
 								"The studio saves your key on the server. Checking it does not run a model. ",
 								outside(h, "https://openrouter.ai/settings/keys", "Get an OpenRouter key"),
 							)
 						: h.p("The studio saves your key on the server. A short test request may incur a charge."),
-					api && h.p.class("meta").children(api.modelId && `${api.modelId} · `, api.baseUrl),
-					ConnectionForm(h, { props: { path: "token", provider: id, primary } }),
+					api && !router && !connected && h.p.class("meta").children(api.modelId && `${api.modelId} · `, api.baseUrl),
+					ConnectionForm(h, { props: { path: "token", provider: id, primary: inPanel } }),
 				),
-			settings &&
+			inPanel &&
+				workspace() &&
 				connected &&
 				h.div.class("actions").children(
 					Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
@@ -127,9 +127,7 @@ export const signIn = (h: H, account: Account) => {
 		.class("step")
 		.children(
 			account.providers.map((provider) =>
-				provider.auth === "oauth"
-					? oauthControls(h, provider, false, !account.signedIn && provider.id === primaryId)
-					: apiKeyControls(h, provider, false, false),
+				provider.auth === "oauth" ? oauthControls(h, provider, false, !account.signedIn && provider.id === primaryId) : apiKeyControls(h, provider, false),
 			),
 		);
 };
@@ -203,20 +201,67 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 	);
 };
 
-function providerHelp(h: H, provider: ProviderStatus) {
-	if (provider.auth === "api-key") {
-		if (provider.connected) return provider.api ? `Connected to ${provider.api.baseUrl}.` : "Connected with your API key.";
-		if (provider.id === "openrouter") return "Connect your OpenRouter account to choose from its models. Usage is billed by OpenRouter.";
-		return "Use an API key on its own, or as a fallback when another provider runs out of tokens.";
-	}
-	if (!provider.connected) return `Use your paid ${provider.name} plan.`;
-	return [
-		provider.email ? `Signed in as ${provider.email}. Brozzle uses your ${provider.name} plan. ` : `Brozzle uses your ${provider.name} plan. `,
-		provider.id === "chatgpt" && outside(h, USAGE, "Manage usage").class("text-button"),
-	];
-}
+const providerMark = (h: H, id: string) =>
+	h.svg
+		.attrs({
+			viewBox: "0 0 48 48",
+			"aria-hidden": "true",
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": "3.2",
+			"stroke-linecap": "round",
+			"stroke-linejoin": "round",
+		})
+		.children(
+			id === "chatgpt"
+				? [0, 60, 120, 180, 240, 300].map((angle) => h.path.attrs({ transform: `rotate(${angle} 24 24)`, d: "M17 28V15a11 11 0 0 1 20.5-5.5" }))
+				: h.path.attr(
+						"d",
+						id === "openrouter"
+							? "M4 24h7c12 0 11-13 23-13h9m-8-7 8 7-8 7M11 24c12 0 11 13 23 13h9m-8-7 8 7-8 7"
+							: "M7 7h34a3 3 0 0 1 3 3v28a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3ZM12 17l7 7-7 7m12 0h11",
+					),
+		);
 
-export const agentsView = StudioDef.fragment((h, { account }: StudioModel) => {
+const providerCard = (h: H, provider: ProviderStatus, open: boolean) => {
+	const { id, connected, name, auth, email, link, error, legacy, limitedUntil } = provider;
+	const limited = limitedUntil !== undefined && limitedUntil > Date.now();
+	const status = link ? "Finish sign-in" : error || legacy ? "Sign in again" : limited ? "Limit reached" : connected ? "Connected" : "Connect";
+	return [
+		h.h2
+			.key(id)
+			.attr("id", `provider-${id}`)
+			.children(
+				Button(h, { onPress: Message.ToggledProvider({ id }) })
+					.class("provider-card")
+					.attrs({ "aria-expanded": open ? "true" : "false", "data-provider": id })
+					.children(
+						h.span.class("provider-mark").children(providerMark(h, id)),
+						h.span.class("provider-name").children(name),
+						h.span.class("provider-state").children(Icon(h, connected ? "check" : "plus"), status),
+					),
+			),
+		open &&
+			h.section
+				.key(`${id}-panel`)
+				.class("provider-panel", "step")
+				.attr("aria-labelledby", `provider-${id}`)
+				.children(
+					limited && h.p.attr("role", "status").children("Token limit reached. Brozzle uses a fallback only if you’ve set one."),
+					auth === "oauth" &&
+						!link &&
+						h.p.children(
+							connected
+								? [email ? `Signed in as ${email}. ` : `${name} plan. `, outside(h, USAGE, "Manage usage").class("text-button")]
+								: `Use your paid ${name} plan.`,
+						),
+					auth === "api-key" && connected && provider.api && h.p.children(provider.api.modelId && `${provider.api.modelId} · `, provider.api.baseUrl),
+					auth === "oauth" ? oauthControls(h, provider, workspace(), true) : apiKeyControls(h, provider, true),
+				),
+	];
+};
+
+export const agentsView = StudioDef.fragment((h, { account, providerPanel }: StudioModel) => {
 	if (!account) {
 		return h.div
 			.class("connections")
@@ -226,39 +271,23 @@ export const agentsView = StudioDef.fragment((h, { account }: StudioModel) => {
 					.children(h.header(h.h2.attr("id", "providers").children("Providers")), h.p("Checking connected providers…")),
 			);
 	}
-	const primaryId = !account.signedIn
-		? (account.providers.find((provider) => provider.auth === "oauth")?.id ?? account.providers[0]?.id)
-		: account.providers.find((provider) => provider.legacy)?.id;
 	const connectedKey = account.providers
 		.filter((provider) => provider.connected)
 		.map((provider) => provider.id)
 		.join(",");
-	return h.div.class("connections").children(
-		account.providers.map((provider) => {
-			const headingId = `provider-${provider.id}`;
-			const isPrimary = provider.id === primaryId;
-			return h.section
-				.key(provider.id)
-				.attrs({ "aria-labelledby": headingId })
-				.children(
-					h.header(
-						h.h2.attr("id", headingId).children(provider.name),
-						provider.connected && h.span.class("sticker").attr("data-state", "ready").children("Connected"),
-					),
-					!provider.link && h.p(providerHelp(h, provider)),
-					provider.limitedUntil !== undefined &&
-						provider.limitedUntil > Date.now() &&
-						h.p.class("meta").attr("role", "status").children("Token limit reached recently. Requests use your fallback while it cools down."),
-					provider.auth === "oauth" ? oauthControls(h, provider, workspace(), isPrimary) : apiKeyControls(h, provider, workspace(), false),
-				);
-		}),
+	return h.div.class("agents").children(
+		h.h2("Providers"),
+		h.div
+			.class("provider-grid")
+			.attr("style", `--providers: ${account.providers.length}`)
+			.children(account.providers.flatMap((provider) => providerCard(h, provider, providerPanel === provider.id))),
 		// The models come from every connected provider, so they show once at least one is connected.
 		account.signedIn &&
 			workspace() &&
 			h.div
 				.key("models-" + connectedKey)
-				.class("model-section")
-				.children(h.div.class("account-panel", "model-panel").onMount(AccountPanel({ path: AppRoute.Agents.href() }))),
+				.class("account-panel", "model-panel")
+				.onMount(AccountPanel({ path: AppRoute.Agents.href() })),
 	);
 });
 

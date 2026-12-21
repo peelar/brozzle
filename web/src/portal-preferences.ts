@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 import type { AgentChange, AgentChoices, AgentModel, AgentPick, Effort, ResolvedAgentPick } from "../../src/api.ts";
 import { effortName, fitEffort, groupAgentModels } from "../../src/portable.ts";
 import { attempt, notice, request, submit, wire } from "./portal-common.ts";
+import { Icon } from "./ui.ts";
 
 type Role = "chat" | "designer" | "fallback";
 type Picks = { chat: ResolvedAgentPick; designer: ResolvedAgentPick; fallback: ResolvedAgentPick | null };
@@ -119,54 +120,41 @@ export const Models = Html.component({
 			);
 		};
 
-		const pickable = (role: "chat" | "designer") => {
+		const pickable = (role: Role) => {
+			if (role === "fallback" && models.length < 2) return false;
 			const current = picks[role];
-			const efforts = findModel(models, current.provider, current.model)?.efforts ?? [];
-			const defaultForModel = changed(choices, builtIn[role], { provider: current.provider, model: current.model });
-			const chosenValue = encodeModel(current.provider, current.model);
-			return h.div.class("agent-pick").children(
-				models.length > 1 &&
-					h.label.children(
-						role === "chat" ? "Conversation" : "Design",
-						h.select
-							.attr("name", role + "-model")
-							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: decodeModel(value) }))
-							.children(modelOptions(chosenValue, builtIn[role])),
-					),
-				efforts.length > 1 &&
-					h.label.children(
-						models.length > 1 ? "Effort" : role === "chat" ? "Conversation effort" : "Design effort",
-						h.select
-							.attr("name", role + "-effort")
-							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: { effort: value as Effort } }))
-							.children(efforts.map((e) => option(e, effortName(e), current.effort, e === defaultForModel.effort))),
-					),
-			);
-		};
-
-		const fallbackRow = () => {
-			if (models.length < 2) return false;
-			const current = picks.fallback;
+			const model = current && findModel(models, current.provider, current.model);
+			const efforts = model?.efforts ?? [];
+			const defaultEffort = role !== "fallback" && current && changed(choices, builtIn[role], { provider: current.provider, model: current.model }).effort;
 			const chosenValue = current ? encodeModel(current.provider, current.model) : "";
-			const efforts = current ? (findModel(models, current.provider, current.model)?.efforts ?? []) : [];
-			return h.div.class("agent-pick").children(
-				h.label.children(
-					"Fallback",
-					h.select
-						.attr("name", "fallback-model")
-						.on("change", ({ value }) => ModelMessage.Picked({ role: "fallback", pick: value === "" ? { provider: "", model: "" } : decodeModel(value) }))
-						.children(option("", "None", chosenValue), modelOptions(chosenValue)),
-				),
-				current &&
-					efforts.length > 1 &&
-					h.label.children(
-						"Effort",
+			const label = role === "chat" ? "Conversation" : role === "designer" ? "Design" : "Fallback";
+			return h.div
+				.key(role)
+				.class("agent-pick")
+				.children(
+					h.div.class("model-role").children(Icon(h, role === "chat" ? "chat" : role === "designer" ? "designs" : "reload"), label),
+					h.label.class("model-choice").children(
+						h.strong(model?.name ?? current?.model ?? "None"),
+						h.span(
+							model ? [model.providerName, model.textOnly ? "Text only" : model.recommendation?.caption].filter(Boolean).join(" · ") : "When tokens run out",
+						),
 						h.select
-							.attr("name", "fallback-effort")
-							.on("change", ({ value }) => ModelMessage.Picked({ role: "fallback", pick: { effort: value as Effort } }))
-							.children(efforts.map((e) => option(e, effortName(e), current.effort))),
+							.attrs({ name: role + "-model", "aria-label": label })
+							.disabled(models.length < 2)
+							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: value === "" ? { model: "" } : decodeModel(value) }))
+							.children(role === "fallback" && option("", "None", chosenValue), modelOptions(chosenValue, role === "fallback" ? undefined : builtIn[role])),
 					),
-			);
+					current &&
+						efforts.length > 1 &&
+						h.label.class("model-choice").children(
+							h.strong(effortName(current.effort)),
+							h.span("Effort"),
+							h.select
+								.attrs({ name: role + "-effort", "aria-label": `${label} effort` })
+								.on("change", ({ value }) => ModelMessage.Picked({ role, pick: { effort: value as Effort } }))
+								.children(efforts.map((e) => option(e, effortName(e), current.effort, e === defaultEffort))),
+						),
+				);
 		};
 
 		const single = models.length < 2 && models.every(({ efforts }) => efforts.length < 2);
@@ -177,17 +165,12 @@ export const Models = Html.component({
 					.attr("id", "chat-model")
 					.on("submit", () => ModelMessage.Save())
 					.children(
-						h.div.class("row").children(h.h2("Models"), !single && submit(h, "Save", busy, false)),
-						!single && [pickable("chat"), pickable("designer"), fallbackRow()],
-						h.p
-							.class("meta")
-							.attr("role", "status")
-							.children(
-								saved && "Saved. ",
-								single
-									? `${providers[0]?.name ?? "Your provider"} uses ${models[0]?.name ?? builtIn.chat.model} for conversation and design. Connect another provider to pick more models or set a fallback.`
-									: "New chats start with the conversation model and effort, and every chat follows them until you pick others in its message box. Design applies to the next part the designer starts. Fallback is used if a model runs out of tokens.",
-							),
+						h.div
+							.class("row")
+							.children(h.h2("Default models"), h.p.attr("role", "status").children(saved && "Saved."), !single && submit(h, "Save", busy, false)),
+						single
+							? h.p(`${models[0]?.name ?? builtIn.chat.model} handles conversation and design. Connect another provider for more choices.`)
+							: [pickable("chat"), pickable("designer"), pickable("fallback")],
 					),
 			),
 		);

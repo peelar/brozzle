@@ -63,7 +63,7 @@ const Submit = Mount.makeStream(
 								send(Change.Failed({ error: result.error || fallback }));
 							} else if (result.problem) send(Change.Retry({ error: result.problem }));
 							else {
-								if (path === "token") form.closest("details")!.open = false;
+								if (path === "token") form.closest("details")?.removeAttribute("open");
 								send(Change.Saved({ name: result.name ?? "" }));
 							}
 						} catch {

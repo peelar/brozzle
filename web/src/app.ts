@@ -271,6 +271,7 @@ const StudioNoDeps = StudioDef.make({
 			settingsMenu: false,
 			toolsMenu: false,
 			agentMenu: false,
+			providerPanel: null,
 			newAgent: {},
 			lost: false,
 			account: null,
@@ -306,6 +307,7 @@ const StudioNoDeps = StudioDef.make({
 				settingsMenu: false,
 				toolsMenu: false,
 				agentMenu: false,
+				providerPanel: null,
 				voice: null,
 				queueError: null,
 				selectedTray: null,
@@ -403,8 +405,14 @@ const StudioNoDeps = StudioDef.make({
 					.join(",")}`;
 			// Connecting or disconnecting a provider changes the offered models.
 			const isOther = before !== null && keyOf(before) !== keyOf(account);
-			return isOther ? $.evolve({ account }).run(ReloadAgentModels.make()) : $.evolve({ account });
+			const attention = account.providers.find((p) => {
+				const previous = before?.providers.find(({ id }) => id === p.id);
+				return (p.link && p.link !== previous?.link) || (p.error && p.error !== previous?.error) || (p.legacy && !previous?.legacy);
+			});
+			const next = $.evolve({ account, providerPanel: attention?.id ?? (isOther ? null : $.model.providerPanel) });
+			return isOther ? next.run(ReloadAgentModels.make()) : next;
 		},
+		ToggledProvider: ($, { id }) => $.evolve({ providerPanel: $.model.providerPanel === id ? null : id }),
 		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),
 		ClickedSignIn: ($, { provider, another }) => $.run(SignIn.make({ provider, another })),
 		ClickedDisconnect: ($, { provider }) => $.run(Disconnect.make({ provider })),

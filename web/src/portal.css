@@ -311,35 +311,103 @@ summary {
 	padding: 0;
 	border: 0;
 }
-#chat-model select {
-	height: 46px;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
+#chat-model {
+	container-type: inline-size;
 }
-/* A model and how hard it thinks, side by side in one row. */
+#chat-model .row h2 {
+	margin-right: auto;
+}
 .agent-pick {
 	display: grid;
-	grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-	gap: 0 10px;
+	grid-template-columns: 160px minmax(0, 1fr) 164px;
+	gap: 10px;
+	align-items: center;
+	padding: 12px 0;
+	border-top: 1px solid #ccc9be;
+}
+.model-role {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: 700;
+}
+.model-role svg {
+	width: 24px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+.model-role .icon-tint {
+	fill: var(--accent);
+	stroke: none;
 }
 .agent-pick > label {
 	min-width: 0;
+	margin: 0;
 }
-.agent-pick > :only-child {
-	grid-column: 1 / -1;
+.model-choice {
+	position: relative;
+	display: grid;
+	align-content: center;
+	min-height: 62px;
+	padding: 8px 32px 8px 12px;
+	background: var(--slab);
+	border: 1.5px solid var(--ink);
+	border-radius: var(--radius);
+	line-height: 1.35;
 }
-@media (max-width: 480px) {
+.model-choice strong {
+	font-weight: 700;
+}
+.model-choice span {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--dust);
+}
+.model-choice:where(:not(:has(:disabled)))::after {
+	content: "";
+	position: absolute;
+	right: 15px;
+	top: calc(50% - 6px);
+	width: 7px;
+	height: 7px;
+	border: solid;
+	border-width: 0 2px 2px 0;
+	rotate: 45deg;
+	pointer-events: none;
+}
+.model-choice select {
+	position: absolute;
+	inset: 0;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+.model-choice:focus-within {
+	outline: 3px solid var(--ink);
+	outline-offset: 2px;
+}
+.model-choice:hover:not(:has(:disabled)) {
+	background: color-mix(in srgb, var(--accent) 18%, var(--slab));
+}
+@container (max-width: 590px) {
 	.agent-pick {
-		grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-		gap: 0 8px;
+		grid-template-columns: minmax(0, 1fr) 105px;
+		gap: 6px 8px;
 	}
-	#chat-model select {
-		padding-left: 10px;
-		padding-right: 30px;
-		background-position:
-			right 14px center,
-			right 8px center;
+	.model-role,
+	.model-choice:only-of-type {
+		grid-column: 1 / -1;
+	}
+	.model-choice {
+		align-self: stretch;
+		padding-inline: 9px 24px;
+	}
+	.model-choice::after {
+		right: 10px;
 	}
 }
 #chat-model h2,

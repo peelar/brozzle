@@ -3495,8 +3495,7 @@ button.design-version[aria-expanded="true"] {
 .connections {
 	max-width: 800px;
 }
-.connections section + section,
-.connections .model-section {
+.connections section + section {
 	margin-top: 32px;
 	padding-top: 28px;
 	border-top: 1px solid var(--line);
@@ -3839,9 +3838,144 @@ button.design-version[aria-expanded="true"] {
 	line-height: 1.5;
 	overflow-wrap: anywhere;
 }
-.model-panel {
+.agents {
+	container-type: inline-size;
+	max-width: 850px;
+}
+.agents > h2 {
+	font-size: 21px;
+	margin-bottom: 16px;
+}
+.provider-grid {
+	display: grid;
+	grid-template-columns: repeat(var(--providers), minmax(0, 1fr));
+	gap: 16px;
+}
+.provider-grid h2 {
+	grid-row: 1;
+	font-size: 18px;
+}
+.provider-card {
+	display: grid;
 	width: 100%;
-	margin-top: 6px;
+	height: 100%;
+	justify-items: center;
+	grid-template-rows: 84px 1fr auto;
+	background: var(--slab);
+	border: 2px solid var(--ink);
+	border-radius: var(--radius);
+	box-shadow: 3px 4px var(--ink);
+	overflow: hidden;
+}
+.provider-mark {
+	--wash: #b6ccff;
+	display: grid;
+	place-items: center;
+	width: 100%;
+	background:
+		radial-gradient(#24242124 1px, transparent 1px) center / 9px 9px,
+		var(--wash);
+	border-bottom: 2px solid var(--ink);
+}
+[data-provider="chatgpt"] .provider-mark {
+	--wash: #a0e4c8;
+}
+[data-provider="openrouter"] .provider-mark {
+	--wash: #ceb7ff;
+}
+.provider-mark svg {
+	width: 46px;
+}
+.provider-name {
+	padding: 14px 8px 4px;
+}
+.provider-state {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 14px;
+	font-weight: 600;
+	padding-bottom: 14px;
+}
+.provider-state .icon {
+	width: 18px;
+	height: 18px;
+}
+.provider-card[aria-expanded="true"] {
+	background: color-mix(in srgb, var(--accent) 30%, var(--slab));
+}
+@media (hover: hover) {
+	.provider-card:hover {
+		box-shadow: 4px 5px var(--ink);
+	}
+	.provider-card:hover .provider-name {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+}
+.provider-card:focus-visible {
+	outline: 3px solid var(--ink);
+	outline-offset: 5px;
+}
+.provider-panel {
+	grid-column: 1 / -1;
+	grid-row: 2;
+	padding: 16px 20px;
+	background: var(--slab);
+	border: 2px solid var(--line);
+	border-radius: var(--radius);
+	overflow-wrap: anywhere;
+}
+.provider-panel .api-token {
+	max-width: none;
+}
+.provider-panel .api-token > p {
+	margin-top: 0;
+}
+@container (min-width: 591px) {
+	.provider-panel .api-token .fields {
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: end;
+	}
+	.provider-panel .api-token .note-error {
+		grid-area: 2 / 1 / auto / -1;
+	}
+}
+.model-panel {
+	margin-top: 32px;
+}
+@container (max-width: 590px) {
+	.provider-grid {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+	}
+	.provider-grid h2,
+	.provider-panel {
+		grid-row: auto;
+		font-size: 16px;
+	}
+	.provider-card {
+		grid-template: auto / 58px 1fr auto;
+		align-items: center;
+		min-height: 62px;
+		text-align: left;
+	}
+	.provider-mark {
+		align-self: stretch;
+		border: 0;
+		border-right: 2px solid var(--ink);
+	}
+	.provider-mark svg {
+		width: 32px;
+	}
+	.provider-name {
+		justify-self: start;
+		padding: 8px 10px;
+	}
+	.provider-state {
+		padding: 0 10px 0 0;
+		font-size: 13px;
+	}
 }
 /*
  * Settings → Devices: the studio, and what is connected to it. Every box is drawn the same. Lines join the studio to each

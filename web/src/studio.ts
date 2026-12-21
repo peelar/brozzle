@@ -167,6 +167,7 @@ const StudioModel = Schema.Struct({
 	toolsMenu: Schema.Boolean,
 	/** The model menu of the message box is open. */
 	agentMenu: Schema.Boolean,
+	providerPanel: Schema.NullOr(Schema.String),
 	/** The model and effort picked for a new chat, sent with its first message. */
 	newAgent: wire<AgentPick>(),
 	lost: Schema.Boolean,
@@ -286,6 +287,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedLatest: {},
 	ToggledTools: { open: Schema.Boolean },
 	ToggledAgentMenu: { open: Schema.Boolean },
+	ToggledProvider: { id: Schema.String },
 	/** A model or effort picked in the message box, for the open chat from its next message on. */
 	PickedAgent: { pick: wire<AgentPick>() },
 	/** Picks files for the message, only pictures with `photos`. */

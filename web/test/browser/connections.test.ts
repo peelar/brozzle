@@ -292,6 +292,27 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("What is the printer doing?").waitFor();
 		});
 
+		it("opens one provider at a time and keeps the model choices in place", async () => {
+			await account({ signedIn: true });
+			await page.goto(`${url}/agents?workspace`);
+			const design = page.getByRole("combobox", { name: "Design", exact: true });
+			await design.selectOption("chatgpt/gpt-5.6-sol");
+			const api = page.getByRole("button", { name: /OpenAI API Connect/ });
+			await api.click();
+			const field = page.getByLabel("API key", { exact: true });
+			await field.fill("unsaved");
+			await page.getByRole("button", { name: /ChatGPT Connected/ }).click();
+			await link("Manage usage").waitFor();
+			assert.equal(await field.count(), 0);
+			await api.click();
+			assert.equal(await field.inputValue(), "");
+			assert.equal(await design.inputValue(), "chatgpt/gpt-5.6-sol");
+			await field.fill("test-only");
+			await button("Check and save").click();
+			await page.getByRole("button", { name: /OpenAI API Connected/, expanded: false }).waitFor();
+			assert.equal(await field.count(), 0);
+		});
+
 		it("shows the ChatGPT account, its usage and a sign-in to move off Codex's", async () => {
 			const settings = async () => {
 				await page.goto(`${url}/agents`);
@@ -299,7 +320,8 @@ for (const [label, viewport, mobile] of [
 			};
 			await account({ signedIn: true, email: "maker@example.com" });
 			await settings();
-			await page.getByText("Signed in as maker@example.com. Brozzle uses your ChatGPT plan.").waitFor();
+			await page.getByRole("button", { name: /ChatGPT Connected/ }).click();
+			await page.getByText("Signed in as maker@example.com.").waitFor();
 			assert.equal(await link("Manage usage").getAttribute("href"), "https://chatgpt.com/settings/usage");
 			assert.equal(await button("Continue with ChatGPT").count(), 0);
 			await shot("agents-chatgpt");
