@@ -320,16 +320,15 @@ const StudioNoDeps = StudioDef.make({
 			if (chat !== $.model.chat) return $.model;
 			if (update === null) return $.evolve({ missing: true });
 			const { entries, ...live } = update;
+			if (!$.model.fresh && !entries.length) return $.evolve({ live });
 			const before = $.model.fresh ? [] : ($.model.entries ?? []);
 			const results = entries.filter((entry): entry is Result => entry.type === "result");
+			const previous = $.model.fresh ? {} : $.model.results;
 			return $.evolve({
 				fresh: false,
 				live,
 				entries: [...before, ...entries],
-				results: {
-					...($.model.fresh ? {} : $.model.results),
-					...Object.fromEntries(results.map((result) => [result.callId, result])),
-				},
+				results: results.length ? { ...previous, ...Object.fromEntries(results.map((result) => [result.callId, result])) } : previous,
 			});
 		},
 		ReceivedChats: ($, { chats }) => $.evolve({ chats }),

@@ -462,8 +462,8 @@ const userMessage = (h: H, text: string, files: readonly string[], urls: readonl
 
 const entryView = (
 	h: H,
-	chat: string | null,
 	entry: ChatEntry,
+	chat: string | null,
 	results: StudioModel["results"],
 	designs: readonly Design[],
 	progress?: Step,
@@ -843,12 +843,12 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 				h.div.class("log-content").children(
 					isBlank && welcome(h, model),
 					h.ol.class("entries").children(
-						// Only the last answer can have a call that runs, so the others needn't be drawn again.
+						// h.lazy keys each row by its first argument. The chat id is the same for every row.
 						entries.map((entry, index) =>
 							h.lazy(
 								entryView,
-								model.chat,
 								entry,
+								model.chat,
 								model.results,
 								designs,
 								index === lastAnswer ? progress : undefined,
