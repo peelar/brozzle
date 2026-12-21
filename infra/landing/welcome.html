@@ -4,10 +4,10 @@
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="theme-color" content="#f6f3e9" />
-		<title>Brozzle | Talk to your 3D printer</title>
+		<title>Brozzle | 3D printing in one chat</title>
 		<meta
 			name="description"
-			content="Brozzle is an open-source AI studio for 3D printing. Describe a part, edit the design and approve the print on your Mac or your own server."
+			content="Build a whole project in one chat. Brozzle is an open-source AI agent that designs parts, slices them for your 3D printer and watches the print."
 		/>
 		<link rel="icon" href="/icon.svg" />
 		<link rel="preload" href="/archivo.woff2" as="font" type="font/woff2" crossorigin />
@@ -42,13 +42,15 @@
 		<main>
 			<div class="intro">
 				<h1>
-					Talk to your<br />3D
+					3D printing<br />in
 					<span class="brush"
-						>printer<svg viewBox="0 0 340 32" aria-hidden="true">
+						>one chat<svg viewBox="0 0 340 32" aria-hidden="true">
 							<path d="M3 20Q124 -4 323 6L320 8L338 12Q330 18 298 18Q194 17 76 31L90 26L65 26L181 14Q78 19 8 29L14 26L1 26Z" /></svg></span
 					><span class="dot">.</span>
 				</h1>
-				<p>Describe what you need. Brozzle’s AI designs the part and slices it for your Bambu Lab printer. You decide when to print.</p>
+				<p>
+					Tell Brozzle what you want to build. One AI agent designs the parts, slices them for your Bambu Lab printer and watches the print. You press Start.
+				</p>
 				<div class="actions">
 					<button class="button primary" id="install" aria-haspopup="dialog">
 						<svg viewBox="0 0 24 24" aria-hidden="true" class="mark">
@@ -76,46 +78,83 @@
 				</figcaption>
 			</figure>
 			<p class="on-phone">On your Mac, choose <strong>Connect a device</strong> in Brozzle and scan the code with this phone.</p>
-			<div class="features">
-				<section>
-					<svg viewBox="0 0 72 72" aria-hidden="true">
-						<path fill="var(--slab)" d="M6 26 30 14 53 26V53L30 66 6 53Z" />
-						<path fill="var(--pink)" d="M6 26 30 39V66L6 53Z" />
-						<path d="M30 39 53 26M13 36v11l10 6" stroke-dasharray="4 5" />
-						<path fill="var(--accent)" d="m35 31 22-26q2-2 4 0l7 6q2 2 0 4L46 41 31 46Z" />
-						<path fill="var(--slab)" d="m35 31 11 10-15 5Z" />
-						<path fill="var(--ink)" d="m33 39 5 5-7 2Z" />
-						<path d="M53 10 64 20M40 35 58 15M13 7l4 6M4 16l6 2" />
-					</svg>
-					<h2>Tweak the fit</h2>
-					<p>Ask for 2 mm more clearance or edit the dimensions yourself.</p>
-				</section>
-				<section>
-					<svg viewBox="0 0 72 72" aria-hidden="true">
-						<path fill="var(--ink)" d="m5 46 31-16 31 16v5L36 67 5 51Z" />
-						<path fill="var(--accent)" d="m5 46 31-16 31 16-31 16Z" />
-						<path fill="var(--slab)" d="m5 33 31-16 31 16v5L36 54 5 38Z" />
-						<path d="m5 33 31 16 31-16M36 49v5" />
-						<path fill="var(--pink)" d="m5 20 31-16 31 16v5L36 41 5 25Z" />
-						<path d="m5 20 31 16 31-16M36 36v5M18 20l18-9 18 9-18 9Z" />
-					</svg>
-					<h2>Compare slices</h2>
-					<p>Would it print faster on its side? Check time and filament both ways.</p>
-				</section>
-				<section>
-					<svg viewBox="0 0 72 72" aria-hidden="true">
-						<g transform="rotate(-10 36 36)">
-							<path fill="var(--slab)" d="M3 38Q35-5 69 38 36 81 3 38Z" />
-							<circle cx="36" cy="38" r="18" fill="var(--accent)" />
-							<circle cx="36" cy="38" r="10" fill="var(--ink)" />
-							<circle cx="41" cy="33" r="4.5" fill="var(--slab)" />
-							<path d="M36 11V4M17 17l-5-7M55 17l5-7M36 65v4M17 59l-4 5M55 59l4 5" />
-						</g>
-					</svg>
-					<h2>Catch spaghetti</h2>
-					<p>On a P1 or A1, Brozzle flags bad prints with a photo and a pause button.</p>
-				</section>
-			</div>
+			<section class="project" aria-labelledby="project-title">
+				<div class="idea">
+					<h2 id="project-title">Could we turn this cup into a lamp?</h2>
+					<div class="assembly">
+						<img src="/lamp.svg" width="600" height="520" alt="The cup upside down over an LED ring, an ESP32 board and a printed base with a USB opening." />
+						<canvas width="1200" height="520" aria-hidden="true"></canvas>
+						<span class="shade">Your cup</span>
+						<span class="ring">LED ring</span>
+						<span class="board">ESP32</span>
+						<span class="base">Printed base</span>
+					</div>
+				</div>
+				<ol class="thread" aria-label="Example conversation with Brozzle">
+					<li>
+						<svg viewBox="0 0 72 72" aria-hidden="true">
+							<g transform="rotate(-12 36 36)">
+								<path d="M20 5v62M31 5v62M42 5v62M53 5v62M5 20h62M5 31h62M5 42h62M5 53h62" stroke-width="6" />
+								<rect x="11" y="11" width="50" height="50" rx="6" fill="var(--accent)" />
+								<rect x="21" y="21" width="30" height="30" rx="3" fill="var(--slab)" />
+								<path d="m39 24-12 14h8l-2 10 12-15h-8Z" fill="var(--pink)" />
+							</g>
+						</svg>
+						<h3>Plan the project</h3>
+						<q>I’ve got an ESP32. What else do I need?</q>
+						<p>
+							<img src="/icon.svg" alt="Brozzle:" />Let’s flip the cup over for the shade. I’ve added an LED ring and screws to your lamp project’s shopping
+							list.
+						</p>
+					</li>
+					<li>
+						<svg viewBox="0 0 72 72" aria-hidden="true">
+							<path fill="var(--slab)" d="M6 26 30 14 53 26V53L30 66 6 53Z" />
+							<path fill="var(--pink)" d="M6 26 30 39V66L6 53Z" />
+							<path d="M30 39 53 26M13 36v11l10 6" stroke-dasharray="4 5" />
+							<path fill="var(--accent)" d="m35 31 22-26q2-2 4 0l7 6q2 2 0 4L46 41 31 46Z" />
+							<path fill="var(--slab)" d="m35 31 11 10-15 5Z" />
+							<path fill="var(--ink)" d="m33 39 5 5-7 2Z" />
+							<path d="M53 10 64 20M40 35 58 15M13 7l4 6M4 16l6 2" />
+						</svg>
+						<h3>Design</h3>
+						<q>Leave room for the USB cable.</q>
+						<p><img src="/icon.svg" alt="Brozzle:" />I designed the base around your board and checked the opening against your plug measurements.</p>
+					</li>
+					<li>
+						<svg viewBox="0 0 72 72" aria-hidden="true">
+							<path fill="var(--ink)" d="m5 46 31-16 31 16v5L36 67 5 51Z" />
+							<path fill="var(--accent)" d="m5 46 31-16 31 16-31 16Z" />
+							<path fill="var(--slab)" d="m5 33 31-16 31 16v5L36 54 5 38Z" />
+							<path d="m5 33 31 16 31-16M36 49v5" />
+							<path fill="var(--pink)" d="m5 20 31-16 31 16v5L36 41 5 25Z" />
+							<path d="m5 20 31 16 31-16M36 36v5M18 20l18-9 18 9-18 9Z" />
+						</svg>
+						<h3>Slice and print</h3>
+						<q>Would the base print faster on its side?</q>
+						<p>
+							<img src="/icon.svg" alt="Brozzle:" />I sliced it both ways. Flat is faster and uses less filament. I’ve queued that version for your approval.
+						</p>
+					</li>
+					<li>
+						<svg viewBox="0 0 72 72" aria-hidden="true">
+							<g transform="rotate(-10 36 36)">
+								<path fill="var(--slab)" d="M3 38Q35-5 69 38 36 81 3 38Z" />
+								<circle cx="36" cy="38" r="18" fill="var(--accent)" />
+								<circle cx="36" cy="38" r="10" fill="var(--ink)" />
+								<circle cx="41" cy="33" r="4.5" fill="var(--slab)" />
+								<path d="M36 11V4M17 17l-5-7M55 17l5-7M36 65v4M17 59l-4 5M55 59l4 5" />
+							</g>
+						</svg>
+						<h3>Watch the print</h3>
+						<q>Check the first layer while I’m out.</q>
+						<p>
+							<img src="/icon.svg" alt="Brozzle:" />I checked your P1S camera. The first layer looks good. If the base comes loose, I’ll send a photo so you can
+							pause the print.
+						</p>
+					</li>
+				</ol>
+			</section>
 		</main>
 		<dialog aria-labelledby="install-title">
 			<h2 id="install-title">Install Brozzle</h2>

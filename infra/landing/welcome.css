@@ -166,7 +166,8 @@ figure {
 	position: relative;
 	container-type: inline-size;
 }
-figure:before {
+figure:before,
+.assembly:before {
 	content: "";
 	position: absolute;
 	inset: 0 -4% 8%;
@@ -189,14 +190,17 @@ figure:before {
 	margin: 0.22em 0 0 1.5em;
 	stroke-width: 3;
 }
-canvas {
+canvas,
+.assembly img {
 	display: block;
 	width: 100%;
 	height: auto;
+}
+figure canvas {
 	touch-action: pan-y;
 	cursor: grab;
 }
-canvas:active {
+figure canvas:active {
 	cursor: grabbing;
 }
 figcaption {
@@ -239,37 +243,133 @@ input::-moz-range-thumb {
 	gap: 6px;
 	padding: 0 14px;
 }
-.features {
+.project {
 	grid-column: 1 / -1;
 	display: grid;
-	grid-template-columns: repeat(3, 1fr);
-	gap: min(3vw, 48px);
+	grid-template-columns: 46% 50%;
+	justify-content: space-between;
 	border-top: 2px solid;
-	padding-top: clamp(28px, 4svh, 48px);
+	padding-block: clamp(36px, 5vw, 80px) 24px;
 }
-section {
-	display: grid;
-	grid-template-columns: auto 1fr;
-	gap: 6px min(1.2vw, 20px);
-	align-content: start;
+.idea {
+	align-self: center;
 }
-section svg {
-	width: clamp(48px, 4.6vw, 72px);
+.idea h2 {
+	position: relative;
+	margin: 0 auto 1em;
+	max-width: 11em;
+	border: 2px solid;
+	border-radius: 0.45em;
+	background: var(--slab);
+	box-shadow: 5px 6px var(--ink);
+	padding: 0.45em 0.55em;
+	font-size: clamp(29px, 3.3vw, 50px);
+	line-height: 1.04;
+	text-align: center;
+	text-wrap: balance;
+	transform: rotate(-2deg);
+}
+.idea h2:after {
+	content: "";
+	position: absolute;
+	top: calc(100% - 2px);
+	left: 20%;
+	width: 0.9em;
+	height: 0.8em;
+	background: linear-gradient(135deg, var(--slab) 47%, var(--ink) 48%);
+	border-left: 2px solid;
+	clip-path: polygon(0 0, 100% 0, 12% 100%, 0 100%);
+}
+.assembly {
+	position: relative;
+	container-type: inline-size;
+}
+.assembly canvas {
+	position: absolute;
+	inset: 0;
+}
+.assembly span {
+	position: absolute;
+	font: 4.8cqw/1 Marker;
+	transform: rotate(-7deg);
+}
+.shade {
+	top: 16%;
+	left: 76%;
+}
+.ring {
+	top: 51%;
+	left: 9%;
+}
+.board {
+	top: 64%;
+	left: 77%;
+}
+.base {
+	top: 76%;
+	left: 0;
+}
+.thread {
+	--icon: clamp(48px, 4.6vw, 68px);
+	align-self: center;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.thread li {
+	position: relative;
+	padding-left: calc(var(--icon) + 1.3em);
+}
+.thread li:not(:last-child) {
+	padding-bottom: clamp(24px, 2.5vw, 40px);
+}
+.thread li:not(:last-child):before {
+	content: "";
+	position: absolute;
+	left: calc(var(--icon) / 2);
+	top: calc(var(--icon) + 10px);
+	bottom: 10px;
+	border-left: 2px dashed #88867d;
+}
+.thread svg {
+	position: absolute;
+	left: 0;
+	width: var(--icon);
 	height: auto;
-	grid-row: span 2;
 	stroke-width: 2.8;
 }
-h2 {
+h2,
+q {
 	font-size: clamp(21px, 1.8vw, 28px);
 	font-weight: 820;
 	line-height: 1.15;
 	letter-spacing: -0.036em;
 }
-section p {
-	font-size: clamp(15px, 1.2vw, 18px);
+h3 {
+	margin: 0;
+	text-transform: uppercase;
+	font:
+		bold 13px/1.4 ui-monospace,
+		monospace;
+	letter-spacing: 0.08em;
+}
+q {
+	display: block;
+	margin-block: 6px 8px;
+	text-wrap: pretty;
+}
+.thread p {
+	font-size: clamp(16px, 1.26vw, 19px);
 	letter-spacing: -0.01em;
 	text-wrap: pretty;
 	color: #45443d;
+}
+.thread img {
+	width: 1.3em;
+	height: 1.3em;
+	border-radius: 50%;
+	vertical-align: -0.3em;
+	margin-right: 0.4em;
 }
 dialog {
 	width: min(90%, 550px);
@@ -304,11 +404,6 @@ code {
 	color: var(--slab);
 	overflow-wrap: anywhere;
 	user-select: all;
-}
-@media (800px < width < 1000px) {
-	section {
-		grid-template-columns: 1fr;
-	}
 }
 @media (max-width: 800px) {
 	body {
@@ -370,13 +465,19 @@ code {
 		max-width: 25em;
 		margin: 4px auto;
 	}
-	.features {
+	.project {
 		grid-template-columns: 100%;
-		gap: 26px;
+		gap: 32px;
 	}
-	section {
-		max-width: 440px;
+	.idea,
+	.thread {
+		width: min(100%, 490px);
 		margin: auto;
-		column-gap: 16px;
+	}
+	.thread {
+		--icon: 40px;
+	}
+	.thread li {
+		padding-left: 54px;
 	}
 }

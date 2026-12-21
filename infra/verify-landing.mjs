@@ -44,8 +44,12 @@ export async function verifyLanding(browser, origin) {
 	await phone.getByText("scan the code with this phone").waitFor();
 	assert.equal(await phone.getByText("Get Brozzle for Mac").isVisible(), false);
 	assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+	await phone.locator(".assembly img").evaluate((image) => image.decode());
+	const shade = () => phone.locator(".assembly canvas").evaluate((canvas) => canvas.toDataURL());
+	const original = await shade();
 	await phone.locator("#twist").fill("45");
 	await phone.getByText("45°").waitFor();
+	assert.notEqual(await shade(), original);
 	const downloaded = phone.waitForEvent("download");
 	await phone.locator("#stl").click();
 	const file = await downloaded;

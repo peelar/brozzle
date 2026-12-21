@@ -1,12 +1,13 @@
 import { draw, stl } from "./cup.js";
 const $ = (selector) => document.querySelector(selector);
-const canvas = $("canvas"),
+const canvas = $("figure canvas"),
 	slider = $("#twist");
 let angle = 0,
 	drag;
 function redraw() {
 	$("output").value = slider.value + "°";
 	draw(canvas, +slider.value, angle);
+	draw($(".assembly canvas"), +slider.value, 0, true);
 }
 slider.oninput = redraw;
 canvas.onpointerdown = (event) => {
@@ -17,7 +18,7 @@ canvas.onpointermove = (event) => {
 	if (drag === undefined) return;
 	angle += (event.clientX - drag) / 110;
 	drag = event.clientX;
-	redraw();
+	draw(canvas, +slider.value, angle);
 };
 canvas.onlostpointercapture = () => (drag = undefined);
 $("#stl").onclick = () => {
