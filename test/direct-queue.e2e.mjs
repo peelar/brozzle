@@ -59,7 +59,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	};
 
 	await page.goto(origin + "/");
-	await page.getByRole("heading", { name: "Built-in chat needs an AI provider" }).waitFor();
+	await page.getByRole("heading", { name: "Connect AI" }).waitFor();
 	assert.equal(await page.locator(".onboarding").count(), 0);
 	await shot("welcome");
 	await openMenu(page);

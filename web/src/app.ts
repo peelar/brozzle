@@ -13,7 +13,7 @@ import { settingsLink, settingsView } from "./settings.ts";
 import { workspace } from "./account-panel.ts";
 import { isDesktopAgent } from "./portal-common.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
-import { chatSetup, firstRun, printerStep } from "./connections.ts";
+import { firstRun, printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { instructionsView } from "./instructions.ts";
@@ -33,6 +33,7 @@ import {
 	CHIP,
 	ChangeDraft,
 	Check,
+	choseMcp,
 	Copy,
 	Decide,
 	Designs,
@@ -50,8 +51,7 @@ import {
 	QueueRequest,
 	AnswerAlert,
 	PutPrinterOff,
-	SkipWelcome,
-	skippedWelcome,
+	RememberMcp,
 	ReadPairing,
 	Projects,
 	ReloadProjects,
@@ -276,7 +276,7 @@ const StudioNoDeps = StudioDef.make({
 			connection: null,
 			checkingConnection: false,
 			printerLater: wasPrinterPutOff(),
-			welcomeSkipped: skippedWelcome(),
+			mcpChosen: choseMcp(),
 			signingOut: false,
 			copied: null,
 			prints: {},
@@ -435,7 +435,7 @@ const StudioNoDeps = StudioDef.make({
 			return error === null ? next : next.send(ToastProvider, complain("That didn't work", error));
 		},
 		ClickedPrinterLater: ($) => $.evolve({ printerLater: true }).run(PutPrinterOff.make().pipe(Command.asNoop)),
-		ClickedBrowseStudio: ($) => $.evolve({ welcomeSkipped: true }).run(SkipWelcome.make().pipe(Command.asNoop), Navigation.Designs.push().pipe(Command.asNoop)),
+		ClickedMcpSetup: ($) => $.evolve({ mcpChosen: true }).run(RememberMcp.make().pipe(Command.asNoop), Navigation.Integrations.push().pipe(Command.asNoop)),
 		ClickedRetryDevices: ($) => $.run(ReloadPlace.make()),
 		ClickedSignOut: ($, { id }) => ($.model.signingOut ? $.model : $.evolve({ signingOut: true }).run(SignOut.make({ id }))),
 		SettledSignOut: ($, { error }) => {
@@ -644,7 +644,13 @@ const StudioNoDeps = StudioDef.make({
 		const printer = model.connection !== null && !printerCapabilities(model.connection.step).setup;
 		const waiting = awaiting(model);
 		const { _tag: here } = model.route;
-		if (here === "NewChat" && (inDesktop() || workspace()) && !isAlone && !model.lost && !waiting.length) {
+		if (
+			here === "NewChat" &&
+			(inDesktop() || (typeof document !== "undefined" && document.documentElement.dataset.workspace)) &&
+			!isAlone &&
+			!model.lost &&
+			!waiting.length
+		) {
 			const { account } = model;
 			const onboarding = firstRun(model, h.queries.designs);
 			if (!account || onboarding === undefined) return h.main.attr("aria-busy", "true");
@@ -659,9 +665,10 @@ const StudioNoDeps = StudioDef.make({
 								h.section.children(
 									!account.signedIn
 										? [
+												h.p.class("eyebrow").children("Step 1 of 2"),
 												h.h1("Welcome to Brozzle"),
-												!account.providers.some((p) => p.link) && h.p("Design parts in chat with ChatGPT or another AI provider."),
-												chatSetup(h, account, true),
+												!account.providers.some((p) => p.link) && h.p("Use your paid ChatGPT plan to design parts in chat."),
+												signIn(h, account, true),
 											]
 										: printerStep(h, true),
 								),

@@ -29,7 +29,7 @@ import type {
 import { effortName, fitEffort, groupAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
 import { printName } from "./printing.ts";
-import { chatSetup, firstRun, printerStep, signIn } from "./connections.ts";
+import { firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, clock, date, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
@@ -687,14 +687,23 @@ const inbox = StudioDef.fragment((h, model: StudioModel, designs: readonly Desig
 
 const welcome = StudioDef.fragment((h, model: StudioModel, designs: readonly Design[]) => {
 	const onboarding = firstRun(model, h.queries.designs) === true;
-	const { account, connection } = model;
+	const { account, connection, mcpChosen } = model;
 	const isReady = connection?.step === "ready";
+	if (mcpChosen && account?.signedIn === false) return h.div.class("welcome setup").children(providerNotice(h));
 	if (account?.signedIn === false || onboarding) {
 		return h.div
 			.class("welcome setup")
 			.children(
 				account?.signedIn === false
-					? h.div.class("first-step").children(h.h2("Built-in chat needs an AI provider"), chatSetup(h, account, onboarding))
+					? h.div
+							.class("first-step")
+							.children(
+								onboarding && h.p.class("eyebrow").children("Step 1 of 2"),
+								h.h2("Connect AI"),
+								!account.providers.some((provider) => provider.link) &&
+									h.p(onboarding ? "Use your paid ChatGPT plan to design parts in chat." : "No AI provider is connected to this studio. Connect one to chat."),
+								signIn(h, account, onboarding),
+							)
 					: printerStep(h),
 			);
 	}
@@ -963,7 +972,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					model.tool && own(h, model.tool, designsOf(model, designs)),
 					model.account?.signedIn === false &&
 						!isBlank &&
-						(model.welcomeSkipped
+						(model.mcpChosen
 							? providerNotice(h)
 							: h.section.class("first-step").attr("aria-label", "Sign in").children(h.h2("Sign in to go on"), signIn(h, model.account))),
 					h.div.ref(LogEnd),

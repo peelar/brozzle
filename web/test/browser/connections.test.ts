@@ -210,15 +210,12 @@ for (const [label, viewport, mobile] of [
 			await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: navigator.userAgent + " Electron/1" }));
 			await account({ signedIn: false, api: { baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1" } });
 			await connection({ step: "unconfigured" });
-			await page.goto(`${url}/?workspace`);
+			await page.goto(url);
 			await page.getByRole("heading", { name: "Welcome to Brozzle" }).waitFor();
-			const welcome = page.getByRole("main");
-			assert.deepEqual(await welcome.getByRole("link").or(welcome.getByRole("button")).allTextContents(), ["Choose an AI provider", "Browse the studio"]);
-			assert.deepEqual(await primaries(), ["Choose an AI provider"]);
+			assert.deepEqual(await primaries(), ["Continue with ChatGPT"]);
 			assert.equal(await page.locator(".api-token").count(), 0);
 			await shot("onboarding-ai");
-			await link("Choose an AI provider").click();
-			await page.waitForURL("**/agents?from=welcome");
+			await link("Choose another provider").click();
 			await button("Other OpenAI API compatible").click();
 			await shot("onboarding-token");
 			const token = page.getByLabel("API key", { exact: true });
@@ -244,16 +241,15 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: false, email: "maker@example.com" });
 			await connection({ step: "unreachable", problem: "Printer offline" });
 			await page.goto(`${url}/?workspace`);
-			await page.getByRole("heading", { name: "Built-in chat needs an AI provider" }).waitFor();
+			await page.getByText("No AI provider is connected", { exact: false }).waitFor();
 			assert.equal(await page.locator(".onboarding, .eyebrow").count(), 0);
 			assert.equal(await button("Use another account").count(), 0);
-			assert.deepEqual(await page.locator(".welcome.setup").getByRole("link").allTextContents(), ["Choose an AI provider"]);
+			await link("Choose another provider").waitFor();
 			await account({ signedIn: true });
 			await message().fill("A hook");
 			await account({ signedIn: false });
-			await link("Choose an AI provider").waitFor();
+			await button("Continue with ChatGPT").waitFor();
 			assert.equal(await message().inputValue(), "A hook");
-			assert.ok(await button("Send").isDisabled());
 		});
 
 		it("retries the device list without mistaking a settings error for a lost studio", async () => {

@@ -123,10 +123,10 @@ const apiKeyControls = (h: H, provider: ProviderStatus) => {
 
 /** Keep navigation and history available after setup, even if a provider disconnects. */
 export const firstRun = (
-	{ chats, connection, printerLater, welcomeSkipped, account, lost }: StudioModel,
+	{ chats, connection, printerLater, mcpChosen, account, lost }: StudioModel,
 	designs: AsyncResult.AsyncResult<readonly Design[], string>,
 ) => {
-	if (lost || printerLater || welcomeSkipped || chats?.length || (connection && !printerCapabilities(connection.step).setup)) return false;
+	if (lost || printerLater || mcpChosen || chats?.length || (connection && !printerCapabilities(connection.step).setup)) return false;
 	if (account && !account.signedIn && account.providers.some((p) => p.email)) return false;
 	if (!connection || !chats || AsyncResult.isInitial(designs)) return undefined;
 	return AsyncResult.isSuccess(designs) && designs.value.length === 0;
@@ -140,23 +140,15 @@ export const signIn = (h: H, account: Account, onboarding = false) => {
 		.class("step")
 		.children(
 			chatgpt && oauthControls(h, chatgpt, false, true),
-			h.a
-				.class("text-button")
-				.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
-				.children("Choose another provider"),
+			h.div.class("actions").children(
+				h.a
+					.class("text-button")
+					.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
+					.children("Choose another provider"),
+				!onboarding && workspace() && Button(h, { onPress: Message.ClickedMcpSetup() }).class("text-button").children("Use an external agent (MCP)"),
+			),
 		);
 };
-
-export const chatSetup = (h: H, account: Account, onboarding: boolean) =>
-	!workspace() || account.providers.some(({ id, link }) => id === "chatgpt" && link)
-		? signIn(h, account, onboarding)
-		: h.div.class("step").children(
-				h.a
-					.class("button primary")
-					.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())
-					.children("Choose an AI provider"),
-				onboarding && Button(h, { onPress: Message.ClickedBrowseStudio() }).class("text-button").children("Browse the studio"),
-			);
 
 const command = (h: H, text: string, copied: string | null) =>
 	h.div
@@ -363,7 +355,7 @@ export const printerStep = (h: H, page = false) =>
 	h.div
 		.class("step first-step printer-step")
 		.children(
-			h.p.class("eyebrow").children("Optional"),
+			h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
 			page ? h.h1("Connect a printer?") : h.h2("Connect a printer?"),
 			h.p("Queue and approve prints from Brozzle. Without one, you can still design and download files."),
 			guide(h),
