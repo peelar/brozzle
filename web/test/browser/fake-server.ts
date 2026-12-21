@@ -29,6 +29,7 @@ import type {
 	SaveRequest,
 	Slice,
 } from "../../../src/api.ts";
+import { modelRecommendation } from "../../../src/model-recommendations.ts";
 import { EFFORTS } from "../../../src/portable.ts";
 import { serveWeb } from "../../../src/web.ts";
 import { analyse } from "../../../src/remix-geometry.ts";
@@ -60,7 +61,7 @@ type State = {
 };
 
 /** A ChatGPT plan's models with the efforts pi-ai gives them, and the studio's own defaults. */
-function planModels(): AgentChoices {
+function planModels(recommendations = true, bothProviders = false): AgentChoices {
 	const from = (lowest: Effort) => EFFORTS.filter((effort) => effort !== "minimal" && EFFORTS.indexOf(effort) >= EFFORTS.indexOf(lowest));
 	const models = [
 		["gpt-5.6-luna", "GPT-5.6 Luna", "off"],
@@ -75,13 +76,35 @@ function planModels(): AgentChoices {
 		["gpt-6.2-sol", "GPT-6.2 Sol", "low"],
 		["gpt-6.3-astra", "GPT-6.3 Astra", "low"],
 	]
-		.map(([id, name, lowest]) => ({ provider: "chatgpt", providerName: "ChatGPT", id: id!, name: name!, efforts: from(lowest as Effort) }))
+		.map(([id, name, lowest]) => ({
+			provider: "chatgpt",
+			providerName: "ChatGPT",
+			id: id!,
+			name: name!,
+			efforts: from(lowest as Effort),
+		}))
 		.toReversed();
 	const builtIn = {
 		chat: { provider: "chatgpt", model: "gpt-6.2-sol", effort: "low" as Effort },
 		designer: { provider: "chatgpt", model: "gpt-6.3-astra", effort: "medium" as Effort },
 	};
-	return { models, providers: [{ id: "chatgpt", name: "ChatGPT" }], fallback: null, ...builtIn, builtIn };
+	const providers = [{ id: "chatgpt", name: "ChatGPT" }];
+	if (bothProviders) {
+		const duplicate = models.find(({ id }) => id === "gpt-6-luna")!;
+		providers.push({ id: "openai-api", name: "OpenAI API" });
+		models.push({ ...duplicate, provider: "openai-api", providerName: "OpenAI API" });
+	}
+	const api = new URL("https://api.openai.com/v1");
+	return {
+		models: models.map((model) => {
+			const recommendation = recommendations && modelRecommendation(model.provider === "chatgpt" ? "chatgpt" : api, model.id);
+			return recommendation ? { ...model, recommendation } : model;
+		}),
+		providers,
+		fallback: null,
+		...builtIn,
+		builtIn,
+	};
 }
 /** An API key for a provider that offers one model, which doesn't reason. */
 function tokenModel(): AgentChoices {
@@ -926,7 +949,8 @@ const server = createServer(async (request, response) => {
 		}
 		/** `/fake/models?token` offers one model that doesn't reason, as an API token for gpt-4.1 does. */
 		case "/fake/models":
-			s.agents = searchParams.has("token") ? tokenModel() : planModels();
+			s.agents = searchParams.has("token") ? tokenModel() : planModels(!searchParams.has("no-recommendations"), searchParams.has("both"));
+			if (searchParams.has("both")) s.account = defaultAccount(true, true);
 			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
@@ -1346,7 +1370,7 @@ const server = createServer(async (request, response) => {
 		}
 		return json(200, {});
 	}
-	return serveWeb(pathname, request, response);
+	return serveWeb(pathname, request, response, searchParams.has("workspace") ? "simulator" : undefined);
 });
 
 export async function open(port = 0): Promise<string> {

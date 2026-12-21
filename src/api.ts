@@ -114,7 +114,14 @@ export type Effort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "
 export type AgentPick = { provider?: string; model?: string; effort?: Effort };
 export type ResolvedAgentPick = { provider: string; model: string; effort: Effort };
 /** A model a connected provider offers, with the efforts it takes, lowest first. */
-export type AgentModel = { provider: string; providerName: string; id: string; name: string; efforts: Effort[] };
+export type AgentModel = {
+	provider: string;
+	providerName: string;
+	id: string;
+	name: string;
+	efforts: Effort[];
+	recommendation?: { rank: number; caption: string };
+};
 /**
  * What the connected providers offer, and what chats and the designer start with: as saved in Settings, and as they were
  * before anyone chose. A chat's own pick goes over `chat`, and `fallback` is used if a model runs out of tokens.

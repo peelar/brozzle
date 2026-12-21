@@ -108,6 +108,66 @@ for (const [label, viewport, mobile] of [
 		const message = () => page.getByLabel("Message", { exact: true });
 		const primaries = () => page.locator(".log .primary:visible").allTextContents();
 
+		it("recommends connected model routes without replacing the other choices", async () => {
+			await fake("models?both");
+			const settings = `${url}/agents?workspace`;
+			await page.goto(settings);
+			const chat = page.locator('[name="chat-model"]');
+			const design = page.locator('[name="designer-model"]');
+			const fallback = page.locator('[name="fallback-model"]');
+			await chat.waitFor();
+			assert.equal(await chat.inputValue(), "chatgpt/gpt-6.2-sol");
+			assert.equal(await design.inputValue(), "chatgpt/gpt-6.3-astra");
+			assert.equal(await fallback.inputValue(), "");
+			for (const select of [chat, design, fallback]) {
+				assert.deepEqual(await select.locator("optgroup").evaluateAll((groups) => groups.map((group) => group.getAttribute("label"))), [
+					"Recommended",
+					"Other models",
+				]);
+				const recommended = await select.locator('optgroup[label="Recommended"] option').allTextContents();
+				assert.match(recommended[0]!, /Astra.*For complex designs/);
+				assert.match(recommended[2]!, /Luna.*ChatGPT.*For simple designs/);
+				assert.match(recommended[3]!, /Luna.*OpenAI API.*Good value/);
+				assert.equal(await select.locator('optgroup[label="Other models"] option').count(), 8);
+			}
+			await design.selectOption("chatgpt/gpt-5.6-sol");
+			await fallback.selectOption("openai-api/gpt-6-luna");
+			await page.locator('[name="fallback-effort"]').selectOption("high");
+			await button("Save").click();
+			await page.getByRole("status").filter({ hasText: "Saved." }).waitFor();
+			await page.reload();
+			assert.equal(await design.inputValue(), "chatgpt/gpt-5.6-sol");
+			assert.equal(await fallback.inputValue(), "openai-api/gpt-6-luna");
+			assert.equal(await page.locator('[name="fallback-effort"]').inputValue(), "high");
+
+			await page.goto(url);
+			const trigger = page.locator("#agent-choice");
+			const picker = page.locator("#agent-menu");
+			await trigger.click();
+			await picker.getByText("Recommended", { exact: true }).waitFor();
+			assert.doesNotMatch(await picker.innerText(), /For complex designs|For simple designs|Good value/);
+			for (const provider of ["OpenAI API", "ChatGPT"]) {
+				await picker.getByRole("button", { name: `GPT-6 Luna ${provider}`, exact: true }).click();
+				await page.getByRole("button", { name: new RegExp(`Model: ${provider} · GPT-6 Luna`) }).waitFor();
+				await trigger.click();
+			}
+			await picker.getByRole("button", { name: "GPT-5.6 Sol", exact: true }).click();
+			await page.getByRole("button", { name: /Model: GPT-5.6 Sol/ }).waitFor();
+			await page.goto(settings);
+			assert.equal(await chat.inputValue(), "chatgpt/gpt-6.2-sol", "chat overrides don't change the studio default");
+
+			await fake("models?no-recommendations");
+			await page.reload();
+			await chat.waitFor();
+			assert.equal(await chat.locator("optgroup").count(), 0);
+			assert.equal(await chat.locator("option").count(), 11);
+			await page.goto(url);
+			await trigger.click();
+			const modelGroup = picker.getByRole("group", { name: "Model", exact: true });
+			assert.equal(await modelGroup.getByRole("button").count(), 11);
+			assert.equal(await modelGroup.getByText("Recommended", { exact: true }).count(), 0);
+		});
+
 		it("keeps the draft through sign-in and remembers skipping the optional printer", async () => {
 			await account({ signedIn: false, api: { baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1" } });
 			await connection({ step: "unconfigured" });

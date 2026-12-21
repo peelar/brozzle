@@ -10,9 +10,10 @@ import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-code
 import type { ModelRef } from "@earendil-works/pi-durable";
 import { createAccount } from "./account.ts";
 import type { Account, AgentModel, Effort, ProviderStatus, ResolvedAgentPick } from "./api.ts";
-import { apiModelRef, apiModels, apiProvider, apiSettings, checkToken, clearApiModels, listApiModels, responses } from "./api-provider.ts";
+import { apiModelRef, apiModels, apiProvider, apiRecommendation, apiSettings, checkToken, clearApiModels, listApiModels, responses } from "./api-provider.ts";
 import { API, CHATGPT, CODEX, chatgptProvider, FileCredentialStore, savedToken, storeToken } from "./auth.ts";
 import { defaultDesignerModel } from "./designer.ts";
+import { modelRecommendation } from "./model-recommendations.ts";
 import { Refused } from "./portable.ts";
 
 export const CHATGPT_PROVIDER = "chatgpt";
@@ -86,18 +87,21 @@ export function createChatGptProvider(models: Pick<Models, "getAuth">, onLogin?:
 		busy: () => account.busy(),
 		models(target) {
 			const piProvider = chatgptProvider();
+			const { signedIn } = account.get();
 			return target
 				.getModels(CHATGPT)
 				.filter(({ id }) => plan.has(id))
 				.toReversed()
 				.map(({ id, name }) => {
 					const model = target.getModel(piProvider, id) ?? target.getModel(CHATGPT, id);
+					const recommendation = signedIn ? modelRecommendation(CHATGPT_PROVIDER, id) : undefined;
 					return {
 						provider: CHATGPT_PROVIDER,
 						providerName: "ChatGPT",
 						id,
 						name,
 						efforts: model ? (getSupportedThinkingLevels(model) as Effort[]) : ["off"],
+						...(recommendation && { recommendation }),
 					};
 				});
 		},
@@ -161,12 +165,14 @@ export function createOpenAiApiProvider(): StudioProvider {
 		models(target) {
 			return apiModels().map(({ id, name: modelName }) => {
 				const model = target.getModel(API, id);
+				const recommendation = isConnected ? apiRecommendation(id) : undefined;
 				return {
 					provider: OPENAI_API_PROVIDER,
 					providerName: name,
 					id,
 					name: modelName,
 					efforts: model ? (getSupportedThinkingLevels(model) as Effort[]) : ["off"],
+					...(recommendation && { recommendation }),
 				};
 			});
 		},

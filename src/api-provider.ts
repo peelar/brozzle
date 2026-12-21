@@ -3,6 +3,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { API, apiBase as baseUrl } from "./auth.ts";
+import { modelRecommendation } from "./model-recommendations.ts";
 import { Refused } from "./portable.ts";
 
 // The host chooses where credentials and design conversations may go.
@@ -26,6 +27,7 @@ const catalog = new Map(
 /** What the token's provider listed last. OPENAI_MODEL stays first, also when the list can't be read. */
 let listed: string[] = [];
 export const apiModels = () => [modelId, ...listed.filter((id) => id !== modelId)].map((id) => ({ id, name: catalog.get(id)?.name ?? id }));
+export const apiRecommendation = (id: string) => (listed.includes(id) ? modelRecommendation(endpoint, id) : undefined);
 export const clearApiModels = () => {
 	listed = [];
 };

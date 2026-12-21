@@ -12,8 +12,8 @@ import { Effect, Option, Queue, Schema, Stream } from "effect";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboard } from "effect/ui/kit";
-import type { AgentChoices, AgentPick, Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
-import { effortName, fitEffort } from "../../src/portable.ts";
+import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
+import { effortName, fitEffort, groupAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { printerStep, signIn } from "./connections.ts";
@@ -970,15 +970,27 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 	const multiProvider = providers.length > 1;
 	const ambiguousName = multiProvider && models.filter((m) => m.name === current.name).length > 1;
 	const triggerModel = ambiguousName ? `${current.providerName} · ${current.name}` : current.name;
-	const item = (key: string, label: string, chosen: boolean, isDefault: boolean, pick: AgentPick) =>
+	const { recommended, other } = groupAgentModels(models);
+	const item = (key: string, label: string, chosen: boolean, isDefault: boolean, pick: AgentPick, provider?: string) =>
 		Button(h, { onPress: Message.PickedAgent({ pick }) })
 			.key(key)
 			.class("design-action")
 			.attr("aria-pressed", chosen ? "true" : "false")
 			.children(
 				h.span.class("agent-check").children(chosen && Icon(h, "check")),
-				h.span.class("tool-label").children(label, isDefault && h.span.class("meta").children("Default")),
+				h.span
+					.class("tool-label")
+					.children(label, (provider || isDefault) && h.span.class("meta").children([provider, isDefault && "Default"].filter(Boolean).join(" · "))),
 			);
+	const modelItem = (m: AgentModel, showProvider = false) =>
+		item(
+			`model-${m.provider}-${m.id}`,
+			m.name,
+			m.provider === current.provider && m.id === current.id,
+			m.provider === defaults.provider && m.id === defaults.model,
+			{ provider: m.provider, model: m.id },
+			showProvider ? m.providerName : undefined,
+		);
 	return Popover(h, {
 		// Its own ids, so that it isn't placed against the + menu's trigger.
 		props: { open: model.agentMenu, id: "agent-menu", triggerId: "agent-choice", side: "top", align: "end", sideOffset: 6 },
@@ -1009,35 +1021,18 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 									.attr("role", "group")
 									.attr("aria-label", "Model")
 									.children(
+										recommended.length > 0 && [
+											h.p.key("recommended").class("agent-heading").children("Recommended"),
+											...recommended.map((m) => modelItem(m, multiProvider)),
+										],
+										recommended.length > 0 && other.length > 0 && h.p.key("other").class("agent-heading").children("Other models"),
 										multiProvider
 											? providers.flatMap((provider) => {
-													const group = models.filter((m) => m.provider === provider.id);
+													const group = other.filter((m) => m.provider === provider.id);
 													if (!group.length) return [];
-													return [
-														h.p.key(`provider-${provider.id}`).class("agent-heading").children(provider.name),
-														...group.map((m) =>
-															item(
-																`model-${m.provider}-${m.id}`,
-																m.name,
-																m.provider === current.provider && m.id === current.id,
-																m.provider === defaults.provider && m.id === defaults.model,
-																{ provider: m.provider, model: m.id },
-															),
-														),
-													];
+													return [h.p.key(`provider-${provider.id}`).class("agent-heading").children(provider.name), ...group.map((m) => modelItem(m))];
 												})
-											: [
-													h.p.class("agent-heading").children("Model"),
-													...models.map((m) =>
-														item(
-															`model-${m.provider}-${m.id}`,
-															m.name,
-															m.provider === current.provider && m.id === current.id,
-															m.provider === defaults.provider && m.id === defaults.model,
-															{ provider: m.provider, model: m.id },
-														),
-													),
-												],
+											: [!recommended.length && h.p.key("model").class("agent-heading").children("Model"), ...other.map((m) => modelItem(m))],
 									),
 							current.efforts.length > 1 &&
 								h.div

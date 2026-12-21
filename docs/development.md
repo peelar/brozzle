@@ -6,6 +6,20 @@
 
 Build the web app with `bun run --cwd web build`, run `node web/test/browser/fake-server.ts` and open the printed address in a browser, or in the Mac app with `--studio`. This simulator resets when stopped.
 
+## Model recommendations
+
+Edit [`src/model-recommendations.ts`](../src/model-recommendations.ts) to change the shortlist. Keep the rest of each provider's catalog selectable, and verify IDs against the provider catalog or Brozzle's pinned pi-ai catalogs for ChatGPT and OpenAI. Recommendations never select a model or change its effort. Brozzle only marks matches from a connected provider, and for API keys it requires the endpoint to list the model.
+
+Snapshot: 2026-12-21, Artificial Analysis [AA-3D v2 leaderboard](https://artificialanalysis.ai/evaluations/aa-3d) and [methodology](https://artificialanalysis.ai/methodology/aa-3d). The benchmark ranks interactive Three.js scenes built through Stirrup by blind preference votes. Use it as a signal for design work, not as a test of printable CAD, print quality, or video generation. All three runs below used the OpenAI Responses API at max effort; the results don't measure Brozzle's default efforts or the OpenRouter route.
+
+| Model | ChatGPT and OpenAI API ID | OpenRouter ID | AA-3D v2 effort and result |
+| --- | --- | --- | --- |
+| GPT-6.3 Astra | `gpt-6.3-astra` | `openai/gpt-6.3-astra` | Max, 1360 Elo (#1) |
+| GPT-6.2 Sol | `gpt-6.2-sol` | `openai/gpt-6.2-sol` | Max, 1281 Elo (#2) |
+| GPT-6 Luna | `gpt-6-luna` | `openai/gpt-6-luna` | Max, 1000 Elo (anchor); $0.19 per benchmark task |
+
+Luna gets “Good value” only for the API routes: [OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) and the [OpenRouter catalog](https://openrouter.ai/api/v1/models) both showed $0.10 per million input tokens and $0.50 per million output tokens at review time. Rates can change or vary by route. Neither the benchmark's scene cost nor those token rates estimate a Brozzle job or describe ChatGPT plan billing. Brozzle recognizes OpenRouter at `https://openrouter.ai/api/v1`; other compatible endpoints get no recommendations even if they advertise the same ID.
+
 ## Pages and buttons
 
 Every page of the app and the settings pages follows these rules. The button levels themselves are in [`web/src/buttons.css`](../web/src/buttons.css). The browser test "follows the page rules on every page" in `web/test/browser/flows.test.ts` checks each rule marked *checked* on every page, and on the menus and dialogs that open on them. Add a new page or dialog to its list.

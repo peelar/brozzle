@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createModels } from "@earendil-works/pi-ai";
+import { modelRecommendation } from "../src/model-recommendations.ts";
 
 const data = (process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "providers-")));
 const api = createServer(async (request, response) => {
@@ -13,7 +14,7 @@ const api = createServer(async (request, response) => {
 		response.writeHead(401).end("{}");
 		return;
 	}
-	if (request.url === "/v1/models") return response.end(JSON.stringify({ data: [{ id: "api-model-a" }, { id: "gpt-5.6-sol" }] }));
+	if (request.url === "/v1/models") return response.end(JSON.stringify({ data: [{ id: "api-model-a" }, { id: "gpt-6.2-sol" }] }));
 	response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
 });
 api.listen(0, "127.0.0.1");
@@ -43,6 +44,7 @@ test("ChatGPT and OpenAI API providers connect and disconnect independently and 
 	// 1. Neither connected initially.
 	await registry.checkAll(models);
 	assert.equal(registry.isSignedIn(), false);
+	assert.ok(registry.offered(models).every((m) => !m.recommendation));
 	assert.deepEqual(
 		registry.account().providers.map((p) => [p.id, p.connected]),
 		[
@@ -76,12 +78,15 @@ test("ChatGPT and OpenAI API providers connect and disconnect independently and 
 		[CHATGPT_PROVIDER, OPENAI_API_PROVIDER],
 	);
 	const offered = registry.offered(models);
-	assert.ok(offered.some((m) => m.provider === CHATGPT_PROVIDER && m.id === "gpt-6.2-sol"));
+	assert.equal(offered.find((m) => m.provider === CHATGPT_PROVIDER && m.id === "gpt-6.2-sol")?.recommendation?.caption, "For everyday designs");
+	const compatible = offered.find((m) => m.provider === OPENAI_API_PROVIDER && m.id === "gpt-6.2-sol");
+	assert.ok(compatible);
+	assert.equal(compatible.recommendation, undefined, "an unknown endpoint cannot inherit OpenAI recommendations");
 	assert.ok(offered.some((m) => m.provider === OPENAI_API_PROVIDER && m.id === "api-model-a"));
 	// Same model id on different providers resolves to different pi-ai ModelRefs!
 	assert.notEqual(
-		registry.modelRef({ provider: CHATGPT_PROVIDER, model: "gpt-5.6-sol" }).provider,
-		registry.modelRef({ provider: OPENAI_API_PROVIDER, model: "gpt-5.6-sol" }).provider,
+		registry.modelRef({ provider: CHATGPT_PROVIDER, model: "gpt-6.2-sol" }).provider,
+		registry.modelRef({ provider: OPENAI_API_PROVIDER, model: "gpt-6.2-sol" }).provider,
 	);
 
 	// 4. Disconnecting ChatGPT leaves OpenAI API connected.
@@ -102,4 +107,15 @@ test("ChatGPT and OpenAI API providers connect and disconnect independently and 
 	// 5. Disconnecting OpenAI API leaves studio signed out.
 	await registry.disconnect(OPENAI_API_PROVIDER, models);
 	assert.equal(registry.isSignedIn(), false);
+});
+
+test("value captions require the route's exact model ID and pricing origin", () => {
+	const openAi = new URL("https://api.openai.com/v1");
+	const openRouter = new URL("https://openrouter.ai/api/v1");
+	assert.equal(modelRecommendation("chatgpt", "gpt-6-luna")?.caption, "For simple designs");
+	assert.equal(modelRecommendation(openAi, "gpt-6-luna")?.caption, "Good value");
+	assert.equal(modelRecommendation(openRouter, "openai/gpt-6-luna")?.caption, "Good value");
+	assert.equal(modelRecommendation(openRouter, "gpt-6-luna"), undefined);
+	assert.equal(modelRecommendation(openRouter, "openai/gpt-6-luna:batch"), undefined);
+	assert.equal(modelRecommendation(new URL("https://openrouter.ai.example.com/api/v1"), "openai/gpt-6-luna"), undefined);
 });

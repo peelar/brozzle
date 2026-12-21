@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { AgentChange, AgentChoices, AgentModel, AgentPick, Effort, ResolvedAgentPick } from "../../src/api.ts";
-import { effortName, fitEffort } from "../../src/portable.ts";
+import { effortName, fitEffort, groupAgentModels } from "../../src/portable.ts";
 import { attempt, notice, request, submit, wire } from "./portal-common.ts";
 
 type Role = "chat" | "designer" | "fallback";
@@ -89,20 +89,27 @@ export const Models = Html.component({
 	view: (h, { choices, picks, saved, busy, error }) => {
 		if (!choices || !picks) return notice(h, error);
 		const { models, providers, builtIn } = choices;
+		const { recommended, other } = groupAgentModels(models);
 		const multiProvider = providers.length > 1;
-		const option = (value: string, label: string, chosen: string, isDefault = false) =>
+		const option = (value: string, label: string, chosen: string, isDefault = false, caption?: string) =>
 			h.option
 				.key(value)
 				.attrs({ value, selected: value === chosen ? "" : undefined })
-				.children(isDefault ? `${label} (default)` : label);
+				.children(`${label}${isDefault ? " (default)" : ""}${caption ? ` · ${caption}` : ""}`);
 
 		const modelOptions = (chosen: string, builtInPick?: ResolvedAgentPick) => {
 			const renderItem = (m: AgentModel) => {
 				const value = encodeModel(m.provider, m.id);
 				const isDefault = builtInPick !== undefined && m.provider === builtInPick.provider && m.id === builtInPick.model;
 				const label = multiProvider ? `${m.name} · ${m.providerName}` : m.name;
-				return option(value, label, chosen, isDefault);
+				return option(value, label, chosen, isDefault, m.recommendation?.caption);
 			};
+			if (recommended.length) {
+				return [
+					h.optgroup.key("recommended").attr("label", "Recommended").children(recommended.map(renderItem)),
+					other.length > 0 && h.optgroup.key("other").attr("label", "Other models").children(other.map(renderItem)),
+				];
+			}
 			if (!multiProvider) return models.map(renderItem);
 			return providers.map((provider) =>
 				h.optgroup

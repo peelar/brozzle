@@ -4203,7 +4203,8 @@ button.design-version[aria-expanded="true"] {
 	grid-column: 1 / span 2;
 	width: 0;
 	min-width: 100%;
-	margin: 6px 8px 4px;
+	margin: 6px 0 4px;
+	padding-inline: 8px;
 	font-size: 13px;
 	line-height: 1.35;
 	color: var(--dust);

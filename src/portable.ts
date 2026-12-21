@@ -1,5 +1,5 @@
 // A design as it may leave this studio or come into it: in a share link, a file, or a save from the browser.
-import type { Effort } from "./api.ts";
+import type { AgentModel, Effort } from "./api.ts";
 
 /** What people can pass on. `design` is SolidCraft's own JSON, so it stays editable. */
 /** A one-off is made once; an ongoing design is one the user keeps improving. Designs saved before the rename say "product". */
@@ -18,6 +18,12 @@ export function fitEffort(efforts: readonly Effort[], wanted: Effort): Effort {
 	if (efforts.includes(wanted)) return wanted;
 	const at = EFFORTS.indexOf(wanted);
 	return EFFORTS.slice(at + 1).find((effort) => efforts.includes(effort)) ?? EFFORTS.slice(0, at).findLast((effort) => efforts.includes(effort)) ?? "off";
+}
+
+/** Move recommended routes to the top without changing the order of the remaining choices. */
+export function groupAgentModels(models: readonly AgentModel[]) {
+	const recommended = models.filter((m) => m.recommendation).sort((a, b) => a.recommendation!.rank - b.recommendation!.rank);
+	return { recommended, other: models.filter((m) => !m.recommendation) };
 }
 
 /** Worded for the person whose request it answers. */
