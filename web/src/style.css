@@ -3650,8 +3650,11 @@ button.design-version[aria-expanded="true"] {
 	display: flex;
 	align-items: center;
 	margin-top: auto;
-	border-top: 1px solid rgb(241 238 228 / 0.16);
 	padding-top: 10px;
+}
+.rail footer:has(.mac-download),
+.rail .connect-device + footer {
+	border-top: 1px solid rgb(241 238 228 / 0.16);
 }
 .rail .connect-device {
 	flex: none;

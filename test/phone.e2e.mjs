@@ -88,6 +88,10 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	tailscale.write({ status: { BackendState: "Running", CertDomains: [] }, serve: tailscale.read().serve });
 	await mac.goto(`http://127.0.0.1:${port}/login?next=/devices#code=${await ownerCode(server)}`);
 	await mac.waitForURL(/\/devices$/);
+	const rail = mac.locator(".rail");
+	const firstDevice = rail.getByRole("link", { name: "Connect a device" });
+	await firstDevice.waitFor();
+	assert.equal(await rail.getByRole("link", { name: "Download for Mac" }).count(), 0, "the studio runs in the Mac app");
 	await mac.getByText("Turn on HTTPS certificates").waitFor();
 	await shot(mac, "blocked");
 	tailscale.write({ serve: tailscale.read().serve });
@@ -114,6 +118,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	const signedIn = mac.getByRole("list", { name: /^Signed in to / });
 	await signedIn.getByText("Safari · iPhone").waitFor();
 	await signedIn.getByRole("link", { name: "Connect a device" }).waitFor();
+	assert.equal(await firstDevice.count(), 0);
 	await mac.getByRole("heading", { name: "Connect a device" }).waitFor({ state: "detached" });
 	await shot(mac, "connected");
 
@@ -178,7 +183,7 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	assert.deepEqual(tailscale.read().serve.Web, {});
 
 	// Connect a device is one click: it turns the address on and shows the code, which signs in a computer as well.
-	await mac.getByRole("link", { name: "Connect a device" }).click();
+	await firstDevice.click();
 	await mac.waitForURL(/\/connect$/);
 	await mac.getByRole("img", { name: /QR code/ }).waitFor();
 	await shot(mac, "connect");

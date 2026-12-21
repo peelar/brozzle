@@ -637,6 +637,30 @@ for (const [label, viewport, mobile] of [
 			await shot("sidebar");
 		});
 
+		it("hides sidebar shortcuts as devices join a standalone studio", { skip: mobile }, async () => {
+			const devices = ["Chrome Macintosh"];
+			await page.route(/\/settings\?devices$/, (route) =>
+				route.fulfill({
+					json: {
+						studio: { name: "Workshop", address: "studio.example.com", mac: false, here: false },
+						sessions: devices.map((userAgent, i) => ({ id: String(i), current: i === 0, userAgent, createdAt: new Date().toISOString() })),
+					},
+				}),
+			);
+			await start("/chats/7?workspace");
+			const rail = page.locator(".rail");
+			const connect = rail.getByRole("link", { name: "Connect a device" });
+			const download = rail.getByRole("link", { name: "Download for Mac" });
+			await connect.waitFor();
+			await download.waitFor();
+			devices.push("Safari iPhone");
+			await connect.waitFor({ state: "detached", timeout: 10_000 });
+			assert.ok(await download.isVisible(), "a mobile or Mac browser is not the Mac app");
+			devices.push("Chrome Macintosh Electron/45.0.0");
+			await download.waitFor({ state: "detached", timeout: 10_000 });
+			assert.ok(await rail.getByRole("link", { name: "Settings" }).isVisible());
+		});
+
 		it("goes everywhere from one menu on a phone", { skip: !mobile }, async () => {
 			const menu = page.getByRole("dialog", { name: "Menu" });
 			const button = page.getByRole("button", { name: "Menu" });

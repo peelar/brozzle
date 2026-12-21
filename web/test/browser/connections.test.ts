@@ -254,7 +254,7 @@ for (const [label, viewport, mobile] of [
 
 		it("retries the device list without mistaking a settings error for a lost studio", async () => {
 			let unavailable = true;
-			await page.route("**/settings", (route) =>
+			await page.route(/\/settings\?devices$/, (route) =>
 				unavailable
 					? route.fulfill({ status: 503 })
 					: route.fulfill({

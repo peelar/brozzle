@@ -263,9 +263,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	if (post && path === "/api/dictation") return dictate(req, res);
 	if (post && path === "/api/dictation/prepare") return prepareDictation(res);
 	if (!post && path === "/settings") {
-		const keys = await api.listApiKeys({ headers, query: { limit: 100 } });
+		// The sidebar polls the device list without reading the MCP keys.
+		const keys = url.searchParams.has("devices") ? undefined : await api.listApiKeys({ headers, query: { limit: 100 } });
 		return json(res, {
-			keys: keys.apiKeys.map(({ id, name, expiresAt, lastRequest, permissions }) => ({ id, name, expiresAt, lastRequest, permissions })),
+			...(keys && { keys: keys.apiKeys.map(({ id, name, expiresAt, lastRequest, permissions }) => ({ id, name, expiresAt, lastRequest, permissions })) }),
 			sessions: (await api.listSessions({ headers })).map(({ id, createdAt, userAgent }) => ({
 				id,
 				createdAt,

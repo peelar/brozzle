@@ -8,10 +8,11 @@ export type Access = {
 };
 
 export type Session = { id: string; current: boolean; userAgent?: string; createdAt: string };
+export const isDesktopAgent = (agent = "") => agent.includes("Electron/");
 /** A signed-in device, named after its browser and system, such as "Safari · iPhone". */
 export const device = (agent = "") => {
 	const named = (names: Record<string, RegExp>) => Object.entries(names).find(([, mark]) => mark.test(agent))?.[0];
-	const app = named({ "Brozzle app": /Electron\//, Edge: /Edg/, Firefox: /Firefox|FxiOS/, Chrome: /Chrome|CriOS/, Safari: /Safari/ });
+	const app = isDesktopAgent(agent) ? "Brozzle app" : named({ Edge: /Edg/, Firefox: /Firefox|FxiOS/, Chrome: /Chrome|CriOS/, Safari: /Safari/ });
 	const on = named({ iPhone: /iPhone/, iPad: /iPad/, Android: /Android/, Mac: /Macintosh/, Windows: /Windows/, Linux: /Linux/ });
 	return [app ?? "Browser", on].filter(Boolean).join(" · ");
 };

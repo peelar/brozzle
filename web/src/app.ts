@@ -10,6 +10,7 @@ import { ATTACHABLE, chatView, LogEnd, PHOTOS } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
 import { workspace } from "./account-panel.ts";
+import { isDesktopAgent } from "./portal-common.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
 import { designsView, designView } from "./designs.ts";
@@ -110,7 +111,7 @@ const jobsOf = (model: StudioModel) => ({
 const deadEnd = <M>(h: Html.H<M>) =>
 	h.main.class("page").children(h.header.class("bar").children(h.h1.class("tag").children("Dead end")), Blank(h, "Page missing", "This page doesn’t exist."));
 const inCloud = () => typeof document !== "undefined" && !!document.documentElement.dataset.library;
-const inDesktop = () => globalThis.navigator?.userAgent.includes("Electron/");
+const inDesktop = () => isDesktopAgent(globalThis.navigator?.userAgent);
 
 declare global {
 	interface Window {
@@ -126,7 +127,10 @@ const installCommand = () =>
 /** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
 const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "menu") => {
 	const { _tag: here } = model.route;
-	const download = downloadUrl();
+	const linked = workspace();
+	const devices = AsyncResult.getOrElse(h.queries.place, () => undefined);
+	const macConnected = devices && (devices.studio.mac || devices.sessions.some(({ userAgent }) => isDesktopAgent(userAgent)));
+	const download = (!linked || (devices && !macConnected)) && downloadUrl();
 	const { sliced, printing } = jobsOf(model);
 	const status = model.alerts.some(({ state }) => state === "open") ? "attention" : printerStatus(model.connection);
 	const isDesigns = ["Open", "Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here);
@@ -190,9 +194,9 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 		}),
 		(model.chats?.length ?? 0) > 0 &&
 			h.nav.key("chats").class("side-chats").attr("aria-label", "Chats").children(h.h2.class("eyebrow").children("Chats"), chatList(h, model)),
-		// Its code signs in a phone or another computer, so it is one click away and not under the settings.
+		// Offer the first pairing here. Further devices can be added in Settings.
 		place === "rail" &&
-			workspace() &&
+			devices?.sessions.length === 1 &&
 			h.a.key("connect").class("connect-device").attr("href", AppRoute.Connect.href()).children(Icon(h, "devices"), "Connect a device"),
 		place === "rail" &&
 			h.footer.children(

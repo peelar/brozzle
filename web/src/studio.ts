@@ -540,10 +540,10 @@ export class Whereabouts extends Query.Service<Whereabouts>()("Whereabouts", {
 	success: wire<Place>(),
 	error: Schema.String,
 	staleTime: "2 seconds",
-	// The devices panel signs devices in and out beside it.
+	// A device can pair or sign out while this one is on any page.
 	refetchInterval: "5 seconds",
 }) {
-	static readonly layer = this.toLayer(() => load<Place>("/settings"));
+	static readonly layer = this.toLayer(() => load<Place>("/settings?devices"));
 }
 
 export class ReloadPlace extends Command.Service<ReloadPlace>()("ReloadPlace", { invalidates: () => [Whereabouts] }) {
@@ -706,7 +706,7 @@ export const StudioDef = Html.component({
 		},
 		place: {
 			query: Whereabouts,
-			args: ({ model }) => (workspace() && ["Devices", "Connect", "Account"].includes(model.route._tag) ? {} : undefined),
+			args: () => (workspace() ? {} : undefined),
 			restore: false,
 		},
 		board: {
