@@ -21,11 +21,29 @@ function checkMesh(bytes) {
 }
 export async function verifyLanding(browser, origin) {
 	for (const twist of [0, 65, 120]) checkMesh(stl(twist));
+	const desktop = await browser.newPage({ permissions: ["clipboard-write", "clipboard-read"] });
+	desktop.setDefaultTimeout(7500);
+	await desktop.goto(origin);
+	await desktop.getByRole("button", { name: "Get Brozzle for Mac" }).click();
+	const installer = desktop.getByRole("dialog", { name: "Install Brozzle" });
+	await installer.getByRole("button", { name: "Copy command" }).click();
+	await installer.getByText("Copied").waitFor();
+	assert.equal(
+		await desktop.evaluate(() => navigator.clipboard.readText()),
+		"curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/desktop/install.sh | sh",
+	);
+	await desktop.keyboard.press("Escape");
+	await installer.waitFor({ state: "hidden" });
+	await desktop.close();
+
 	const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 	phone.setDefaultTimeout(7500);
 	const errors = [];
 	phone.on("pageerror", (e) => errors.push(e.message));
 	await phone.goto(origin);
+	await phone.getByText("scan the code with this phone").waitFor();
+	assert.equal(await phone.getByText("Get Brozzle for Mac").isVisible(), false);
+	assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	await phone.locator("#twist").fill("45");
 	await phone.getByText("45°").waitFor();
 	const downloaded = phone.waitForEvent("download");

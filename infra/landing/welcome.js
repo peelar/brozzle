@@ -28,11 +28,17 @@ $("#stl").onclick = () => {
 	setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 };
 redraw();
+$("#install").onclick = () => {
+	$("#copy span").textContent = "Copy command";
+	$("dialog").showModal();
+};
 $("#copy").onclick = async () => {
+	const command = $("code");
 	try {
-		await navigator.clipboard.writeText($(".command code").textContent);
+		await navigator.clipboard.writeText(command.textContent);
 		$("#copy span").textContent = "Copied";
 	} catch {
-		getSelection().selectAllChildren($(".command code"));
+		getSelection().selectAllChildren(command);
+		$("#copy span").textContent = "Press ⌘C to copy";
 	}
 };

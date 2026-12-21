@@ -53,10 +53,11 @@ export function draw(canvas, degrees, angle) {
 	const twist = (degrees * Math.PI) / 180;
 	const outline = (z, inner) =>
 		ring(z, twist, inner).map(([x, y, z]) => project([x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z]));
-	// Draw each layer from its back edge forward. Facet lighting follows the spiral.
-	for (let layer = 0; layer <= 152; layer++) {
-		const row = outline(layer / 2);
-		path(row, "#ec4887", layer % 3 === 0 ? ink : "#b91b58", 3.5);
+	// Ink the silhouette first so the layers meet without black seams between them.
+	const layers = Array.from({ length: height + 1 }, (_, z) => outline(z));
+	for (const row of layers) path(row, ink, ink, 10);
+	for (const row of layers) {
+		path(row, "#ec4887", "#a01050", 5.8);
 		for (let i = 0; i < count; i++) {
 			const p = row[i],
 				q = row[(i + 1) % count];
@@ -64,17 +65,17 @@ export function draw(canvas, degrees, angle) {
 			const dx = (q[0] - p[0]) / 4,
 				dy = (q[1] - p[1]) / 1.65;
 			const light = (-dy * 0.83 - dx * 0.55) / Math.hypot(dx, dy);
-			const brightness = light < -0.4 ? 24 : 43 + (37 * (light + 0.4)) / 1.4;
-			path([p, q], null, `hsl(337 95% ${brightness}%)`, 3.25);
+			const brightness = Math.round(55 + 28 * light);
+			path([p, q], null, `hsl(337 98% ${brightness}%)`, 5);
 		}
 	}
 	const outer = outline(height),
 		inner = outline(height, true);
-	path(outer, "#ffb3cf", ink, 2.4);
+	path(outer, "#ffb3cf", ink, 3);
 	path(inner, "#271522");
 	c.save();
 	c.clip();
-	for (let j = 15; j >= 0; j--) path(outline(height - j * 1.5, true), null, "#c53269", 0.85);
+	for (let j = 1; j <= 16; j++) path(outline(height - j * 1.5, true), "#271522", "#c53269", 0.85);
 	c.restore();
 	path(inner, null, ink, 2);
 	// Height witness lines and three registration marks on the build plate.
