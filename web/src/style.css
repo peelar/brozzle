@@ -1443,12 +1443,13 @@ code {
 	max-height: 34dvh;
 	overflow-y: auto;
 }
-.grow::after {
+.grow[data-text]::after {
 	content: attr(data-text) " ";
 	visibility: hidden;
 	white-space: pre-wrap;
 }
 .grow::after,
+.inline-message,
 .grow textarea {
 	grid-area: 1 / 1;
 	padding: 10px 4px;
@@ -1456,6 +1457,37 @@ code {
 	font-size: 17px;
 	line-height: 24px;
 	overflow-wrap: anywhere;
+}
+.inline-message {
+	min-width: 0;
+	outline: none;
+	white-space: pre-wrap;
+	padding-block: 6px;
+	line-height: 32px;
+}
+.inline-message button {
+	position: relative;
+	display: inline-block;
+	max-width: 100%;
+	padding: 0 28px 0 8px;
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--accent) 42%, var(--slab));
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 30px;
+	vertical-align: middle;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.inline-message button::after {
+	content: "×";
+	position: absolute;
+	right: 8px;
+	font-size: 18px;
+}
+.inline-message button:hover {
+	background: var(--accent);
 }
 .grow textarea {
 	width: 100%;

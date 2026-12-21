@@ -7,6 +7,7 @@ import { PRINTER } from "../../src/presets.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { chatEntry } from "./chat-entry.ts";
 import { ATTACHABLE, chatView, LogEnd, PHOTOS, MessageBox, ActiveReference } from "./chat.ts";
+import { InlineBox } from "./inline-message.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
 import { workspace } from "./account-panel.ts";
@@ -29,6 +30,7 @@ import {
 	ChooseAgent,
 	ReloadAgentModels,
 	CHANGED,
+	CHIP,
 	ChangeDraft,
 	Check,
 	Copy,
@@ -447,28 +449,39 @@ const StudioNoDeps = StudioDef.make({
 			const change = text ? { ...CHANGED, text: [draft.text.trimEnd(), text].filter(Boolean).join(" ") } : { error: error ?? null };
 			return $.evolve({ voice, ...withDraft($.model, chat, change) });
 		},
-		UpdatedText: ($, { text, caret }) => {
+		UpdatedText: ($, { text, caret, references }) => {
 			const { chat, picker } = $.model;
 			const before = draftOf($.model, chat).text;
+			if (!references) text = text.replaceAll(CHIP, "");
 			const end = caret ?? 0;
 			const start = text.lastIndexOf("@", end - 1);
 			const opens =
 				start >= 0 &&
 				start < end &&
-				(!start || /\s/.test(text[start - 1]!)) &&
+				(!start || /\s/.test(text[start - 1]!) || text[start - 1] === CHIP) &&
+				!text.slice(start, end).includes(CHIP) &&
 				!text.slice(start, end).includes("\n") &&
 				(picker?.start === start ? before.slice(picker.end) === text.slice(end) : before.slice(0, start + 1) !== text.slice(0, start + 1));
-			return $.evolve({ ...withDraft($.model, chat, { ...CHANGED, text }), picker: opens ? { start, end, index: 0 } : null });
+			const next = $.evolve({
+				...withDraft($.model, chat, { ...CHANGED, text, references: references ?? [] }),
+				picker: opens ? { start, end, index: 0 } : null,
+			});
+			if (references?.length === 0)
+				return next.run(
+					HtmlCommand.Focus.make({ ref: MessageBox }).pipe(Command.asNoop),
+					HtmlCommand.Select.make({ ref: MessageBox, options: { start: end } }).pipe(Command.asNoop),
+				);
+			return next;
 		},
 		OpenedReferences: ($) => {
 			const { chat } = $.model;
-			const previous = draftOf($.model, chat).text;
+			const { text: previous, references } = draftOf($.model, chat);
 			const text = previous + (/\S$/.test(previous) ? " @" : "@");
 			return $.evolve({
-				...withDraft($.model, chat, { ...CHANGED, text }),
+				...withDraft($.model, chat, { ...CHANGED, text, caret: text.length }),
 				toolsMenu: false,
 				picker: { start: text.length - 1, end: text.length, index: 0 },
-			}).run(HtmlCommand.Focus.make({ ref: MessageBox }).pipe(Command.asNoop));
+			}).run(HtmlCommand.Focus.make({ ref: references.length ? InlineBox : MessageBox }).pipe(Command.asNoop));
 		},
 		MovedReference: ($, { index }) =>
 			$.evolve({ picker: { ...$.model.picker!, index } }).run(HtmlCommand.ScrollIntoView.make({ ref: ActiveReference }).pipe(Command.asNoop)),
@@ -478,17 +491,18 @@ const StudioNoDeps = StudioDef.make({
 			const { chat, picker } = $.model;
 			if (!picker) return $.model;
 			const { text, references } = draftOf($.model, chat);
+			const prefix = text.slice(0, picker.start);
+			const index = prefix.split(CHIP).length - 1;
 			return $.evolve({
 				picker: null,
 				...withDraft($.model, chat, {
 					...CHANGED,
-					text: text.slice(0, picker.start) + text.slice(picker.end),
-					references: choice ? [...references, choice] : references,
+					text: prefix + (choice ? CHIP : "") + text.slice(picker.end),
+					caret: prefix.length + (choice ? 1 : 0),
+					references: choice ? references.toSpliced(index, 0, choice) : references,
 				}),
-			}).run(HtmlCommand.Focus.make({ ref: MessageBox }).pipe(Command.asNoop));
+			}).run(HtmlCommand.Focus.make({ ref: choice || references.length ? InlineBox : MessageBox }).pipe(Command.asNoop));
 		},
-		RemovedReference: ($, { index }) =>
-			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, references: draftOf($.model, $.model.chat).references.filter((_, i) => i !== index) })),
 		AddedFiles: ($, { files }) => $.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: [...draftOf($.model, $.model.chat).files, ...files] })),
 		RejectedFiles: ($) => $.evolve(withDraft($.model, $.model.chat, { error: "Attach STL, STEP, 3MF, JPEG, PNG, WebP, TXT, MD, CSV or JSON." })),
 		RemovedFile: ($, { index }) =>

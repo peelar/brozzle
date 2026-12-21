@@ -36,6 +36,7 @@ import { Blank, clock, date, duration, Icon, IconButton, IconLink, type IconName
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 import { isLocal as isLocalDesign } from "./store.ts";
+import { EditMessage, InlineBox, labelOf, messageTemplate } from "./inline-message.ts";
 
 type H = Html.H<typeof Message.Type>;
 type Call = Extract<AssistantPart, { type: "call" }>;
@@ -468,7 +469,6 @@ const assistantParts = (
 	});
 
 const referenceIcon = { chat: "chat", design: "designs", project: "open" } as const;
-const labelOf = ({ name, version }: MessageReference) => (version ? `${name} v${version}` : name);
 const userMessage = (h: H, text: string, files: readonly string[], urls: readonly string[], references?: readonly MessageReference[]) =>
 	h.div
 		.class("bubble")
@@ -1184,32 +1184,39 @@ const composer = (
 	const options = matches(model, draft, designs, projects);
 	const active = Math.min(model.picker?.index ?? 0, options.length - 1);
 	const close = Message.ClosedReferences({});
+	const keys = ({ key, shift, composing }: Html.KeyPayload) => {
+		if (composing || shift) return;
+		if (model.picker) {
+			if (key === "Escape") return Message.DismissedReferences();
+			if (key === "Enter" && active >= 0) return Message.ClosedReferences({ choice: options[active]! });
+			if (active >= 0 && (key === "ArrowUp" || key === "ArrowDown"))
+				return Message.MovedReference({ index: (active + options.length + (key === "ArrowUp" ? -1 : 1)) % options.length });
+		} else if (key === "Enter" && hasKeyboard()) return submit();
+	};
+	const attributes = {
+		"aria-label": "Message",
+		"aria-controls": model.picker ? "references" : undefined,
+		"aria-activedescendant": active >= 0 ? `ref-${active}` : undefined,
+	};
 	return h.form
 		.class("composer")
 		.on("submit", submit)
 		.children(
 			draft.error && h.p.class("note-error").attr("role", "alert").children(draft.error),
-			(draft.files.length > 0 || draft.references.length > 0) &&
-				h.ul.class("attachments").children(
-					draft.references.map((item, index) =>
-						h.li
-							.key(referenceKey(item))
-							.children(
-								Icon(h, referenceIcon[item.kind]),
-								h.span.attr("title", labelOf(item)).children(labelOf(item)),
-								IconButton(h, { icon: "close", label: `Remove ${labelOf(item)}`, onPress: Message.RemovedReference({ index }), disabled: draft.sending }),
-							),
+			draft.files.length > 0 &&
+				h.ul
+					.class("attachments")
+					.children(
+						draft.files.map((file, index) =>
+							h.li
+								.key(`${file.name}-${file.lastModified}-${index}`)
+								.children(
+									file.type.startsWith("image/") ? h.img.attr("alt", "").onMount(ShowFile({ file })) : Icon(h, "file"),
+									h.span(file.name),
+									IconButton(h, { icon: "close", label: `Remove ${file.name}`, onPress: Message.RemovedFile({ index }), disabled: draft.sending }),
+								),
+						),
 					),
-					draft.files.map((file, index) =>
-						h.li
-							.key(`${file.name}-${file.lastModified}-${index}`)
-							.children(
-								file.type.startsWith("image/") ? h.img.attr("alt", "").onMount(ShowFile({ file })) : Icon(h, "file"),
-								h.span(file.name),
-								IconButton(h, { icon: "close", label: `Remove ${file.name}`, onPress: Message.RemovedFile({ index }), disabled: draft.sending }),
-							),
-					),
-				),
 			model.picker &&
 				h.section.class("reference-picker").children(
 					h.div
@@ -1284,38 +1291,30 @@ const composer = (
 						chatTools(h, model.toolsMenu, designsOf(model, designs), draft.sending || !!model.picker),
 						h.div
 							.class("grow")
-							.attr("data-text", draft.text)
+							.attr("data-text", draft.references.length ? undefined : draft.text)
+							.on("paste", ({ files }) => (files.length > 0 && !draft.sending ? Message.AddedFiles({ files }) : undefined), { preventDefault: true })
 							.children(
-								h.textarea
-									.ref(MessageBox)
-									.attrs({
-										"aria-label": "Message",
-										"aria-controls": model.picker ? "references" : undefined,
-										"aria-activedescendant": active >= 0 ? `ref-${active}` : undefined,
-										placeholder: "What are we printing?",
-										rows: "1",
-										readonly: draft.sending ? "" : undefined,
-										// The router focuses it in a new chat, and when a view hands over a text to finish.
-										autofocus: draft.text !== "" || (model.chat === null && hasKeyboard()) ? "" : undefined,
-									})
-									.value(draft.text)
-									.on("input", ({ value, selectionStart }) => Message.UpdatedText({ text: value, caret: selectionStart ?? value.length }))
-									.on("paste", ({ files }) => (files.length > 0 && !draft.sending ? Message.AddedFiles({ files }) : undefined), { preventDefault: true })
-									.on(
-										"keydown",
-										({ key, shift, composing }) => {
-											if (composing || shift) return;
-											if (model.picker) {
-												if (key === "Escape") return Message.DismissedReferences();
-												if (key === "Enter" && active >= 0) return Message.ClosedReferences({ choice: options[active]! });
-												if (active >= 0 && (key === "ArrowUp" || key === "ArrowDown"))
-													return Message.MovedReference({ index: (active + options.length + (key === "ArrowUp" ? -1 : 1)) % options.length });
-											} else if (key === "Enter" && hasKeyboard()) return submit();
-										},
-										{
-											preventDefault: true,
-										},
-									),
+								draft.references.length > 0 && messageTemplate(h, draft),
+								draft.references.length
+									? h.div
+											.ref(InlineBox)
+											.class("inline-message")
+											.attrs({ ...attributes, role: "textbox", "aria-multiline": "true", contenteditable: draft.sending ? "false" : "plaintext-only" })
+											.on("keydown", keys, { preventDefault: true })
+											.onMount(EditMessage({ draft }))
+									: h.textarea
+											.ref(MessageBox)
+											.attrs({
+												...attributes,
+												placeholder: "What are we printing?",
+												rows: "1",
+												readonly: draft.sending ? "" : undefined,
+												// The router focuses it in a new chat, and when a view hands over a text to finish.
+												autofocus: draft.text !== "" || (model.chat === null && hasKeyboard()) ? "" : undefined,
+											})
+											.value(draft.text)
+											.on("input", ({ value, selectionStart }) => Message.UpdatedText({ text: value, caret: selectionStart ?? value.length }))
+											.on("keydown", keys, { preventDefault: true }),
 							),
 						agentControl(h, model, agents, draft.sending),
 						IconButton(h, {

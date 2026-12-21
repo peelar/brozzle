@@ -144,10 +144,13 @@ const ChatId = Schema.NullOr(Schema.String);
 
 const References = wire<readonly MessageReference[]>();
 export const referenceKey = ({ kind, id, version }: MessageReference) => `${kind}:${id}${version === undefined ? "" : `:${version}`}`;
+// One object replacement character per chip, in reading order. Never sent to the studio.
+export const CHIP = "\uFFFC";
 
 /** A message that is being written. */
 const Draft = Schema.Struct({
 	text: Schema.String,
+	caret: Schema.optional(Schema.Number),
 	references: References,
 	files: Files,
 	/** Set once the message was tried, so that a retry isn't a second message. */
@@ -274,12 +277,11 @@ export const Message = UiSchema.TaggedEnum({
 	/** `id` is the session of another device. Null signs this one out. */
 	ClickedSignOut: { id: Schema.NullOr(Schema.String) },
 	SettledSignOut: { error: Schema.NullOr(Schema.String) },
-	UpdatedText: { text: Schema.String, caret: Schema.optional(Schema.Number) },
+	UpdatedText: { text: Schema.String, caret: Schema.optional(Schema.Number), references: Schema.optional(References) },
 	OpenedReferences: {},
 	MovedReference: { index: Schema.Number },
 	DismissedReferences: {},
 	ClosedReferences: { choice: Schema.optional(wire<MessageReference>()) },
-	RemovedReference: { index: Schema.Number },
 	Dictation: { chat: ChatId, voice: wire<Voice | null>(), text: Schema.optional(Schema.String), error: Schema.optional(Schema.String) },
 	AddedFiles: { files: Files },
 	RejectedFiles: {},
@@ -382,7 +384,11 @@ export const SendMessage = Command.make(
 		// A new chat starts with what was picked in its message box. An existing one has it already.
 		else for (const [key, value] of Object.entries(agent)) form.set(key, value);
 		form.set("id", id);
-		form.set("text", text);
+		let index = 0;
+		form.set(
+			"text",
+			text.replaceAll(CHIP, () => `@${references[index++]!.name}`),
+		);
 		// Times the person says or reads in the chat, such as when a print pauses, are on this device's clock.
 		form.set("zone", Intl.DateTimeFormat().resolvedOptions().timeZone);
 		for (const reference of references) form.append("reference", referenceKey(reference));

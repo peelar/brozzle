@@ -350,19 +350,20 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("option", { name: /Headphone hook v3/ }).waitFor();
 			await box.press("Enter");
 			await page.getByRole("button", { name: "Remove Headphone hook v3" }).waitFor();
-			assert.equal(await box.inputValue(), "Compare ");
+			await page.keyboard.type(" with");
+			assert.equal(await box.textContent(), "Compare @Headphone hook v3 with");
 			await page.getByRole("button", { name: "Add", exact: true }).click();
 			await page.getByRole("button", { name: /^Reference/ }).click();
 			await page.getByRole("option", { name: /Desk lamp/ }).click();
 			await page.getByRole("button", { name: "Remove Desk lamp" }).click();
-			await box.fill("Compare @printer doing");
+			await page.keyboard.type("@printer doing");
 			await page.getByRole("option", { name: /What is the printer doing/ }).click();
 			await fake("fail?path=messages");
 			await send.click();
 			await page.getByText("The studio is restarting").waitFor();
-			assert.equal(await page.locator(".attachments li").count(), 2);
+			assert.equal(await box.locator("button").count(), 2);
 			await send.click();
-			await page.locator(".attachments").waitFor({ state: "detached" });
+			await page.locator(".inline-message").waitFor({ state: "detached" });
 			assert.deepEqual(await page.locator(".bubble .files li").allTextContents(), ["Headphone hook v3", "What is the printer doing?"]);
 		});
 
