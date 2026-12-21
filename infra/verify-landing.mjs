@@ -43,11 +43,26 @@ export async function verifyLanding(browser, origin) {
 		await desktop.locator(".parts use").evaluateAll((parts) => parts.every((part) => part.getBBox().width > 0 && getComputedStyle(part).opacity === "1")),
 	);
 	assert.notEqual(await model(desktop), cup);
+	for (const [index, title] of ["Plan the project", "Design the base", "Slice and print", "Watch the print"].entries()) {
+		if (index) await desktop.mouse.wheel(0, 250);
+		await desktop.locator('.thread [aria-current="step"]').getByText(title).waitFor();
+		assert.deepEqual(
+			await desktop
+				.locator(".thread li")
+				.evaluateAll((items) => items.filter((item) => getComputedStyle(item).opacity !== "0").map((item) => item.querySelector("b").textContent)),
+			[title],
+		);
+	}
 	const finishProject = async (page) => {
+		const shade = await model(page);
 		await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-		await page.waitForFunction(() => getComputedStyle(document.querySelector("#result-title")).opacity === "1");
-		await page.locator(".room img").evaluate((image) => image.decode());
-		assert.ok(await page.locator(".room img").evaluate((image) => getComputedStyle(image).opacity === "1"));
+		await page.waitForFunction(() => getComputedStyle(document.querySelector(".light")).opacity === "1");
+		assert.equal(await model(page), shade);
+		assert.ok(
+			await page
+				.locator(".cable, #result-title")
+				.evaluateAll((elements) => elements.length === 2 && elements.every((element) => getComputedStyle(element).opacity === "1")),
+		);
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 		await page.getByRole("link", { name: "Back to top" }).click();
 		await page.waitForFunction(() => scrollY === 0 && getComputedStyle(document.querySelector(".plate")).opacity === "1");

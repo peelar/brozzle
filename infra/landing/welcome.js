@@ -35,13 +35,10 @@ $("#stl").onclick = () => {
 const [guides, ...parts] = document.querySelectorAll(".parts use");
 const plate = $(".plate");
 const figure = $("figure"),
-	assembly = $(".assembly"),
-	room = $(".room"),
-	photo = $(".room img");
+	assembly = $(".assembly");
 const intro = $(".intro"),
-	bubble = $("#project-title"),
+	thread = $(".thread"),
 	messages = document.querySelectorAll(".thread li"),
-	last = $(".thread li:last-child"),
 	result = $("#result-title");
 const mobile = matchMedia("(max-width: 800px)");
 drawPlate(plate);
@@ -52,49 +49,42 @@ function scene(progress) {
 		return t * t * (3 - 2 * t);
 	};
 	const box = figure.getBoundingClientRect();
-	const desk = photo.getBoundingClientRect();
+	const height = innerHeight;
+	const center = mobile.matches ? Math.min(height * 0.53, height - $("footer").offsetHeight - box.width * 0.36 - 14) : height * 0.46;
+	const scale = Math.min(1.32, (height * 0.84) / box.width);
 	conversation(ease);
 	lamp(ease);
-	// Match the center and size of the assembled drawing to the lamp in the desk render.
-	const zoom = ease(1.24, 1.76);
-	const light = ease(1.66, 1.91);
-	const x = desk.left + desk.width * 0.706 - box.left - box.width / 2;
-	const y = desk.top + desk.height * 0.523 - box.top - box.width * 0.615;
-	const scale = (desk.height * 0.456) / (box.width * 0.42);
-	assembly.style.transform = `translate(${x * zoom}px,${y * zoom}px) scale(${1 + (scale - 1) * zoom})`;
-	assembly.style.opacity = 1 - light;
-	room.style.opacity = ease(1.4, 1.7);
-	photo.style.opacity = light;
+	const zoom = ease(1.24, 1.8);
+	const y = center - box.top - box.width * 0.615;
+	assembly.style.transform = `translateY(${y * zoom}px) scale(${1 + (scale - 1) * zoom})`;
+	const plug = ease(1.48, 1.7);
+	$(".cable").style.opacity = plug;
+	$(".cable").style.transform = `translate(${(1 - plug) * 60}px,${(1 - plug) * 25}px)`;
+	const light = ease(1.7, 1.92);
+	$(".light").style.opacity = light;
+	$(".light").style.transform = `scale(${0.5 + 0.5 * light})`;
 }
 
 function conversation(ease) {
-	// The underline opens into the question. The last reply folds into the closing underline.
-	const open = ease(0.23, 0.65);
+	// Both headlines share a pink underline with the folded speech bubble.
+	const enter = ease(0.23, 0.65);
+	const leave = ease(1.12, 1.56);
+	const open = enter - leave;
 	const fold = ease(0, 0.36);
-	const origin = intro.offsetTop + $("h1").offsetHeight + 65 * fold - bubble.offsetTop - bubble.offsetHeight / 2;
-	const destination = result.offsetTop + result.offsetHeight / 2 + scrollY - last.offsetTop - last.offsetHeight / 2;
-	const travel = mobile.matches ? 0 : origin * (1 - open);
-	bubble.style.transform = `translate(${(1 - open) * 22}%,${travel}px) rotate(-2deg) scale(${0.62 + 0.38 * open},${0.09 + 0.91 * open})`;
-	bubble.style.setProperty("--open", `${100 * open}%`);
-	bubble.style.opacity = ease(0.13, 0.26) - ease(1, 1.2);
-	bubble.firstElementChild.style.opacity = ease(0.31, 0.48);
+	const bubble = $(".thread h2");
+	const middle = bubble.offsetTop + bubble.offsetHeight / 2;
+	const origin = intro.offsetTop + $("h1").offsetHeight + 65 * fold - thread.offsetTop - middle;
+	const destination = result.offsetTop + result.offsetHeight / 2 + scrollY - thread.offsetTop - middle;
+	const travel = mobile.matches ? 0 : origin * (1 - enter) + destination * leave;
+	thread.style.transformOrigin = `center ${middle}px`;
+	thread.style.transform = `translate(${(1 - open) * 10}%,${travel}px) scale(${0.62 + 0.38 * open},${0.09 + 0.91 * open})`;
+	thread.style.setProperty("--open", `${100 * open}%`);
+	thread.style.setProperty("--caption", ease(0.55, 0.8) - ease(1, 1.24));
+	thread.style.setProperty("--reply", ease(0.7, 0.97) - ease(1, 1.2));
+	thread.style.opacity = ease(0.13, 0.26) - ease(1.53, 1.74);
 	intro.style.transform = `translateY(${mobile.matches ? 0 : 65 * fold}px) scale(${1 - 0.35 * fold}) rotate(${-2 * fold}deg)`;
 	intro.style.opacity = 1 - fold;
 	intro.inert = fold === 1;
-	last.style.setProperty("--fold", mobile.matches ? 0 : ease(1.32, 1.51));
-	messages.forEach((message, i) => {
-		const reveal = ease(0.39 + i * 0.1, 0.69 + i * 0.1);
-		if (message === last && !mobile.matches) {
-			const close = ease(1.22, 1.56);
-			const size = 0.8 + reveal * 0.2;
-			message.style.opacity = reveal - ease(1.54, 1.73);
-			message.style.transform = `translateY(${destination * ease(1.06, 1.56)}px) rotate(${-2 * close}deg) scale(${size - close * 0.2},${size - close * 0.83})`;
-			return;
-		}
-		const hide = mobile.matches ? ease(1.08, 1.34) : ease(1.04 + i * 0.08, 1.32 + i * 0.08);
-		message.style.opacity = reveal - hide;
-		message.style.transform = `translateY(${(reveal - 1) * 55}%) scale(${0.78 + 0.22 * reveal})`;
-	});
 	const headline = ease(1.5, 1.91);
 	result.style.transform = `scale(${0.7 + headline * 0.3},${0.25 + headline * 0.75})`;
 	result.style.opacity = headline;
@@ -118,11 +108,12 @@ function lamp(ease) {
 		part.style.opacity = rise * (1 - seat ** 4);
 		part.style.transform = `translateY(${(1 - rise) * 22 + seat * (i === 1 ? 83 : 204)}%) scale(${0.55 + rise * 0.45})`;
 	});
-	guides.style.opacity = $(".labels").style.opacity = ease(0.83, 1) - ease(1, 1.16);
+	const labels = ease(0.83, 1) - ease(1, 1.16);
+	guides.style.opacity = $(".labels").style.opacity = labels;
+	assembly.style.setProperty("--detail", labels);
 	const controls = 1 - ease(1, 1.2);
 	$("figcaption").style.opacity = controls;
 	figure.inert = controls === 0;
-	figure.style.setProperty("--paper", ease(0.82, 1) - ease(1.34, 1.4));
 }
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -140,20 +131,32 @@ function animate(now) {
 	if (lastFrame != null) requestAnimationFrame(animate);
 }
 function onScroll() {
-	const distance = $(".project").offsetTop - $(".stage").offsetTop;
-	const start = Math.max(distance, $(".result").offsetTop - innerHeight * 0.86);
-	target = clamp((scrollY - 36) / (distance * 0.85 - 36)) + clamp((scrollY - start) / (innerHeight * 0.76));
+	const start = Math.max(100, $(".project").offsetTop - parseFloat(getComputedStyle(thread).top));
+	const end = $(".result").offsetTop - innerHeight;
+	const position = clamp((scrollY - start) / (end - start));
+	thread.style.setProperty("--read", `${position * 100}%`);
+	const step = Math.min(messages.length - 1, Math.floor(position * messages.length));
+	if (!messages[step].hasAttribute("aria-current")) {
+		$(".thread [aria-current]")?.removeAttribute("aria-current");
+		messages[step].setAttribute("aria-current", "step");
+		assembly.dataset.step = step + 1;
+	}
+	target = clamp((scrollY - 36) / (start - 36)) + clamp((scrollY - end) / (innerHeight * 0.86));
 	if (reduced.matches) target = Math.round(target);
 	if (lastFrame == null && target !== progress) {
 		lastFrame = performance.now();
 		requestAnimationFrame(animate);
 	}
 }
+function onResize() {
+	thread.style.setProperty("--figure-height", `${figure.offsetHeight}px`);
+	scene(progress);
+	onScroll();
+}
 redraw();
-scene(0);
-onScroll();
+onResize();
 addEventListener("scroll", onScroll);
-addEventListener("resize", onScroll);
+addEventListener("resize", onResize);
 reduced.addEventListener("change", onScroll);
 
 $("#install").onclick = () => {

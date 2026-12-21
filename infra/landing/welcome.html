@@ -76,11 +76,47 @@
 						<div class="hint" aria-hidden="true">
 							Drag to spin<svg viewBox="0 0 90 54"><path d="M7 2Q-7 35 79 44M67 31L81 44L62 50" /></svg>
 						</div>
+						<svg class="light" viewBox="0 0 600 520" aria-hidden="true">
+							<defs>
+								<pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(25)">
+									<circle cx="3.5" cy="3.5" r="1.25" fill="#e99200" stroke="none" />
+								</pattern>
+							</defs>
+							<circle cx="300" cy="349" r="177" fill="var(--accent)" stroke="none" />
+							<path d="M147 260a177 177 0 0 0 317 156Q279 505 147 260" fill="url(#dots)" stroke="none" />
+							<path d="M102 466H494M76 470h49m306 8h82M140 503h40m217-9h73" />
+							<path d="M178 463q-27 15-89 19 49 2 89 0l-36 10 141-6-8-35Z" fill="currentColor" />
+							<g stroke-width="5">
+								<path d="m175 252-28-24m20 41-53-14m119-57-6-24m17 15 4-13M390 222l30-40m-14 55 26-15m16 144 40 10" />
+							</g>
+							<path
+								fill="currentColor"
+								d="m137 332 6 22 22 5-22 5-6 22-5-22-22-5 22-5Zm317-68 5 20 20 5-20 5-5 21-5-21-20-5 20-5Zm-284-82 3 11 12 3-12 3-3 12-3-12-11-3 11-3Z"
+							/>
+						</svg>
 						<svg class="parts" viewBox="0 0 600 520" aria-hidden="true">
 							<use href="/lamp.svg#guides" />
 							<use href="/lamp.svg#base" />
 							<use href="/lamp.svg#board" />
 							<use href="/lamp.svg#ring" />
+						</svg>
+						<svg class="detail" viewBox="0 0 600 520" aria-hidden="true">
+							<g class="port">
+								<path d="m381 493 39 14h63" />
+								<circle cx="355" cy="488" r="24" stroke-width="4" stroke="#ed2471" />
+							</g>
+							<g class="slice" stroke="#e6246a" stroke-width="4">
+								<path d="M174 457a126 48 0 0 0 252 0M174 448a126 48 0 0 0 252 0M174 439a126 48 0 0 0 252 0" />
+							</g>
+							<g class="camera" stroke-width="5">
+								<path d="M152 438v-39h35m229 0h35v39m0 48v34h-35m-229 0h-35v-34" />
+								<circle cx="475" cy="401" r="9" fill="var(--pink)" stroke-width="3" />
+							</g>
+							<g class="cable">
+								<path d="M365 494c69 54 158 12 127-4-28-14-54 33 58 5" stroke-width="7" />
+								<path d="m342 487 24-7 20 11v10l-20 6-24-12Z" fill="var(--slab)" />
+								<path d="m342 487 24 11 20-7m-20 7v9" />
+							</g>
 						</svg>
 						<canvas class="cup" width="1200" height="1040"></canvas>
 						<div class="labels">
@@ -88,6 +124,7 @@
 							<span class="ring">LED ring</span>
 							<span class="board">ESP32</span>
 							<span class="base">Printed base</span>
+							<span class="port">USB</span>
 						</div>
 					</div>
 					<figcaption>
@@ -101,8 +138,7 @@
 					</div>
 				</figure>
 			</div>
-			<section class="project" aria-labelledby="project-title">
-				<h2 id="project-title"><span>Could we turn this cup into a lamp?</span></h2>
+			<section class="project" aria-label="Desk lamp project">
 				<ol class="thread" aria-label="Example conversation with Brozzle">
 					<li>
 						<svg viewBox="0 0 72 72" aria-hidden="true">
@@ -113,12 +149,9 @@
 								<path d="m39 24-12 14h8l-2 10 12-15h-8Z" fill="var(--pink)" />
 							</g>
 						</svg>
-						<h3>Plan the project</h3>
-						<q>I’ve got an ESP32. What else do I need?</q>
-						<p>
-							<img src="/icon.svg" alt="Brozzle:" />Let’s flip the cup over for the shade. I’ve added an LED ring and screws to your lamp project’s shopping
-							list.
-						</p>
+						<b>Plan the project</b>
+						<h2><span>Could we turn this cup into a lamp?</span></h2>
+						<p><img src="/icon.svg" alt="Brozzle:" />Flip it over for the shade. Add an LED ring and your ESP32.</p>
 					</li>
 					<li>
 						<svg viewBox="0 0 72 72" aria-hidden="true">
@@ -130,9 +163,9 @@
 							<path fill="var(--ink)" d="m33 39 5 5-7 2Z" />
 							<path d="M53 10 64 20M40 35 58 15M13 7l4 6M4 16l6 2" />
 						</svg>
-						<h3>Design</h3>
-						<q>Leave room for the USB cable.</q>
-						<p><img src="/icon.svg" alt="Brozzle:" />I designed the base around your board and checked the opening against your plug measurements.</p>
+						<b>Design the base</b>
+						<h2><span>Will my USB cable fit?</span></h2>
+						<p><img src="/icon.svg" alt="Brozzle:" />Yes. I sized the opening in the base to match your plug.</p>
 					</li>
 					<li>
 						<svg viewBox="0 0 72 72" aria-hidden="true">
@@ -143,11 +176,9 @@
 							<path fill="var(--pink)" d="m5 20 31-16 31 16v5L36 41 5 25Z" />
 							<path d="m5 20 31 16 31-16M36 36v5M18 20l18-9 18 9-18 9Z" />
 						</svg>
-						<h3>Slice and print</h3>
-						<q>Would the base print faster on its side?</q>
-						<p>
-							<img src="/icon.svg" alt="Brozzle:" />I sliced it both ways. Flat is faster and uses less filament. I’ve queued that version for your approval.
-						</p>
+						<b>Slice and print</b>
+						<h2><span>Print it flat or on its side?</span></h2>
+						<p><img src="/icon.svg" alt="Brozzle:" />I sliced both ways. Flat saves filament. It’s queued for your approval.</p>
 					</li>
 					<li>
 						<svg viewBox="0 0 72 72" aria-hidden="true">
@@ -159,26 +190,20 @@
 								<path d="M36 11V4M17 17l-5-7M55 17l5-7M36 65v4M17 59l-4 5M55 59l4 5" />
 							</g>
 						</svg>
-						<h3>Watch the print</h3>
-						<q>Check the first layer while I’m out.</q>
-						<p>
-							<img src="/icon.svg" alt="Brozzle:" />I checked your P1S camera. The first layer looks good. If the base comes loose, I’ll send a photo so you can
-							pause the print.
-						</p>
+						<b>Watch the print</b>
+						<h2><span>How’s the first layer?</span></h2>
+						<p><img src="/icon.svg" alt="Brozzle:" />Looks good on your P1S camera. I’ll send a photo if the base lifts.</p>
 					</li>
 				</ol>
 			</section>
 			<section class="result" aria-labelledby="result-title">
-				<div class="room">
-					<img src="/desk.webp" width="1586" height="992" alt="Concept render of the assembled lamp casting pink light across a wooden desk." />
-					<h2 id="result-title">
-						From chat<br />to
-						<span class="brush"
-							>your desk<svg viewBox="0 0 340 32" aria-hidden="true">
-								<path d="M3 20Q124 -4 323 6L320 8L338 12Q330 18 298 18Q194 17 76 31L90 26L65 26L181 14Q78 19 8 29L14 26L1 26Z" /></svg></span
-						><span class="dot">.</span>
-					</h2>
-				</div>
+				<h2 id="result-title">
+					From chat<br />to
+					<span class="brush"
+						>your desk<svg viewBox="0 0 340 32" aria-hidden="true">
+							<path d="M3 20Q124 -4 323 6L320 8L338 12Q330 18 298 18Q194 17 76 31L90 26L65 26L181 14Q78 19 8 29L14 26L1 26Z" /></svg></span
+					><span class="dot">.</span>
+				</h2>
 			</section>
 		</main>
 		<footer>
