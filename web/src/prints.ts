@@ -4,7 +4,7 @@ import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { Alert, BoardItem, Design, Print, Printer } from "../../src/api.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { LiveCamera } from "./camera.ts";
-import { outcomeCard, recordOutcomeCard } from "./outcome.ts";
+import { outcomeCard, outcomeLabels, recordOutcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
 import { needsAttention, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
@@ -55,6 +55,8 @@ function finishedJobs(model: StudioModel) {
 
 const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[], job?: string) => {
 	const print = job ? model.prints[job] : undefined;
+	const outcome = job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item);
+	const savedOutcome = print ? print.finished?.outcome : item.record?.outcome;
 	const design = item.design && designs.find((d) => d.id === item.design?.id);
 	const version = design?.versions.find((v) => v.number === item.design?.version);
 	const queueItemId = Number(item.id.replace(/^queue-/, ""));
@@ -113,8 +115,8 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 						props: { disabled: model.queueAction !== null },
 						onPress: Message.RequestedQueueAction({ action: { kind: "review", queueItemId } }),
 					})
-						.class("button primary review-print")
-						.children(Icon(h, "prints"), reviewing ? "Opening…" : "Start print"),
+						.class("text-button review-print")
+						.children(reviewing ? "Opening…" : "Review print"),
 				item.state === "printing" &&
 					Progress(h, {
 						key: item.id,
@@ -133,7 +135,10 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					? `About the print "${item.title}" that ${item.printer} is on, started outside Brozzle: `
 					: `About the print "${item.title}" (${item.id}): `,
 			),
-			job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item),
+			outcome &&
+				h.details
+					.class("item-outcome")
+					.children(h.summary.class("text-button").children(savedOutcome ? `Outcome: ${outcomeLabels[savedOutcome.result]}` : "Record outcome"), outcome),
 		);
 };
 

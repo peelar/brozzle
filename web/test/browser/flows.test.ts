@@ -1018,6 +1018,11 @@ for (const [label, viewport, mobile] of [
 			await start("/prints");
 			if (mobile) await page.locator(".column-picker button", { hasText: "Done" }).click();
 			const card = page.getByRole("group", { name: "Print outcome" });
+			const reveal = page.getByText("Record outcome", { exact: true });
+			await reveal.waitFor();
+			assert.equal(await card.isVisible(), false, "Finished rows hide their outcome controls until opened");
+			if (mobile) await reveal.tap();
+			else await reveal.press("Enter");
 			const note = card.getByLabel("Outcome note");
 			await card.getByText("Needs a change").click();
 			await note.fill("Cable slips out");
@@ -1027,6 +1032,10 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await note.inputValue(), "Cable slips out");
 			await card.getByText("Save outcome").click();
 			await card.getByText("Cable slips out").waitFor();
+			const saved = page.getByText("Outcome: Needs a change", { exact: true });
+			await saved.click();
+			await card.waitFor({ state: "hidden" });
+			await saved.click();
 			await card.getByText("Discuss").click();
 			await page.waitForURL(`${url}/chats/7`);
 			assert.match(await box.inputValue(), /Cable slips out/);
@@ -1045,6 +1054,7 @@ for (const [label, viewport, mobile] of [
 		it("troubleshoots the exact failed print with or without photos, leaving the message for review", async () => {
 			await start("/prints");
 			if (mobile) await page.locator(".column-picker button", { hasText: "Done" }).click();
+			await page.getByText("Record outcome", { exact: true }).click();
 			const card = page.getByRole("group", { name: "Print outcome" });
 			await card.getByText("Print failed").click();
 			await card.getByLabel("Outcome note").fill("One corner lifted");
@@ -1115,6 +1125,11 @@ for (const [label, viewport, mobile] of [
 			await start("/prints");
 			await shot("prints");
 			const queue = page.getByRole("region", { name: "Queue", exact: true });
+			const review = queue.getByRole("button", { name: "Review print" });
+			assert.equal(await review.count(), 1, "Only a print on hold can be reviewed");
+			const [request] = await Promise.all([page.waitForRequest("**/api/queue/review"), review.click()]);
+			assert.deepEqual(request.postDataJSON(), { queueItemId: 21 });
+			assert.ok(!(await log()).includes("POST /api/decisions"));
 			await queue.locator(".item", { hasText: "Drawer divider x4" }).getByLabel("Discuss in chat").click();
 			await page.waitForURL(`${url}/`);
 			assert.match(await box.inputValue(), /Drawer divider x4/);

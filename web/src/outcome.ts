@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 import type { BoardItem, Print, PrintOutcome } from "../../src/api.ts";
 import { Message, request, wire } from "./studio.ts";
 
-const choices = { worked: "Worked", change: "Needs a change", failed: "Print failed" };
+export const outcomeLabels = { worked: "Worked", change: "Needs a change", failed: "Print failed" };
 const hints = { worked: "What worked well?", change: "What would you change?", failed: "What went wrong?" };
 const Outcome = wire<PrintOutcome | null>();
 const Action = UiSchema.TaggedEnum({
@@ -57,7 +57,7 @@ const Card = Html.component({
 		if (saved && !draft)
 			return card.children(
 				h.div.class("outcome-summary").children(
-					h.strong.attr("data-result", saved.result).children(choices[saved.result]),
+					h.strong.attr("data-result", saved.result).children(outcomeLabels[saved.result]),
 					!troubleshoot && h.button.class("text-button").on("click", Action.Discuss({})).children("Discuss"),
 					h.button
 						.class("text-button")
@@ -70,14 +70,14 @@ const Card = Html.component({
 		return card.children(
 			h.strong("How did it turn out?"),
 			h.div.class("outcome-options").children(
-				(Object.keys(choices) as (keyof typeof choices)[]).map((result) =>
+				(Object.keys(outcomeLabels) as (keyof typeof outcomeLabels)[]).map((result) =>
 					h.button
 						.key(result)
 						.class("button")
 						.disabled(busy)
 						.attr("aria-pressed", draft?.result === result ? "true" : "false")
 						.on("click", Action.Pick({ result }))
-						.children(choices[result]),
+						.children(outcomeLabels[result]),
 				),
 			),
 			help,
@@ -115,7 +115,7 @@ export function outcomeCard(h: Html.H<typeof Message.Type>, job: string, print: 
 	const troubleshoot = saved ? saved.result === "failed" : print.finished?.state === "failed";
 	const text = troubleshoot
 		? `Help me troubleshoot print job ${job}: ${part} on ${print.facts.printer}. ${saved?.note || "What should I check first?"}`
-		: `About my print of ${part} on ${print.facts.printer} (queue-${print.queueItemId}): ${saved ? `${choices[saved.result]}. ${saved.note}` : ""}`;
+		: `About my print of ${part} on ${print.facts.printer} (queue-${print.queueItemId}): ${saved ? `${outcomeLabels[saved.result]}. ${saved.note}` : ""}`;
 	return Card(h, {
 		key: job,
 		props: { job, saved, troubleshoot },
@@ -135,7 +135,7 @@ export function recordOutcomeCard(h: Html.H<typeof Message.Type>, item: BoardIte
 	const where = `${item.title}${item.printer ? ` on ${item.printer}` : ""}${item.record.outside ? ", started outside Brozzle" : ""}`;
 	const text = troubleshoot
 		? `Help me troubleshoot the print ${where}. ${[item.note, saved?.note].filter(Boolean).join(". ") || "What should I check first?"}`
-		: `About my print ${where}: ${saved ? `${choices[saved.result]}. ${saved.note}` : ""}`;
+		: `About my print ${where}: ${saved ? `${outcomeLabels[saved.result]}. ${saved.note}` : ""}`;
 	return Card(h, {
 		key: job,
 		props: { job, saved, troubleshoot },

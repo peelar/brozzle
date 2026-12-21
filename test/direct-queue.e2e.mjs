@@ -84,7 +84,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	assert.deepEqual(await board(), []);
 	await button("Add to queue").click();
 	await page.waitForURL(origin + "/prints");
-	await button("Start print").waitFor();
+	await button("Review print").waitFor();
 	const held = await board();
 	assert.equal(held.length, 1);
 	assert.equal(held[0].state, "held");
@@ -96,7 +96,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 
 	// Reloading must recover the held job and opening it must only request a decision.
 	await page.reload();
-	await button("Start print").click();
+	await button("Review print").click();
 	await page.waitForURL(/\/prints\/[a-f0-9-]{36}$/);
 	await button("Approve print").waitFor();
 	await page.locator(".row", { hasText: /Printer.*Workshop/ }).waitFor();
@@ -122,12 +122,13 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await page.goto(origin + "/prints");
 	await page.locator(".column-picker button", { hasText: "Done" }).click();
 	assert.ok(await page.evaluate(() => matchMedia("(pointer: coarse)").matches));
+	const done = page.getByRole("region", { name: "Done" });
+	await done.getByText("Record outcome", { exact: true }).tap();
 	await button("Worked").tap();
 	await page.getByLabel("Outcome note").fill("The screw fits flush.");
 	await shot("outcome");
 	await button("Save outcome").tap();
 	await page.getByText("The screw fits flush.").waitFor();
-	const done = page.getByRole("region", { name: "Done" });
 	const version = done.getByRole("link", { name: "Mounting plate v1" });
 	assert.match(await version.getAttribute("href"), /^\/prints\/history\//);
 	assert.match(await done.innerText(), /PETG[\s\S]*0\.4 mm nozzle[\s\S]*prototype/);
@@ -140,6 +141,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await shot("memory");
 	await page.goto(origin + "/prints");
 	await page.locator(".column-picker button", { hasText: "Done" }).tap();
+	await done.getByText("Outcome: Worked", { exact: true }).tap();
 	await done.getByText("The screw fits flush.").waitFor();
 	await done.getByText("Edit").tap();
 	await done.getByText("Forget").tap();

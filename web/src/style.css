@@ -1850,10 +1850,12 @@ button.design-version[aria-expanded="true"] {
 	font-size: 15px;
 }
 .item {
+	--item-thumb: 72px;
+	--item-gap: 12px;
 	position: relative;
 	display: grid;
-	grid-template-columns: 72px minmax(0, 1fr) 44px;
-	gap: 12px;
+	grid-template-columns: var(--item-thumb) minmax(0, 1fr) 44px;
+	column-gap: var(--item-gap);
 	padding: 14px 0;
 }
 .item + .item {
@@ -2379,8 +2381,8 @@ button.design-version[aria-expanded="true"] {
 		margin-top: 12px;
 	}
 	.item {
-		grid-template-columns: 64px minmax(0, 1fr) 44px;
-		gap: 10px;
+		--item-thumb: 64px;
+		--item-gap: 10px;
 	}
 }
 
@@ -3236,14 +3238,18 @@ button.design-version[aria-expanded="true"] {
 .prints > .previews {
 	margin-top: 24px;
 }
-.item .review-print,
 .item .resume-print {
-	position: relative;
 	margin-top: 12px;
 	padding-inline: 12px;
 }
-/* Above the link that covers the item. */
-.item .item-pause .text-button {
+.item-outcome {
+	grid-column: 1 / -1;
+}
+.item-outcome > summary {
+	margin-inline-start: calc(var(--item-thumb) + var(--item-gap));
+}
+/* Keep the row's controls above the link that covers the item. */
+.item :is(.item-outcome, .review-print, .resume-print, .item-pause .text-button) {
 	position: relative;
 }
 
