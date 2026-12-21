@@ -577,6 +577,8 @@ for (const [label, viewport, mobile] of [
 			await printers().getByRole("link", { name: "Fix in Settings" }).click();
 			await page.locator(".printers li", { hasText: "It doesn't answer." }).getByText("Offline").waitFor();
 			await page.getByText("enter a new address or access code").waitFor();
+			await button("Add printer").waitFor();
+			assert.equal(await button("Connect printer").count(), 0);
 			assert.equal(await page.getByText("Bambuddy").count(), 0);
 			await shot("connections-own-offline");
 			await own(

@@ -1,6 +1,7 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { IconButton } from "./ui.ts";
 
 const Path = Schema.Literals(["printer-setup/connect", "token", "sign-in/finish"]);
 const Change = UiSchema.TaggedEnum({
@@ -90,7 +91,12 @@ const Submit = Mount.makeStream(
 const idle = { pending: false, error: "", name: "", editing: false };
 export const ConnectionForm = Html.component({
 	name: "ConnectionForm",
-	props: Schema.Struct({ path: Path, provider: Schema.optional(Schema.String) }),
+	props: Schema.Struct({
+		path: Path,
+		provider: Schema.optional(Schema.String),
+		settings: Schema.optional(Schema.Literals(["loading", "empty", "configured"])),
+	}),
+	slots: ["refresh", "summary"],
 	message: Change,
 	model: Schema.Struct({ pending: Schema.Boolean, error: Schema.String, name: Schema.String, editing: Schema.Boolean }),
 	restore: false,
@@ -105,7 +111,7 @@ export const ConnectionForm = Html.component({
 		Saved: (_, { name }) => ({ ...idle, name }),
 	},
 	view: (h, { editing, pending, error, name }) => {
-		const { path, provider } = h.props;
+		const { path, provider, settings } = h.props;
 		const alert = h.p.class("note-error").attr("role", "alert").children(error);
 		const disabled = pending ? "" : undefined;
 		const form = h.form.attrs({ autocomplete: "off" }).onMount(Submit({ path, provider }));
@@ -130,49 +136,69 @@ export const ConnectionForm = Html.component({
 					.attrs({ type: "submit", disabled })
 					.children(pending ? "Checking…" : "Check and save"),
 			);
+		const configured = settings === "configured";
 		const root = h.div.class("step printer-setup");
-		if (!editing)
-			return root.children(
-				error && alert,
-				name && h.p.attr("role", "status").children(name + " connected."),
-				h.button
-					.class("button", !name && "primary")
-					.attr("type", "button")
-					.on("click", Change.Begin())
-					.children(name ? "Connect another printer" : "Connect printer"),
-			);
-		return root.children(
-			form.class("step fields").children(
-				h.p("Only your studio server saves the access code."),
-				h.label.children(
-					"Printer IP address",
-					h.input.attrs({ required: "", inputmode: "url", autocapitalize: "off", spellcheck: "false", maxlength: "15", placeholder: "192.168.1.25" }),
-				),
-				h.label.children(
-					"Access code",
-					h.input.attrs({
-						type: "password",
-						required: "",
-						autocomplete: "off",
-						minlength: "8",
-						maxlength: "8",
-						pattern: "[a-zA-Z0-9]{8}",
-						placeholder: "8 letters or digits",
-					}),
-				),
-				h.label.children("Printer name (optional)", h.input.attrs({ maxlength: "48", placeholder: "Workshop" })),
-				error && alert,
-				h.div
-					.key("actions")
-					.class("actions")
-					.children(
+		const formOrButton = !editing
+			? root.children(
+					error && alert,
+					name && h.p.attr("role", "status").children(name + " connected."),
+					!configured &&
 						h.button
-							.class("button primary")
-							.attrs({ type: "submit", disabled })
-							.children(pending ? "Checking printer…" : "Check and save"),
-						h.button.class("button").attrs({ type: "button", disabled }).on("click", Change.Cancel()).children("Cancel"),
+							.class("button", !name && "primary")
+							.attr("type", "button")
+							.on("click", Change.Begin())
+							.children(name ? "Connect another printer" : "Connect printer"),
+				)
+			: root.children(
+					form.class("step fields").children(
+						h.p("Only your studio server saves the access code."),
+						h.label.children(
+							"Printer IP address",
+							h.input.attrs({ required: "", inputmode: "url", autocapitalize: "off", spellcheck: "false", maxlength: "15", placeholder: "192.168.1.25" }),
+						),
+						h.label.children(
+							"Access code",
+							h.input.attrs({
+								type: "password",
+								required: "",
+								autocomplete: "off",
+								minlength: "8",
+								maxlength: "8",
+								pattern: "[a-zA-Z0-9]{8}",
+								placeholder: "8 letters or digits",
+							}),
+						),
+						h.label.children("Printer name (optional)", h.input.attrs({ maxlength: "48", placeholder: "Workshop" })),
+						error && alert,
+						h.div
+							.key("actions")
+							.class("actions")
+							.children(
+								h.button
+									.class("button primary")
+									.attrs({ type: "submit", disabled })
+									.children(pending ? "Checking printer…" : "Check and save"),
+								h.button.class("button").attrs({ type: "button", disabled }).on("click", Change.Cancel()).children("Cancel"),
+							),
 					),
-			),
-		);
+				);
+		return settings
+			? h.div
+					.class("step printer-settings")
+					.children(
+						h.header(
+							h.h2.attr("id", "printer").children("Printer"),
+							h.span.class("gap"),
+							h.slots.refresh,
+							configured &&
+								IconButton(h, { icon: "plus", label: "Add printer", onPress: editing ? Change.Cancel() : Change.Begin(), disabled: pending }).attr(
+									"aria-expanded",
+									editing ? "true" : "false",
+								),
+						),
+						h.slots.summary,
+						settings !== "loading" && (!configured || editing || error || name) && formOrButton,
+					)
+			: formOrButton;
 	},
 });

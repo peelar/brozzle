@@ -3500,7 +3500,7 @@ button.design-version[aria-expanded="true"] {
 	padding-top: 28px;
 	border-top: 1px solid var(--line);
 }
-.connections section > header {
+.connections :is(section, .printer-settings) > header {
 	display: flex;
 	align-items: center;
 	gap: 12px;

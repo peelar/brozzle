@@ -194,25 +194,22 @@ export const Watching = Html.component({
 		Failed: ($, { error }) => $.evolve({ busy: false, error }),
 	},
 	view: (h, { settings, busy, error }) =>
-		h.section.class("notifications").children(
-			h.div.class("memory-mode").children(
-				h.div.children(
-					h.strong("Watch prints for failures"),
-					h.p
-						.class("meta")
-						.children(
-							"While a P1 or A1 prints, your AI looks at its camera every minute during the first layers, then every 5 minutes, for spaghetti, a part that came loose or a blob on the nozzle. It only alerts you, with the picture and Pause; it never pauses or changes a print itself.",
-						),
-					h.p.class("meta").children("Each look is one small request with a picture on your AI plan: about 12 an hour, so about 45 for a 3-hour print."),
+		h.section
+			.class("notifications watching")
+			.attr("aria-labelledby", "watching")
+			.children(
+				h.div.class("memory-mode").children(
+					h.h3.attr("id", "watching").children("Watch prints for failures"),
+					settings &&
+						h.button
+							.class("switch")
+							.disabled(busy)
+							.attrs({ type: "button", role: "switch", "aria-label": "Watch prints for failures", "aria-checked": settings.watching ? "true" : "false" })
+							.on("click", Watch.Toggle()),
 				),
-				settings &&
-					h.button
-						.class("switch")
-						.disabled(busy)
-						.attrs({ type: "button", role: "switch", "aria-label": "Watch prints for failures", "aria-checked": settings.watching ? "true" : "false" })
-						.on("click", Watch.Toggle()),
+				h.p.class("meta").children("Your AI checks P1 and A1 camera images for failures. It sends a photo alert and never pauses or changes a print."),
+				h.p.class("meta").children("Each check uses one image request on your AI plan: every minute for the first two layers, then every 5 minutes."),
+				settings && !settings.connected && h.p.class("meta").attr("role", "status").children("Connect an AI under Agents to start watching."),
+				error && h.p.class("problem").attr("role", "status").children(error),
 			),
-			settings && !settings.connected && h.p.class("meta").attr("role", "status").children("It starts once an AI is connected under Agents."),
-			error && h.p.class("problem").attr("role", "status").children(error),
-		),
 });

@@ -36,7 +36,10 @@ test("printer setup works without AI, clears rejected codes and allows a second 
 			assert.equal(action, "connect");
 			assert.equal(req.headers().authorization, undefined);
 			assert.deepEqual(req.postDataJSON(), { host: "192.168.1.25", code: "abcd1234", name: "Desk" });
-			return route.fulfill({ json: ++attempts === 1 ? { problem: "Check the code." } : { name: "Desk" } });
+			if (++attempts === 1) return route.fulfill({ json: { problem: "Check the code." } });
+			const saved = { step: "ready", printers: [{ id: 1, name: "Desk", model: "P1S", state: "ready" }], slicer: true };
+			await fetch(url + "/fake/connection?is=" + encodeURIComponent(JSON.stringify(saved)));
+			return route.fulfill({ json: { name: "Desk" } });
 		});
 		await page.goto(url + "/printer");
 		const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -57,10 +60,13 @@ test("printer setup works without AI, clears rejected codes and allows a second 
 			}
 		}
 		await page.getByText("Desk connected.").waitFor();
-		await button("Connect another printer").click();
+		await button("Add printer").click();
 		await button("Check and save").waitFor();
+		assert.equal(await button("Add printer").getAttribute("aria-expanded"), "true");
 		await button("Cancel").click();
-		await button("Connect printer").waitFor();
+		await code.waitFor({ state: "detached" });
+		assert.equal(await button("Add printer").getAttribute("aria-expanded"), "false");
+		assert.equal(await button("Connect printer").count(), 0);
 		assert.equal(await page.locator("input[type=password]").count(), 0);
 		await page.close();
 	}

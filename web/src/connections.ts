@@ -154,12 +154,12 @@ const guide = (h: H) =>
 			h.li("Note its IP address and access code."),
 		);
 
-const help = (h: H, { step }: Connection) => {
+const help = (h: H, { step, printers }: Connection) => {
 	switch (step) {
 		case "unconfigured":
 			return guide(h);
 		case "unreachable":
-			return h.p("Connect again to enter a new address or access code.");
+			return h.p(printers.length ? "Use Add printer to enter a new address or access code." : "Connect again to enter a new address or access code.");
 		default:
 			return false;
 	}
@@ -312,23 +312,24 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 				)
 		: h.div.class("connections").children(
 				h.section.attrs({ "aria-labelledby": "printer", "aria-busy": connection ? undefined : "true" }).children(
-					h.header(
-						h.h2.attr("id", "printer").children("Printer"),
-						h.span.class("gap"),
-						checkingConnection
-							? h.span.class("icon-button").attrs({ role: "status", "aria-label": "Checking" }).children(h.span.class("spinner"))
-							: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
-					),
-					connection && printer(h, connection, copied),
-					connection && ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
+					ConnectionForm(h, {
+						key: "printer-setup",
+						props: { path: "printer-setup/connect", settings: !connection ? "loading" : connection.printers.length ? "configured" : "empty" },
+						slots: {
+							refresh: checkingConnection
+								? h.span.class("icon-button").attrs({ role: "status", "aria-label": "Checking" }).children(h.span.class("spinner"))
+								: IconButton(h, { icon: "reload", label: "Check again", onPress: Message.ClickedCheck() }),
+							summary: connection && printer(h, connection, copied),
+						},
+					}),
 					!!connection?.printers.length &&
 						h.div
 							.key("watching")
 							.class("account-panel")
 							.onMount(AccountPanel({ path: "/watching" })),
-					// Only a studio has a MakerWorld sign-in, so wait until the page knows it talks to one.
-					setup?.connected && MakerWorldPanel(h, { key: "makerworld", props: {} }),
 				),
+				// Only a studio has a MakerWorld sign-in, so wait until the page knows it talks to one.
+				setup?.connected && MakerWorldPanel(h, { key: "makerworld", props: {} }),
 			),
 );
 

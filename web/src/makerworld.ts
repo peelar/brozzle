@@ -355,6 +355,7 @@ export const MakerWorldPanel = Html.component({
 									h.input.attrs({ type: "email", required: "", autocomplete: "username", autocapitalize: "none", spellcheck: "false", maxlength: "200" }),
 								),
 								h.label.children("Password", h.input.attrs({ type: "password", autocomplete: "current-password", maxlength: "200" })),
+								h.p.class("meta").children("The studio saves your sign-in, never your password."),
 								h.p.class("meta").children("Signed up with Google or Apple? Leave the password empty, and Bambu Lab emails you a code."),
 							]
 						: [
@@ -375,8 +376,10 @@ export const MakerWorldPanel = Html.component({
 					h.h2.attr("id", "makerworld").children("MakerWorld"),
 					account?.signedIn && h.span.class("sticker").attr("data-state", "ready").children("Signed in"),
 				),
-				h.p(account?.signedIn ? `Signed in as ${account.account}.` : "Optional. Lets you import models from MakerWorld into Designs and the chat."),
-				h.p.class("meta").children(PURPOSE, " The studio keeps the sign-in on its server, never your password."),
+				h.p(
+					"Import models into Designs or chat. Brozzle uses your Bambu Lab sign-in only for downloads, never to print or connect to printers through Bambu Cloud.",
+				),
+				account?.signedIn && h.p.class("meta").children(`Signed in as ${account.account}.`),
 				account?.signedIn
 					? h.div.class("actions").children(Button(h, { onPress: PanelMessage.SignOut() }).class("text-button").children(Icon(h, "signout"), "Sign out"), alert)
 					: step === "idle"
