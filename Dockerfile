@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lock
 WORKDIR /app/web
 COPY src/api.ts src/assembly.ts src/capabilities.ts src/fit-geometry.ts src/presets.ts src/portable.ts src/project.ts ../src/
 COPY web ./
-# The commit this image is built from, shown in the studio's sidebar. CI passes it; without it nothing is shown.
+# The commit this image is built from, shown in Settings. CI passes it; without it nothing is shown.
 ARG REVISION=""
 RUN VITE_REVISION="$REVISION" bun run build
 
@@ -64,7 +64,8 @@ RUN bun run engines
 
 FROM debian:bookworm-slim
 WORKDIR /app
-ENV NODE_ENV=production DATA_DIR=/data COHERE_HELPER=/opt/speech/cohere
+ARG REVISION=""
+ENV NODE_ENV=production DATA_DIR=/data COHERE_HELPER=/opt/speech/cohere BROZZLE_REVISION=$REVISION
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 node \
     && mkdir /data && chown node:node /data

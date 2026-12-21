@@ -23,6 +23,21 @@ It also puts the `brozzle` command in `~/.local/bin`, which runs in the studio's
 
 The studio keeps its data in the Docker volume `brozzle_data`. Settings go in `~/brozzle/.env` ([Settings](settings.md) lists them); run the installer again after changing it. To use an HTTPS address of your own instead of Tailscale, set `ORIGIN` to it when you run the installer and point your reverse proxy at `http://127.0.0.1:8080`, preserving the Host header and without buffering event streams. `BROZZLE_HTTPS_PORT` picks another Tailscale port than 443, and `BROZZLE_PORT` another local one than 8080.
 
+## PostHog diagnostics
+
+Diagnostics are off by default. To opt in, use a dedicated Brozzle project in PostHog Cloud. Put its project token (`phc_`, not a personal API key) in `POSTHOG_PROJECT_TOKEN` and its region (`us` or `eu`) in `POSTHOG_REGION` in `~/brozzle/.env`, then run `docker compose up -d --force-recreate brozzle` from that folder. Remove either setting and recreate the container to turn it off. From source, set or unset those variables in the studio's environment and restart it. The studio only needs outbound HTTPS to `us.i.posthog.com` or `eu.i.posthog.com`; it stays private on Tailscale.
+
+In **PostHog → Logs**, filter to service `brozzle` and look for these messages:
+
+| Message | What it records |
+|---|---|
+| `chatgpt.sign_in` | A sign-in link is ready, a pasted callback was accepted or rejected, or the attempt finished. Filter on `attempt_id` to see the stages of one attempt; a submission with no active attempt has no ID. `callback_accepted` means the studio received the address, so check the terminal `outcome` to see if ChatGPT connected. |
+| `mobile.connectivity` | Pairing responses, failed Devices and live-stream requests that reach the studio, and foreground live-stream outages that recover on the same page. Filter on `stage`, then look at `status` or `duration_ms`. |
+
+Brozzle sends only these structured records, with timings, fixed outcomes, HTTP status codes, a random ID per ChatGPT attempt, and the build revision when available. It sends no raw logs, browser replay, emails, session IDs, callback addresses, tokens, user agents, or private network addresses. Exports are best effort: a slow or unavailable PostHog does not hold up sign-in or the studio. The name check for mobile browsers can miss tablets presenting as desktop browsers.
+
+An offline phone cannot report until it reconnects. If it reloads, goes into the background, or never comes back, there may be no recovery record. For uptime and tailnet reachability, run an independent `/api/health` probe from a device that can reach the studio over Tailscale.
+
 ## Set it up with an agent
 
 An agent with a terminal can do the whole setup with the `brozzle` command, without opening Brozzle's windows. Each command takes `--json` and says what went wrong when it fails. `brozzle status` lists what is left, and which of it needs a person.

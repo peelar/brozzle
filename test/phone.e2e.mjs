@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ownerCode } from "./access.ts";
+import { until } from "./driver.ts";
 import { fakeTailscale, HOST } from "./tailscale.ts";
 
 const { chromium, devices } = createRequire(new URL("../web/package.json", import.meta.url))("playwright");
@@ -17,9 +18,30 @@ const { chromium, devices } = createRequire(new URL("../web/package.json", impor
 test("turn on the phone's address, scan the code and sign the phone out again", { timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "brozzle-phone-"));
 	const tailscale = fakeTailscale(data, { TCP: { 443: {} } });
+	// Fake the outbound receiver, not the gateway or the browser's recovery report.
+	const receiver = `
+		const nativeFetch = globalThis.fetch;
+		globalThis.fetch = async (url, init) => {
+			if (!String(url).endsWith('.i.posthog.com/i/v1/logs')) return nativeFetch(url, init);
+			process.send({ logs: JSON.parse(init.body) });
+			return Response.json({});
+		};
+	`;
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { ...process.env, DATA_DIR: data, PORT: "0", BROZZLE_DESKTOP: "1", TAILSCALE: tailscale.command },
+		execArgv: ["--import", "data:text/javascript," + encodeURIComponent(receiver)],
+		env: {
+			...process.env,
+			DATA_DIR: data,
+			PORT: "0",
+			BROZZLE_DESKTOP: "1",
+			TAILSCALE: tailscale.command,
+			POSTHOG_PROJECT_TOKEN: "phc_fake_project",
+			POSTHOG_REGION: "eu",
+			OTEL_RESOURCE_ATTRIBUTES: "host.name=private-studio.example",
+		},
 	});
+	const batches = [];
+	server.on("message", ({ logs } = {}) => logs && batches.push(logs));
 	const [port] = await once(server, "message");
 	const [key, cert] = ["key.pem", "cert.pem"].map((name) => join(data, name));
 	execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=" + HOST, "-keyout", key, "-out", cert], {
@@ -27,9 +49,16 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	});
 	/** Tailscale answers 502 while the studio isn't running. */
 	let stopped = false;
+	let live;
 	const serve = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
 		if (stopped) return res.writeHead(502).end();
 		const passed = request({ host: "127.0.0.1", port, path: req.url, method: req.method, headers: req.headers }, (answer) => {
+			if (answer.headers["content-type"]?.startsWith("text/event-stream")) {
+				live = res;
+				res.once("close", () => {
+					if (live === res) live = undefined;
+				});
+			}
 			res.writeHead(answer.statusCode, answer.headers);
 			answer.pipe(res);
 		});
@@ -90,6 +119,25 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 
 	await phone.goto(new URL("/designs", link).href);
 	await phone.getByRole("heading", { name: "Designs", level: 1 }).waitFor();
+
+	const current = await until("the phone opens its live connection", async () => live);
+	const reported = phone.waitForResponse((response) => response.url().endsWith("/api/diagnostics/recovery"));
+	current.destroy();
+	assert.equal((await reported).status(), 204);
+	const records = await until("PostHog receives the phone's recovery", async () => {
+		const records = batches
+			.flatMap(({ resourceLogs }) => resourceLogs.flatMap(({ scopeLogs }) => scopeLogs.flatMap(({ logRecords }) => logRecords)))
+			.filter(({ body }) => body.stringValue === "mobile.connectivity")
+			.map(({ attributes }) => Object.fromEntries(attributes.map(({ key, value }) => [key, value.stringValue ?? value.intValue])));
+		if (records.some(({ stage }) => stage === "stream_recovered")) return records;
+	});
+	assert.equal(records.filter(({ stage, status }) => stage === "pairing" && Number(status) === 200).length, 1);
+	const recoveries = records.filter(({ stage }) => stage === "stream_recovered");
+	assert.equal(recoveries.length, 1);
+	assert.ok(Number(recoveries[0].duration_ms) > 0);
+	const sent = JSON.stringify(batches);
+	assert.doesNotMatch(sent, /private-studio|phc_fake_project|iPhone|login#code|\.ts\.net/i);
+	assert.ok(!sent.includes(new URL(link).hash.slice("#code=".length)), "the pairing code stays private");
 
 	// The computer can't be reached: the page says what to check instead of the browser's error, and the studio opens again after.
 	assert.ok(await phone.evaluate(() => navigator.serviceWorker.ready.then(() => true)));

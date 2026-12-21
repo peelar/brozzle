@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { accounts, dropCodes, firstUser, loginCode, owner, redeem, root, workspaceFor } from "./accounts.ts";
+import { closeDiagnostics, diagnose, diagnosticsEnabled } from "./diagnostics.ts";
 import { ask, forward, resume, shutdown } from "./gateway.ts";
 import { MAX_UPLOAD } from "./portable.ts";
 import { PAGE, serveWeb } from "./web.ts";
@@ -50,6 +51,7 @@ async function whereabouts(address: Address) {
 const attempts = new Map<string, number>();
 setInterval(() => attempts.clear(), 60000).unref();
 const activeAgents = new Map<ServerResponse, string>();
+let lastRecovery = -Infinity;
 const streams = new Map<ServerResponse, { id: string; headers: Headers; api: Address["api"] }>();
 async function checkStreams() {
 	for (const [res, stream] of streams) {
@@ -100,6 +102,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	}
 	if (!post && req.method !== "GET" && !(upload && req.method === "PUT")) return error(res, 405, "Use GET or POST");
 	if (post && req.headers.origin !== origin && (path !== "/mcp" || req.headers.origin !== undefined)) return error(res, 403, "Unexpected origin");
+	// Classify the device here. Neither the user agent nor the studio's address goes to PostHog.
+	const mobile = diagnosticsEnabled && /Android|iPhone|iPad|iPod|Mobile/i.test(req.headers["user-agent"] ?? "");
+	const stage =
+		post && path === "/access/use-code" ? "pairing" : path === "/settings" ? "devices_failed" : path === "/api/events" ? "stream_failed" : undefined;
+	if (mobile && stage) {
+		const started = performance.now();
+		res.once("finish", () => {
+			if (stage === "pairing" || res.statusCode >= 400)
+				diagnose({ event: "mobile.connectivity", stage, status: res.statusCode, duration_ms: Math.round(performance.now() - started) });
+		});
+	}
 	// A browser opens the MCP settings page at /mcp. A client's stream request still learns that only POST works.
 	if (upload || (path === "/mcp" && (post || req.headers.authorization || req.headers.accept?.includes("text/event-stream")))) {
 		if (upload ? req.method !== "PUT" || req.headers.origin !== undefined : !post)
@@ -229,6 +242,24 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		if (post || path.startsWith("/api/") || path === "/settings") return error(res, 401, "Sign in first.");
 		return res.writeHead(302, { location: "/login?next=" + encodeURIComponent(path + url.search) }).end();
 	}
+	if (post && path === "/api/diagnostics/recovery") {
+		if (!mobile) return error(res, 404, "Not found");
+		const duration = req.headers["x-brozzle-outage-ms"];
+		if (
+			typeof duration !== "string" ||
+			!/^[1-9]\d{0,5}$/.test(duration) ||
+			Number(duration) > 900_000 ||
+			req.headers["transfer-encoding"] ||
+			Number(req.headers["content-length"] ?? 0)
+		)
+			return error(res, 400, "Expected an outage duration.");
+		const now = performance.now();
+		if (now - lastRecovery >= 5000) {
+			lastRecovery = now;
+			diagnose({ event: "mobile.connectivity", stage: "stream_recovered", duration_ms: Number(duration) });
+		}
+		return res.writeHead(204).end();
+	}
 	if (post && path === "/api/dictation") return dictate(req, res);
 	if (post && path === "/api/dictation/prepare") return prepareDictation(res);
 	if (!post && path === "/settings") {
@@ -258,7 +289,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 		return forward(req, res, origin, workspace, session.session.id);
 	}
 	if (post) return error(res, 404, "Not found");
-	return serveWeb(path, req, res, workspace);
+	return serveWeb(path, req, res, workspace, mobile);
 }
 
 const server = createServer(
@@ -304,7 +335,7 @@ async function close() {
 	if (closing) return;
 	closing = true;
 	server.close();
-	await shutdown();
+	await Promise.all([shutdown(), closeDiagnostics()]);
 	process.exit(0);
 }
 for (const signal of ["SIGINT", "SIGTERM", "disconnect"] as const) process.once(signal, close);

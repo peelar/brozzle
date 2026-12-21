@@ -70,6 +70,7 @@ import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
 import { getSlices, onSlicesChanged } from "./slices.ts";
 import { FOREVER, sendFile, serveWeb } from "./web.ts";
+import { closeDiagnostics } from "./diagnostics.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
 /** Where the page is served. Nothing else may post here, since a post can start a print. */
@@ -106,8 +107,9 @@ watchPrints(
 	}),
 	() => isWatching() && providers.isSignedIn(),
 );
-void harness.closed.then((end) => {
+void harness.closed.then(async (end) => {
 	console.error("The agent stopped:", end);
+	await closeDiagnostics();
 	process.exit(end.kind === "failed" ? 1 : 0);
 });
 if (process.send) {

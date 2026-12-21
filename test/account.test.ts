@@ -5,15 +5,33 @@ import { get } from "node:http";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, test, type TestContext } from "node:test";
+import { after, beforeEach, test, type TestContext } from "node:test";
 import { createModels } from "@earendil-works/pi-ai";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
+import type { OtlpLogger } from "effect/observability";
+import { until } from "./driver.ts";
 
 const data = (process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "account-")));
+process.env.POSTHOG_REGION = "us";
+process.env.POSTHOG_PROJECT_TOKEN = "phc_fake_project";
+const batches: OtlpLogger.LogsData[] = [];
+const nativeFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+	const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+	if (!url.endsWith(".i.posthog.com/i/v1/logs")) return nativeFetch(input, init);
+	const request = new Request(input, init);
+	assert.equal(url, "https://us.i.posthog.com/i/v1/logs");
+	assert.equal(request.headers.get("authorization"), "Bearer phc_fake_project");
+	batches.push(await request.json());
+	return Response.json({});
+};
+const posthog = globalThis.fetch;
 const { createAccount } = await import("../src/account.ts");
 const { chatgptProvider, CHATGPT, CODEX, FileCredentialStore } = await import("../src/auth.ts");
 const { registration } = await import("../src/chatgpt.ts");
+const { closeDiagnostics } = await import("../src/diagnostics.ts");
+after(closeDiagnostics);
 
 const openaiKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const strangerKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -45,8 +63,10 @@ function openai(t: TestContext, grant: Grant = {}) {
 	const nonces = new Map<string, string>();
 	let revocation = 200;
 	t.mock.method(console, "error", () => {});
-	t.mock.method(globalThis, "fetch", async (url: string, init?: { body?: URLSearchParams }) => {
-		const body = new URLSearchParams(init?.body);
+	t.mock.method(globalThis, "fetch", async (input: string | URL, init?: RequestInit) => {
+		const url = String(input);
+		if (url.endsWith(".i.posthog.com/i/v1/logs")) return posthog(input, init);
+		const body = new URLSearchParams(init?.body as URLSearchParams | undefined);
 		asked.push({ url, body });
 		if (url.endsWith("/jwks.json")) return Response.json({ keys: [jwk] });
 		if (url.endsWith("/revoke")) return new Response(null, { status: revocation });
@@ -149,6 +169,20 @@ test("a phone finishes with the address it was sent to, and only that browser ca
 	await done;
 	assert.equal(account.get("phone").signedIn, true);
 	assert.equal(registration()?.clientId, "oaiapp_2");
+
+	const records = await until("PostHog receives the result of the pasted callback", async () => {
+		const records = batches
+			.flatMap(({ resourceLogs }) => resourceLogs.flatMap(({ scopeLogs }) => scopeLogs.flatMap(({ logRecords }) => logRecords ?? [])))
+			.filter(({ body }) => body?.stringValue === "chatgpt.sign_in")
+			.map(({ attributes }) => Object.fromEntries(attributes.map(({ key, value }) => [key, value.stringValue])));
+		const finished = records.find(({ stage, method, outcome }) => stage === "finished" && method === "paste" && outcome === "connected");
+		if (finished) return records.filter(({ attempt_id }) => attempt_id === finished.attempt_id);
+	});
+	assert.deepEqual(
+		records.map(({ stage }) => stage),
+		["link_ready", "callback_rejected", "callback_rejected", "callback_rejected", "callback_accepted", "finished"],
+	);
+	assert.doesNotMatch(JSON.stringify(batches), /someone@example|127\.0\.0\.1|auth\/callback|secret|oaiapp_|phc_fake_project/);
 });
 
 test("signing in again reuses the registration, and signing out revokes the session but keeps it", async (t) => {

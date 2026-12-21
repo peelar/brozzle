@@ -17,6 +17,9 @@ Environment variables of the studio server. Each has a default, so a studio star
 | `AGENT_MODEL` | `gpt-6.2-sol` | ChatGPT conversation model, at low effort, until another is chosen in **Settings → Agents** |
 | `DESIGNER_MODEL` | `gpt-6.3-astra` | ChatGPT design model, at medium effort, until another is chosen in **Settings → Agents** |
 | `WEB_SEARCH` | `1` | Set to `0` to keep chat and design from searching the web. Search runs at OpenAI, with Sign in with ChatGPT or a key for `api.openai.com` only |
+| `POSTHOG_PROJECT_TOKEN` | Unset | A `phc_` PostHog project token. Both this and `POSTHOG_REGION` are required to [send diagnostics](server.md#posthog-diagnostics) |
+| `POSTHOG_REGION` | Unset | The PostHog Cloud project's region: `us` or `eu` |
+| `BROZZLE_REVISION` | Unset from source, the build's commit in Docker | Optional Git revision attached to diagnostic logs |
 
 `BAMBUDDY_URL`, `BAMBUDDY_KEY` and `BAMBUDDY_APPROVER_KEY` are no longer read, since brozzle doesn't print through Bambuddy any more. See [Moving from Bambuddy](printers.md#moving-from-bambuddy).
 

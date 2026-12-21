@@ -581,14 +581,24 @@ export const events = (chat: string | null) =>
 				Effect.sync(() => {
 					let source: EventSource;
 					let timer: ReturnType<typeof setTimeout>;
+					const reportRecovery = document.documentElement.dataset.diagnostics === "on";
+					let lostAt: number | undefined;
 					const send = (message: typeof Message.Type) => void Queue.offerUnsafe(queue, message);
 					const on = <K extends keyof Events>(name: K, message: (data: Events[K]) => typeof Message.Type) =>
 						source.addEventListener(name, ({ data }: MessageEvent<string>) => send(message(JSON.parse(data))));
 					const open = () => {
 						source = new EventSource(chat === null ? "/api/events" : `/api/events?${new URLSearchParams({ chat })}`);
-						source.onopen = () => send(Message.OpenedEvents());
+						source.onopen = () => {
+							send(Message.OpenedEvents());
+							if (lostAt === undefined) return;
+							const duration = Math.max(1, Math.min(900_000, Math.round(performance.now() - lostAt)));
+							lostAt = undefined;
+							if (!document.hidden)
+								void fetch("/api/diagnostics/recovery", { method: "POST", headers: { "x-brozzle-outage-ms": String(duration) } }).catch(() => {});
+						};
 						source.onerror = () => {
 							send(Message.LostEvents());
+							if (reportRecovery && !document.hidden) lostAt ??= performance.now();
 							if (document.documentElement.dataset.workspace)
 								void fetch("/access")
 									.then((r) => r.json())
@@ -621,8 +631,10 @@ export const events = (chat: string | null) =>
 					// A phone cuts the connection of an app in the background, often without an error event.
 					let hiddenAt = 0;
 					const onVisibility = () => {
-						if (document.hidden) hiddenAt = Date.now();
-						else if (Date.now() - hiddenAt > 10_000) reopen();
+						if (document.hidden) {
+							hiddenAt = Date.now();
+							lostAt = undefined;
+						} else if (Date.now() - hiddenAt > 10_000) reopen();
 					};
 					open();
 					document.addEventListener("visibilitychange", onVisibility);

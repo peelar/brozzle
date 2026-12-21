@@ -35,6 +35,9 @@ export function worker(id: string, origin: string): Promise<string> {
 		"POLL_MS",
 		"CONFIRM_MS",
 		"APPROVAL_VALID_MS",
+		"POSTHOG_PROJECT_TOKEN",
+		"POSTHOG_REGION",
+		"BROZZLE_REVISION",
 	]) {
 		if (process.env[key]) env[key] = process.env[key];
 	}

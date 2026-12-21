@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { Models } from "@earendil-works/pi-ai";
 import type { ProviderStatus } from "./api.ts";
 import { CHATGPT, CODEX, chatgptProvider, FileCredentialStore } from "./auth.ts";
 import { type Attempt, register, registration, revoke, SignInError, startSignIn } from "./chatgpt.ts";
+import { diagnose } from "./diagnostics.ts";
 import { Refused } from "./portable.ts";
 
 /** The account's plan, as a Codex access token says it. */
@@ -17,7 +19,8 @@ function plan(token = ""): string | undefined {
 /** How long a sign-in waits for the person. */
 const VALID = 15 * 60_000;
 
-type Open = { stop: AbortController; ready: Promise<void>; link?: string; enter?: Attempt["enter"] };
+type Open = { stop: AbortController; ready: Promise<void>; attempt_id: string; started: number; pasted?: boolean; link?: string; enter?: Attempt["enter"] };
+const elapsed = ({ started }: Open) => Math.round(performance.now() - started);
 
 export type ChatGptState = {
 	signedIn: boolean;
@@ -70,23 +73,35 @@ export function createAccount(models: Pick<Models, "getAuth">, valid = VALID, on
 		if (current) return current.ready;
 		const stop = new AbortController();
 		const expiry = AbortSignal.timeout(valid);
-		const entry = { stop } as Open;
+		const attempt_id = randomUUID();
+		const entry = { stop, attempt_id, started: performance.now() } as Open;
 		open.set(browser, entry);
 		const end = () => {
 			if (open.get(browser) === entry) open.delete(browser);
 		};
+		const finished = (outcome: "connected" | "declined" | "other-account" | "failed" | "expired" | "superseded" | "free" | "save_failed") =>
+			diagnose({
+				event: "chatgpt.sign_in",
+				stage: "finished",
+				attempt_id,
+				duration_ms: elapsed(entry),
+				outcome,
+				...(entry.pasted ? { method: "paste" } : outcome !== "expired" && outcome !== "superseded" ? { method: "loopback" } : {}),
+			});
 		entry.ready = (async () => {
 			const consent = state.error === "declined";
 			let attempt: Attempt;
 			try {
 				attempt = await startSignIn({ saved: another ? undefined : await saved(), consent, signal: AbortSignal.any([stop.signal, expiry]) });
-			} catch (error) {
+			} catch {
 				end();
-				console.error("The ChatGPT sign-in couldn't start:", error instanceof Error ? error.message : "unknown error");
+				diagnose({ event: "chatgpt.sign_in", stage: "finished", attempt_id, duration_ms: elapsed(entry), outcome: "start_failed" });
+				console.error("The ChatGPT sign-in couldn't start.");
 				throw new Refused("The sign-in couldn't start. Try again in a minute.");
 			}
 			entry.link = attempt.link;
 			entry.enter = attempt.enter;
+			diagnose({ event: "chatgpt.sign_in", stage: "link_ready", attempt_id, duration_ms: elapsed(entry) });
 			const { error: _, ...rest } = state;
 			state = rest;
 			changes.emit("change");
@@ -94,23 +109,36 @@ export function createAccount(models: Pick<Models, "getAuth">, valid = VALID, on
 				async ({ credential, registration: next }) => {
 					end();
 					for (const other of open.values()) other.stop.abort();
-					const before = await credentials.read(CHATGPT);
-					await credentials.modify(CHATGPT, async () => credential);
-					register(next);
-					// Another account replaced it, so its session ends.
-					if (before?.type === "oauth" && before.clientId !== next.clientId) void revoke(before);
+					try {
+						const before = await credentials.read(CHATGPT);
+						await credentials.modify(CHATGPT, async () => credential);
+						register(next);
+						// Another account replaced it, so its session ends.
+						if (before?.type === "oauth" && before.clientId !== next.clientId) void revoke(before);
+					} catch {
+						finished("save_failed");
+						console.error("The ChatGPT sign-in couldn't be saved.");
+						await check("failed");
+						changes.emit("change");
+						return;
+					}
 					try {
 						await onLogin?.(browser);
 					} catch {
 						console.error("The chats couldn't be moved to the new sign-in.");
 					}
 					await check();
+					finished(state.signedIn ? "connected" : state.error === "free" ? "free" : "failed");
 					changes.emit("change");
 				},
 				async (error) => {
 					end();
-					if (stop.signal.aborted) return void changes.emit("change");
+					if (stop.signal.aborted) {
+						finished("superseded");
+						return void changes.emit("change");
+					}
 					const reason = expiry.aborted ? "expired" : error instanceof SignInError ? error.reason : "failed";
+					finished(reason);
 					// The error may quote what OpenAI answered, codes included.
 					console.error(`The ChatGPT sign-in ended: ${reason}`);
 					await check(reason);
@@ -130,8 +158,19 @@ export function createAccount(models: Pick<Models, "getAuth">, valid = VALID, on
 		signIn,
 		finish(browser: string, address: unknown) {
 			const entry = open.get(browser);
-			if (!entry?.enter) throw new Refused("This sign-in is over. Start it again.");
-			entry.enter(address);
+			if (!entry?.enter) {
+				diagnose({ event: "chatgpt.sign_in", stage: "callback_rejected", outcome: "no_attempt", method: "paste" });
+				throw new Refused("This sign-in is over. Start it again.");
+			}
+			const detail = { event: "chatgpt.sign_in", attempt_id: entry.attempt_id, duration_ms: elapsed(entry), method: "paste" } as const;
+			try {
+				entry.enter(address);
+			} catch (error) {
+				diagnose({ ...detail, stage: "callback_rejected", outcome: "invalid_callback" });
+				throw error;
+			}
+			entry.pasted = true;
+			diagnose({ ...detail, stage: "callback_accepted" });
 		},
 		busy: () => open.size > 0,
 		/** Ends the session at OpenAI and forgets it here. The registration stays, so signing in again doesn't make another. */
