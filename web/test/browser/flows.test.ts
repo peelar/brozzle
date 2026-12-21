@@ -155,8 +155,9 @@ for (const [label, viewport, mobile] of [
 			await fake("reset");
 			await fake("pauses?waiting");
 			await page.goto(url);
-			const inbox = page.getByRole("region", { name: "Studio inbox" });
+			const inbox = page.getByRole("region", { name: "On the bench" });
 			await inbox.getByText("Paused at 62%").waitFor();
+			assert.equal(await page.locator(".lettering").count(), 0);
 			assert.equal(await page.locator(".notice").innerText(), "Headphone hook needs your OK");
 			await inbox.getByText("Recent chat").waitFor();
 			await box.fill("A new part");

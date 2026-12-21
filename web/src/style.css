@@ -2563,28 +2563,11 @@ button.design-version[aria-expanded="true"] {
 	animation: view-in 360ms ease-out;
 }
 .welcome.inbox {
-	flex: 1;
 	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: 1fr auto;
-	gap: 26px;
-}
-.log-content:has(.inbox) {
-	padding-bottom: 0;
-	gap: 4px;
-}
-.inbox section h2 {
-	font-size: clamp(21px, 3vw, 26px);
-	margin-bottom: 16px;
+	gap: 16px;
 }
 .inbox > .tag {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	font-size: 16px;
-}
-.inbox .lettering {
-	font-size: 26px;
-	margin: 0;
+	font-size: clamp(21px, 3vw, 26px);
 }
 .inbox-list {
 	background: var(--paper);

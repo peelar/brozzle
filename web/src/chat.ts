@@ -657,14 +657,10 @@ const inbox = StudioDef.fragment((h, model: StudioModel, designs: readonly Desig
 		} else if (recent) rows.push(row(recent.title, "Recent chat", date(recent.at), "clock", AppRoute.Chat.href({ params: { id: recent.id } })));
 	}
 	return rows.length
-		? h.div
+		? h.section
 				.class("welcome inbox")
-				.children(
-					h.section
-						.attr("aria-label", "Studio inbox")
-						.children(h.h2.class("tag").children("Studio inbox"), h.div.class("inbox-list").children(rows.slice(0, 3))),
-					Greeting(h, { props: {} }),
-				)
+				.attr("aria-labelledby", "inbox-title")
+				.children(h.h2.class("tag").attr("id", "inbox-title").children("On the bench"), h.div.class("inbox-list").children(rows.slice(0, 3)))
 		: undefined;
 });
 
