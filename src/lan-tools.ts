@@ -422,7 +422,7 @@ const addToQueue = defineTool({
 
 const deleteQueueItem = defineTool({
 	name: "delete_queue_item",
-	description: "Remove a job that waits in the queue. One that is printing is stopped with stop_print.",
+	description: "Remove a job that waits in the queue. One that is printing is stopped with control_printer.",
 	parameters: obj({ queue_item_id: int() }),
 	execute: async ({ queue_item_id: id }) =>
 		deleteJob(id)
@@ -436,52 +436,42 @@ async function order(id: number | undefined, command: Command) {
 	if (!answer) return text(`${printer.name} didn't confirm it. Check its status.`, true);
 	return answer.ok ? text(`${printer.name} took it.`) : text(`${printer.name} refused: ${answer.reason}`, true);
 }
+/** What control_printer sends. Pausing has a tool of its own, since it takes when and what for. */
+const COMMANDS = [
+	"resume",
+	"stop",
+	"light on",
+	"light off",
+	"speed silent",
+	"speed standard",
+	"speed sport",
+	"speed ludicrous",
+] as const satisfies readonly Command[];
 const orders = [
 	defineTool({
 		name: "pause_print",
-		description: "Pause the running print.",
-		parameters: obj({ printer_id: printerId }),
-		execute: async ({ printer_id }) => order(printer_id, "pause"),
-	}),
-	defineTool({
-		name: "schedule_pause",
 		description:
-			"Pause the running print later, for something the user does at the printer: at a layer, or at a time turned into a layer. The studio sends pause_print's command once the printer starts that layer, and nothing else; the user resumes. For a print that hasn't started, slice the pause in instead: it is exact to the layer.",
+			"Pause the running print: now, or later when you give one of layer, height_mm, after_minutes or at, for something the user does at the printer. For a later pause the studio sends the same command once the printer starts that layer, and nothing else; the user resumes. It returns a pause_id that cancel_pause takes. For a print that hasn't started, slice the pause in instead (slice_model pauses): it is exact to the layer.",
 		parameters: obj({ printer_id: printerId, ...pauseAt("from now") }),
 		execute: async ({ printer_id, ...at }, tool, context) => {
+			const isLater = [at.layer, at.height_mm, at.after_minutes, at.at].some((value) => value !== undefined);
+			if (!isLater) return order(printer_id, "pause");
 			const zone = (await tool.snapshot(ChatsDoc, context))?.chats[String(tool.conversationId)]?.zone;
 			return text(schedulePause(pickPrinter(printer_id), readAt(at, zone), zone));
 		},
 	}),
 	defineTool({
 		name: "cancel_pause",
-		description: "Cancel a pause scheduled with schedule_pause that hasn't happened yet.",
+		description: "Cancel a later pause from pause_print that hasn't happened yet.",
 		parameters: obj({ pause_id: int() }),
 		execute: async ({ pause_id }) => (cancelPause(pause_id) ? text("Cancelled.") : text(`Pause ${pause_id} isn't waiting any more.`, true)),
 	}),
 	defineTool({
-		name: "resume_print",
-		description: "Go on with a paused print.",
-		parameters: obj({ printer_id: printerId }),
-		execute: async ({ printer_id }) => order(printer_id, "resume"),
-	}),
-	defineTool({
-		name: "stop_print",
-		description: "Stop the running print for good. Only when the user asks.",
-		parameters: obj({ printer_id: printerId }),
-		execute: async ({ printer_id }) => order(printer_id, "stop"),
-	}),
-	defineTool({
-		name: "set_chamber_light",
-		description: "Turn the printer's light on or off.",
-		parameters: obj({ printer_id: printerId, on: bool() }),
-		execute: async ({ printer_id, on }) => order(printer_id, on ? "light on" : "light off"),
-	}),
-	defineTool({
-		name: "set_print_speed",
-		description: "Change the speed of the running print.",
-		parameters: obj({ printer_id: printerId, speed: oneOf(["silent", "standard", "sport", "ludicrous"]) }),
-		execute: async ({ printer_id, speed }) => order(printer_id, `speed ${speed}`),
+		name: "control_printer",
+		description:
+			"Send a printer one command. resume goes on with a paused print. stop ends the running print for good, only when the user asks. light on and light off turn its light. The speed commands change the speed of the running print.",
+		parameters: obj({ printer_id: printerId, command: oneOf(COMMANDS) }),
+		execute: async ({ printer_id, command }) => order(printer_id, command),
 	}),
 ];
 

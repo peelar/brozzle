@@ -1,6 +1,6 @@
 // Planned pauses: where a print stops for something a person does at the printer, such as loading another filament or
 // putting a magnet in. One is sliced into the file, or scheduled in a print that already runs: once that print reaches
-// the layer, the studio sends the printer the same pause command as pause_print, once, also across restarts. It never
+// the layer, the studio sends the printer its pause command, once, also across restarts. It never
 // resumes or starts a print: resuming is the person's tap.
 import type { Status } from "./lan.ts";
 import { addPause, cancelPause, claimPause, endPause, gcodeOf, getFile, listJobs, listPauses, notePause } from "./library.ts";
@@ -54,7 +54,7 @@ export function schedulePause(printer: Known, at: PauseAt, zone?: string) {
 		layer = now + Math.max(1, Math.ceil((at.after_minutes! * left) / status.minutesLeft));
 	}
 	if (status.layers && layer > status.layers) throw new Error(`The print has ${status.layers} layers, so it ends before then.`);
-	if (layer <= now) throw new Error(`${printer.name} is on layer ${now} already. pause_print pauses it now.`);
+	if (layer <= now) throw new Error(`${printer.name} is on layer ${now} already. pause_print without a layer or time pauses it now.`);
 	const planned = layers?.[layer - 1];
 	const reason = reasonOf(at.reason);
 	const id = addPause({

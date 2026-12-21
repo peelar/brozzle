@@ -70,7 +70,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 	const outside = () =>
 		printer.say({ gcode_state: "RUNNING", subtask_id: "77", subtask_name: "vase", layer_num: 5, total_layer_num: 45, mc_remaining_time: 80 });
 	const schedule = async (args: object) => {
-		const { text, isError } = await use("schedule_pause", { printer_id: 1, ...args });
+		const { text, isError } = await use("pause_print", { printer_id: 1, ...args });
 		assert.equal(isError, false, text);
 		return JSON.parse(text) as { pause_id: number; layer: number; minutes_from_now?: number; clock?: string; time_zone?: string };
 	};
@@ -807,8 +807,8 @@ describe("a print on the studio's own printer needs one approval and starts once
 		// 30 minutes are 15 of the 40 layers left.
 		const { layer } = await schedule({ after_minutes: 30 });
 		assert.equal(layer, 20);
-		assert.match((await use("schedule_pause", { printer_id: 1, layer: 4 })).text, /on layer 5 already/);
-		assert.match((await use("schedule_pause", { printer_id: 1, layer: 50 })).text, /45 layers/);
+		assert.match((await use("pause_print", { printer_id: 1, layer: 4 })).text, /on layer 5 already/);
+		assert.match((await use("pause_print", { printer_id: 1, layer: 50 })).text, /45 layers/);
 
 		await kill();
 		await reach(20);
@@ -888,7 +888,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		const clock = (minutes: number) =>
 			new Date(Date.now() + minutes * 60_000).toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 		const at = clock(30);
-		const read = await ask<{ text: string; isError: boolean }>("use", { tool: "schedule_pause", args: { printer_id: 1, at }, zone });
+		const read = await ask<{ text: string; isError: boolean }>("use", { tool: "pause_print", args: { printer_id: 1, at }, zone });
 		assert.equal(read.isError, false, read.text);
 		const pause = JSON.parse(read.text);
 		// 30 minutes are 15 of the 40 layers left, and the answer says when on the user's clock.
@@ -899,8 +899,8 @@ describe("a print on the studio's own printer needs one approval and starts once
 		// A chat without a browser's zone, such as an MCP client's, is on the studio's clock.
 		const studioZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 		assert.notEqual(studioZone, zone);
-		assert.match((await ask<{ text: string }>("use", { tool: "schedule_pause", args: { printer_id: 1, at }, chat: "mcp" })).text, /45 layers/);
-		const fallback = await ask<{ text: string }>("use", { tool: "schedule_pause", args: { printer_id: 1, layer: 30 }, chat: "mcp" });
+		assert.match((await ask<{ text: string }>("use", { tool: "pause_print", args: { printer_id: 1, at }, chat: "mcp" })).text, /45 layers/);
+		const fallback = await ask<{ text: string }>("use", { tool: "pause_print", args: { printer_id: 1, layer: 30 }, chat: "mcp" });
 		assert.equal(JSON.parse(fallback.text).time_zone, studioZone);
 	});
 
@@ -918,13 +918,17 @@ describe("a print on the studio's own printer needs one approval and starts once
 	it("controls the printer without an approval, but can't start it", async () => {
 		for (const [tool, args] of [
 			["pause_print", {}],
-			["set_chamber_light", { on: true }],
-			["set_print_speed", { speed: "sport" }],
-			["stop_print", {}],
+			["control_printer", { command: "light on" }],
+			["control_printer", { command: "speed sport" }],
+			["control_printer", { command: "resume" }],
+			["control_printer", { command: "stop" }],
 		] as const) {
 			assert.equal((await use(tool, { printer_id: 1, ...args })).isError, false, tool);
 		}
-		assert.deepEqual(printer.commands, ["pause", "ledctrl", "print_speed", "stop"]);
+		assert.deepEqual(printer.commands, ["pause", "ledctrl", "print_speed", "resume", "stop"]);
+		// A command it doesn't have, such as one that would start a print, never reaches the printer.
+		assert.equal((await use("control_printer", { printer_id: 1, command: "start" })).isError, true);
+		assert.equal(printer.commands.length, 5);
 		assert.equal(printer.starts.length, 0);
 	});
 });

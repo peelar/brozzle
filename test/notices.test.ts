@@ -95,7 +95,7 @@ describe("a phone hears what happens on the printer", () => {
 		await printer.say({ layer_num: 5, total_layer_num: 45, mc_remaining_time: 80 });
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		const scheduled = await studio.ask<{ text: string; isError: boolean }>("use", {
-			tool: "schedule_pause",
+			tool: "pause_print",
 			args: { printer_id: 1, layer: 10, reason: "Put the magnets in" },
 		});
 		assert.equal(scheduled.isError, false, scheduled.text);
