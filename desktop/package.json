@@ -6,7 +6,7 @@
 	"main": "main.js",
 	"scripts": {
 		"start": "sh build-speech.sh && electron .",
-		"package": "bun run --cwd ../web build && sh package-studio.sh && sh build-speech.sh && electron-packager . Brozzle --platform=darwin --arch=arm64 --app-bundle-id=io.github.peelar.brozzle --icon=icon.icns --out=dist --overwrite --ignore='^/(dist($|/)|update[.]test[.]mjs$|swap[.]c$|install[.]sh$|brozzle$|release-notes[.]md$|icon[.](svg|icns)$)' --extra-resource=dist/studio --extra-resource=dist/speech --extend-info=microphone.plist",
+		"package": "bun run --cwd ../web build && sh package-studio.sh && sh build-speech.sh && electron-packager . Brozzle --platform=darwin --arch=arm64 --app-bundle-id=io.github.peelar.brozzle --icon=icon.icns --out=dist --overwrite --ignore='^/((dist|node_modules)($|/)|update[.]test[.]mjs$|swap[.]c$|install[.]sh$|brozzle$|release-notes[.]md$|icon[.](svg|icns)$)' --extra-resource=dist/studio --extra-resource=dist/speech --extend-info=microphone.plist",
 		"release:mac": "bun run package && sh release-mac.sh",
 		"test": "node --test update.test.mjs ../web/test/desktop/*.test.ts"
 	},
