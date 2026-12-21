@@ -19,9 +19,9 @@ import { copyDraft, getDraft, openDraft, restDraft } from "./draft.ts";
 import { execute } from "./execute.ts";
 import type { AgentAccess } from "./gateway.ts";
 import { createUpload, importDesign, type ImportInput } from "./imports.ts";
-import { lanTools } from "./lan-tools.ts";
+import { printerMethods } from "./lan-tools.ts";
 import { addFile } from "./library.ts";
-import { programOutput, text, type Output, type Tool as Capability } from "./mcp.ts";
+import { programOutput, text, unpack, type Output, type Tool as Capability } from "./mcp.ts";
 import { Refused } from "./portable.ts";
 import { PLATES } from "./presets.ts";
 import { PrintsDoc } from "./print-job.ts";
@@ -205,19 +205,6 @@ function steps(input: unknown) {
 		return { command, params: params ?? {} };
 	});
 }
-function unpack(result: Output, images: Output["output"]) {
-	const parts = result.output
-		.filter((p) => p.type === "text")
-		.map((p) => p.text)
-		.join("\n");
-	if (result.isError) throw new Refused(parts);
-	for (const item of result.output) if (item.type === "image" && images.length < 6) images.push(item);
-	try {
-		return JSON.parse(parts);
-	} catch {
-		return parts || { image: images.length };
-	}
-}
 async function invoke(tool: Capability, args: object, owner: Conversation, images: Output["output"], signal: AbortSignal, agent: string, harness: Harness) {
 	const schema = compile(tool.parameters);
 	if (!schema.check(args)) throw new Error(JSON.stringify(schema.errors(args)));
@@ -263,7 +250,7 @@ async function saved(id: unknown, version?: unknown) {
 export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin: string, chats: ReturnType<typeof createChats>, harness: Harness) {
 	const agent: AgentAccess = JSON.parse(Buffer.from(String(req.headers["x-brozzle-agent"]), "base64url").toString());
 	const offline = !hasPrinter();
-	const tools = [...modeling, ...(offline ? lanTools : printerTools())];
+	const tools = [...modeling, ...(offline ? printerMethods : printerTools())];
 	const available = new Map<string, Capability>(agent.workspace ? Object.entries(workspaceMethods) : []);
 	for (const [method, name] of Object.entries(native)) {
 		if ((!agent.print || offline) && /^(queue|printers)\./.test(method)) continue;
@@ -399,7 +386,7 @@ export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin
 				return { ...value, url: origin + "/designs/" + value.design + "?v=" + value.version, stl: origin + "/api/fits/" + value.id + ".stl" };
 			if (method === "projects.check") return { ...value, url: origin + value.url };
 			if (method === "designs.save") return { ...value, ...((await dispatch("designs.export", [value.design_id, value.version], signal)) as object) };
-			if (method === "slicer.slice") return { ...value, gcode: origin + "/api/gcode/" + value.library_file_id };
+			if (method === "slicer.slice" && value.library_file_id) return { ...value, gcode: origin + "/api/gcode/" + value.library_file_id };
 			return value;
 		};
 		try {

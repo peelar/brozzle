@@ -204,7 +204,10 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		},
 		designs: () => chat.commit(async (tx) => (await tx.scanConversations({ ownerConversationId: chat.id }, 100)).items.map(({ id }) => id), context),
 		use: async () => {
-			await (await harness.submission(await say(`use ${args.tool} ${JSON.stringify(args.args ?? {})}`), context))!.wait(context);
+			const direct = (await chat.agent(context)).tools.some(({ name }) => name === args.tool);
+			const input = JSON.stringify(args.args ?? {});
+			const request = direct ? `use ${args.tool} ${input}` : `use execute ${JSON.stringify({ code: `return await studio.${args.tool}(${input})` })}`;
+			await (await harness.submission(await say(request), context))!.wait(context);
 			const result = (await read()).find(({ model }) => model?.[0]?.role === "toolResult")?.model?.[0] as { content: { text?: string }[]; isError: boolean };
 			const pictures = result.content.filter((part) => "data" in part);
 			return { text: result.content.map(({ text }) => text ?? "").join("\n"), isError: result.isError, ...(pictures.length && { pictures }) };

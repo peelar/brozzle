@@ -20,6 +20,12 @@ Snapshot: 2026-12-21, Artificial Analysis [AA-3D v2 leaderboard](https://artific
 
 Luna gets “Good value” only for the API routes: [OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) and the [OpenRouter catalog](https://openrouter.ai/api/v1/models) both showed $0.10 per million input tokens and $0.50 per million output tokens at review time. Rates can change or vary by route. Neither the benchmark's scene cost nor those token rates estimate a Brozzle job or describe ChatGPT plan billing. Brozzle recognizes OpenRouter at `https://openrouter.ai/api/v1`; other compatible endpoints get no recommendations even if they advertise the same ID.
 
+## Chat tools
+
+The chat agent uses `search` to discover methods and `execute` to run JavaScript against `studio`. For example, it can read the loaded spools and loop over `studio.slice_model` with `estimate_only: true` to compare orientations without saving files. It can queue a chosen slice, but only a person can start it. A program runs in the same disposable interpreter as [MCP](agents.md), with a separate list of methods and the chat's permissions. Completed writes survive a later error. The studio builds cards from actual method results, never from the program's return value.
+
+For new capabilities, first check whether a program can combine existing methods. Add a method for a missing operation, and a separate tool for a boundary such as a human decision, a printer command or a durable wait. `sleep` gives the agent a later turn with fresh status. `pause_print` uses the printer's layer reports when timing matters, without waiting for a model turn.
+
 ## Pages and buttons
 
 Every page of the app and the settings pages follows these rules. The button levels themselves are in [`web/src/buttons.css`](../web/src/buttons.css). The browser test "follows the page rules on every page" in `web/test/browser/flows.test.ts` checks each rule marked *checked* on every page, and on the menus and dialogs that open on them. Add a new page or dialog to its list.

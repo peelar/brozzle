@@ -21,8 +21,13 @@ describe("a design is made by a helper of the agent, without a printer", { skip:
 
 	it("has the printer's tools only with a printer", async () => {
 		const tools = await studio.ask<string[]>("tools");
-		for (const name of ["design", "list_designs", "import_makerworld"]) assert.ok(tools.includes(name), name);
+		for (const name of ["design", "search", "execute"]) assert.ok(tools.includes(name), name);
 		for (const name of ["add_to_queue", "slice_model", "request_print"]) assert.ok(!tools.includes(name), name);
+		const index = await studio.ask<Result>("use", { tool: "search", args: { query: "api" } });
+		assert.match(index.text, /studio.list_designs/);
+		assert.doesNotMatch(index.text, /add_to_queue|slice_model|request_print/);
+		const denied = await studio.ask<Result>("use", { tool: "execute", args: { code: "return await studio.add_to_queue({library_file_id:1})" } });
+		assert.equal(denied.isError, true);
 	});
 
 	it("gives the helper's answer to the agent", async () => {

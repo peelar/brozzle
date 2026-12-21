@@ -650,67 +650,40 @@ describe("a print on the studio's own printer needs one approval and starts once
 	});
 
 	it("takes the printer's tools away when its last printer is removed", async () => {
-		assert.ok((await ask<string[]>("tools")).includes("request_print"));
+		const base = [
+			"search",
+			"execute",
+			"design",
+			"ask_dimensions",
+			"remember_preference",
+			"ask_markup",
+			"ask_choice",
+			"offer_project",
+			"sleep",
+			"cancel_sleep",
+			"notify_user",
+		];
+		const connected = [...base, "pause_print", "cancel_pause", "control_printer", "camera_snapshot", "request_print"];
+		assert.deepEqual(await ask<string[]>("tools"), connected);
+		const methods = await use("search", { query: "api" });
+		assert.match(methods.text, /studio.add_to_queue/);
+		assert.doesNotMatch(methods.text, /request_print|control_printer|pause_print|start_print/);
+		const schema = await use("search", { query: "studio.slice_model" });
+		const [slice] = JSON.parse(schema.text);
+		assert.equal(slice.parameters.properties.estimate_only.type, "boolean");
+		const invalid = await use("execute", { code: `return await studio.add_to_queue({library_file_id:1, start:true})` });
+		assert.equal(invalid.isError, true);
+		assert.match(invalid.text, /start/);
+		for (const name of ["request_print", "control_printer", "pause_print", "start_print"]) {
+			assert.equal((await use("execute", { code: `return await studio.${name}({})` })).isError, true);
+		}
 		connect();
-		assert.deepEqual(await ask<string[]>("tools"), [
-			"list_designs",
-			"design",
-			"ask_dimensions",
-			"remember_preference",
-			"search_threads",
-			"read_thread",
-			"print_history",
-			"inspect_print",
-			"show_checks",
-			"propose_fit_test",
-			"ask_fit_test",
-			"ask_markup",
-			"ask_choice",
-			"design_bodies",
-			"make_instructions",
-			"list_projects",
-			"offer_project",
-			"save_project",
-			"check_assembly",
-			"inspect_mesh",
-			"preview_remix",
-			"save_remix",
-			"import_makerworld",
-			"sleep",
-			"cancel_sleep",
-			"notify_user",
-		]);
+		assert.deepEqual(await ask<string[]>("tools"), base);
+		assert.doesNotMatch((await use("search", { query: "api" })).text, /studio.add_to_queue/);
 		connect(printer);
-		assert.ok((await ask<string[]>("tools")).includes("add_to_queue"));
+		assert.deepEqual(await ask<string[]>("tools"), connected);
 		writeFileSync(join(studio.data, "printers.json"), "{");
-		assert.deepEqual(await ask<string[]>("tools"), [
-			"list_designs",
-			"design",
-			"ask_dimensions",
-			"remember_preference",
-			"search_threads",
-			"read_thread",
-			"print_history",
-			"inspect_print",
-			"show_checks",
-			"propose_fit_test",
-			"ask_fit_test",
-			"ask_markup",
-			"ask_choice",
-			"design_bodies",
-			"make_instructions",
-			"list_projects",
-			"offer_project",
-			"save_project",
-			"check_assembly",
-			"inspect_mesh",
-			"preview_remix",
-			"save_remix",
-			"import_makerworld",
-			"sleep",
-			"cancel_sleep",
-			"notify_user",
-		]);
+		assert.deepEqual(await ask<string[]>("tools"), base);
 	});
 
 	it(

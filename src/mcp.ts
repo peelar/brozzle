@@ -2,12 +2,27 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
+import { Refused } from "./portable.ts";
 
 export type Tool = ReturnType<typeof defineTool<any>>;
 export type Output = { output: (TextContent | ImageContent)[]; isError: boolean };
 
 // Programs need intact JSON for topology and inspection. Keep the smaller text budget for chat.
 export const programOutput = new AsyncLocalStorage<boolean>();
+
+export function unpack(result: Output, images: Output["output"]) {
+	const parts = result.output
+		.filter((p) => p.type === "text")
+		.map((p) => p.text)
+		.join("\n");
+	if (result.isError) throw new Refused(parts);
+	for (const item of result.output) if (item.type === "image" && images.length < 6) images.push(item);
+	try {
+		return JSON.parse(parts);
+	} catch {
+		return parts || { image: images.length };
+	}
+}
 
 export const text = (value: unknown, isError = false): Output => ({
 	output: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }],

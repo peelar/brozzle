@@ -14,11 +14,18 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	const data = await mkdtemp(join(tmpdir(), "brozzle-checks-"));
 	// Exercise the real tool registry, transcript and UI with a deterministic provider response.
 	const calls = [
-		["show_checks", { design: "display-case", version: 1 }],
-		["propose_fit_test", { design: "display-case", version: 1, parameter: "portWidth", widths: [12.1, 12.4, 12.7], height: 8, wall: 2.4 }],
+		[
+			"execute",
+			{
+				code: `await studio.show_checks({design:"display-case",version:1});
+			await studio.propose_fit_test({design:"display-case",version:1,parameter:"portWidth",widths:[12.1,12.4,12.7],height:8,wall:2.4});
+			return "Ready"`,
+			},
+		],
 	];
 	let reply = "Try the narrowest opening first.";
 	const provider = createServer(async (req, res) => {
+		if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: "gpt-5.6-sol" }] }));
 		let body = "";
 		for await (const chunk of req) body += chunk;
 		const input = JSON.parse(body);
@@ -132,6 +139,10 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	await chat.getByText("Overhangs").waitFor();
 	await chat.setViewportSize({ width: 1050, height: 1040 });
 	await proof(chat, "chat-fit");
+	await chat.setViewportSize({ width: 390, height: 880 });
+	await chat.getByText("Prepare strip").scrollIntoViewIfNeeded();
+	await proof(chat, "chat-fit-phone");
+	await chat.setViewportSize({ width: 1050, height: 1040 });
 	await chat.getByText("I have the strip").click();
 	await chat.getByText("None worked").click();
 	await chat.getByText("All too narrow").click();
@@ -152,7 +163,10 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	await verifyProject(desktop, phone, origin, proof);
 	const [project] = await (await desktop.request.get(origin + "/api/projects")).json();
 	reply = "The plug intersects the case. The mounting hole is blocked too.";
-	calls.push(["check_assembly", { id: project.id, revision: project.revision, design: "display-case", version: 2 }]);
+	calls.push([
+		"execute",
+		{ code: `return await studio.check_assembly(${JSON.stringify({ id: project.id, revision: project.revision, design: "display-case", version: 2 })})` },
+	]);
 	const response = await chat.request.post(origin + "/api/messages", {
 		headers: { origin },
 		multipart: {

@@ -908,7 +908,7 @@ const server = createServer(async (request, response) => {
 				parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")],
 			});
 			return json(200, {});
-		/** `/fake/ask?tool=ask_markup|ask_fit_test|ask_dimensions` pauses the chat on the agent asking for it. */
+		/** `/fake/ask?tool=ask_markup|ask_dimensions` pauses the chat on the agent asking for it. */
 		case "/fake/ask": {
 			const tool = searchParams.get("tool");
 			const task = id();
@@ -922,9 +922,7 @@ const server = createServer(async (request, response) => {
 						? { question, options }
 						: tool === "ask_markup"
 							? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-							: tool === "ask_fit_test"
-								? { design: "headphone-hook", version: 3 }
-								: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
+							: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
 			chat!.entries.push({
 				id: id(),
 				type: "assistant",
@@ -941,9 +939,7 @@ const server = createServer(async (request, response) => {
 						? { tool, task, question, options }
 						: tool === "ask_markup"
 							? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-							: tool === "ask_fit_test"
-								? { tool, task, design: "headphone-hook", version: 3, lengths: [{ name: "deskGap", value: 25.3 }] }
-								: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
+							: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
 			);
 			return json(200, {});
 		}
@@ -1295,18 +1291,6 @@ const server = createServer(async (request, response) => {
 		}
 		if (name === "fits") return json(200, makeFit(data));
 		if (name === "fits/parameters") return json(200, s.designs.find(({ id }) => id === data.design)?.versions[0]?.parameters ?? []);
-		if (name === "fits/asked") {
-			const chat = s.chats.find(({ id }) => id === data.chat)!;
-			if (data.skip) {
-				answered(chat, "The user closed the opening test.", "No problem. Say when you want to test the opening.");
-				return json(200, {});
-			}
-			const test = makeFit(data);
-			answered(chat, JSON.stringify(test), `Print the strip and try ${test.parameter} in each opening, then pick the smallest that fits comfortably.`, {
-				visual: { kind: "fit", design: test.design, version: test.version, id: test.id },
-			});
-			return json(200, test);
-		}
 		if (name === "choice") {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;
 			const ask = chat.ask?.tool === "ask_choice" ? chat.ask : undefined;

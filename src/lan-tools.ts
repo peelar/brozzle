@@ -1,5 +1,4 @@
-// The agent's tools for the printers the studio works by itself. They kept the names of Bambuddy's tools, which the
-// studio printed through before, so that older chats read the same.
+// Studio methods prepare jobs. Only the separate printer controls can affect a running printer.
 import { arr, bool, int, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Slice } from "./api.ts";
@@ -112,6 +111,7 @@ const sliceModel = defineTool({
 	description: `Slice an STL, STEP or 3MF from the library into a print-ready file, and get its print time and filament use. The model is printed in its saved orientation unless rotated, and in one filament. A pause stops it before a layer for something the user does by hand, such as loading another filament or putting a part in. Creates a new library file; prints nothing. Modes: prototype (0.28 mm layers, 2 walls, 8% infill), standard (Bambu's 0.20 mm defaults), production (0.08 mm high quality, 4 walls, 20% infill). ${ROTATION}`,
 	parameters: obj({
 		file_id: int({ description: "Library file to slice" }),
+		estimate_only: opt(bool({ description: "Return time, grams and warnings without saving anything. Use for each alternative in a comparison." })),
 		mode: oneOf(["prototype", "standard", "production"]),
 		filament_presets: arr(str(), { description: "The exact name of one filament preset", minItems: 1, maxItems: 1 }),
 		process_preset: opt(str({ description: "Exact process preset name, instead of the mode's" })),
@@ -180,6 +180,7 @@ const sliceModel = defineTool({
 					rotation: turnOf(args),
 				},
 				(progress, stage) => {
+					if (args.estimate_only) return;
 					isStarted = true;
 					if (stage !== slice.stage || progress !== slice.progress) show({ stage, progress });
 				},
@@ -187,6 +188,7 @@ const sliceModel = defineTool({
 			);
 			const { facts, process } = sliced;
 			const { warnings } = facts;
+			if (args.estimate_only) return text({ print_time_minutes: facts.minutes, filament_grams: facts.grams, warnings: warnings ?? [] });
 			const { id, name } = addFile(`${base}.gcode.3mf`, sliced.file, { ...facts, mode, source });
 			show({ status: "done", progress: 100, minutes: facts.minutes, grams: facts.grams, libraryFileId: id, ...(warnings && { warnings }) });
 			return text({
@@ -206,51 +208,6 @@ const sliceModel = defineTool({
 			if (isStarted) show({ status: "failed", error: signal?.aborted ? "Stopped" : error instanceof Error ? error.message : String(error) });
 			throw error;
 		}
-	},
-});
-
-const compareSlices = defineTool({
-	name: "compare_slices",
-	description: `Slice one model several ways to compare print time, filament and likely problems before choosing, for example as saved with supports against turned onto its back without them. Saves nothing and prints nothing; slice the chosen option with slice_model, using the same rotation and supports. ${ROTATION}`,
-	parameters: obj({
-		file_id: int({ description: "Library file to slice, a model rather than a sliced file" }),
-		mode: oneOf(["prototype", "standard", "production"]),
-		filament_preset: str({ description: "The exact name of one filament preset" }),
-		build_plate: opt(oneOf(PLATES, { description: "Default: Textured PEI Plate" })),
-		printer: printerProfile,
-		options: arr(obj({ label: str({ description: "Short name, such as 'on its back'" }), supports: bool(), ...rotation }), { minItems: 2, maxItems: 4 }),
-	}),
-	replay: "safe",
-	execute: async (args, _tool, { abortSignal: signal }) => {
-		const file = getFile(args.file_id);
-		if (!file) throw new Error(`There is no library file ${args.file_id}`);
-		if (file.facts) throw new Error(`${file.name} is sliced already. Compare the model it was made from.`);
-		const printer = pickProfile(args.printer);
-		const data = readChecked(file);
-		const source = await savedSource(file.name, data);
-		const verification = source ? (await versionFile(source.design, source.version)).verification : undefined;
-		const model = await toStl(data, pathOf(file));
-		const results = [];
-		// One at a time: each slicer process takes a whole core and its own memory.
-		for (const option of args.options) {
-			const job = {
-				printer,
-				mode: args.mode,
-				verification,
-				filament: args.filament_preset,
-				plate: args.build_plate ?? "Textured PEI Plate",
-				settings: { enable_support: option.supports ? "1" : "0" },
-				rotation: turnOf(option),
-			};
-			try {
-				const { facts } = await runSlicer(model, "Compare", job, undefined, signal);
-				results.push({ ...option, print_time_minutes: facts.minutes, filament_grams: facts.grams, warnings: facts.warnings ?? [] });
-			} catch (error) {
-				if (signal?.aborted) throw error;
-				results.push({ ...option, error: error instanceof Error ? error.message : String(error) });
-			}
-		}
-		return text({ options: results, note: "Warnings are evidence from the slice, not a guarantee. A missing warning is not a pass." });
 	},
 });
 
@@ -492,16 +449,5 @@ const cameraSnapshot = defineTool({
 	},
 });
 
-export const lanTools: Tool[] = [
-	designFile,
-	findPresets,
-	sliceModel,
-	compareSlices,
-	printerStatus,
-	listLibrary,
-	queueOverview,
-	addToQueue,
-	deleteQueueItem,
-	...orders,
-	cameraSnapshot,
-];
+export const printerMethods: Tool[] = [designFile, findPresets, sliceModel, printerStatus, listLibrary, queueOverview, addToQueue, deleteQueueItem];
+export const printerControls: Tool[] = [...orders, cameraSnapshot];

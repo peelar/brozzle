@@ -18,6 +18,7 @@ import {
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { printerSetup } from "./printer-setup.ts";
+import { programCards } from "./program.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import { CHATGPT_PROVIDER, OPENAI_API_PROVIDER } from "./providers.ts";
 import type {
@@ -39,7 +40,6 @@ import type {
 	RebuildRequest,
 	SaveRequest,
 	StopRequest,
-	Visual,
 } from "./api.ts";
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { board } from "./board.ts";
@@ -53,20 +53,7 @@ import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./dire
 import { zoneOf } from "./clock.ts";
 import { cancelScheduledPause, resumePlanned } from "./pauses.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
-import {
-	askChoice,
-	askDimensions,
-	askFitTest,
-	askMarkup,
-	Choice,
-	Drawing,
-	FitMade,
-	Measurements,
-	mentionsProject,
-	OfferDoc,
-	offerProject,
-	ProjectOffer,
-} from "./asks.ts";
+import { askChoice, askDimensions, askMarkup, Choice, Drawing, Measurements, mentionsProject, OfferDoc, offerProject, ProjectOffer } from "./asks.ts";
 import { images } from "./images.ts";
 import { followPrinters, notify, onNotice } from "./notices.ts";
 import { addDevice, publicKey, removeDevices } from "./push.ts";
@@ -168,10 +155,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	if (message?.role === "toolResult") {
 		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 		const saved = message.toolName === design.name ? (message.details as DesignDetails | undefined)?.saved : undefined;
-		const visual = ["show_checks", "propose_fit_test", "ask_fit_test", "save_project", "check_assembly", "make_instructions"].includes(message.toolName)
-			? (message.details as { visual?: Visual } | undefined)?.visual
-			: undefined;
-		return { id, type: "result", ...(visual && { visual }), callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
+		return { id, type: "result", callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
 	}
 	return undefined;
 }
@@ -184,7 +168,7 @@ type Live = {
 };
 const liveOf = (docs: ConversationView["docs"]) => docs["pi.live"] as unknown as Live | undefined;
 
-const ASKS: readonly string[] = [askDimensions.name, askMarkup.name, askFitTest.name, askChoice.name, offerProject.name];
+const ASKS: readonly string[] = [askDimensions.name, askMarkup.name, askChoice.name, offerProject.name];
 function pendingAsk(live: Live | undefined): Ask | undefined {
 	const tool = live?.tools?.find(({ name, status, details }) => ASKS.includes(name) && status !== "done" && details);
 	return tool && ({ ...(tool.details as object), tool: tool.name } as Ask);
@@ -258,16 +242,6 @@ async function answerOffer(input: { chat?: unknown; task?: unknown; accept?: unk
 	await asking(chat, task, "offer_project");
 	if (typeof accept !== "boolean") throw new BadRequest("Create the project or dismiss it.");
 	answered(await harness.signal(task as never, ProjectOffer, "offer", { accept }, context));
-}
-
-/** The strip of a fit test the agent asked for, made as the person chose it. Without widths it closes. */
-async function answerFitTest(input: { chat?: unknown; task?: unknown; skip?: unknown } | null) {
-	const { chat, task } = input ?? {};
-	const pending = await asking(chat, task, "ask_fit_test");
-	const skip = input?.skip === true;
-	const fit = skip ? undefined : await createFit({ ...input, design: pending.design, version: pending.version }, String(task));
-	answered(await harness.signal(task as never, FitMade, "fit-made", { skip, ...(fit && { id: fit.id }) }, context));
-	return fit;
 }
 
 async function docsOf(chat: Conversation): Promise<ConversationView["docs"]> {
@@ -346,7 +320,29 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 		const ask = pendingAsk(live);
 		const update: ChatUpdate = {
 			...(ask && { ask }),
-			entries: added.flatMap((entry) => chatEntry(entry) ?? []),
+			entries: added.flatMap((entry): ChatEntry[] => {
+				const shown = chatEntry(entry);
+				if (!shown) return [];
+				const cards = programCards(entry);
+				if (!cards.length) return [shown];
+				return [
+					shown,
+					{
+						id: `${shown.id}-cards`,
+						type: "assistant",
+						parts: cards.map(({ id, name }) => ({ type: "call", id, name, args: {} })),
+					},
+					...cards.map(({ id, text, visual }): ChatEntry => ({
+						id: `${shown.id}-${id}`,
+						type: "result",
+						callId: id,
+						text,
+						...(visual && { visual }),
+						isError: false,
+						pictures: [],
+					})),
+				];
+			}),
 			draft: assistantParts(live?.generation?.message?.content ?? []),
 			busy: live?.run !== undefined,
 			...(progress ? { progress } : {}),
@@ -716,8 +712,6 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		}
 		case "/api/fits":
 			return createFit(await body.json().catch(() => null));
-		case "/api/fits/asked":
-			return answerFitTest(await body.json().catch(() => null));
 		case "/api/markup":
 			return answerMarkup(await body.formData());
 		case "/api/choice":

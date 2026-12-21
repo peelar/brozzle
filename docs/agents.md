@@ -51,7 +51,7 @@ return await slicer.estimate(candidate, {
 })
 ```
 
-The temporary candidate is consumed by the estimate and expires when the program ends. For a permanent slice, use the saved version’s library file ID or obtain it from `designs.file("sample",1)`. Check actual profiles and loaded filament before choosing a preset.
+The temporary candidate is consumed by the estimate and expires when the program ends. For a saved model, pass its library file ID from `designs.file("sample",1)` to `slicer.slice`. Set `estimate_only: true` to compare rotations or support settings without saving a file. Omit it for a permanent slice. Check actual profiles and loaded filament before choosing a preset.
 
 ## Bring design files in
 

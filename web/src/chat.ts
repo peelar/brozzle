@@ -664,16 +664,7 @@ const asked = (h: H, chat: string, ask: Ask, designs: readonly Design[]) => {
 	const version = design?.versions.find(({ number }) => number === ask.version);
 	if (!design || !version) return waitingFor(h, ask.task);
 	const answer = { chat, task: ask.task };
-	return ask.tool === "ask_markup"
-		? ChatMarkUp(h, { key: ask.task, props: { design, version: ask.version, request: ask.request, asked: answer } })
-		: h.div
-				.key(ask.task)
-				.class("chat-tool")
-				.children(
-					NewFit(h, {
-						props: { design: design.id, version: { ...version, parameters: ask.lengths }, tests: design.fits ?? [], opened: true, asked: answer },
-					}),
-				);
+	return ChatMarkUp(h, { key: ask.task, props: { design, version: ask.version, request: ask.request, asked: answer } });
 };
 
 const LETTERS = ["A", "B", "C", "D"];

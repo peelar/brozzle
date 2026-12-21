@@ -240,25 +240,17 @@ const Create = UiSchema.TaggedEnum({
 	Failed: { reason: Schema.String },
 });
 const CreateEvents = UiSchema.TaggedEnum({ Made: { test: wire<FitTest>() }, Closed: {} });
-/** The agent's paused call `task` in `chat`, which the strip answers. */
-const Asked = Schema.Struct({ chat: Schema.String, task: Schema.String });
 
 const LoadLengths = Command.make("LoadLengths", { args: { design: Schema.String, version: Schema.Number } }, (body) =>
 	Effect.tryPromise({ try: (signal) => post<Lengths>("fits/parameters", body, signal), catch: (e) => (e as Error).message }).pipe(
 		Effect.match({ onSuccess: (lengths) => Create.Loaded({ lengths }), onFailure: (reason) => Create.Failed({ reason }) }),
 	),
 );
-const Build = Command.make("BuildStrip", { args: { input: wire<FitRequest>(), asked: Schema.optional(Asked) } }, ({ input, asked }) =>
+const Build = Command.make("BuildStrip", { args: { input: wire<FitRequest>() } }, ({ input }) =>
 	Effect.tryPromise({
-		try: (signal) => post<FitTest>(asked ? "fits/asked" : "fits", { ...input, ...asked }, signal),
+		try: (signal) => post<FitTest>("fits", input, signal),
 		catch: (e) => (e as Error).message,
 	}).pipe(Effect.match({ onSuccess: (test) => Create.Built({ test }), onFailure: (reason) => Create.Failed({ reason }) })),
-);
-/** Closing what the agent asked for answers it. */
-const Decline = Command.make("DeclineFit", { args: { asked: Asked } }, ({ asked }) =>
-	Effect.tryPromise({ try: (signal) => post("fits/asked", { ...asked, skip: true }, signal), catch: (e) => (e as Error).message }).pipe(
-		Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Create.Failed({ reason }) }),
-	),
 );
 const defaults = (value: number, last?: FitTest) => {
 	const next = last?.result?.choice === "narrow" ? last.widths[2]! + 0.4 : last?.result?.choice === "wide" ? last.widths[0]! - 1.2 : value + 0.2;
@@ -266,13 +258,12 @@ const defaults = (value: number, last?: FitTest) => {
 	return [start, start + 0.4, start + 0.8].map((w) => String(Number(w.toFixed(2))));
 };
 
-/** `opened` shows the form without its button, in the chat. `asked` is the agent's call it answers. */
+/** `opened` shows the form without its button, in the chat. */
 export const NewFitProps = Schema.Struct({
 	design: Schema.String,
 	version: wire<DesignVersion>(),
 	tests: wire<FitTest[]>(),
 	opened: Schema.optional(Schema.Boolean),
-	asked: Schema.optional(Asked),
 });
 const lengthsOf = (version: DesignVersion) => version.parameters?.filter((p) => p.value >= 2 && p.value <= 60) ?? null;
 export const NewFit = Html.component({
@@ -310,9 +301,7 @@ export const NewFit = Html.component({
 			return version.parameters ? next : next.run(LoadLengths.make({ design, version: version.number }));
 		},
 		Close: ($) => {
-			const { opened, asked } = $.props;
-			if (asked) return $.model.pending ? $.model : $.evolve({ pending: true }).run(Decline.make({ asked }));
-			if (opened) return $.emit(CreateEvents.Closed());
+			if ($.props.opened) return $.emit(CreateEvents.Closed());
 			return $.evolve({ open: false, pending: false, error: "", name: "", values: ["", "", "", "", ""] });
 		},
 		Built: ($, { test }) =>
@@ -332,7 +321,6 @@ export const NewFit = Html.component({
 			const { values, name } = $.model;
 			return $.evolve({ pending: true }).run(
 				Build.make({
-					...($.props.asked && { asked: $.props.asked }),
 					input: {
 						design: $.props.design,
 						version: $.props.version.number,
@@ -393,14 +381,12 @@ export const NewFit = Html.component({
 							error && h.p.class("note-error").attr("role", "alert").children(error),
 							pending
 								? h.p.attr("role", "status").children(name ? "Building strip…" : "Reading dimensions…")
-								: h.div.class("actions").children(
-										name && h.button.class("button primary").attr("type", "submit").children("Make strip"),
-										h.button
-											.class("button")
-											.attr("type", "button")
-											.on("click", Create.Close())
-											.children(h.props.asked ? "Skip" : "Cancel"),
-									),
+								: h.div
+										.class("actions")
+										.children(
+											name && h.button.class("button primary").attr("type", "submit").children("Make strip"),
+											h.button.class("button").attr("type", "button").on("click", Create.Close()).children("Cancel"),
+										),
 						),
 		);
 	},

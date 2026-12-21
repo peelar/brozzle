@@ -1,13 +1,10 @@
-// Tools that pause the agent for something only the person can do in the chat: measure, draw on a design, choose an opening to test.
+// Tools that wait for a person to measure, draw on a design or make a choice.
 import { defineDoc, defineSignal, defineTool } from "@earendil-works/pi-durable";
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Ask } from "./api.ts";
 import { listDesigns } from "./designs.ts";
-import { fitParameters, getFit } from "./fit.ts";
 import { text } from "./mcp.ts";
-import { Refused } from "./portable.ts";
 import { ProjectsDoc } from "./projects.ts";
-import { show } from "./visuals.ts";
 
 export const Measurements = defineSignal({
 	name: "studio.measurements",
@@ -41,8 +38,6 @@ export const OfferDoc = defineDoc<{ by: string | null }>({
 export const mentionsProject = (text: string) => /\bpro[jy]e[ck]?t/i.test(text);
 /** The letters a question's options go by. */
 export const LETTERS = ["A", "B", "C", "D"];
-/** The fit test the person made. None when they closed it. */
-export const FitMade = defineSignal({ name: "studio.fit-made", version: 1, schema: obj({ skip: bool(), id: opt(str()) }) });
 
 const target = {
 	design: str({ minLength: 1, description: "Saved design id from list_designs" }),
@@ -110,32 +105,6 @@ export const askMarkup = defineTool({
 			],
 			isError: false,
 		};
-	},
-});
-
-export const askFitTest = defineTool({
-	name: "ask_fit_test",
-	description:
-		"Pause while the user chooses a width parameter of the latest saved version and three widths to test, which makes the same strip as propose_fit_test. Use it when you lack the width parameter, the opening's height or the wall, or when the user asks to choose. Returns the test.",
-	parameters: obj(target),
-	replay: "safe",
-	executionMode: "sequential",
-	execute: async (args, tool, context) => {
-		const answer = await tool.readSignal(FitMade, "fit-made", context);
-		if (answer?.kind !== "value") {
-			try {
-				const lengths = await fitParameters(args.design, args.version);
-				if (!lengths.length) return text("This version has no named width between 2 and 60 mm. Ask the designer to add one.", true);
-				await tool.details({ ...args, lengths, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "ask_fit_test" }>, "tool">, context);
-			} catch (error) {
-				if (error instanceof Refused) return text(error.message, true);
-				throw error;
-			}
-			return { kind: "sleep", signals: [FitMade.key("fit-made")] };
-		}
-		if (answer.value.skip || !answer.value.id) return text("The user closed the opening test.");
-		const fit = await getFit(answer.value.id);
-		return show({ kind: "fit", design: fit.design, version: fit.version, id: fit.id }, fit);
 	},
 });
 

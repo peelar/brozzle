@@ -2,13 +2,14 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { type ConversationId, type Cursor, defineTool, type EntryId, type EntryRecord, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
-import type { FitTest, Print, Slice, Visual } from "./api.ts";
+import type { FitTest, Print, Slice } from "./api.ts";
 import type { DesignDetails } from "./designer.ts";
 import { findFit } from "./fit.ts";
 import { text } from "./mcp.ts";
 import { recallChats } from "./memories.ts";
 import { printRecord } from "./outcomes.ts";
 import { PrintsDoc } from "./print-job.ts";
+import { programCards } from "./program.ts";
 import { getSlices } from "./slices.ts";
 
 type Passage = {
@@ -34,7 +35,11 @@ function stripResult({ widths, result }: FitTest) {
 
 // Only the visible conversation. In particular, don't search model-only upload paths, reasoning,
 // provider errors, or old retrieval results (which would bring back forgotten outcomes).
-async function passage(entry: EntryRecord, prints: Readonly<Record<string, Print>>): Promise<Passage | undefined> {
+async function passage(
+	entry: EntryRecord,
+	prints: Readonly<Record<string, Print>>,
+	card?: ReturnType<typeof programCards>[number],
+): Promise<Passage | undefined> {
 	const message = entry.model?.[0];
 	const content = Array.isArray(message?.content) ? message.content : [];
 	const pictures = content.filter((part) => part.type === "image");
@@ -51,23 +56,22 @@ async function passage(entry: EntryRecord, prints: Readonly<Record<string, Print
 	}
 	if (entry.kind === "pi.reset") return { ...base, role: "studio", text: "New topic" };
 	if (message?.role === "assistant" && words) return { ...base, role: "assistant", text: words };
-	if (message?.role !== "toolResult" || message.isError) return;
+	if (message?.role !== "toolResult" || (message.isError && !card)) return;
 	if (["ask_dimensions", "ask_choice", "ask_markup"].includes(message.toolName)) return { ...base, role: message.toolName, text: words, pictures };
 	if (message.toolName === "design") {
 		const saved = (message.details as DesignDetails | undefined)?.saved;
 		if (saved) return { ...base, role: "design", text: `${saved.design} v${saved.version}`, saved, pictures };
 	}
-	if (message.toolName === "propose_fit_test" || message.toolName === "ask_fit_test") {
+	if (card?.visual?.kind === "fit") {
 		// The person answers on the card, often long after the tool returned the unanswered strip.
-		const visual = (message.details as { visual?: Visual } | undefined)?.visual;
-		if (visual?.kind !== "fit") return;
+		const visual = card.visual;
 		const fit = await findFit(visual.id);
 		if (!fit || fit.design !== visual.design || fit.version !== visual.version) return;
 		return { ...base, role: "fit", text: `Fit test strip for ${fit.design} v${fit.version}, ${fit.parameter}: ${stripResult(fit)}`, fit };
 	}
-	if (message.toolName === "slice_model") {
-		const slice = getSlices().find((s) => s.id === message.toolCallId && s.chat === String(entry.conversationId));
-		const result = { ...base, role: "slice", text: words };
+	if (card?.name === "slice_model") {
+		const slice = getSlices().find((s) => s.id === card.id && s.chat === String(entry.conversationId));
+		const result = { ...base, role: "slice", text: card.text };
 		if (!slice) return result;
 		const { file, profile, filament, mode, minutes, grams } = slice;
 		return { ...result, slice: { file, profile, filament, mode, minutes, grams } };
@@ -83,8 +87,11 @@ async function* passages(tool: ToolExecutionApi, context: Context, thread: strin
 			context,
 		);
 		for (const entry of page.items) {
-			const item = await passage(entry, prints);
-			if (item) yield item;
+			const cards = programCards(entry);
+			for (const card of cards.length ? cards : [undefined]) {
+				const item = await passage(entry, prints, card);
+				if (item) yield item;
+			}
 		}
 		cursor = page.next;
 	} while (cursor);
