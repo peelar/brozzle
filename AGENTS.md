@@ -8,7 +8,7 @@ For how a studio, its devices and the public site fit together (pairing, remote 
 
 No pull requests. Commit straight to `main` and push it; one commit per logical change. Never force-push `main`.
 
-A push that passes CI is published as `ghcr.io/peelar/brozzle:main` and goes live on running installs within minutes. So run the checks below first, and watch CI after the push. If it fails, fix it or revert at once.
+After CI passes, Cloudflare deploys the site and browser studio together. Changes to Docker inputs also publish `ghcr.io/peelar/brozzle:main` and go live on running installs within minutes. Keep the input list in `.github/workflows/image.yml` in sync with `Dockerfile`. Run the checks below first, and watch CI after the push. If it fails, fix it or revert at once.
 
 The Mac app releases itself too: `.github/workflows/desktop.yml` publishes a patch version with the commit titles as notes, and installed apps replace themselves within an hour. For a minor or major version, raise it in `desktop/package.json` and write its notes in `desktop/release-notes.md` in the same commit.
 
@@ -19,6 +19,7 @@ CI and the pre-commit hook only run `bun run check`. Run the checks that cover y
 | Command | Where | Covers |
 |---|---|---|
 | `bun run check` | root | Lint, formatting (`bun run format` fixes it), types, unused code, and the quick tests, among them `test/boundaries.test.ts` and `test/docs.test.ts`. `package.json` lists them |
+| `bun run test` | `site/` | The landing page and STL download without studio engines. Run `bun run test` in `infra/` to include the handoff to the browser studio |
 | `bun run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `bun run engines` or `bun run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
 | `bun run test` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`). Needs `solidcraft-cli`, `openssl` and `bun run engines -- slicer` |
 

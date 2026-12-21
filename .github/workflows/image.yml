@@ -1,6 +1,6 @@
 name: Image
 
-# Publishes every main that passed CI. Installs that follow `:main` update from here.
+# Installs that follow :main update only when an image input changes.
 on:
   workflow_run:
     workflows: [CI]
@@ -19,8 +19,35 @@ env:
   SHA: ${{ github.event.workflow_run.head_sha }}
 
 jobs:
-  build:
+  plan:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.inputs.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      - name: Compare Docker inputs with the published image
+        id: inputs
+        run: |
+          # CI can skip intermediate commits. Compare with the image people actually run.
+          last=$(docker buildx imagetools inspect "$IMAGE:main" --format '{{json .Image}}' |
+            jq -r '."linux/amd64".config.Labels["org.opencontainers.image.revision"]') || last=''
+          inputs=(Dockerfile .dockerignore .github/workflows/image.yml package.json bun.lock
+            src scripts web ':(exclude)web/test' ':(exclude)web/verify'
+            desktop/package.json desktop/cohere.c desktop/update.mjs infra/package.json site/package.json)
+          if [[ "$last" =~ ^[0-9a-f]{40}$ ]] && git diff --quiet "$last" "$SHA" -- "${inputs[@]}"; then
+            echo "No image changes since $last. Keeping :main."
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
