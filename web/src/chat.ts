@@ -15,10 +15,11 @@ import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboa
 import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
 import { effortName, fitEffort, groupAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
+import { printName } from "./printing.ts";
 import { chatSetup, firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, clock, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
+import { Blank, clock, date, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 
@@ -603,7 +604,73 @@ const providerNotice = (h: H) =>
 			h.a.class("text-button").attr("href", AppRoute.Agents.href()).children("Connect a provider"),
 		);
 
-const welcome = (h: H, { account, connection }: StudioModel, onboarding: boolean) => {
+const inbox = StudioDef.fragment((h, model: StudioModel, designs: readonly Design[]) => {
+	const board = AsyncResult.getOrElse(h.queries.board, () => null);
+	const waiting = awaiting(model);
+	const chats = (model.chats ?? []).filter(({ id, archived }) => !archived && !waiting.some(({ chat }) => chat === id));
+	const row = (title: string, status: string, detail: string, icon: IconName, href: string) =>
+		h.a
+			.class("inbox-row")
+			.attrs({ href, title, "data-icon": icon })
+			.on("click", () => (href === AppRoute.Prints.href() ? Message.ToggledColumn({ column: "printing" }) : undefined))
+			.children(Icon(h, icon), h.span.children(h.strong(title), h.small(detail)), h.span.class("inbox-status").children(status), Icon(h, "next"));
+	const alerts = model.alerts.filter(({ state }) => state === "open");
+	const rows = alerts.map(({ job, why }) => row(job, "Check print", why, "alert", AppRoute.Prints.href()));
+	const printing = board?.printing ?? [];
+	for (const item of printing.toSorted((a, b) => Number(!!b.halted) - Number(!!a.halted))) {
+		if (alerts.some(({ printer, job }) => printer === item.printer && job === item.title)) continue;
+		const error = item.halted === "error";
+		const state = error ? "Error" : item.halted ? "Paused" : "Printing";
+		const progress = item.progress === null ? state : `${state} at ${item.progress}%`;
+		rows.push(
+			row(
+				printName(item, designs),
+				progress,
+				[item.printer, item.note].filter(Boolean).join(" · "),
+				error ? "alert" : item.halted ? "pause" : "prints",
+				AppRoute.Prints.href(),
+			),
+		);
+	}
+	for (const chat of chats) {
+		if (chat.busy) rows.push(row(chat.title, "Working", date(chat.at), "chat", AppRoute.Chat.href({ params: { id: chat.id } })));
+		if (rows.length >= 3) break;
+	}
+	// Both lists are newest first. Show only the most recent thing to return to this week.
+	if (rows.length < 3) {
+		const cutoff = Date.now() - 7 * 86_400_000;
+		const recent = chats.find(({ busy, at }) => !busy && at >= cutoff);
+		const used = new Set([...printing, ...(board?.planned ?? [])].map((item) => item.design?.id));
+		for (const print of waiting) used.add(print.local?.source?.design);
+		const latest = designs.find(({ id }) => !used.has(id));
+		if (latest && Date.parse(latest.versions[0]!.createdAt) > (recent?.at ?? cutoff)) {
+			const version = latest.versions[0]!;
+			rows.push(
+				row(
+					latest.name,
+					"Design ready",
+					`v${version.number} · ${version.note}`,
+					"designs",
+					AppRoute.Design.href({ params: { id: latest.id }, search: { v: version.number } }),
+				),
+			);
+		} else if (recent) rows.push(row(recent.title, "Recent chat", date(recent.at), "clock", AppRoute.Chat.href({ params: { id: recent.id } })));
+	}
+	return rows.length
+		? h.div
+				.class("welcome inbox")
+				.children(
+					h.section
+						.attr("aria-label", "Studio inbox")
+						.children(h.h2.class("tag").children("Studio inbox"), h.div.class("inbox-list").children(rows.slice(0, 3))),
+					Greeting(h, { props: {} }),
+				)
+		: undefined;
+});
+
+const welcome = StudioDef.fragment((h, model: StudioModel, designs: readonly Design[]) => {
+	const onboarding = firstRun(model, h.queries.designs) === true;
+	const { account, connection } = model;
 	const isReady = connection?.step === "ready";
 	if (account?.signedIn === false || onboarding) {
 		return h.div
@@ -613,6 +680,10 @@ const welcome = (h: H, { account, connection }: StudioModel, onboarding: boolean
 					? h.div.class("first-step").children(h.h2("Built-in chat needs an AI provider"), chatSetup(h, account, onboarding))
 					: printerStep(h),
 			);
+	}
+	if (model.chat === null) {
+		const activity = inbox(h, model, designs);
+		if (activity) return activity;
 	}
 	return h.div.class("welcome").children(
 		h.div
@@ -635,7 +706,7 @@ const welcome = (h: H, { account, connection }: StudioModel, onboarding: boolean
 			),
 		),
 	);
-};
+});
 
 /** A failed run also leaves its error in the answer, where it is shown already. */
 const lastError = (entries: readonly ChatEntry[]) => {
@@ -832,7 +903,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 			.onMount(FollowEnd({}).pipe(Mount.map((atBottom) => Message.ScrolledLog({ atBottom }))))
 			.children(
 				h.div.class("log-content").children(
-					isBlank && welcome(h, model, firstRun(model, h.queries.designs) === true),
+					isBlank && welcome(h, model, designs),
 					h.ol.class("entries").children(
 						// h.lazy keys each row by its first argument. The chat id is the same for every row.
 						entries.map((entry, index) =>

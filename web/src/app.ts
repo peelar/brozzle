@@ -17,7 +17,7 @@ import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { instructionsView } from "./instructions.ts";
 import { OpenPage } from "./open.ts";
-import { printerStatus, statusLabel } from "./printing.ts";
+import { printName, printerStatus, statusLabel } from "./printing.ts";
 import { remixPage } from "./remix.ts";
 import { projectsView } from "./projects.ts";
 import { printRecordView, printsView } from "./prints.ts";
@@ -36,6 +36,7 @@ import {
 	Designs,
 	draftOf,
 	events,
+	isNewChat,
 	Message,
 	Navigation,
 	Prints,
@@ -100,7 +101,6 @@ const openChat = (chat: string | null) => ({
 });
 /** The chat a route shows. Undefined for the other views, which leave it open. */
 const chatOf = (route: typeof AppRoute.Type) => (route._tag === "Chat" || route._tag === "Draft" ? route.params.id : isNewChat(route) ? null : undefined);
-const isNewChat = ({ _tag }: typeof AppRoute.Type) => _tag === "NewChat" || _tag === "Chats" || _tag === "ChatStart";
 
 const jobsOf = (model: StudioModel) => ({
 	isDesigning: model.live.progress !== undefined && (model.openDesign?.bodies ?? 0) > 0,
@@ -655,6 +655,17 @@ const StudioNoDeps = StudioDef.make({
 		// The cards are in the chat itself, not on its other views. Those of the open chat go first.
 		const elsewhere = waiting.filter(({ chat }) => here !== "Chat" || chat !== model.chat);
 		const next = elsewhere.find(({ chat }) => chat === model.chat) ?? elsewhere[0];
+		const pending =
+			isNewChat(model.route) && next && elsewhere.length === 1
+				? AsyncResult.getOrElse(h.queries.board, () => null)?.planned.find(({ id }) => id === `queue-${next.queueItemId}`)
+				: undefined;
+		const subject = pending
+			? printName(
+					pending,
+					AsyncResult.getOrElse(h.queries.designs, () => []),
+				)
+			: undefined;
+		const notice = elsewhere.length === 1 ? "A print needs your OK" : `${elsewhere.length} prints need your OK`;
 		return h.div.class("shell").children(
 			h.div.class("side rail").children(Wordmark(h), navigation(h, model, "rail")),
 			next &&
@@ -662,7 +673,7 @@ const StudioNoDeps = StudioDef.make({
 					.class("notice")
 					.attr("rel", next.agent ? "external" : "")
 					.attr("href", next.agent ? `/prints/${next.review}` : AppRoute.Chat.href({ params: { id: next.chat } }))
-					.children(Icon(h, "prints"), elsewhere.length === 1 ? "A print needs your OK" : `${elsewhere.length} prints need your OK`, Icon(h, "next")),
+					.children(Icon(h, "prints"), subject ? h.span.children(h.strong(subject), " needs your OK") : notice, Icon(h, "next")),
 			menu(h, model),
 			AppRoute.match(model.route, {
 				NewChat: () => chatView(h, model),

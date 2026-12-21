@@ -151,6 +151,32 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await greeting.getAttribute("alt"), word);
 		});
 
+		it("keeps the approval separate and opens work from the studio inbox without losing a new draft", async () => {
+			await fake("reset");
+			await fake("pauses?waiting");
+			await page.goto(url);
+			const inbox = page.getByRole("region", { name: "Studio inbox" });
+			await inbox.getByText("Paused at 62%").waitFor();
+			assert.equal(await page.locator(".notice").innerText(), "Headphone hook needs your OK");
+			await inbox.getByText("Recent chat").waitFor();
+			await box.fill("A new part");
+			await fake("busy?chat=5");
+			await inbox.getByText("Working").waitFor();
+			assert.deepEqual(await inbox.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), [
+				"/prints",
+				"/chats/5",
+				"/designs/spool-dryer-foot?v=2",
+			]);
+			await inbox.getByText("Paused at 62%").click();
+			await page.getByRole("button", { name: "Resume", exact: true }).waitFor();
+			await page.goBack();
+			await inbox.getByText("Working").click();
+			await page.waitForURL("**/chats/5");
+			await page.goBack();
+			await inbox.getByText("Design ready").waitFor();
+			assert.equal(await box.inputValue(), "A new part");
+		});
+
 		it("walks through assembly instructions with the parts moving in", async () => {
 			await start("/designs/cable-box");
 			await page.getByRole("link", { name: /Cable box.*3 steps/ }).click();

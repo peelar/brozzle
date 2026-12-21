@@ -679,6 +679,8 @@ export const slicing = ({ id, stl, settings }: OwnSlice) =>
 		),
 	);
 
+export const isNewChat = ({ _tag }: typeof AppRoute.Type) => _tag === "NewChat" || _tag === "Chats" || _tag === "ChatStart";
+
 export const isRunning = (prints: StudioModel["prints"]) =>
 	Object.values(prints).some(({ status }) => status === "starting" || status === "waiting" || status === "printing");
 
@@ -712,7 +714,14 @@ export const StudioDef = Html.component({
 		},
 		board: {
 			query: Prints,
-			args: ({ model }) => (model.route._tag === "Prints" || model.route._tag === "PrintRecord" || isRunning(model.prints) ? {} : undefined),
+			args: ({ model }) => {
+				if (model.route._tag === "Prints" || model.route._tag === "PrintRecord" || isRunning(model.prints)) return {};
+				if (!isNewChat(model.route) || !model.account?.signedIn) return undefined;
+				// Include jobs started at the printer, without polling the board in a quiet studio.
+				return model.connection?.printers.some(({ job }) => job) || Object.values(model.prints).some(({ status }) => status === "awaiting_approval")
+					? {}
+					: undefined;
+			},
 			restore: false,
 		},
 	},

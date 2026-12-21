@@ -6,7 +6,7 @@ import { printerCapabilities } from "../../src/capabilities.ts";
 import { LiveCamera } from "./camera.ts";
 import { outcomeCard, outcomeLabels, recordOutcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
-import { needsAttention, printerStatus, statusLabel } from "./printing.ts";
+import { needsAttention, printName, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
 import { Blank, date, duration, Failed, Icon, IconButton, IconLink, Picture, plannedPause, weight } from "./ui.ts";
 
@@ -67,7 +67,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 		.children(
 			Picture(h, item.picture ?? version?.pictures[0]),
 			h.div.class("item-text").children(
-				title(h, nameOf(item, designs), item.design, isEnded(item) ? item.id : undefined),
+				title(h, printName(item, designs), item.design, isEnded(item) ? item.id : undefined),
 				h.p.class("meta").children(
 					item.halted
 						? h.span
@@ -143,11 +143,6 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 };
 
 const hasRecord = (item: BoardItem): item is BoardItem & { record: NonNullable<BoardItem["record"]> } => !!item.record;
-function nameOf(item: BoardItem, designs: readonly Design[]) {
-	const design = item.design && designs.find((d) => d.id === item.design?.id);
-	const version = design?.versions.find((v) => v.number === item.design?.version);
-	return design && version && item.title === `${design.id}-v${version.number}.gcode.3mf` ? `${design.name} v${version.number}` : item.title;
-}
 
 const feedback = (h: H, model: StudioModel, job: string, print: Print) => outcomeCard(h, job, print, model.chats?.find(({ id }) => id === print.chat)?.id);
 
@@ -386,7 +381,7 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 					item.picture
 						? h.img.class("record-photo").attrs({ src: item.picture, alt: `The camera of ${item.printer ?? "the printer"} at the end of the print` })
 						: Picture(h, version?.pictures[0]),
-					h.h2.class("record-title").children(nameOf(item, designs)),
+					h.h2.class("record-title").children(printName(item, designs)),
 					item.note && h.p.class("item-note").children(item.note),
 					h.dl.class("record-facts").children(facts.filter(([, value]) => value).map(([term, value]) => h.div.key(term).children(h.dt(term), h.dd(value)))),
 					job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item),
