@@ -13,6 +13,7 @@ import type {
 	Board,
 	Chat,
 	ChatEntry,
+	MessageReference,
 	ChatUpdate,
 	Connection,
 	Design,
@@ -1141,6 +1142,12 @@ const server = createServer(async (request, response) => {
 			const text = form.get("text") ?? "";
 			if (typeof text !== "string" || typeof startedBy !== "string") return json(400, { error: "Invalid message" });
 			const files = form.getAll("files") as File[];
+			const references = form.getAll("reference").map((key): MessageReference => {
+				const [kind, id, version] = (key as string).split(":");
+				if (kind === "chat") return { kind, id: id!, name: s.chats.find((c) => c.id === id)!.title };
+				if (kind === "design") return { kind, id: id!, name: s.designs.find((d) => d.id === id)!.name, version: Number(version) };
+				return { kind: "project", id: id!, name: s.projects.find((p) => p.id === id)!.name };
+			});
 			attachments = files;
 			let chat = s.chats.find(({ id, ...chat }) => (form.has("chat") ? id === form.get("chat") : chat.startedBy === startedBy));
 			if (!chat) {
@@ -1160,6 +1167,7 @@ const server = createServer(async (request, response) => {
 				id: id(),
 				type: "user",
 				text,
+				references,
 				files: files.map((file) => file.name),
 				pictures: files.some((file) => file.type.startsWith("image/")) ? [A] : [],
 			});

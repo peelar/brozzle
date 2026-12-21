@@ -19,6 +19,7 @@ test(
 		const finished = Promise.withResolvers<void>();
 		const answered = Promise.withResolvers<void>();
 		const fellBack = Promise.withResolvers<void>();
+		const referenced = Promise.withResolvers<string>();
 		/** Which model and effort each request of the chat and of the designer asked for. */
 		const asked: { by: "chat" | "designer"; model: string; effort?: string }[] = [];
 		const calls = [
@@ -67,6 +68,7 @@ test(
 			if (turn === 6) finished.resolve();
 			if (turn === 7) answered.resolve();
 			if (turn === 8) fellBack.resolve();
+			if (turn === 9) referenced.resolve(JSON.stringify(input.messages));
 		});
 		api.listen(0, "127.0.0.1");
 		await once(api, "listening");
@@ -193,6 +195,41 @@ test(
 		assert.equal(design.versions[0].libraryFileId, null);
 		const stl = await fetch(studio.origin + "/" + design.versions[0].stl, { headers: { cookie } });
 		assert.ok(stl.ok && (await stl.arrayBuffer()).byteLength > 84);
+
+		// A fresh conversation has no other way to see this earlier exchange or the selected project.
+		exhaustPrimary = false;
+		const project = async (requirement: string) =>
+			(
+				await access(
+					studio.origin,
+					"/api/projects",
+					{
+						id: "",
+						revision: 0,
+						name: "Enclosure",
+						parts: [],
+						chats: [],
+						designs: [{ design: design.id, version: 1, requirement }],
+					},
+					cookie,
+				)
+			).json();
+		const selected = await project("Allow 0.4 mm");
+		await project("Allow 0.9 mm");
+		const send = (...keys: string[]) => {
+			const form = new FormData();
+			form.set("id", crypto.randomUUID());
+			form.set("text", "Compare these");
+			for (const key of keys) form.append("reference", key);
+			return fetch(studio.origin + "/api/messages", { method: "POST", headers: { origin: studio.origin, cookie }, body: form });
+		};
+		for (const key of ["chat:999999", "chat:__proto__", `design:${design.id}:99`, "project:missing", "file:other"]) assert.equal((await send(key)).status, 400);
+		assert.equal((await send(`chat:${chat}`, `design:${design.id}:1`, `project:${selected.id}`)).status, 200);
+		const context = await referenced.promise;
+		assert.match(context, /User: One more check/);
+		assert.match(context, /First version/);
+		assert.match(context, /Allow 0.4 mm/);
+		assert.doesNotMatch(context, /Allow 0.9 mm/);
 
 		assert.equal((await connect(first.cookie, replacement)).status, 200);
 		assert.equal((await connect("", replacement)).status, 401);

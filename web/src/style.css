@@ -1480,6 +1480,75 @@ code {
 	background: color-mix(in srgb, var(--accent), white 18%);
 }
 
+/* Measure the space left above the keyboard, excluding the studio's notice. */
+.chat:has(.reference-picker) {
+	container: referencing / size;
+}
+@container referencing (height < 500px) {
+	.composer .attachments {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+	}
+	.composer .attachments li {
+		flex: none;
+	}
+	.composer .grow {
+		max-height: 44px;
+	}
+}
+@container referencing (height < 365px) {
+	.composer .prompt > :not(.grow) {
+		display: none;
+	}
+	.reference-picker {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+	.reference-picker .reference-heading {
+		grid-area: 1 / 2;
+		padding: 0;
+	}
+	.reference-heading .meta,
+	.reference-options:empty {
+		display: none;
+	}
+}
+.reference-picker {
+	background: var(--paper);
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	padding: 4px;
+}
+.reference-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding-left: 14px;
+}
+.reference-options {
+	max-height: clamp(54px, 100cqh - 295px, min(30dvh, 288px));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.reference-options .tool-label {
+	min-width: 0;
+}
+.reference-options .tool-label span {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+@media (hover: none) {
+	.reference-options .design-action:hover:not([aria-selected="true"]) {
+		background: transparent;
+	}
+}
+.reference-options [aria-selected="true"] {
+	background: var(--wall-dark);
+}
+.reference-picker p {
+	padding: 12px 14px;
+}
 .attachments {
 	display: flex;
 	flex-wrap: wrap;

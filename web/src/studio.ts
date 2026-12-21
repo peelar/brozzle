@@ -25,6 +25,7 @@ import type {
 	Events,
 	Health,
 	MessageAnswer,
+	MessageReference,
 	Print,
 	Slice,
 	StopRequest,
@@ -141,9 +142,13 @@ const Files = Schema.Array(Schema.instanceOf(File));
 
 const ChatId = Schema.NullOr(Schema.String);
 
+const References = wire<readonly MessageReference[]>();
+export const referenceKey = ({ kind, id, version }: MessageReference) => `${kind}:${id}${version === undefined ? "" : `:${version}`}`;
+
 /** A message that is being written. */
 const Draft = Schema.Struct({
 	text: Schema.String,
+	references: References,
 	files: Files,
 	/** Set once the message was tried, so that a retry isn't a second message. */
 	messageId: Schema.NullOr(Schema.String),
@@ -165,6 +170,7 @@ const StudioModel = Schema.Struct({
 	settingsMenu: Schema.Boolean,
 	/** The + menu of the message box is open. */
 	toolsMenu: Schema.Boolean,
+	picker: Schema.NullOr(Schema.Struct({ start: Schema.Number, end: Schema.Number, index: Schema.Number })),
 	/** The model menu of the message box is open. */
 	agentMenu: Schema.Boolean,
 	providerPanel: Schema.NullOr(Schema.String),
@@ -268,7 +274,12 @@ export const Message = UiSchema.TaggedEnum({
 	/** `id` is the session of another device. Null signs this one out. */
 	ClickedSignOut: { id: Schema.NullOr(Schema.String) },
 	SettledSignOut: { error: Schema.NullOr(Schema.String) },
-	UpdatedText: { text: Schema.String },
+	UpdatedText: { text: Schema.String, caret: Schema.optional(Schema.Number) },
+	OpenedReferences: {},
+	MovedReference: { index: Schema.Number },
+	DismissedReferences: {},
+	ClosedReferences: { choice: Schema.optional(wire<MessageReference>()) },
+	RemovedReference: { index: Schema.Number },
 	Dictation: { chat: ChatId, voice: wire<Voice | null>(), text: Schema.optional(Schema.String), error: Schema.optional(Schema.String) },
 	AddedFiles: { files: Files },
 	RejectedFiles: {},
@@ -310,7 +321,7 @@ export const Message = UiSchema.TaggedEnum({
 	DeletedDesign: {},
 });
 
-const EMPTY: Draft = { text: "", files: [], messageId: null, sending: false, error: null };
+const EMPTY: Draft = { text: "", files: [], references: [], messageId: null, sending: false, error: null };
 const draftKey = (chat: string | null) => chat ?? "new";
 export const draftOf = ({ drafts }: StudioModel, chat: string | null): Draft => drafts[draftKey(chat)] ?? EMPTY;
 export const withDraft = ({ drafts }: StudioModel, chat: string | null, change: Partial<Draft>) => ({
@@ -364,8 +375,8 @@ export const AnswerAlert = Command.make("AnswerAlert", { args: { id: Schema.Stri
 
 export const SendMessage = Command.make(
 	"SendMessage",
-	{ args: { chat: ChatId, id: Schema.String, text: Schema.String, files: Files, agent: wire<AgentPick>() } },
-	({ chat, id, text, files, agent }) => {
+	{ args: { chat: ChatId, id: Schema.String, text: Schema.String, files: Files, references: References, agent: wire<AgentPick>() } },
+	({ chat, id, text, files, references, agent }) => {
 		const form = new FormData();
 		if (chat !== null) form.set("chat", chat);
 		// A new chat starts with what was picked in its message box. An existing one has it already.
@@ -374,6 +385,7 @@ export const SendMessage = Command.make(
 		form.set("text", text);
 		// Times the person says or reads in the chat, such as when a print pauses, are on this device's clock.
 		form.set("zone", Intl.DateTimeFormat().resolvedOptions().timeZone);
+		for (const reference of references) form.append("reference", referenceKey(reference));
 		for (const file of files) form.append("files", file);
 		return request<MessageAnswer>("messages", form).pipe(
 			Effect.match({
@@ -695,7 +707,11 @@ export const StudioDef = Html.component({
 	restore: false,
 	queries: {
 		setup: { query: Surroundings, args: () => ({}), restore: false },
-		projects: { query: Projects, args: ({ model }) => (model.route._tag === "Projects" || model.route._tag === "Project" ? {} : undefined), restore: false },
+		projects: {
+			query: Projects,
+			args: ({ model }) => (model.picker || model.route._tag === "Projects" || model.route._tag === "Project" ? {} : undefined),
+			restore: false,
+		},
 		designs: { query: Designs, args: () => ({}), restore: false },
 		agents: {
 			query: AgentModels,

@@ -155,6 +155,8 @@ export type Ask =
 	/** `project` is the existing project to add to, or empty for a new one named `name`. */
 	| { tool: "offer_project"; task: string; name: string; project: string; contents: string };
 
+export type MessageReference = { kind: "chat" | "design" | "project"; id: string; version?: number; name: string };
+
 export type ChatUpdate = {
 	ask?: Ask;
 	/** Entries that are new on this connection, oldest first. The first update has the whole history. */
@@ -167,7 +169,7 @@ export type ChatUpdate = {
 	/** Why the last run ended without an answer. */
 	failure?: string;
 	/** Messages sent while the agent was busy, not read yet. */
-	queued: { text: string; files: string[] }[];
+	queued: { text: string; files: string[]; references?: MessageReference[] }[];
 };
 
 export type Progress = {
@@ -185,7 +187,7 @@ export type Visual =
 
 /** Pictures are URLs relative to the page. */
 export type ChatEntry =
-	| { id: string; type: "user"; text: string; files: string[]; pictures: string[] }
+	| { id: string; type: "user"; text: string; files: string[]; pictures: string[]; references?: MessageReference[] }
 	| { id: string; type: "assistant"; parts: AssistantPart[]; error?: string }
 	/** The result of the `call` part with this id. `saved` is the newest version a design call made. */
 	| {
@@ -520,7 +522,7 @@ export type Engine = {
  *
  * - `POST /api/messages`: multipart form with `id` (a UUID made once per message, kept when retrying), `text`, any
  *   number of `files` (STL, STEP, 3MF or images, 100 MB in all; text, Markdown, CSV or JSON, 64 KB in all) and `chat`.
- *   Without a chat it starts one. Answers `MessageAnswer`.
+ *   Each `reference` is chat:id, project:id or design:id:version (up to six). Without a chat it starts one. Answers `MessageAnswer`.
  * - `POST /api/decisions`: `DecisionRequest`.
  * - `POST /api/stop`: `StopRequest`. Stops the answer being written in a chat. Prints go on.
  * - `POST /api/chats/archive`: `ArchiveRequest`. Hides a chat from the list or brings it back. Its messages and designs stay.

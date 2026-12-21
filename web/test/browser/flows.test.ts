@@ -337,6 +337,35 @@ for (const [label, viewport, mobile] of [
 			assert.ok((await gap()) < 4);
 		});
 
+		it("references studio items by identity without sending the search text", async () => {
+			await start("/chats/5");
+			await box.fill("Compare a@b.test");
+			assert.equal(await page.getByRole("listbox").count(), 0);
+			await box.fill("Ask @someone");
+			await page.getByText("No matching references.").waitFor();
+			await box.press("Escape");
+			assert.equal(await box.inputValue(), "Ask @someone");
+			await page.getByRole("listbox").waitFor({ state: "detached" });
+			await box.fill("Compare @headphone hook");
+			await page.getByRole("option", { name: /Headphone hook v3/ }).waitFor();
+			await box.press("Enter");
+			await page.getByRole("button", { name: "Remove Headphone hook v3" }).waitFor();
+			assert.equal(await box.inputValue(), "Compare ");
+			await page.getByRole("button", { name: "Add", exact: true }).click();
+			await page.getByRole("button", { name: /^Reference/ }).click();
+			await page.getByRole("option", { name: /Desk lamp/ }).click();
+			await page.getByRole("button", { name: "Remove Desk lamp" }).click();
+			await box.fill("Compare @printer doing");
+			await page.getByRole("option", { name: /What is the printer doing/ }).click();
+			await fake("fail?path=messages");
+			await send.click();
+			await page.getByText("The studio is restarting").waitFor();
+			assert.equal(await page.locator(".attachments li").count(), 2);
+			await send.click();
+			await page.locator(".attachments").waitFor({ state: "detached" });
+			assert.deepEqual(await page.locator(".bubble .files li").allTextContents(), ["Headphone hook v3", "What is the printer doing?"]);
+		});
+
 		it("keeps the draft, its files and its id when sending fails", async () => {
 			await start();
 			await fake("fail?path=messages");

@@ -52,11 +52,11 @@ test("a failed message keeps its text, files and id for the retry", () => {
 	const file = new File(["solid"], "hook.stl");
 	const story = start();
 	story.send(Message.UpdatedText({ text: "Slice it" })).send(Message.AddedFiles({ files: [file] }));
-	submit(story, "first").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file], agent: {} }));
+	submit(story, "first").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file], references: [], agent: {} }));
 	story.resolve(SendMessage, Message.FailedSend({ from: "7", reason: "Offline" }));
 	assert.equal(draftOf(story.model, "7").text, "Slice it");
 	assert.deepEqual(draftOf(story.model, "7").files, [file]);
-	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file], agent: {} }));
+	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file], references: [], agent: {} }));
 	story.resolve(SendMessage, Message.SucceededSend({ from: "7", to: "7" }));
 	assert.equal(draftOf(story.model, "7").text, "");
 	assert.equal(draftOf(story.model, "7").messageId, null);
@@ -67,7 +67,7 @@ test("a failed message that was changed is a new one", () => {
 	story.send(Message.UpdatedText({ text: "One" }));
 	submit(story, "first").resolve(SendMessage, Message.FailedSend({ from: "7", reason: "Offline" }));
 	story.send(Message.UpdatedText({ text: "Two" }));
-	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "second", text: "Two", files: [], agent: {} }));
+	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "second", text: "Two", files: [], references: [], agent: {} }));
 });
 
 test("an approval is sent once, and again only after it failed", () => {
@@ -103,7 +103,7 @@ test("a message that fails after the chat was left is still there to send again"
 	submit(story, "first").keepPending(SendMessage);
 	story.send(Message.ChangedRoute({ route: route("8") })).send(Message.UpdatedText({ text: "Something else" }));
 	story.resolve(SendMessage, Message.FailedSend({ from: "7", reason: "Offline" }));
-	assert.deepEqual(draftOf(story.model, "7"), { text: "Slice it", files: [], messageId: "first", sending: false, error: "Offline" });
+	assert.deepEqual(draftOf(story.model, "7"), { text: "Slice it", files: [], references: [], messageId: "first", sending: false, error: "Offline" });
 	assert.equal(draftOf(story.model, "8").text, "Something else");
 	assert.equal(draftOf(story.model, "8").error, null);
 });
@@ -154,7 +154,7 @@ test("a model picked in a new chat goes with its first message, and one picked i
 	story.send(Message.PickedAgent({ pick: { model: "gpt-6.3-astra" } })).send(Message.PickedAgent({ pick: { effort: "high" } }));
 	story.send(Message.UpdatedText({ text: "Design a hook" }));
 	const agent = { model: "gpt-6.3-astra", effort: "high" } as const;
-	submit(story, "first").expectExact(SendMessage.make({ chat: null, id: "first", text: "Design a hook", files: [], agent }));
+	submit(story, "first").expectExact(SendMessage.make({ chat: null, id: "first", text: "Design a hook", files: [], references: [], agent }));
 	story.resolve(SendMessage, Message.SucceededSend({ from: null, to: "8" }));
 	assert.deepEqual(story.model.newAgent, {});
 

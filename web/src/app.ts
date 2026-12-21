@@ -6,7 +6,7 @@ import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { chatEntry } from "./chat-entry.ts";
-import { ATTACHABLE, chatView, LogEnd, PHOTOS } from "./chat.ts";
+import { ATTACHABLE, chatView, LogEnd, PHOTOS, MessageBox, ActiveReference } from "./chat.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
 import { workspace } from "./account-panel.ts";
@@ -265,6 +265,7 @@ const StudioNoDeps = StudioDef.make({
 			showArchived: false,
 			settingsMenu: false,
 			toolsMenu: false,
+			picker: null,
 			agentMenu: false,
 			providerPanel: null,
 			newAgent: {},
@@ -302,6 +303,7 @@ const StudioNoDeps = StudioDef.make({
 				menu: false,
 				settingsMenu: false,
 				toolsMenu: false,
+				picker: null,
 				agentMenu: false,
 				providerPanel: null,
 				voice: null,
@@ -445,21 +447,63 @@ const StudioNoDeps = StudioDef.make({
 			const change = text ? { ...CHANGED, text: [draft.text.trimEnd(), text].filter(Boolean).join(" ") } : { error: error ?? null };
 			return $.evolve({ voice, ...withDraft($.model, chat, change) });
 		},
-		UpdatedText: ($, { text }) => $.evolve(withDraft($.model, $.model.chat, { ...CHANGED, text })),
+		UpdatedText: ($, { text, caret }) => {
+			const { chat, picker } = $.model;
+			const before = draftOf($.model, chat).text;
+			const end = caret ?? 0;
+			const start = text.lastIndexOf("@", end - 1);
+			const opens =
+				start >= 0 &&
+				start < end &&
+				(!start || /\s/.test(text[start - 1]!)) &&
+				!text.slice(start, end).includes("\n") &&
+				(picker?.start === start ? before.slice(picker.end) === text.slice(end) : before.slice(0, start + 1) !== text.slice(0, start + 1));
+			return $.evolve({ ...withDraft($.model, chat, { ...CHANGED, text }), picker: opens ? { start, end, index: 0 } : null });
+		},
+		OpenedReferences: ($) => {
+			const { chat } = $.model;
+			const previous = draftOf($.model, chat).text;
+			const text = previous + (/\S$/.test(previous) ? " @" : "@");
+			return $.evolve({
+				...withDraft($.model, chat, { ...CHANGED, text }),
+				toolsMenu: false,
+				picker: { start: text.length - 1, end: text.length, index: 0 },
+			}).run(HtmlCommand.Focus.make({ ref: MessageBox }).pipe(Command.asNoop));
+		},
+		MovedReference: ($, { index }) =>
+			$.evolve({ picker: { ...$.model.picker!, index } }).run(HtmlCommand.ScrollIntoView.make({ ref: ActiveReference }).pipe(Command.asNoop)),
+		// Escape keeps a literal @ mention. Selecting a result or clearing the search removes the query.
+		DismissedReferences: ($) => $.evolve({ picker: null }),
+		ClosedReferences: ($, { choice }) => {
+			const { chat, picker } = $.model;
+			if (!picker) return $.model;
+			const { text, references } = draftOf($.model, chat);
+			return $.evolve({
+				picker: null,
+				...withDraft($.model, chat, {
+					...CHANGED,
+					text: text.slice(0, picker.start) + text.slice(picker.end),
+					references: choice ? [...references, choice] : references,
+				}),
+			}).run(HtmlCommand.Focus.make({ ref: MessageBox }).pipe(Command.asNoop));
+		},
+		RemovedReference: ($, { index }) =>
+			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, references: draftOf($.model, $.model.chat).references.filter((_, i) => i !== index) })),
 		AddedFiles: ($, { files }) => $.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: [...draftOf($.model, $.model.chat).files, ...files] })),
 		RejectedFiles: ($) => $.evolve(withDraft($.model, $.model.chat, { error: "Attach STL, STEP, 3MF, JPEG, PNG, WebP, TXT, MD, CSV or JSON." })),
 		RemovedFile: ($, { index }) =>
 			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: draftOf($.model, $.model.chat).files.filter((_, i) => i !== index) })),
 		SubmittedMessage: ($, message) => {
 			const { chat } = $.model;
-			const { text, files, sending, messageId } = draftOf($.model, chat);
-			if ($.model.voice || sending || $.model.account?.signedIn === false || (!text.trim() && files.length === 0)) return $.model;
+			const { text, files, references, sending, messageId } = draftOf($.model, chat);
+			if ($.model.picker || $.model.voice || sending || $.model.account?.signedIn === false || (!text.trim() && !files.length && !references.length))
+				return $.model;
 			if (files.reduce((size, file) => size + file.size, 0) > 100 * 1024 * 1024) {
 				return $.evolve(withDraft($.model, chat, { error: "The files are larger than 100 MB together." }));
 			}
 			const id = messageId ?? message.id;
 			return $.evolve(withDraft($.model, chat, { sending: true, messageId: id, error: null })).run(
-				SendMessage.make({ chat, id, text: text.trim(), files, agent: $.model.newAgent }),
+				SendMessage.make({ chat, id, text: text.trim(), files, references, agent: $.model.newAgent }),
 				HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop),
 			);
 		},

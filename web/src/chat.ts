@@ -8,25 +8,41 @@ import { LiveCamera } from "./camera.ts";
 import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
 import { about, ChatMarkUp } from "./markup.ts";
 import { Dictate } from "./dictation.ts";
-import { Effect, Option, Queue, Schema, Stream } from "effect";
+import { Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboard } from "effect/ui/kit";
-import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, Print, Progress as Step, Slice } from "../../src/api.ts";
+import type {
+	AgentChoices,
+	AgentModel,
+	AgentPick,
+	Ask,
+	AssistantPart,
+	ChatEntry,
+	Design,
+	MessageReference,
+	Project,
+	Print,
+	Progress as Step,
+	Slice,
+} from "../../src/api.ts";
 import { effortName, fitEffort, groupAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
 import { printName } from "./printing.ts";
 import { chatSetup, firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
-import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { Blank, clock, date, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
+import { isLocal as isLocalDesign } from "./store.ts";
 
 type H = Html.H<typeof Message.Type>;
 type Call = Extract<AssistantPart, { type: "call" }>;
 
 export const LogEnd = Html.ref("LogEnd", "div");
+export const MessageBox = Html.ref("MessageBox", "textarea");
+export const ActiveReference = Html.ref("ActiveReference", "button");
 
 const NEAR_BOTTOM = 60;
 /** What a reader scrolls with. `pointerdown` is the scrollbar. */
@@ -451,11 +467,16 @@ const assistantParts = (
 		);
 	});
 
-const userMessage = (h: H, text: string, files: readonly string[], urls: readonly string[]) =>
+const referenceIcon = { chat: "chat", design: "designs", project: "open" } as const;
+const labelOf = ({ name, version }: MessageReference) => (version ? `${name} v${version}` : name);
+const userMessage = (h: H, text: string, files: readonly string[], urls: readonly string[], references?: readonly MessageReference[]) =>
 	h.div
 		.class("bubble")
 		.children(
 			text !== "" && h.p(text),
+			references?.length
+				? h.ul.class("files").children(references.map((item) => h.li.key(referenceKey(item)).children(Icon(h, referenceIcon[item.kind]), labelOf(item))))
+				: undefined,
 			files.length > 0 && h.ul.class("files").children(files.map((name, index) => h.li.key(`${index}`).children(Icon(h, "file"), name))),
 			pictures(h, urls),
 		);
@@ -472,7 +493,7 @@ const entryView = (
 	const row = h.li.key(entry.id).class(`entry ${entry.type}`);
 	switch (entry.type) {
 		case "user":
-			return row.children(userMessage(h, entry.text, entry.files, entry.pictures));
+			return row.children(userMessage(h, entry.text, entry.files, entry.pictures, entry.references));
 		case "assistant":
 			return row.children(assistantParts(h, chat, entry.parts, results, designs, progress), entry.error && h.p.class("note-error").children(entry.error));
 		case "event":
@@ -934,7 +955,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 						h.div
 							.key(`queued-${index}`)
 							.class("entry user queued")
-							.children(userMessage(h, message.text, message.files, []), h.span.class("queued-note").children(Icon(h, "clock"), "Next up")),
+							.children(userMessage(h, message.text, message.files, [], message.references), h.span.class("queued-note").children(Icon(h, "clock"), "Next up")),
 					),
 					failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
 					cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
@@ -981,6 +1002,7 @@ const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: bo
 							popup.title(h.h2.class("hidden")).children("Add to the chat"),
 							item("files", "attach", "Attach files", Message.ClickedAttach({ photos: false }), "Models, pictures, text"),
 							item("photos", "photo", "Add photos", Message.ClickedAttach({ photos: true })),
+							item("reference", "open", "Reference", Message.OpenedReferences(), "@ Chat, design or project"),
 							h.hr.key("tools-line"),
 							item("measure", "ruler", "Measure", Message.OpenedTool({ tool: { kind: "measure", photo: false } })),
 							item("photo-measure", "fit", "Measure from a photo", Message.OpenedTool({ tool: { kind: "measure", photo: true } }), "With a paper square"),
@@ -1113,30 +1135,111 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 /** Touch keyboards have no Shift+Enter, so there Enter stays a new line. */
 const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
-const composer = (h: H, model: StudioModel, draft: Draft, designs: readonly Design[], agents: AgentChoices | null) => {
+function matches(model: StudioModel, draft: Draft, designs: readonly Design[], projects: readonly Project[]) {
+	const { picker } = model;
+	if (!picker || draft.references.length >= 6) return [];
+	const query = draft.text
+		.slice(picker.start + 1, picker.end)
+		.trim()
+		.toLowerCase();
+	const selected = new Set(draft.references.map(referenceKey));
+	const items: (MessageReference & { detail: string })[] = [
+		...(model.chats ?? [])
+			.filter((c) => c.id !== model.chat)
+			.map((c) => ({
+				kind: "chat" as const,
+				id: c.id,
+				name: c.title,
+				detail: `${c.archived ? "Archived chat" : "Chat"} · ${new Date(c.at).toLocaleDateString()} · #${c.id}`,
+			})),
+		...designs
+			.filter((d) => !isLocalDesign(d.id))
+			.map((d) => ({ kind: "design" as const, id: d.id, name: d.name, version: d.versions[0]!.number, detail: `Design · ${d.id}` })),
+		...projects.map((p) => ({
+			kind: "project" as const,
+			id: p.id,
+			name: p.name,
+			detail: ["Project", p.designs[0]?.design ?? p.parts[0]?.name, `#${p.id.slice(0, 8)}`].filter(Boolean).join(" · "),
+		})),
+	];
+	const found = items.filter((item) => !selected.has(referenceKey(item)) && `${labelOf(item)} ${item.detail}`.toLowerCase().includes(query));
+	// Show a match of each kind before a long chat history pushes the other kinds off screen.
+	const first = found.filter((item, i) => i === 0 || item.kind !== found[i - 1]!.kind);
+	return [...first, ...found.filter((item) => !first.includes(item))];
+}
+
+const composer = (
+	h: H,
+	model: StudioModel,
+	draft: Draft,
+	designs: readonly Design[],
+	agents: AgentChoices | null,
+	projects: readonly Project[],
+	status: string,
+) => {
 	const submit = () => Message.SubmittedMessage({ id: newId() });
 	const isSignedOut = model.account?.signedIn === false;
 	const { chat, voice } = model;
-	const isEmpty = draft.text.trim() === "" && draft.files.length === 0;
+	const isEmpty = draft.text.trim() === "" && !draft.files.length && !draft.references.length;
+	const options = matches(model, draft, designs, projects);
+	const active = Math.min(model.picker?.index ?? 0, options.length - 1);
+	const close = Message.ClosedReferences({});
 	return h.form
 		.class("composer")
 		.on("submit", submit)
 		.children(
 			draft.error && h.p.class("note-error").attr("role", "alert").children(draft.error),
-			draft.files.length > 0 &&
-				h.ul
-					.class("attachments")
-					.children(
-						draft.files.map((file, index) =>
-							h.li
-								.key(`${file.name}-${file.lastModified}-${index}`)
-								.children(
-									file.type.startsWith("image/") ? h.img.attr("alt", "").onMount(ShowFile({ file })) : Icon(h, "file"),
-									h.span(file.name),
-									IconButton(h, { icon: "close", label: `Remove ${file.name}`, onPress: Message.RemovedFile({ index }), disabled: draft.sending }),
-								),
-						),
+			(draft.files.length > 0 || draft.references.length > 0) &&
+				h.ul.class("attachments").children(
+					draft.references.map((item, index) =>
+						h.li
+							.key(referenceKey(item))
+							.children(
+								Icon(h, referenceIcon[item.kind]),
+								h.span.attr("title", labelOf(item)).children(labelOf(item)),
+								IconButton(h, { icon: "close", label: `Remove ${labelOf(item)}`, onPress: Message.RemovedReference({ index }), disabled: draft.sending }),
+							),
 					),
+					draft.files.map((file, index) =>
+						h.li
+							.key(`${file.name}-${file.lastModified}-${index}`)
+							.children(
+								file.type.startsWith("image/") ? h.img.attr("alt", "").onMount(ShowFile({ file })) : Icon(h, "file"),
+								h.span(file.name),
+								IconButton(h, { icon: "close", label: `Remove ${file.name}`, onPress: Message.RemovedFile({ index }), disabled: draft.sending }),
+							),
+					),
+				),
+			model.picker &&
+				h.section.class("reference-picker").children(
+					h.div
+						.class("reference-heading")
+						.children(
+							h.span.class("meta").children("Search chats, designs and projects"),
+							IconButton(h, { icon: "close", label: "Close references", onPress: close }),
+						),
+					h.div
+						.class("reference-options")
+						.attrs({ id: "references", role: "listbox", "aria-label": "References" })
+						.children(
+							options.map((choice, index) => {
+								const button = h.button
+									.key(referenceKey(choice))
+									.class("design-action")
+									.attrs({ type: "button", role: "option", id: `ref-${index}`, "aria-selected": active === index ? "true" : "false" })
+									.on("click", () => Message.ClosedReferences({ choice }));
+								return (active === index ? button.ref(ActiveReference) : button).children(
+									Icon(h, referenceIcon[choice.kind]),
+									h.span.class("tool-label").children(h.span(labelOf(choice)), h.span.class("meta").children(choice.detail)),
+								);
+							}),
+						),
+					(!options.length || status) &&
+						h.p
+							.class("meta")
+							.attr("role", "status")
+							.children(draft.references.length >= 6 ? "Remove a reference to add another." : status || "No matching references."),
+				),
 			voice
 				? h.div
 						.key("voice")
@@ -1178,14 +1281,17 @@ const composer = (h: H, model: StudioModel, draft: Draft, designs: readonly Desi
 							voice.phase === "recording" && h.button.class("button primary finish-dictation").attr("type", "button").children(Icon(h, "check"), "Done"),
 						)
 				: h.div.class("prompt").children(
-						chatTools(h, model.toolsMenu, designsOf(model, designs), draft.sending),
+						chatTools(h, model.toolsMenu, designsOf(model, designs), draft.sending || !!model.picker),
 						h.div
 							.class("grow")
 							.attr("data-text", draft.text)
 							.children(
 								h.textarea
+									.ref(MessageBox)
 									.attrs({
 										"aria-label": "Message",
+										"aria-controls": model.picker ? "references" : undefined,
+										"aria-activedescendant": active >= 0 ? `ref-${active}` : undefined,
 										placeholder: "What are we printing?",
 										rows: "1",
 										readonly: draft.sending ? "" : undefined,
@@ -1193,22 +1299,34 @@ const composer = (h: H, model: StudioModel, draft: Draft, designs: readonly Desi
 										autofocus: draft.text !== "" || (model.chat === null && hasKeyboard()) ? "" : undefined,
 									})
 									.value(draft.text)
-									.on("input", ({ value }) => Message.UpdatedText({ text: value }))
+									.on("input", ({ value, selectionStart }) => Message.UpdatedText({ text: value, caret: selectionStart ?? value.length }))
 									.on("paste", ({ files }) => (files.length > 0 && !draft.sending ? Message.AddedFiles({ files }) : undefined), { preventDefault: true })
-									.on("keydown", ({ key, shift, composing }) => (key === "Enter" && !shift && !composing && hasKeyboard() ? submit() : undefined), {
-										preventDefault: true,
-									}),
+									.on(
+										"keydown",
+										({ key, shift, composing }) => {
+											if (composing || shift) return;
+											if (model.picker) {
+												if (key === "Escape") return Message.DismissedReferences();
+												if (key === "Enter" && active >= 0) return Message.ClosedReferences({ choice: options[active]! });
+												if (active >= 0 && (key === "ArrowUp" || key === "ArrowDown"))
+													return Message.MovedReference({ index: (active + options.length + (key === "ArrowUp" ? -1 : 1)) % options.length });
+											} else if (key === "Enter" && hasKeyboard()) return submit();
+										},
+										{
+											preventDefault: true,
+										},
+									),
 							),
 						agentControl(h, model, agents, draft.sending),
 						IconButton(h, {
 							icon: "mic",
 							label: "Dictate",
-							disabled: draft.sending,
+							disabled: draft.sending || !!model.picker,
 							onPress: Message.Dictation({ chat, voice: { phase: "requesting", seconds: 0 } }),
 						}),
 						model.live.busy && isEmpty && !draft.sending
 							? IconButton(h, { icon: "stop", label: "Stop the answer", onPress: Message.ClickedStop() }).key("stop").class("stop")
-							: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty } })
+							: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty || !!model.picker } })
 									.key("send")
 									.class("icon-button send")
 									.attrs({ "aria-label": draft.sending ? "Sending" : "Send", title: "Send" })
@@ -1226,31 +1344,32 @@ export const missingChat = (h: H, { missing }: StudioModel) =>
 			Blank(h, "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.NewChat.href()).children("New chat")]),
 		);
 
-/**
- * A page with the message box of the open chat under it. The text and files are the same on each. `designs` are all saved
- * ones, `agents` what the account offers to pick from.
- */
-export const withComposer = <C extends View.Children<typeof Message.Type>>(
-	h: H,
-	model: StudioModel,
-	designs: readonly Design[],
-	agents: AgentChoices | null,
-	content: C,
-) => {
+/** The chat and its open design share the same draft, files and references. */
+export const withComposer = StudioDef.fragment((h, model: StudioModel, content: View.Children<typeof Message.Type, Scope.Scope>) => {
 	const draft = draftOf(model, model.chat);
 	return FileDrop(h, {
 		props: { accept: ATTACHABLE, multiple: true, disabled: draft.sending },
 		onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
 		view: (drop) =>
-			drop
-				.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop))))
-				.children(
-					content,
-					composer(h, model, draft, designs, agents),
-					drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
+			drop.root(h.main.class("chat").onMount(VirtualKeyboard.TrackKeyboard({}).pipe(Mount.map(() => Component.noop)))).children(
+				content,
+				composer(
+					h,
+					model,
+					draft,
+					AsyncResult.getOrElse(h.queries.designs, () => []),
+					AsyncResult.getOrElse(h.queries.agents, () => null),
+					AsyncResult.getOrElse(h.queries.projects, () => []),
+					AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs)
+						? "Some references couldn’t load."
+						: AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs) || !model.chats
+							? "Loading…"
+							: "",
 				),
+				drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
+			),
 	});
-};
+});
 
 export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 	const isNew = model.chat === null;
@@ -1258,35 +1377,29 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 	const isAsking = awaiting(model).some(({ chat }) => chat === model.chat);
 	return (
 		missingChat(h, model) ||
-		withComposer(
-			h,
-			model,
-			AsyncResult.getOrElse(h.queries.designs, () => []),
-			AsyncResult.getOrElse(h.queries.agents, () => null),
-			[
-				h.header
-					.key("bar")
-					.class("bar")
-					.children(
-						h.h1
-							.class("chat-title")
-							.attr("title", title)
-							.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title),
-						h.span.class("gap"),
-						!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
-					),
-				h.div
-					.key("log")
-					.class("log-frame")
-					.children(
-						log(h, model),
-						model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
-						!model.atBottom &&
-							Button(h, { onPress: Message.ClickedLatest() })
-								.class("button latest", isAsking && "primary")
-								.children(Icon(h, "down"), isAsking ? "A print needs your OK" : "Latest"),
-					),
-			],
-		)
+		withComposer(h, model, [
+			h.header
+				.key("bar")
+				.class("bar")
+				.children(
+					h.h1
+						.class("chat-title")
+						.attr("title", title)
+						.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title),
+					h.span.class("gap"),
+					!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
+				),
+			h.div
+				.key("log")
+				.class("log-frame")
+				.children(
+					log(h, model),
+					model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
+					!model.atBottom &&
+						Button(h, { onPress: Message.ClickedLatest() })
+							.class("button latest", isAsking && "primary")
+							.children(Icon(h, "down"), isAsking ? "A print needs your OK" : "Latest"),
+				),
+		])
 	);
 });
