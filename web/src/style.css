@@ -1543,7 +1543,7 @@ code {
 	outline: none;
 }
 .grow textarea::placeholder {
-	color: var(--dust);
+	color: color-mix(in srgb, var(--dust) 80%, var(--slab));
 	opacity: 1;
 }
 .grow textarea:read-only {
