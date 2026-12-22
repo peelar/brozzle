@@ -692,6 +692,53 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await rows.locator(".chat-name").allInnerTexts(), titles);
 		});
 
+		it("expires each archive notice without losing its Undo time", async () => {
+			await page.clock.install();
+			await start();
+			if (mobile) await openMenu(page);
+			const older = "What is the printer doing?";
+			const newer = "Drawer dividers for the workshop";
+			const toasts = page.getByRole("region", { name: "Notifications" });
+			const notice = (title: string) => toasts.getByRole("dialog", { name: "Chat archived" }).filter({ hasText: title });
+			async function archive(title: string) {
+				const button = page.getByRole("button", { name: `Archive “${title}”` }).filter({ visible: true });
+				if (mobile) await button.press("Enter");
+				else {
+					await button.locator("..").hover();
+					await button.click();
+				}
+				await notice(title).waitFor();
+			}
+			await archive(older);
+			await page.clock.runFor(3000);
+			await archive(newer);
+			if (mobile) {
+				await notice(newer).getByRole("button", { name: "Dismiss" }).tap();
+				await notice(newer).waitFor({ state: "detached" });
+				await page.clock.runFor(6000);
+				await notice(older).waitFor({ state: "detached", timeout: 1000 });
+			} else {
+				await notice(newer).hover();
+				// The older notice already used 3 of its 8 seconds, so 6 seconds would expire it if it were still counting down.
+				await page.clock.runFor(6000);
+				assert.equal(await toasts.getByRole("dialog").count(), 2, "hover holds the notices open");
+				await page.keyboard.press("F6");
+				await page.keyboard.press("Tab");
+				await page.keyboard.press("Tab");
+				const undo = notice(newer).getByRole("button", { name: "Undo" });
+				assert.equal(await undo.evaluate((button) => button === document.activeElement), true);
+				await page.mouse.move(500, 80);
+				await page.clock.runFor(6000);
+				assert.equal(await toasts.getByRole("dialog").count(), 2, "keyboard focus holds the notices open after the mouse leaves");
+				await page.keyboard.press("F6");
+				await page.clock.runFor(6000);
+				await notice(older).waitFor({ state: "detached", timeout: 1000 });
+				assert.equal(await notice(newer).count(), 1, "the older notice doesn't take the newer one with it");
+				await page.clock.runFor(3000);
+				await notice(newer).waitFor({ state: "detached" });
+			}
+		});
+
 		it("shows a print in the chat that asked for it, and points there from the others", async () => {
 			await start("/chats/5");
 			await page.locator(".entry.user").waitFor();

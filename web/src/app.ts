@@ -1,8 +1,8 @@
-import { Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
-import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
+import { Drawer, NavigationLinks, Toaster, ToasterRelay, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { chatEntry } from "./chat-entry.ts";
@@ -83,7 +83,7 @@ const desktopDownload = (() => {
 })();
 
 export const complain = (title: string, description: string) =>
-	({ _tag: "RequestedAdd", toast: { id: title, title, description, type: "error", priority: "high", timeout: 10_000 } }) as const;
+	({ _tag: "RequestedAdd", toast: { id: title, title, description, type: "error", priority: "high" } }) as const;
 
 /** How far one job is, or how many run at the same time. */
 const share = (jobs: readonly { progress: number | null }[]) =>
@@ -549,7 +549,7 @@ const StudioNoDeps = StudioDef.make({
 			if (!archived) return chats?.some((other) => other.archived && other.id !== chat) ? next : next.evolve({ showArchived: false });
 			const toasted = next.send(ToastProvider, {
 				_tag: "RequestedAdd",
-				toast: { id: ARCHIVED + chat, title: "Chat archived", description: chats?.find(({ id }) => id === chat)?.title, type: "archived", timeout: 8000 },
+				toast: { id: ARCHIVED + chat, title: "Chat archived", description: chats?.find(({ id }) => id === chat)?.title, type: "archived" },
 			});
 			if ((route._tag !== "Chat" && route._tag !== "Draft") || route.params.id !== chat) return toasted;
 			// The one below takes its place, as in a mail app.
@@ -572,7 +572,6 @@ const StudioNoDeps = StudioDef.make({
 					title: device === "phone" ? "Phone connected" : "Browser connected",
 					description: `This ${device} is connected to your studio.`,
 					type: "success",
-					timeout: 10_000,
 				},
 			}),
 
@@ -801,6 +800,95 @@ export const Studio = StudioNoDeps.pipe(
 /** An archived chat's toast, by the chat's id after it. */
 const ARCHIVED = "archived:";
 
+/** Each toast keeps its remaining reading time. A tap may expand the kit's stack, but it doesn't pin it open. */
+const ExpireToast = Mount.make("ExpireToast", { args: { id: Schema.String, timeout: Schema.Number } }, (node: HTMLDivElement, { id, timeout }) =>
+	Effect.callback<void>((resume) => {
+		const viewport = node.parentElement!;
+		const doc = node.ownerDocument;
+		const win = doc.defaultView!;
+		const controller = new AbortController();
+		const options = { signal: controller.signal };
+		let hovered = win.matchMedia("(any-hover: hover)").matches && viewport.matches(":hover");
+		let pressed = false;
+		let keyboard = true;
+		let remaining = timeout;
+		let since = 0;
+		let timer: number | undefined;
+		const stop = () => {
+			controller.abort();
+			win.clearTimeout(timer);
+		};
+		const sync = () => {
+			if (controller.signal.aborted) return;
+			const focused = keyboard && viewport.matches(":is(:focus-visible, :has(:focus-visible))");
+			if (hovered || pressed || focused || doc.hidden || !doc.hasFocus()) {
+				if (timer === undefined) return;
+				win.clearTimeout(timer);
+				timer = undefined;
+				remaining = Math.max(0, remaining - (win.performance.now() - since));
+			} else if (timer === undefined) {
+				since = win.performance.now();
+				timer = win.setTimeout(() => {
+					stop();
+					resume(Effect.void);
+				}, remaining);
+			}
+		};
+		viewport.addEventListener(
+			"pointerenter",
+			(event) => {
+				if (event.pointerType === "touch") return;
+				hovered = true;
+				sync();
+			},
+			options,
+		);
+		viewport.addEventListener(
+			"pointerleave",
+			(event) => {
+				if (event.pointerType === "touch") return;
+				hovered = false;
+				sync();
+			},
+			options,
+		);
+		// A press can lift outside the stack. A tap's focus transfer shouldn't count as keyboard focus.
+		doc.addEventListener(
+			"pointerdown",
+			(event) => {
+				keyboard = false;
+				if (event.pointerType === "touch") hovered = false;
+				pressed = event.composedPath().includes(viewport);
+				sync();
+			},
+			{ ...options, capture: true },
+		);
+		const released = () => {
+			pressed = false;
+			sync();
+		};
+		doc.addEventListener("pointerup", released, { ...options, capture: true });
+		doc.addEventListener("pointercancel", released, { ...options, capture: true });
+		doc.addEventListener(
+			"keydown",
+			() => {
+				keyboard = true;
+				queueMicrotask(sync);
+			},
+			options,
+		);
+		for (const event of ["focusin", "focusout"] as const) viewport.addEventListener(event, () => queueMicrotask(sync), options);
+		win.addEventListener("focus", sync, options);
+		win.addEventListener("blur", released, options);
+		doc.addEventListener("visibilitychange", sync, options);
+		sync();
+		return Effect.sync(stop);
+	}).pipe(
+		Effect.flatMap(() => Toaster.use((toaster) => toaster.close(id))),
+		Effect.as(Component.noop),
+	),
+);
+
 const AppMessage = UiSchema.TaggedEnum({ ClickedUndoArchive: { chat: Schema.String } });
 
 /** The toasts wrap the studio because a component can only send to a provider above it. Their actions go to the studio as props. */
@@ -809,36 +897,42 @@ export const App = Html.component({
 	props: Schema.Struct({ route: AppRoute }),
 	model: Schema.Struct({ undo: Undo }),
 	message: AppMessage,
-}).make({
-	init: () => ({ undo: null }),
-	update: {
-		ClickedUndoArchive: ($, { chat }) => $.evolve({ undo: { chat, n: ($.model.undo?.n ?? 0) + 1 } }),
-	},
-	view: (h, model) =>
-		ToastProvider(h, {
-			props: { swipeDirections: ["down", "right"] },
-			view: (toasts) =>
-				h.div.class("contents").children(
-					Studio(h, { props: { route: h.props.route, undo: model.undo } }),
-					toasts.viewport(h.div.class("toasts")).children(
-						toasts.toasts.map((toast) =>
-							toasts.root({ element: h.div.class("toast"), toast }).children(
-								h.span.class("toast-mark").children(Icon(h, toast.type === "archived" ? "archive" : toast.type === "success" ? "check" : "alert")),
-								h.div(
-									toasts.title({ element: h.strong, toast }).children(toast.title),
-									toasts.description({ element: h.p, toast }).children(toast.description),
-								),
-								toast.id.startsWith(ARCHIVED) &&
-									toasts
-										.close({
-											element: h.button.class("text-button").on("click", () => AppMessage.ClickedUndoArchive({ chat: toast.id.slice(ARCHIVED.length) })),
-											toast,
-										})
-										.children("Undo"),
-								toasts.close({ element: h.button.class("icon-button").attr("aria-label", "Dismiss"), toast }).children(Icon(h, "close")),
-							),
+})
+	.make({
+		init: () => ({ undo: null }),
+		update: {
+			ClickedUndoArchive: ($, { chat }) => $.evolve({ undo: { chat, n: ($.model.undo?.n ?? 0) + 1 } }),
+		},
+		view: (h, model) =>
+			ToastProvider(h, {
+				props: { swipeDirections: ["down", "right"], timeout: 0 },
+				view: (toasts) =>
+					h.div.class("contents").children(
+						ToasterRelay(h, {}),
+						Studio(h, { props: { route: h.props.route, undo: model.undo } }),
+						toasts.viewport(h.div.class("toasts")).children(
+							toasts.toasts.map((toast) => {
+								const card = h.div.class("toast");
+								const timeout = toast.type === "archived" ? 8000 : toast.type === "error" || toast.id === "paired" ? 10_000 : 5000;
+								const element = toast.transitionStatus === "ending" ? card : card.onMount(ExpireToast({ id: toast.id, timeout }));
+								return toasts.root({ element, toast }).children(
+									h.span.class("toast-mark").children(Icon(h, toast.type === "archived" ? "archive" : toast.type === "success" ? "check" : "alert")),
+									h.div(
+										toasts.title({ element: h.strong, toast }).children(toast.title),
+										toasts.description({ element: h.p, toast }).children(toast.description),
+									),
+									toast.id.startsWith(ARCHIVED) &&
+										toasts
+											.close({
+												element: h.button.class("text-button").on("click", () => AppMessage.ClickedUndoArchive({ chat: toast.id.slice(ARCHIVED.length) })),
+												toast,
+											})
+											.children("Undo"),
+									toasts.close({ element: h.button.class("icon-button").attr("aria-label", "Dismiss"), toast }).children(Icon(h, "close")),
+								);
+							}),
 						),
 					),
-				),
-		}),
-});
+			}),
+	})
+	.pipe(Component.provide(Toaster.layer));
