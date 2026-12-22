@@ -25,6 +25,77 @@ after(async () => {
 const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;
 const posts = async (path: string) => (await fake<string[]>("log")).filter((line) => line === `POST /api/${path}`).length;
 
+for (const [step, noStill] of [
+	["Viewer download", false],
+	["WebGL2 startup", false],
+	["STL download", true],
+	["STL parsing", false],
+] as const) {
+	it(`shows a usable preview and retries after ${step}`, async () => {
+		await fake("reset");
+		const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+		try {
+			const design = "/designs/headphone-hook?v=2";
+			const model = page.getByRole("img", { name: "Headphone hook v2 in 3D" }).and(page.locator('[data-triangles="12"]'));
+			const stl = "**/api/designs/hh/2/model.stl";
+			const viewer = "**/assets/OrbitControls-*.js";
+			if (step === "Viewer download") await page.route(viewer, (route) => route.fulfill({ status: 503 }));
+			if (step === "WebGL2 startup") {
+				await page.addInitScript(() => {
+					const getContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext")!.value as typeof HTMLCanvasElement.prototype.getContext;
+					HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: unknown) {
+						return type === "webgl2" && !sessionStorage.getItem("allow-webgl") ? null : getContext.call(this, type, options);
+					} as typeof getContext;
+				});
+			}
+			if (step === "STL download") await page.route(stl, (route) => route.fulfill({ status: 404 }));
+			if (step === "STL parsing") await page.route(stl, (route) => route.fulfill({ contentType: "model/stl", body: "bad STL" }));
+			if (noStill) {
+				await page.route("**/api/designs", async (route) => {
+					const response = await route.fetch();
+					const designs = (await response.json()) as { id: string; versions: { pictures: string[] }[] }[];
+					for (const version of designs.find(({ id }) => id === "headphone-hook")!.versions) version.pictures = [];
+					await route.fulfill({ response, json: designs });
+				});
+			}
+			await page.goto(url + design);
+			const retry = page.getByRole("button", { name: "Retry 3D" });
+			await retry.waitFor();
+			if (noStill) {
+				await page.getByText("3D preview unavailable.").waitFor();
+				assert.equal(await page.getByRole("button", { name: "Mark up" }).count(), 0);
+			} else {
+				const first = page.getByRole("button", { name: "View 1 of 2", pressed: true }).locator("img");
+				const shown = page.getByRole("button", { name: "Enlarge the picture" }).locator("img");
+				assert.equal(await shown.getAttribute("src"), await first.getAttribute("src"));
+				if (step === "STL parsing") {
+					await page.getByRole("button", { name: "Mark up" }).click();
+					await page.getByRole("region", { name: "Mark up" }).locator("canvas").waitFor();
+					await page.getByRole("button", { name: "Cancel" }).click();
+				}
+			}
+			await page.unroute(viewer);
+			await page.unroute(stl);
+			await page.evaluate(() => sessionStorage.setItem("allow-webgl", "1"));
+			const fetched = page.waitForResponse(
+				(response) =>
+					response.ok() && (step === "Viewer download" ? /\/OrbitControls-.*\.js$/.test(response.url()) : response.url().endsWith("/hh/2/model.stl")),
+			);
+			await retry.click();
+			await fetched;
+			await model.waitFor();
+			assert.equal(page.url(), url + design);
+			assert.equal(await retry.count(), 0);
+			await page.reload();
+			await model.waitFor();
+			await page.getByRole("button", { name: "Design actions" }).click();
+			await page.getByText(new RegExp(`Last 3D preview failure on this device.*${step}`)).waitFor();
+		} finally {
+			await page.context().close();
+		}
+	});
+}
+
 for (const [label, viewport, mobile] of [
 	["phone", { width: 390, height: 844 }, true],
 	["desktop", { width: 1440, height: 900 }, false],

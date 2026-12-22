@@ -1800,6 +1800,29 @@ code {
 	background: var(--paper);
 	color: var(--ink);
 }
+.stage-view > .stage-retry {
+	position: absolute;
+	left: 10px;
+	bottom: 10px;
+	padding-inline: 12px;
+	border-radius: var(--radius);
+	background: var(--paper);
+	color: var(--ink);
+}
+.stage-unavailable {
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	text-align: center;
+}
+.stage-unavailable p {
+	margin: 0;
+}
+.preview-diagnostic {
+	margin: 4px 0 0;
+	padding: 8px 12px 4px;
+	border-top: 1px solid var(--line);
+}
 .markup canvas {
 	display: block;
 	border: 2px solid var(--ink);

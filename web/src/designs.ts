@@ -15,7 +15,7 @@ import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
 import { NewDesign } from "./makerworld.ts";
 import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
-import { ModelView } from "./model-view.ts";
+import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
 import { attempt, request } from "./portal-common.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
@@ -30,6 +30,9 @@ const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
 	/** Null is the model in 3D. */
 	SelectedPicture: { index: Schema.NullOr(Schema.Number) },
+	PreviewFailed: { failure: PreviewFailure },
+	StillUnavailable: { src: Schema.String },
+	RetriedPreview: { stl: Schema.String },
 	ClickedMarkUp: { picture: Schema.NullOr(Schema.String), fallback: Schema.NullOr(Schema.String) },
 	TookStill: { still: Schema.NullOr(Still) },
 	MarkedUp: { file: Schema.instanceOf(File) },
@@ -66,6 +69,18 @@ const TakeStill = Command.make(
 		),
 );
 
+const ReloadPreview = Command.make("ReloadPreview", {}, () =>
+	Effect.promise(async (cancelled) => {
+		// Vite adds these links for lazy chunks and their dependencies. Safari can keep a failed load even across a reload.
+		const urls = [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')].map(({ href }) => href);
+		const signal = AbortSignal.any([cancelled, AbortSignal.timeout(10_000)]);
+		await Promise.allSettled(urls.map(async (url) => (await fetch(url, { cache: "reload", signal })).arrayBuffer()));
+		// Start with a fresh module map and the current HTML, which may name a newer build.
+		if (!cancelled.aborted) location.reload();
+		return Component.noop;
+	}),
+);
+
 const Remove = Command.make("RemoveDesign", { args: { design: Schema.String } }, ({ design }) =>
 	Effect.tryPromise({
 		try: () => (isLocal(design) ? deleteLocal(design) : post("designs/delete", { design })),
@@ -95,6 +110,10 @@ const DesignPage = Html.component({
 	model: Schema.Struct({
 		/** Null is the model in 3D. */
 		picture: Schema.NullOr(Schema.Number),
+		previewFailure: Schema.NullOr(PreviewFailure),
+		fresh: Schema.NullOr(Schema.String),
+		reloading: Schema.Boolean,
+		missingStill: Schema.NullOr(Schema.String),
 		/** What is being drawn on. */
 		marking: Schema.NullOr(Still),
 		menu: Schema.NullOr(Menu),
@@ -113,6 +132,10 @@ const DesignPage = Html.component({
 }).make({
 	init: () => ({
 		picture: null,
+		previewFailure: null,
+		fresh: null,
+		reloading: false,
+		missingStill: null,
 		marking: null,
 		menu: null,
 		zoomed: false,
@@ -130,6 +153,14 @@ const DesignPage = Html.component({
 				Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop),
 			),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
+		PreviewFailed: ($, { failure }) => $.evolve({ previewFailure: failure }),
+		StillUnavailable: ($, { src }) => $.evolve({ missingStill: src, zoomed: false }),
+		RetriedPreview: ($, { stl }) =>
+			$.model.reloading
+				? $.model
+				: $.model.previewFailure?.reason === "viewer"
+					? $.evolve({ reloading: true }).run(ReloadPreview.make())
+					: $.evolve({ picture: null, previewFailure: null, fresh: stl, missingStill: null, zoomed: false }),
 		ClickedMarkUp: ($, args) => $.run(TakeStill.make(args)),
 		TookStill: ($, { still }) => $.evolve({ marking: still }),
 		ClosedMarkUp: ($) => ($.model.marking ? $.evolve({ marking: null }).run(Forget.make({ src: $.model.marking.src })) : $.model),
@@ -172,8 +203,19 @@ const DesignPage = Html.component({
 		const version = design.versions[at]!;
 		const canSend = !isOwn && setup?.connected && workspace();
 		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number } });
-		const index = model.picture === null ? null : Math.min(model.picture, version.pictures.length - 1);
+		const failure = model.previewFailure;
+		const failed = failure !== null && (failure.stl === null || failure.stl === version.stl);
+		const fallback = model.picture === null && failed;
+		const selected = model.picture ?? (fallback ? 0 : null);
+		const index = selected === null ? null : Math.min(selected, version.pictures.length - 1);
 		const picture = index === null ? undefined : version.pictures[index];
+		const unavailable = fallback && (!picture || model.missingStill === picture);
+		const retry = PageMessage.RetriedPreview({ stl: version.stl });
+		const retryButton = () =>
+			Button(h, { onPress: retry, props: { disabled: model.reloading } })
+				.class("text-button stage-retry")
+				.children("Retry 3D");
+		const diagnostic = model.menu === "actions" && lastPreviewFailure();
 		const share = {
 			version: version.number,
 			origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
@@ -199,6 +241,7 @@ const DesignPage = Html.component({
 			Button(h, { onPress: PageMessage.RequestedDelete({ open: true }) })
 				.class("design-action danger")
 				.children(Icon(h, "trash"), "Delete"),
+			diagnostic && h.p.class("meta preview-diagnostic").children("Last 3D preview failure on this device", h.br, diagnostic),
 		];
 		const versions = () =>
 			h.ol
@@ -356,46 +399,72 @@ const DesignPage = Html.component({
 							onEmit: { Done: ({ file }) => PageMessage.MarkedUp({ file }), Closed: () => PageMessage.ClosedMarkUp() },
 						})
 					: h.div.class("stage-view").children(
-							picture === undefined
-								? ModelView(h, { stl: version.stl, view: design.id, label: `${design.name} v${version.number} in 3D` }, [])
-								: Dialog(h, {
-										props: { open: model.zoomed },
-										onEmit: {
-											RequestedOpen: () => PageMessage.RequestedZoom({ open: true }),
-											RequestedClose: () => PageMessage.RequestedZoom({ open: false }),
-											Settled: () => undefined,
-										},
-										view: (dialog) =>
-											h.div.children(
-												dialog.trigger(h.button.class("stage-picture").attr("aria-label", "Enlarge the picture")).children(Picture(h, picture)),
-												dialog
-													.portal(h.div)
-													?.children(
-														dialog.backdrop(h.div.class("backdrop dark")),
-														dialog
-															.viewport(h.div.class("viewport"))
-															.children(
-																dialog
-																	.popup(h.div.class("zoom"))
-																	.children(
-																		dialog.title(h.h2.class("hidden")).children(`${design.name} v${version.number}`),
-																		Picture(h, picture),
-																		dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
-																	),
-															),
+							unavailable
+								? h.div.class("model-view stage-unavailable").children(h.p.attr("role", "status").children("3D preview unavailable."), retryButton())
+								: picture === undefined
+									? ModelView(
+											h,
+											{
+												stl: version.stl,
+												view: design.id,
+												label: `${design.name} v${version.number} in 3D`,
+												fresh: model.fresh === version.stl,
+												onFailed: (failure) => PageMessage.PreviewFailed({ failure }),
+											},
+											[],
+										)
+									: Dialog(h, {
+											props: { open: model.zoomed },
+											onEmit: {
+												RequestedOpen: () => PageMessage.RequestedZoom({ open: true }),
+												RequestedClose: () => PageMessage.RequestedZoom({ open: false }),
+												Settled: () => undefined,
+											},
+											view: (dialog) =>
+												h.div.children(
+													dialog.trigger(h.button.class("stage-picture").attr("aria-label", "Enlarge the picture")).children(
+														fallback
+															? h.img
+																	.class("picture")
+																	.attrs({ src: picture, alt: "" })
+																	.on("error", () => PageMessage.StillUnavailable({ src: picture }))
+															: Picture(h, picture),
 													),
-											),
-									}),
-							Button(h, { onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: version.pictures[0] ?? null }) })
-								.class("button stage-markup")
-								.children(Icon(h, "markup"), "Mark up"),
+													dialog
+														.portal(h.div)
+														?.children(
+															dialog.backdrop(h.div.class("backdrop dark")),
+															dialog
+																.viewport(h.div.class("viewport"))
+																.children(
+																	dialog
+																		.popup(h.div.class("zoom"))
+																		.children(
+																			dialog.title(h.h2.class("hidden")).children(`${design.name} v${version.number}`),
+																			Picture(h, picture),
+																			dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
+																		),
+																),
+														),
+												),
+										}),
+							fallback && !unavailable && retryButton(),
+							!unavailable &&
+								Button(h, { onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: version.pictures[0] ?? null }) })
+									.class("button stage-markup")
+									.children(Icon(h, "markup"), "Mark up"),
 						),
 				h.div.class("thumbs").children(
 					h.button
 						.key("3d")
 						.class("thumb thumb-3d")
-						.attrs({ type: "button", "aria-label": "View in 3D", "aria-pressed": `${index === null}`, disabled: model.marking ? "" : undefined })
-						.on("click", PageMessage.SelectedPicture({ index: null }))
+						.attrs({
+							type: "button",
+							"aria-label": "View in 3D",
+							"aria-pressed": `${index === null && !failed}`,
+							disabled: model.marking || model.reloading ? "" : undefined,
+						})
+						.on("click", failed ? retry : PageMessage.SelectedPicture({ index: null }))
 						.children(Icon(h, "designs"), h.span.class("stencil").children("3D")),
 					version.pictures.map((src, i) =>
 						h.button
@@ -404,7 +473,7 @@ const DesignPage = Html.component({
 							.attrs({
 								type: "button",
 								"aria-label": `View ${i + 1} of ${version.pictures.length}`,
-								"aria-pressed": `${i === index}`,
+								"aria-pressed": `${i === index && !unavailable}`,
 								disabled: model.marking ? "" : undefined,
 							})
 							.on("click", PageMessage.SelectedPicture({ index: i }))
