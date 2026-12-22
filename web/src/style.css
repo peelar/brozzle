@@ -1192,13 +1192,37 @@ code {
 .suggested-replies {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0 16px;
+	gap: 8px;
+	margin-top: 8px;
 }
 .suggested-replies .text-button {
-	font-size: 14px;
+	gap: 9px;
+	padding: 9px 13px;
+	border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent);
+	border-radius: 15px 15px 4px 15px;
+	background: var(--slab);
+	font-size: 15px;
 	font-weight: 600;
+	line-height: 1.35;
 	text-align: start;
+	text-decoration: none;
 	overflow-wrap: anywhere;
+}
+.suggested-replies .icon {
+	width: 18px;
+	height: 18px;
+	color: var(--dust);
+}
+@media (hover: hover) {
+	.suggested-replies .text-button:hover {
+		border-color: var(--ink);
+		background: color-mix(in srgb, var(--accent) 22%, var(--slab));
+	}
+}
+@media (max-width: 699px) {
+	.suggested-replies .text-button {
+		width: 100%;
+	}
 }
 .latest {
 	position: absolute;

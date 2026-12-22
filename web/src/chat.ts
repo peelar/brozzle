@@ -1006,13 +1006,13 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
 					suggestions.length > 0 &&
 						h.div.attrs({ role: "group", "aria-label": "Suggested replies" }).children(
-							h.p.class("meta").children("Suggested replies"),
+							h.p.class("eyebrow").children("Suggested replies"),
 							h.div.class("suggested-replies").children(
 								suggestions.map((text) =>
 									Button(h, { onPress: Message.UpdatedText({ text, caret: text.length, references: [] }) })
 										.key(text)
 										.class("text-button")
-										.children(text),
+										.children(Icon(h, "compose"), text),
 								),
 							),
 						),
