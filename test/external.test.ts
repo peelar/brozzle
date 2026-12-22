@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { hasSlicer } from "../src/profiles.ts";
 import { until } from "./driver.ts";
@@ -54,7 +55,15 @@ for (const connected of [false, true])
 			assert.equal((await fetch(url, { method: "POST" })).status, 401);
 			assert.equal((await fetch(url, { headers: { ...headers, Origin: "https://example.org" }, method: "POST" })).status, 403);
 			assert.deepEqual(await (await fetch(origin + "/api/health")).json(), { signedIn: false });
-			await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
+			const transport = connected
+				? new StdioClientTransport({
+						command: process.execPath,
+						args: ["claude-desktop/bridge.mjs"],
+						env: { BROZZLE_MCP_URL: url.href, BROZZLE_MCP_TOKEN: token },
+					})
+				: new StreamableHTTPClientTransport(url, { requestInit: { headers } });
+			await client.connect(transport);
+			assert.match(client.getInstructions() ?? "", /slicer\.slice/);
 			const { tools } = await client.listTools();
 			assert.deepEqual(tools.map((t) => t.name).sort(), ["execute", "import_design", "request_print", "search", "upload_url"]);
 			const call = async (name: string, args: object = {}, error = false) => {

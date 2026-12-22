@@ -1,0 +1,37 @@
+{
+	"manifest_version": "0.3",
+	"name": "brozzle",
+	"display_name": "Brozzle",
+	"version": "0.1.0",
+	"description": "Design and slice parts in your local Brozzle studio. Only you can start a print in Brozzle.",
+	"author": { "name": "Brozzle", "url": "https://github.com/peelar/brozzle" },
+	"compatibility": { "platforms": ["darwin", "win32"], "runtimes": { "node": ">=22.1" } },
+	"tools_generated": true,
+	"server": {
+		"type": "node",
+		"entry_point": "bridge.mjs",
+		"mcp_config": {
+			"command": "node",
+			"args": ["${__dirname}/bridge.mjs"],
+			"env": {
+				"BROZZLE_MCP_URL": "${user_config.url}",
+				"BROZZLE_MCP_TOKEN": "${user_config.key}"
+			}
+		}
+	},
+	"user_config": {
+		"url": {
+			"type": "string",
+			"title": "Local MCP URL",
+			"description": "Copy the URL ending in /mcp from Brozzle → Settings → MCP on this computer.",
+			"required": true
+		},
+		"key": {
+			"type": "string",
+			"title": "Brozzle MCP key",
+			"description": "Create a key for Claude Desktop in Brozzle → Settings → MCP. Paste just the key.",
+			"sensitive": true,
+			"required": true
+		}
+	}
+}

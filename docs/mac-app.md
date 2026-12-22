@@ -18,6 +18,18 @@ The app is ad-hoc signed, not notarized by Apple. macOS checks only apps downloa
 2. You can save designs, download an STL for your own slicer or export G-code from **Printing → Add item**. To print directly from Brozzle, [add a Bambu printer](printers.md#connect-a-printer) in the first run or under **Settings → Printer**. You still approve each print.
 3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. To use a phone or another computer, see [Use it from another device](devices.md).
 
+## Connect Claude Desktop
+
+Keep Brozzle open with **Use this Mac**. Claude Desktop runs the conversation, so you don't need a second AI connection in Brozzle. Tool results, including design previews, go to Claude. The extension only connects to a studio on the same computer.
+
+1. In Brozzle, open **Settings → MCP**. Copy the local URL and create a separate key for Claude Desktop. Leave printer access off unless you want Claude to check status and request prints.
+2. Double-click `brozzle.mcpb`, review the extension in Claude Desktop and install it. Enter the URL and key in the extension settings, never in chat.
+3. Ask Claude to list your Brozzle designs. If the connection fails, check that Brozzle is running and the URL and key are current. Revoke the key in Brozzle to disconnect it.
+
+Only you can start a print on its approval card in Brozzle. To use a Claude 3D Build, download the model and open it in Brozzle first. The extension doesn't read your files or fetch artifacts from Claude.
+
+To build the extension from the repository root, run `bunx @anthropic-ai/mcpb@2.1.2 pack claude-desktop brozzle.mcpb`.
+
 ## Where it keeps things
 
 The app keeps its studio under `~/Library/Application Support/Brozzle/studio`. It listens on the Mac's loopback interface and remembers its port when available. **Open Page in Browser** signs that browser in with a code that works once. **Settings → Devices** signs it out again. Keep Brozzle running while using it from a browser. Quitting stops the server. It does not stop a physical print already underway.
