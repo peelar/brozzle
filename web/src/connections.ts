@@ -96,10 +96,8 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 				);
 };
 
-const cliControls = (h: H, { id, name, connected }: ProviderStatus) =>
+const cliControls = (h: H, { id, connected }: ProviderStatus) =>
 	h.div.class("step").children(
-		h.p(`${name} designs parts directly in chat with Brozzle’s tools. It can ask you to approve a print, but only you can start it.`),
-		h.p("Every paired device can use this studio’s Claude account. Pair only your own devices."),
 		connected
 			? h.div.class("actions").children(
 					Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
@@ -107,6 +105,7 @@ const cliControls = (h: H, { id, name, connected }: ProviderStatus) =>
 						.children(Icon(h, "unplug"), "Disconnect"),
 				)
 			: ClaudeCodeSetup(h, { props: {} }),
+		h.p.class("meta").children("All paired devices can use this Claude account. Pair only your own devices."),
 	);
 
 const apiKeyControls = (h: H, provider: ProviderStatus) => {

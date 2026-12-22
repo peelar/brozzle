@@ -33,6 +33,7 @@ export const ClaudeCodeSetup = Html.component({
 	},
 	view: (h, { result, pending, error }) => {
 		const missing = result?.step === "missing";
+		const signIn = result?.step === "sign-in";
 		const button = (action: typeof Action.Type, label: string, primary: boolean, busyLabel: string) =>
 			Button(h, { onPress: Change.Submitted({ action }) })
 				.class(primary ? "button" : "text-button", primary && "primary")
@@ -43,26 +44,18 @@ export const ClaudeCodeSetup = Html.component({
 			.children(
 				!result && pending === "check" && h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), "Checking Claude Code on this studio…"),
 				error && h.p.class("note-error").attr("role", "alert").children(error),
-				missing && h.p(`This studio couldn’t find Claude Code. Installing downloads about ${result.downloadMB} MB from Anthropic to the studio.`),
-				(missing || result?.step === "manual") &&
-					h.p(
-						"To install it yourself, follow the ",
-						h.a.attrs({ href: "https://code.claude.com/docs/en/setup", target: "_blank", rel: "noopener noreferrer" }).children("official setup instructions"),
-						" on the studio computer.",
-					),
-				result?.step === "sign-in" && [
-					h.p(
-						"Claude Code is installed. To sign in, open a terminal on the computer running this studio. If the studio runs elsewhere, connect to it over SSH.",
-					),
-					h.p(
-						"As the studio user, run ",
-						h.code("claude auth login"),
-						". For a studio installed with Brozzle’s Docker installer, run ",
-						h.code("docker exec -it brozzle claude auth login"),
-						".",
-					),
-					h.p(
-						"Open the link Claude Code shows. If you get a one-time code, paste it back into Claude Code in that terminal. Then come back here and check again.",
+				missing && h.p(`This studio couldn’t find Claude Code. Download from Anthropic: about ${result.downloadMB} MB.`),
+				signIn && [
+					h.p("Sign in to Claude Code in the studio terminal."),
+					h.details.children(
+						h.summary.class("text-button").children("Terminal instructions"),
+						h.div
+							.class("step")
+							.children(
+								h.p(h.strong("Mac or Linux:"), " Run ", h.code("claude auth login"), " as the studio user. If the studio is remote, connect over SSH first."),
+								h.p(h.strong("Docker (Brozzle installer):"), " On the Docker host, run ", h.code("docker exec -it brozzle claude auth login"), "."),
+								h.p("Open the link Claude Code shows. Paste any one-time code into the same terminal."),
+							),
 					),
 				],
 				result?.step === "connected"
@@ -70,7 +63,15 @@ export const ClaudeCodeSetup = Html.component({
 					: (result !== null || error !== "") &&
 							h.div
 								.class("actions")
-								.children(missing && button("install", "Install on this studio", true, "Installing…"), button("check", "Check again", !missing, "Checking…")),
+								.children(
+									missing && button("install", "Install on this studio", true, "Installing…"),
+									button("check", signIn ? "I’ve signed in" : "Check again", !missing, "Checking…"),
+									(missing || result?.step === "manual") &&
+										h.a
+											.class("text-button")
+											.attrs({ href: "https://code.claude.com/docs/en/setup", target: "_blank", rel: "noopener noreferrer" })
+											.children("Manual install instructions"),
+								),
 			);
 	},
 });
