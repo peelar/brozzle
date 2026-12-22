@@ -271,22 +271,11 @@ const doing = (parts: readonly AssistantPart[], results: StudioModel["results"])
 	return `${(running && TOOLS[running.name]?.doing) ?? "Working"}…`;
 };
 
-const jobLink = (h: H, { icon, title, meta, href, progress }: { icon: IconName; title: string; meta: string; href: string; progress?: number | null }) =>
+const jobLink = (h: H, { icon, title, meta, href }: { icon: IconName; title: string; meta: string; href: string }) =>
 	h.a
 		.class("job-link")
 		.attr("href", href)
-		.children(
-			Icon(h, icon),
-			h.span.class("job-link-text").children(h.strong(title), h.span.class("meta").children(meta)),
-			Icon(h, "next"),
-			progress !== undefined &&
-				Progress(h, {
-					key: href,
-					props: { value: progress },
-					view: (bar) =>
-						bar.root(h.div.class("progress").attr("aria-label", title)).children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill")))),
-				}),
-		);
+		.children(Icon(h, icon), h.span.class("job-link-text").children(h.strong(title), h.span.class("meta").children(meta)), Icon(h, "next"));
 
 /** The design page sends talk about it back to `chat`. */
 const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["saved"]>, chat: string | null) =>
@@ -334,7 +323,7 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: str
 
 const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
 	const running = slices.filter((slice) => slice.chat === chat && slice.status === "slicing");
-	if (running.length > 0) return running.map((slice) => sliceLink(h, slice));
+	if (running.length > 0) return running.map((slice) => sliceProgress(h, slice));
 	if (chat === null || !live.progress || !openDesign?.bodies) return false;
 	const { name, parameters } = openDesign;
 	return h.div
@@ -350,14 +339,27 @@ const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
 			}),
 		);
 };
-const sliceLink = (h: H, { id, file, stage, progress }: Slice) =>
-	jobLink(h, {
-		icon: "slicing",
-		title: `Slicing ${file}`,
-		meta: [stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting",
-		href: AppRoute.Slicing.href({ search: { job: id } }),
-		progress,
-	}).key(id);
+const sliceProgress = (h: H, { id, file, stage, progress }: Slice) =>
+	h.div
+		.key(id)
+		.class("job-link")
+		.children(
+			Icon(h, "slicing"),
+			h.span
+				.class("job-link-text")
+				.children(
+					h.strong(`Slicing ${file}`),
+					h.span.class("meta").children([stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting"),
+				),
+			Progress(h, {
+				key: id,
+				props: { value: progress, valueText: stage ?? "Starting" },
+				view: (bar) =>
+					bar
+						.root(h.div.class("progress").attr("aria-label", `Slicing ${file}`))
+						.children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill")))),
+			}),
+		);
 
 /** When the agent set itself to come back, and what for, from what `sleep` answered. */
 function wakeUp(text: string): { at: string; note: string } | undefined {

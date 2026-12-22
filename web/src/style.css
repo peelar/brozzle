@@ -3193,7 +3193,7 @@ button.design-version[aria-expanded="true"] {
 	background: var(--slab);
 	text-decoration: none;
 }
-.job-link:hover {
+a.job-link:hover {
 	background: var(--wall-dark);
 }
 .live-model {
@@ -3473,6 +3473,10 @@ button.design-version[aria-expanded="true"] {
 	display: grid;
 	gap: 14px;
 	margin-bottom: 28px;
+	padding: 12px;
+	border: 1.5px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--slab);
 }
 .slice-detail h2 {
 	font-size: 18px;
@@ -3569,7 +3573,7 @@ button.design-version[aria-expanded="true"] {
 	color: var(--dust);
 	font-size: 14px;
 }
-.jobs a {
+.preview-row {
 	display: grid;
 	grid-template-columns: 20px minmax(0, 1fr) auto;
 	align-items: center;

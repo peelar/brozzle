@@ -71,8 +71,6 @@ const jobs = ({ slices, ownSlices }: StudioModel): Job[] => [
 	})),
 ];
 
-export const running = (model: StudioModel) => jobs(model).filter(({ status }) => status === "slicing");
-
 const form = (
 	h: H,
 	designs: readonly Design[],
@@ -237,7 +235,7 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioMode
 						bar
 							.root(h.div.class("progress").attr("aria-label", "Slicing progress"))
 							.children(
-								h.p(h.span(job.stage ?? "Starting"), job.progress !== null && h.strong(`${Math.round(job.progress)}%`)),
+								h.p(h.span(h.strong("Slicing"), job.stage && ` · ${job.stage}`), job.progress !== null && h.strong(`${Math.round(job.progress)}%`)),
 								bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill"))),
 							),
 				}),
@@ -313,27 +311,33 @@ const previewList = (h: H, all: Job[], shown?: Job) =>
 			.class("jobs")
 			.attr("aria-label", "Print previews")
 			.children(
-				all.map((job) =>
-					h.li
+				all.map((job) => {
+					const slicing = job.status === "slicing";
+					const row = slicing
+						? h.div
+						: h.a.attrs({ href: AppRoute.Slicing.href({ search: { job: job.id } }), "aria-current": job === shown ? "true" : undefined });
+					return h.li
 						.key(job.id)
 						.children(
-							h.a
-								.attrs({ href: AppRoute.Slicing.href({ search: { job: job.id } }), "aria-current": job === shown ? "true" : undefined })
+							row
+								.class("preview-row")
 								.children(
-									job.status === "slicing" ? h.span.class("spinner") : Icon(h, job.status === "failed" ? "alert" : "check"),
+									slicing ? h.span.class("spinner").attr("aria-hidden", "true") : Icon(h, job.status === "failed" ? "alert" : "check"),
 									h.span.class("jobs-title").children(job.title),
 									h.span
 										.class("meta")
 										.children(
-											job.status === "slicing"
-												? `${Math.round(job.progress ?? 0)}%`
+											slicing
+												? job.progress === null
+													? "Slicing…"
+													: `Slicing · ${Math.round(job.progress)}%`
 												: job.minutes !== null
 													? `${duration(job.minutes)}, ${weight(job.grams ?? 0)}`
 													: "Failed",
 										),
 								),
-						),
-				),
+						);
+				}),
 			),
 	);
 

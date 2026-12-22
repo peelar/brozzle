@@ -498,8 +498,9 @@ for (const [label, viewport, mobile] of [
 				await printers().locator("li", { hasText: "Workshop" }).getByText(shown, { exact: true }).waitFor();
 				assert.equal(await printers().getByRole("link", { name: "Fix in Settings" }).count(), state === "attention" ? 1 : 0);
 				assert.equal(await printers().locator(".printer-status").count(), state === "connected" ? 0 : 1);
-				// The phone's menu is closed, so only the rail shows the dot beside the page.
-				if (!mobile) {
+				if (mobile) {
+					await page.getByRole("button", { name: state === "printing" ? "Menu, a print is running" : "Menu", exact: true }).waitFor();
+				} else {
 					if (state === "connected") assert.equal(await dot.count(), 0);
 					else assert.equal(await dot.getAttribute("data-state"), state);
 				}

@@ -22,7 +22,7 @@ import { printName, printerStatus, statusLabel } from "./printing.ts";
 import { remixPage } from "./remix.ts";
 import { projectsView } from "./projects.ts";
 import { printRecordView, printsView } from "./prints.ts";
-import { running, slicingView } from "./slicing-page.ts";
+import { slicingView } from "./slicing-page.ts";
 import {
 	AgentModels,
 	AppRoute,
@@ -104,12 +104,6 @@ const openChat = (chat: string | null) => ({
 /** The chat a route shows. Undefined for the other views, which leave it open. */
 const chatOf = (route: typeof AppRoute.Type) => (route._tag === "Chat" || route._tag === "Draft" ? route.params.id : isNewChat(route) ? null : undefined);
 
-const jobsOf = (model: StudioModel) => ({
-	isDesigning: model.live.progress !== undefined && (model.openDesign?.bodies ?? 0) > 0,
-	sliced: running(model),
-	printing: Object.values(model.prints).filter(({ status }) => status === "printing"),
-});
-
 const deadEnd = <M>(h: Html.H<M>) =>
 	h.main.class("page").children(h.header.class("bar").children(h.h1.class("tag").children("Dead end")), Blank(h, "Page missing", "This page doesn’t exist."));
 const inCloud = () => typeof document !== "undefined" && !!document.documentElement.dataset.library;
@@ -133,7 +127,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 	const devices = AsyncResult.getOrElse(h.queries.place, () => undefined);
 	const macConnected = devices && (devices.studio.mac || devices.sessions.some(({ userAgent }) => isDesktopAgent(userAgent)));
 	const download = (!linked || (devices && !macConnected)) && downloadUrl();
-	const { sliced, printing } = jobsOf(model);
+	const printing = Object.values(model.prints).filter(({ status }) => status === "printing");
 	const status = model.alerts.some(({ state }) => state === "open") ? "attention" : printerStatus(model.connection);
 	const isDesigns = ["Open", "Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here);
 	type View = {
@@ -142,7 +136,6 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 		label: string;
 		active: boolean;
 		badge?: string | false;
-		about?: string;
 		status?: ReturnType<typeof printerStatus>;
 	};
 	const views: (View | false)[] = [
@@ -155,8 +148,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 			icon: "prints",
 			label: "Printing",
 			active: here === "Slicing" || here === "Prints" || here === "PrintRecord",
-			badge: share(printing) || share(sliced),
-			about: printing.length ? "printed" : "prepared",
+			badge: share(printing),
 			status: status === "connected" ? undefined : status,
 		},
 	];
@@ -168,7 +160,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 					links.list(h.ul).children(
 						views
 							.filter((view) => view !== false)
-							.map(({ href, icon, label, active, badge, about, status }) =>
+							.map(({ href, icon, label, active, badge, status }) =>
 								links.item(h.li.key(label)).children(
 									links
 										.link({
@@ -187,7 +179,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 														title: statusLabel[status],
 													})
 													.children(status === "attention" && "!"),
-											badge && h.span.class("badge").children(badge, h.span.class("hidden").children(` ${about}`)),
+											badge && h.span.class("badge").children(badge, h.span.class("hidden").children(" printed")),
 										),
 								),
 							),
@@ -211,8 +203,10 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 
 /** The one way around on a phone. A page below another one has its way back in the same place instead. */
 const menu = StudioDef.fragment((h, model: StudioModel) => {
-	const { isDesigning, sliced, printing } = jobsOf(model);
-	const isBusy = isDesigning || sliced.length > 0 || printing.length > 0;
+	const visibleChat = chatOf(model.route);
+	const hasOtherWork = model.chats?.some(({ id, busy }) => busy && id !== visibleChat);
+	const isPrinting = Object.values(model.prints).some(({ status }) => status === "printing") || printerStatus(model.connection) === "printing";
+	const activity = isPrinting ? "a print is running" : hasOtherWork ? "a chat is active" : undefined;
 	const close = () => Message.ToggledMenu({ open: false });
 	return Drawer(h, {
 		props: { open: model.menu, swipeDirection: "left" },
@@ -227,8 +221,8 @@ const menu = StudioDef.fragment((h, model: StudioModel) => {
 				.class("menu-place")
 				.children(
 					drawer
-						.trigger(h.button.class("icon-button menu-button").attrs({ "aria-label": isBusy ? "Menu, a job is running" : "Menu", title: "Menu" }))
-						.children(Icon(h, "menu"), isBusy && h.span.class("menu-dot")),
+						.trigger(h.button.class("icon-button menu-button").attrs({ "aria-label": activity ? `Menu, ${activity}` : "Menu", title: "Menu" }))
+						.children(Icon(h, "menu"), activity && h.span.class("menu-dot")),
 					drawer
 						.portal(h.div)
 						?.children(

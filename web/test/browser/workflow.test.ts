@@ -122,6 +122,7 @@ for (const [label, viewport, mobile] of [
 			// The design came in one go. It is shown in the chat as it was built.
 			await page.locator('.live-model canvas[data-step="3"]').waitFor();
 			assert.deepEqual(await steps.jsonValue(), ["1", "2", "3"]);
+			if (mobile) assert.equal(await page.locator(".menu-button").getAttribute("aria-label"), "Menu");
 			await shot("job-designing");
 			await box.fill("and make it blue");
 
@@ -133,12 +134,13 @@ for (const [label, viewport, mobile] of [
 			await shot("job-draft");
 
 			await visit("Printing");
-			const preview = page.locator(".jobs a", { hasText: "cable-hook_v1" });
-			await preview.filter({ hasText: "%" }).waitFor();
-			assert.match((await shown(".badge")).join(), /%/);
-			await preview.click();
-			await page.locator(".slice-detail", { hasText: "cable-hook_v1" }).getByText("Generating infill").waitFor();
+			const preview = page.getByRole("list", { name: "Print previews" }).getByRole("listitem").filter({ hasText: "cable-hook_v1" });
+			await preview.getByText(/Slicing · \d+%/).waitFor();
+			assert.equal(await preview.getByRole("link").count(), 0, "there are no layers to preview yet");
+			if (mobile) await page.getByRole("button", { name: "Menu, a chat is active", exact: true }).waitFor();
+			assert.deepEqual(await shown(".badge"), [], "slicing must not show printing progress");
 			await shot("job-slicing");
+			await preview.getByRole("link", { name: /24 min/ }).click();
 			await page.getByText("24 min", { exact: true }).waitFor();
 			await page.getByText("Layer 11 of 20").waitFor();
 			await page.getByText("2 prints need your OK").click();
