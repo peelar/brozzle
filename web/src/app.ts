@@ -57,6 +57,7 @@ import {
 	ReadPairing,
 	Projects,
 	ReloadProjects,
+	CheckBuild,
 	ReloadDesigns,
 	ReloadPrints,
 	type Result,
@@ -317,7 +318,8 @@ const StudioNoDeps = StudioDef.make({
 		},
 		ToggledMenu: ($, { open }) => $.evolve({ menu: open, settingsMenu: false }),
 		ToggledSettingsMenu: ($, { open }) => $.evolve({ settingsMenu: open }),
-		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make()),
+		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make(), CheckBuild.make({})),
+		FoundBuild: ($) => $.send(ToastProvider, { _tag: "RequestedAdd", toast: { id: BUILD, title: "Brozzle updated", type: "success" } }),
 		LostEvents: ($) => $.evolve({ lost: true }),
 		ReceivedChat: ($, { chat, update }) => {
 			if (chat !== $.model.chat) return $.model;
@@ -826,6 +828,8 @@ export const Studio = StudioNoDeps.pipe(
 
 /** An archived chat's toast, by the chat's id after it. */
 const ARCHIVED = "archived:";
+/** The toast about a newer build. It stays until it is answered. */
+const BUILD = "build";
 
 /** Each toast keeps its remaining reading time. A tap may expand the kit's stack, but it doesn't pin it open. */
 const ExpireToast = Mount.make("ExpireToast", { args: { id: Schema.String, timeout: Schema.Number } }, (node: HTMLDivElement, { id, timeout }) =>
@@ -916,7 +920,8 @@ const ExpireToast = Mount.make("ExpireToast", { args: { id: Schema.String, timeo
 	),
 );
 
-const AppMessage = UiSchema.TaggedEnum({ ClickedUndoArchive: { chat: Schema.String } });
+const AppMessage = UiSchema.TaggedEnum({ ClickedUndoArchive: { chat: Schema.String }, ClickedReload: {} });
+const Reload = Command.make("Reload", { args: {} }, () => Effect.sync(() => location.reload()).pipe(Effect.as(Component.noop)));
 
 /** The toasts wrap the studio because a component can only send to a provider above it. Their actions go to the studio as props. */
 export const App = Html.component({
@@ -929,6 +934,7 @@ export const App = Html.component({
 		init: () => ({ undo: null }),
 		update: {
 			ClickedUndoArchive: ($, { chat }) => $.evolve({ undo: { chat, n: ($.model.undo?.n ?? 0) + 1 } }),
+			ClickedReload: ($) => $.run(Reload.make({})),
 		},
 		view: (h, model) =>
 			ToastProvider(h, {
@@ -941,7 +947,7 @@ export const App = Html.component({
 							toasts.toasts.map((toast) => {
 								const card = h.div.class("toast");
 								const timeout = toast.type === "archived" ? 8000 : toast.type === "error" || toast.id === "paired" ? 10_000 : 5000;
-								const element = toast.transitionStatus === "ending" ? card : card.onMount(ExpireToast({ id: toast.id, timeout }));
+								const element = toast.transitionStatus === "ending" || toast.id === BUILD ? card : card.onMount(ExpireToast({ id: toast.id, timeout }));
 								return toasts.root({ element, toast }).children(
 									h.span.class("toast-mark").children(Icon(h, toast.type === "archived" ? "archive" : toast.type === "success" ? "check" : "alert")),
 									h.div(
@@ -955,6 +961,7 @@ export const App = Html.component({
 												toast,
 											})
 											.children("Undo"),
+									toast.id === BUILD && h.button.class("text-button").attr("type", "button").on("click", AppMessage.ClickedReload()).children("Reload"),
 									toasts.close({ element: h.button.class("icon-button").attr("aria-label", "Dismiss"), toast }).children(Icon(h, "close")),
 								);
 							}),

@@ -243,6 +243,7 @@ export const Message = UiSchema.TaggedEnum({
 	ToggledSettingsMenu: { open: Schema.Boolean },
 	OpenedEvents: {},
 	LostEvents: {},
+	FoundBuild: {},
 	ReceivedChat: { chat: ChatId, update: wire<ChatUpdate | null>() },
 	ReceivedChats: { chats: wire<readonly Chat[]>() },
 	ReceivedPrints: { prints: wire<Record<string, Print>>() },
@@ -637,6 +638,20 @@ export class Prints extends Query.Service<Prints>()("Prints", {
 export class ReloadDesigns extends Command.Service<ReloadDesigns>()("ReloadDesigns", { invalidates: () => [Designs, Surroundings] }) {
 	static readonly layer = this.toLayer(() => Effect.void);
 }
+/** The page's own script, which every build names anew. A sign-in page or the dev server has none. */
+const scriptOf = (html: string) => /<script[^>]* src="(\/assets\/[^"]+)"/.exec(html)?.[1];
+let known: string | undefined;
+/** iOS keeps an installed app's page for days, so it asks whether the studio serves a newer one. It says so once per build. */
+export const CheckBuild = Command.make("CheckBuild", { args: {} }, () =>
+	Effect.tryPromise(async (signal) => {
+		known ??= document.querySelector('script[src^="/assets/"]')?.getAttribute("src") ?? undefined;
+		const response = await fetch("/", { cache: "no-store", signal });
+		const served = response.ok ? scriptOf(await response.text()) : undefined;
+		if (!known || !served || served === known) return Component.noop;
+		known = served;
+		return Message.FoundBuild();
+	}).pipe(Effect.orElseSucceed(() => Component.noop)),
+);
 export class ReloadPrints extends Command.Service<ReloadPrints>()("ReloadPrints", { invalidates: () => [Prints] }) {
 	static readonly layer = this.toLayer(() => Effect.void);
 }

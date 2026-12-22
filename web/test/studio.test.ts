@@ -6,7 +6,19 @@ import { ToastProvider } from "effect/ui/kit";
 import { Story } from "effect/ui/testing";
 import type { ChatEntry, Draft, Print } from "../../src/api.ts";
 import { complain, Studio } from "../src/app.ts";
-import { AppRoute, ChangeDraft, ChooseAgent, Decide, draftOf, Message, ReadPairing, ReloadDesigns, ReloadPrints, SendMessage } from "../src/studio.ts";
+import {
+	AppRoute,
+	ChangeDraft,
+	CheckBuild,
+	ChooseAgent,
+	Decide,
+	draftOf,
+	Message,
+	ReadPairing,
+	ReloadDesigns,
+	ReloadPrints,
+	SendMessage,
+} from "../src/studio.ts";
 
 const route = (id: string) => AppRoute.Chat({ params: { id } });
 const open = (at: typeof AppRoute.Type) =>
@@ -31,7 +43,7 @@ const print: Print = {
 
 test("a new connection replaces the history, and later updates add to it", () => {
 	const story = start();
-	story.send(Message.OpenedEvents()).resolve(ReloadDesigns, Component.noop).send(chat("a", "b")).send(chat("c"));
+	story.send(Message.OpenedEvents()).resolve(ReloadDesigns, Component.noop).resolve(CheckBuild, Component.noop).send(chat("a", "b")).send(chat("c"));
 	assert.deepEqual(
 		story.model.entries?.map(({ id }) => id),
 		["a", "b", "c"],
@@ -41,6 +53,7 @@ test("a new connection replaces the history, and later updates add to it", () =>
 	story
 		.send(Message.OpenedEvents())
 		.resolve(ReloadDesigns, Component.noop)
+		.resolve(CheckBuild, Component.noop)
 		.send(chat("a", "b", "c", "d"));
 	assert.deepEqual(
 		story.model.entries?.map(({ id }) => id),
@@ -90,7 +103,7 @@ test("nothing is sent while the agent is signed out, and the text stays", () => 
 
 test("what comes late from the chat before is not shown in this one", () => {
 	const story = start();
-	story.send(Message.OpenedEvents()).resolve(ReloadDesigns, Component.noop).send(chat("a"));
+	story.send(Message.OpenedEvents()).resolve(ReloadDesigns, Component.noop).resolve(CheckBuild, Component.noop).send(chat("a"));
 	story.send(Message.ChangedRoute({ route: route("8") }));
 	assert.equal(story.model.entries, null);
 	story.send(chat("b"));

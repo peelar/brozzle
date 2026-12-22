@@ -647,6 +647,53 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await box.inputValue(), "Another thought");
 		});
 
+		it("offers to reload when it comes back to a studio with a newer build, and keeps the message", async () => {
+			await start("/chats/5");
+			await page.getByLabel("Message", { exact: true }).fill("Half a thought");
+			let build = "";
+			await page.route(`${url}/`, async (route) => {
+				if (!build) return route.continue();
+				const response = await route.fetch();
+				await route.fulfill({ response, body: (await response.text()).replace(/\/assets\/index-[^"]+\.js/, `/assets/index-${build}.js`) });
+			});
+			// As a phone does with an app that was in the background.
+			const comeBack = async () => {
+				const asked = page.waitForResponse(`${url}/`);
+				await page.evaluate(() => {
+					const { now } = Date;
+					const hide = (hidden: boolean) => {
+						Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+						document.dispatchEvent(new Event("visibilitychange"));
+					};
+					hide(true);
+					Date.now = () => now() + 60_000;
+					hide(false);
+					Date.now = now;
+				});
+				await asked;
+				await page.waitForTimeout(300);
+			};
+			const toast = page.locator(".toast");
+			await comeBack();
+			assert.equal(await toast.count(), 0, "the same build says nothing");
+			build = "newer";
+			await comeBack();
+			await toast.getByText("Brozzle updated").waitFor();
+			await shot("updated");
+			await toast.getByRole("button", { name: "Dismiss" }).click();
+			await toast.waitFor({ state: "detached" });
+			await comeBack();
+			assert.equal(await toast.count(), 0, "a dismissed build isn't offered again");
+			build = "newest";
+			await comeBack();
+			await page.waitForTimeout(6000);
+			const loaded = page.waitForEvent("load");
+			await toast.getByRole("button", { name: "Reload" }).click();
+			await loaded;
+			assert.equal(new URL(page.url()).pathname, "/chats/5");
+			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "Half a thought");
+		});
+
 		it("archives a chat from the list, takes it back with Undo, and brings it back from Archived", async () => {
 			await start("/chats/5");
 			if (mobile) await openMenu(page);
