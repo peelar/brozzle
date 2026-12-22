@@ -1048,6 +1048,32 @@ for (const [label, viewport, mobile] of [
 			]);
 		});
 
+		it("offers an editable next reply without sending or displacing print approval", async () => {
+			await start("/chats/7");
+			await fake("suggestions?chat=7");
+			const suggestions = page.getByRole("group", { name: "Suggested replies" });
+			await page.getByText("Slicing the board timed out. Nothing was queued or started.").waitFor();
+			await page.getByRole("button", { name: "Plate is clear, print it" }).waitFor();
+			assert.equal(await suggestions.count(), 0);
+
+			await start("/chats/5");
+			await fake("suggestions?chat=5");
+			await suggestions.waitFor();
+			assert.deepEqual(await suggestions.getByRole("button").allTextContents(), ["Retry slicing the board", "Estimate the board with a coarser layer height"]);
+			await box.fill("I have a different idea");
+			await suggestions.waitFor({ state: "detached" });
+			await box.clear();
+			await suggestions.getByRole("button", { name: "Retry slicing the board" }).click();
+			assert.equal(await box.inputValue(), "Retry slicing the board");
+			assert.ok(!(await log()).includes("POST /api/messages"), "selecting a reply sends nothing");
+			await box.fill("Retry slicing the board with 0.28 mm layers");
+			await send.click();
+			await page.locator(".entry.user").getByText("Retry slicing the board with 0.28 mm layers").waitFor();
+			await page.locator(".working").waitFor({ state: "detached" });
+			assert.equal(await suggestions.count(), 0, "the previous turn's suggestions expire");
+			assert.ok(!(await log()).includes("POST /api/decisions"));
+		});
+
 		it("offers a project that only a tap creates, or adds to one, and folds away when dismissed", async () => {
 			await start("/chats/5");
 			await fake("ask?chat=5&tool=offer_project");

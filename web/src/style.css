@@ -1189,6 +1189,17 @@ code {
 	color: var(--dust);
 	font-size: 15px;
 }
+.suggested-replies {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 16px;
+}
+.suggested-replies .text-button {
+	font-size: 14px;
+	font-weight: 600;
+	text-align: start;
+	overflow-wrap: anywhere;
+}
 .latest {
 	position: absolute;
 	bottom: 12px;

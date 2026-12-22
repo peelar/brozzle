@@ -913,6 +913,24 @@ const own = (h: H, tool: ChatTool, designs: readonly Design[]) => {
 		);
 };
 
+/** Use only the suggestions from the current turn, after the tool has succeeded. */
+const suggestedReplies = (entries: readonly ChatEntry[], results: StudioModel["results"]) => {
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i]!;
+		if (entry.type === "result") continue;
+		if (entry.type !== "assistant" || entry.error) break;
+		const call = entry.parts.findLast((part) => part.type === "call" && part.name === "suggest_replies" && results[part.id]?.isError === false);
+		if (call?.type !== "call") continue;
+		const replies = (call.args as { replies?: unknown } | null)?.replies;
+		return Array.isArray(replies)
+			? [...new Set(replies.filter((reply): reply is string => typeof reply === "string").map((reply) => reply.trim()))]
+					.filter((reply) => reply.length > 0 && reply.length <= 90)
+					.slice(0, 2)
+			: [];
+	}
+	return [];
+};
+
 const log = StudioDef.fragment((h, model: StudioModel) => {
 	const { draft, busy, progress, failure, queued } = model.live;
 	const entries = model.entries ?? [];
@@ -922,6 +940,22 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	const cards = openPrints(model);
 	const isSignedOut = model.account?.signedIn === false;
 	const isBlank = model.account !== null && model.entries?.length === 0 && !busy && cards.length === 0 && queued.length === 0;
+	const composer = draftOf(model, model.chat);
+	const suggestions =
+		!busy &&
+		!failure &&
+		!model.live.ask &&
+		!queued.length &&
+		!model.tool &&
+		!model.voice &&
+		!isSignedOut &&
+		!cards.some(([job, print]) => print.status === "awaiting_approval" && !model.decided.includes(job)) &&
+		!composer.sending &&
+		!composer.text &&
+		!composer.files.length &&
+		!composer.references.length
+			? suggestedReplies(entries, model.results)
+			: [];
 	return (
 		h.div
 			// Each chat begins at its end.
@@ -970,6 +1004,18 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					),
 					failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
 					cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
+					suggestions.length > 0 &&
+						h.div.attrs({ role: "group", "aria-label": "Suggested replies" }).children(
+							h.p.class("meta").children("Suggested replies"),
+							h.div.class("suggested-replies").children(
+								suggestions.map((text) =>
+									Button(h, { onPress: Message.UpdatedText({ text, caret: text.length, references: [] }) })
+										.key(text)
+										.class("text-button")
+										.children(text),
+								),
+							),
+						),
 					// What the person opened comes last, where the + menu that opened it is.
 					model.tool && own(h, model.tool, designsOf(model, designs)),
 					model.account?.signedIn === false &&

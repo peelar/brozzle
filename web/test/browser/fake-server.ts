@@ -909,6 +909,27 @@ const server = createServer(async (request, response) => {
 				parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")],
 			});
 			return json(200, {});
+		case "/fake/suggestions": {
+			const callId = id();
+			chat!.entries.push(
+				{
+					id: id(),
+					type: "assistant",
+					parts: [
+						{
+							type: "call",
+							id: callId,
+							name: "suggest_replies",
+							args: { replies: ["Retry slicing the board", "Estimate the board with a coarser layer height"] },
+						},
+					],
+				},
+				{ id: id(), type: "result", callId, text: "Suggested replies recorded.", isError: false, pictures: [] },
+				{ id: id(), type: "assistant", parts: [{ type: "text", text: "Slicing the board timed out. Nothing was queued or started." }] },
+			);
+			all();
+			return json(200, {});
+		}
 		/** `/fake/ask?tool=ask_markup|ask_dimensions` pauses the chat on the agent asking for it. */
 		case "/fake/ask": {
 			const tool = searchParams.get("tool");

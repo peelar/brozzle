@@ -1,4 +1,4 @@
-// Tools that wait for a person to measure, draw on a design or make a choice.
+// Tools that ask for input or suggest what the person could do next.
 import { defineDoc, defineSignal, defineTool } from "@earendil-works/pi-durable";
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Ask } from "./api.ts";
@@ -128,6 +128,20 @@ export const askChoice = defineTool({
 		if (index === undefined) return text("The user answered in a message of their own instead of picking an option.");
 		return text(`The user chose ${LETTERS[index]}: ${args.options[index]}`);
 	},
+});
+
+export const suggestReplies = defineTool({
+	name: "suggest_replies",
+	description:
+		"Offer optional follow-up buttons for this answer when a concrete next step would save typing. Each button fills an editable message; nothing is sent or done. Use the print approval card for starting a print and ask_choice for decisions needed to finish the current request.",
+	parameters: obj({
+		replies: arr(str({ minLength: 1, maxLength: 90, description: "A short message in the user's voice and language, such as Retry slicing the board" }), {
+			minItems: 1,
+			maxItems: 2,
+		}),
+	}),
+	replay: "safe",
+	execute: async () => text("Suggested replies are available after the answer. No action was taken."),
 });
 
 export const offerProject = defineTool({
