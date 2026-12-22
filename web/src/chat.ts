@@ -1005,8 +1005,8 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
 					cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
 					suggestions.length > 0 &&
-						h.div.attrs({ role: "group", "aria-label": "Suggested replies" }).children(
-							h.p.class("meta").children("Suggested replies"),
+						h.div.attrs({ role: "group", "aria-label": "Next steps" }).children(
+							h.p.class("meta").children("Next steps"),
 							h.div.class("suggested-replies").children(
 								suggestions.map((text) =>
 									Button(h, { onPress: Message.UpdatedText({ text, caret: text.length, references: [] }) })

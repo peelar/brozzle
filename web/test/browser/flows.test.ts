@@ -1051,7 +1051,7 @@ for (const [label, viewport, mobile] of [
 		it("offers an editable next reply without sending or displacing print approval", async () => {
 			await start("/chats/7");
 			await fake("suggestions?chat=7");
-			const suggestions = page.getByRole("group", { name: "Suggested replies" });
+			const suggestions = page.getByRole("group", { name: "Next steps" });
 			await page.getByText("Slicing the board timed out. Nothing was queued or started.").waitFor();
 			await page.getByRole("button", { name: "Plate is clear, print it" }).waitFor();
 			assert.equal(await suggestions.count(), 0);
