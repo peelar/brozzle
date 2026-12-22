@@ -32,7 +32,7 @@ import { awaiting } from "./chats.ts";
 import { printName } from "./printing.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
-import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { AppRoute, type ChatTool, CHIP, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import {
 	Blank,
 	clock,
@@ -935,7 +935,26 @@ const own = (h: H, tool: ChatTool, designs: readonly Design[]) => {
 };
 
 /** Use only the suggestions from the current turn, after the tool has succeeded. */
-const suggestedReplies = (entries: readonly ChatEntry[], results: StudioModel["results"]) => {
+export const suggestedReplies = (model: StudioModel) => {
+	const { chat, live, results } = model;
+	const { sending, text, files, references } = draftOf(model, chat);
+	if (
+		chat === null ||
+		live.busy ||
+		live.failure ||
+		live.ask ||
+		live.queued.length ||
+		model.tool ||
+		model.voice ||
+		model.account?.signedIn === false ||
+		sending ||
+		text ||
+		files.length ||
+		references.length ||
+		openPrints(model).some(([job, print]) => print.status === "awaiting_approval" && !model.decided.includes(job))
+	)
+		return [];
+	const entries = model.entries ?? [];
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i]!;
 		if (entry.type === "result") continue;
@@ -944,7 +963,7 @@ const suggestedReplies = (entries: readonly ChatEntry[], results: StudioModel["r
 		if (call?.type !== "call") continue;
 		const replies = (call.args as { replies?: unknown } | null)?.replies;
 		return Array.isArray(replies)
-			? [...new Set(replies.filter((reply): reply is string => typeof reply === "string").map((reply) => reply.trim()))]
+			? [...new Set(replies.filter((reply): reply is string => typeof reply === "string").map((reply) => reply.replaceAll(CHIP, "").trim()))]
 					.filter((reply) => reply.length > 0 && reply.length <= 90)
 					.slice(0, 2)
 			: [];
@@ -961,22 +980,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	const cards = openPrints(model);
 	const isSignedOut = model.account?.signedIn === false;
 	const isBlank = model.account !== null && model.entries?.length === 0 && !busy && cards.length === 0 && queued.length === 0;
-	const composer = draftOf(model, model.chat);
-	const suggestions =
-		!busy &&
-		!failure &&
-		!model.live.ask &&
-		!queued.length &&
-		!model.tool &&
-		!model.voice &&
-		!isSignedOut &&
-		!cards.some(([job, print]) => print.status === "awaiting_approval" && !model.decided.includes(job)) &&
-		!composer.sending &&
-		!composer.text &&
-		!composer.files.length &&
-		!composer.references.length
-			? suggestedReplies(entries, model.results)
-			: [];
+	const suggestions = suggestedReplies(model);
 	return (
 		h.div
 			// Each chat begins at its end.
@@ -1030,10 +1034,11 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 							h.p.class("meta").children("Next steps"),
 							h.div.class("suggested-replies").children(
 								suggestions.map((text) =>
-									Button(h, { onPress: Message.UpdatedText({ text, caret: text.length, references: [] }) })
+									Button(h)
 										.key(text)
 										.class("text-button")
-										.children(Icon(h, "compose"), text),
+										.on("click", () => Message.SubmittedMessage({ id: newId(), suggestion: { chat: model.chat, text } }))
+										.children(Icon(h, "send"), text),
 								),
 							),
 						),

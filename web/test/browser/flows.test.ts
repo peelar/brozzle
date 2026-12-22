@@ -1076,30 +1076,39 @@ for (const [label, viewport, mobile] of [
 			]);
 		});
 
-		it("offers an editable next reply without sending or displacing print approval", async () => {
+		it("sends a next reply in one press without replacing drafts or displacing print approval", async () => {
 			await start("/chats/7");
 			await fake("suggestions?chat=7");
 			const suggestions = page.getByRole("group", { name: "Next steps" });
 			await page.getByText("Slicing the board timed out. Nothing was queued or started.").waitFor();
 			await page.getByRole("button", { name: "Plate is clear, print it" }).waitFor();
 			assert.equal(await suggestions.count(), 0);
+			await box.fill("Check the hook's clearance");
+			if (mobile) await openMenu(page);
+			await page.getByRole("link", { name: "Drawer dividers for the workshop" }).click();
+			await page.waitForURL("**/chats/5");
 
-			await start("/chats/5");
 			await fake("suggestions?chat=5");
 			await suggestions.waitFor();
 			assert.deepEqual(await suggestions.getByRole("button").allTextContents(), ["Retry slicing the board", "Estimate the board with a coarser layer height"]);
 			await box.fill("I have a different idea");
 			await suggestions.waitFor({ state: "detached" });
 			await box.clear();
-			await suggestions.getByRole("button", { name: "Retry slicing the board" }).click();
-			assert.equal(await box.inputValue(), "Retry slicing the board");
-			assert.ok(!(await log()).includes("POST /api/messages"), "selecting a reply sends nothing");
-			await box.fill("Retry slicing the board with 0.28 mm layers");
-			await send.click();
-			await page.locator(".entry.user").getByText("Retry slicing the board with 0.28 mm layers").waitFor();
+			const reply = "Retry slicing the board";
+			const next = suggestions.getByRole("button", { name: reply });
+			if (mobile) await next.tap();
+			else await next.click();
+			await page.locator(".entry.user").getByText(reply, { exact: true }).waitFor();
 			await page.locator(".working").waitFor({ state: "detached" });
+			assert.equal(await box.inputValue(), "");
 			assert.equal(await suggestions.count(), 0, "the previous turn's suggestions expire");
-			assert.ok(!(await log()).includes("POST /api/decisions"));
+			await page.goBack();
+			await page.getByRole("button", { name: "Plate is clear, print it" }).waitFor();
+			assert.equal(await box.inputValue(), "Check the hook's clearance");
+			assert.deepEqual(
+				(await log()).filter((line) => /^POST \/api\/(messages|decisions)$/.test(line)),
+				["POST /api/messages"],
+			);
 		});
 
 		it("offers a project that only a tap creates, or adds to one, and folds away when dismissed", async () => {

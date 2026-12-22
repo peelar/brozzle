@@ -6,7 +6,7 @@ import { Drawer, NavigationLinks, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { chatEntry } from "./chat-entry.ts";
-import { ATTACHABLE, chatView, LogEnd, PHOTOS, MessageBox, ActiveReference } from "./chat.ts";
+import { ATTACHABLE, chatView, LogEnd, PHOTOS, MessageBox, ActiveReference, suggestedReplies } from "./chat.ts";
 import { InlineBox } from "./inline-message.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
@@ -501,17 +501,20 @@ const StudioNoDeps = StudioDef.make({
 		RejectedFiles: ($) => $.evolve(withDraft($.model, $.model.chat, { error: "Attach STL, STEP, 3MF, JPEG, PNG, WebP, TXT, MD, CSV or JSON." })),
 		RemovedFile: ($, { index }) =>
 			$.evolve(withDraft($.model, $.model.chat, { ...CHANGED, files: draftOf($.model, $.model.chat).files.filter((_, i) => i !== index) })),
-		SubmittedMessage: ($, message) => {
+		SubmittedMessage: ($, { id, suggestion }) => {
 			const { chat } = $.model;
-			const { text, files, references, sending, messageId } = draftOf($.model, chat);
+			if (suggestion && (suggestion.chat !== chat || !suggestedReplies($.model).includes(suggestion.text))) return $.model;
+			const draft = draftOf($.model, chat);
+			const { files, references, sending } = draft;
+			const text = suggestion?.text ?? draft.text;
 			if ($.model.picker || $.model.voice || sending || $.model.account?.signedIn === false || (!text.trim() && !files.length && !references.length))
 				return $.model;
 			if (files.reduce((size, file) => size + file.size, 0) > 100 * 1024 * 1024) {
 				return $.evolve(withDraft($.model, chat, { error: "The files are larger than 100 MB together." }));
 			}
-			const id = messageId ?? message.id;
-			return $.evolve(withDraft($.model, chat, { sending: true, messageId: id, error: null })).run(
-				SendMessage.make({ chat, id, text: text.trim(), files, references, agent: $.model.newAgent }),
+			const messageId = draft.messageId ?? id;
+			return $.evolve(withDraft($.model, chat, { text, sending: true, messageId, error: null })).run(
+				SendMessage.make({ chat, id: messageId, text: text.trim(), files, references, agent: $.model.newAgent }),
 				HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop),
 			);
 		},

@@ -286,7 +286,7 @@ export const Message = UiSchema.TaggedEnum({
 	AddedFiles: { files: Files },
 	RejectedFiles: {},
 	RemovedFile: { index: Schema.Number },
-	SubmittedMessage: { id: Schema.String },
+	SubmittedMessage: { id: Schema.String, suggestion: Schema.optional(Schema.Struct({ chat: ChatId, text: Schema.String })) },
 	/** `from` is the chat it was written in, `to` the one it went to. */
 	SucceededSend: { from: ChatId, to: Schema.String },
 	FailedSend: { from: ChatId, reason: Schema.String },
