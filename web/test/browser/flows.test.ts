@@ -1139,6 +1139,32 @@ for (const [label, viewport, mobile] of [
 			assert.ok(!(await log()).includes("POST /api/messages"));
 		});
 
+		it("opens only the newest Done row by default and lets older rows reveal their details", async () => {
+			await start("/prints");
+			if (mobile) await page.locator(".column-picker button", { hasText: "Done" }).tap();
+			const done = page.getByRole("region", { name: "Done", exact: true });
+			await done.getByText("12 min", { exact: true }).waitFor();
+			await done.getByText("Failed", { exact: true }).waitFor();
+			await done.getByText("Cancelled", { exact: true }).waitFor();
+			const note = done.getByText("Came off the plate at layer 41");
+			const other = done.getByText("48 min", { exact: true });
+			assert.equal(await note.isVisible(), false);
+			assert.equal(await other.isVisible(), false);
+
+			const toggle = done.getByLabel(/^Print details for Vase, spiral mode/);
+			const reveal = () => (mobile ? toggle.tap() : toggle.press("Enter"));
+			await reveal();
+			await note.waitFor();
+			await done.getByText("44 g", { exact: true }).waitFor();
+			assert.equal(await other.isVisible(), false);
+			assert.ok(await done.getByText("12 min", { exact: true }).isVisible());
+			await reveal();
+			await note.waitFor({ state: "hidden" });
+
+			await done.getByRole("link", { name: "Vase, spiral mode" }).click();
+			await page.waitForURL(`${url}/prints/history/archive-8`);
+		});
+
 		it("shares a print outcome between Done and chat without sending a message", async () => {
 			await start("/prints");
 			if (mobile) await page.locator(".column-picker button", { hasText: "Done" }).click();

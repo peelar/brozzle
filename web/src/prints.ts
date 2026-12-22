@@ -54,7 +54,7 @@ function finishedJobs(model: StudioModel) {
 	return finished;
 }
 
-const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[], job?: string) => {
+const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[], job?: string, older = false) => {
 	const print = job ? model.prints[job] : undefined;
 	const outcome = job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item);
 	const savedOutcome = print ? print.finished?.outcome : item.record?.outcome;
@@ -62,20 +62,23 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 	const version = design?.versions.find((v) => v.number === item.design?.version);
 	const queueItemId = Number(item.id.replace(/^queue-/, ""));
 	const reviewing = model.queueAction?.kind === "review" && model.queueAction.queueItemId === queueItemId;
-	return h.li
+	const name = printName(item, designs);
+	const heading = title(h, name, item.design, isEnded(item) ? item.id : undefined);
+	const status = item.halted
+		? h.span
+				.class("sticker")
+				.attr("data-state", item.halted === "error" ? "failed" : "held")
+				.children(item.halted === "error" ? "Error" : "Paused")
+		: h.span.class("sticker").attr("data-state", item.state).children(STATE[item.state]);
+	const row = (older ? h.div : h.li)
 		.key(item.id)
 		.class("item")
 		.children(
 			Picture(h, item.picture ?? version?.pictures[0]),
 			h.div.class("item-text").children(
-				title(h, printName(item, designs), item.design, isEnded(item) ? item.id : undefined),
+				!older && heading,
 				h.p.class("meta").children(
-					item.halted
-						? h.span
-								.class("sticker")
-								.attr("data-state", item.halted === "error" ? "failed" : "held")
-								.children(item.halted === "error" ? "Error" : "Paused")
-						: h.span.class("sticker").attr("data-state", item.state).children(STATE[item.state]),
+					!older && status,
 					item.printer && h.span(item.printer),
 					// A paused print's time doesn't run, as on the printer panel.
 					item.minutes !== null && !item.halted && h.span(item.state === "printing" ? `${duration(item.minutes)} left` : duration(item.minutes)),
@@ -83,7 +86,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					item.filament && h.span(item.filament),
 					print?.local && h.span(`${print.local.nozzle} mm nozzle`),
 					print?.local?.mode && h.span(print.local.mode),
-					isEnded(item) && h.span(date(item.at)),
+					!older && isEnded(item) && h.span(date(item.at)),
 				),
 				item.note && h.p.class("item-note").children(PrintNote(h, item.note)),
 				item.halted === "planned" &&
@@ -140,6 +143,15 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 				h.details
 					.class("item-outcome")
 					.children(h.summary.class("text-button").children(savedOutcome ? `Outcome: ${outcomeLabels[savedOutcome.result]}` : "Record outcome"), outcome),
+		);
+	if (!older) return row;
+	const endedAt = date(item.at);
+	return h.li
+		.key(item.id)
+		.class("older-print")
+		.children(
+			h.div.class("older-print-heading").children(heading, h.p.class("meta").children(status, h.time.attr("datetime", item.at).children(endedAt))),
+			h.details.children(h.summary.class("icon-button").attr("aria-label", `Print details for ${name}, ${endedAt}`).children(Icon(h, "next")), row),
 		);
 };
 
@@ -317,7 +329,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 						const items: Record<Column, ReturnType<typeof printItem>[]> = {
 							planned: board.planned.map((item) => printItem(h, item, model, designs)),
 							printing: board.printing.map((item) => printItem(h, item, model, designs)),
-							done: board.done.map((item) => printItem(h, item, model, designs, finished.get(item.id))),
+							done: board.done.map((item, index) => printItem(h, item, model, designs, finished.get(item.id), index > 0)),
 						};
 						const shown = model.column ?? "planned";
 						return h.div.class("board").children(
