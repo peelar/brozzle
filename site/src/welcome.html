@@ -11,6 +11,7 @@
 		/>
 		<link rel="icon" href="/icon.svg" />
 		<link rel="preload" href="/archivo.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="preload" href="/marker.woff2" as="font" type="font/woff2" crossorigin />
 		<link rel="stylesheet" href="/buttons.css" />
 		<link rel="stylesheet" href="/welcome.css" />
 		<script type="module" src="/welcome.js"></script>
@@ -50,7 +51,7 @@
 				</h1>
 				<p>Describe a part. Brozzle designs it and slices it for your Bambu Lab printer. Compare time and filament before you approve the print.</p>
 				<div class="actions">
-					<button class="button primary" id="install" aria-haspopup="dialog">
+					<button class="button primary install" aria-haspopup="dialog">
 						<svg viewBox="0 0 24 24" aria-hidden="true" class="mark">
 							<path
 								d="M16.8 1c.1 1.3-.4 2.6-1.2 3.5-.8 1-2.1 1.8-3.4 1.7-.2-1.3.5-2.7 1.2-3.5.9-1 2.3-1.7 3.4-1.7ZM21 17.1c-.5 1.4-1 2.5-1.9 3.8-1 1.5-2 2.2-3.3 2.1-1.2 0-1.7-.8-3.5-.8-1.7 0-2.4.8-3.5.8-1.2.1-2.4-1-3.4-2.4C2.6 16.6 2 11 4.3 8.3c1.2-1.4 2.6-2.1 4.2-2.1 1.5 0 2.6.9 3.7.9s2.9-1.1 4.5-1c1.7.2 3 .9 3.9 2.2-3.5 2.1-3.5 6.9.4 8.8Z"
@@ -85,7 +86,7 @@
 							<path d="M147 260a177 177 0 0 0 317 156Q279 505 147 260" fill="url(#dots)" stroke="none" />
 							<path d="M102 466H494M76 470h49m306 8h82M140 503h40m217-9h73" />
 							<path d="M178 463q-27 15-89 19 49 2 89 0l-36 10 141-6-8-35Z" fill="currentColor" />
-							<g stroke-width="5">
+							<g class="rays" stroke-width="5">
 								<path d="m175 252-28-24m20 41-53-14m119-57-6-24m17 15 4-13M390 222l30-40m-14 55 26-15m16 144 40 10" />
 							</g>
 							<path
@@ -101,11 +102,13 @@
 						</svg>
 						<svg class="detail" viewBox="0 0 600 520" aria-hidden="true">
 							<g class="port">
-								<path d="m381 493 39 14h63" />
-								<circle cx="355" cy="488" r="24" stroke-width="4" stroke="#ed2471" />
+								<path d="m381 493 39 14h63" pathLength="1" />
+								<circle cx="355" cy="488" r="24" stroke-width="4" stroke="#ed2471" pathLength="1" />
 							</g>
 							<g class="slice" stroke="#e6246a" stroke-width="4">
-								<path d="M174 457a126 48 0 0 0 252 0M174 448a126 48 0 0 0 252 0M174 439a126 48 0 0 0 252 0" />
+								<path d="M174 457a126 48 0 0 0 252 0" pathLength="1" />
+								<path d="M174 448a126 48 0 0 0 252 0" pathLength="1" />
+								<path d="M174 439a126 48 0 0 0 252 0" pathLength="1" />
 							</g>
 							<g class="camera" stroke-width="5">
 								<path d="M152 438v-39h35m229 0h35v39m0 48v34h-35m-229 0h-35v-34" />
@@ -150,7 +153,7 @@
 						</svg>
 						<b>Plan the project</b>
 						<h2><span>Could we turn this cup into a lamp?</span></h2>
-						<p><img src="/icon.svg" alt="Brozzle:" />Flip it over for the shade. Add an LED ring and your ESP32.</p>
+						<p><img src="/icon.svg" alt="Brozzle:" /><span>Flip it over for the shade. Add an LED ring and your ESP32.</span></p>
 					</li>
 					<li>
 						<svg viewBox="0 0 72 72" aria-hidden="true">
@@ -164,7 +167,7 @@
 						</svg>
 						<b>Design the base</b>
 						<h2><span>Will my USB cable fit?</span></h2>
-						<p><img src="/icon.svg" alt="Brozzle:" />Yes. I sized the opening in the base to match your plug.</p>
+						<p><img src="/icon.svg" alt="Brozzle:" /><span>Yes. I sized the opening in the base to match your plug.</span></p>
 					</li>
 					<li>
 						<svg viewBox="0 0 72 72" aria-hidden="true">
@@ -177,7 +180,7 @@
 						</svg>
 						<b>Slice and print</b>
 						<h2><span>Print it flat or on its side?</span></h2>
-						<p><img src="/icon.svg" alt="Brozzle:" />I sliced both ways. Flat saves filament. It’s queued for your approval.</p>
+						<p><img src="/icon.svg" alt="Brozzle:" /><span>I sliced both ways. Flat saves filament. It’s queued for your approval.</span></p>
 					</li>
 					<li>
 						<svg viewBox="0 0 72 72" aria-hidden="true">
@@ -191,18 +194,33 @@
 						</svg>
 						<b>Watch the print</b>
 						<h2><span>How’s the first layer?</span></h2>
-						<p><img src="/icon.svg" alt="Brozzle:" />Looks good on your P1S camera. I’ll send a photo if the base lifts.</p>
+						<p><img src="/icon.svg" alt="Brozzle:" /><span>Looks good on your P1S camera. I’ll send a photo if the base lifts.</span></p>
 					</li>
 				</ol>
 			</section>
 			<section class="result" aria-labelledby="result-title">
-				<h2 id="result-title">
-					From chat<br />to
-					<span class="brush"
-						>your desk<svg viewBox="0 0 340 32" aria-hidden="true">
-							<path d="M3 20Q124 -4 323 6L320 8L338 12Q330 18 298 18Q194 17 76 31L90 26L65 26L181 14Q78 19 8 29L14 26L1 26Z" /></svg></span
-					><span class="dot">.</span>
-				</h2>
+				<div class="finish">
+					<h2 id="result-title">
+						From chat<br />to
+						<span class="brush"
+							>your desk<svg viewBox="0 0 340 32" aria-hidden="true">
+								<path d="M3 20Q124 -4 323 6L320 8L338 12Q330 18 298 18Q194 17 76 31L90 26L65 26L181 14Q78 19 8 29L14 26L1 26Z" /></svg></span
+						><span class="dot">.</span>
+					</h2>
+					<div class="actions">
+						<button class="button primary install" aria-haspopup="dialog">
+							<svg viewBox="0 0 24 24" aria-hidden="true" class="mark">
+								<path
+									d="M16.8 1c.1 1.3-.4 2.6-1.2 3.5-.8 1-2.1 1.8-3.4 1.7-.2-1.3.5-2.7 1.2-3.5.9-1 2.3-1.7 3.4-1.7ZM21 17.1c-.5 1.4-1 2.5-1.9 3.8-1 1.5-2 2.2-3.3 2.1-1.2 0-1.7-.8-3.5-.8-1.7 0-2.4.8-3.5.8-1.2.1-2.4-1-3.4-2.4C2.6 16.6 2 11 4.3 8.3c1.2-1.4 2.6-2.1 4.2-2.1 1.5 0 2.6.9 3.7.9s2.9-1.1 4.5-1c1.7.2 3 .9 3.9 2.2-3.5 2.1-3.5 6.9.4 8.8Z"
+								/>
+							</svg>
+							Install on Mac
+						</button>
+						<a class="text-button" href="https://github.com/peelar/brozzle/blob/main/docs/server.md"
+							>Install on Linux <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13" /></svg
+						></a>
+					</div>
+				</div>
 			</section>
 		</main>
 		<footer>
@@ -214,7 +232,7 @@
 				>Back to top <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3m-7 7 7-7 7 7" /></svg
 			></a>
 		</footer>
-		<dialog aria-labelledby="install-title">
+		<dialog aria-labelledby="install-title" closedby="any">
 			<h2 id="install-title">Install Brozzle</h2>
 			<form method="dialog">
 				<button class="icon-button" aria-label="Close">
@@ -228,6 +246,7 @@
 					<svg viewBox="0 0 24 24" aria-hidden="true">
 						<rect x="8" y="8" width="12" height="12" rx="2" />
 						<path d="M16 8V4H4V16H8" />
+						<path class="check" d="m4 13 5 5L20 6" />
 					</svg>
 					<span aria-live="polite">Copy command</span>
 				</button>

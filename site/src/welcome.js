@@ -4,25 +4,46 @@ const canvas = $(".cup"),
 	slider = $("#twist");
 let angle = 0,
 	turn = 0,
+	spin = 0,
+	printed = 1,
+	nozzle,
 	drag;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 function redraw() {
-	draw(canvas, +slider.value, angle, turn);
+	draw(canvas, +slider.value, angle, turn, printed, nozzle);
 }
 slider.oninput = () => {
 	$("output").value = slider.value + "°";
+	slider.style.setProperty("--at", slider.value / slider.max);
 	redraw();
 };
 canvas.onpointerdown = (event) => {
 	canvas.setPointerCapture(event.pointerId);
-	drag = event.clientX;
+	drag = event;
+	spin = 0;
 };
 canvas.onpointermove = (event) => {
-	if (drag === undefined) return;
-	angle += (event.clientX - drag) / 110;
-	drag = event.clientX;
+	if (!drag) return;
+	const moved = (event.clientX - drag.clientX) / 110;
+	if (!moved) return;
+	angle += moved;
+	spin = moved / Math.max(1, event.timeStamp - drag.timeStamp);
+	drag = event;
+	figure.classList.add("spun");
 	redraw();
 };
-canvas.onlostpointercapture = () => (drag = undefined);
+canvas.onlostpointercapture = (event) => {
+	// Let go mid-swipe and the cup keeps turning; hold it still first and it stays.
+	if (drag && !reduced.matches && event.timeStamp - drag.timeStamp < 120) requestAnimationFrame((now) => coast(now, now));
+	drag = undefined;
+};
+function coast(now, before) {
+	if (drag || Math.abs(spin) < 0.0002) return;
+	angle += spin * (now - before);
+	spin *= Math.exp((before - now) / 320);
+	redraw();
+	requestAnimationFrame((next) => coast(next, now));
+}
 $("#stl").onclick = () => {
 	const a = document.createElement("a");
 	a.href = URL.createObjectURL(new Blob([stl(+slider.value)], { type: "model/stl" }));
@@ -39,9 +60,9 @@ const figure = $("figure"),
 const intro = $(".intro"),
 	thread = $(".thread"),
 	messages = document.querySelectorAll(".thread li"),
+	finish = $(".finish"),
 	result = $("#result-title");
-const mobile = matchMedia("(max-width: 800px)");
-drawPlate(plate);
+const stacked = matchMedia("(max-width: 800px), (max-width: 1100px) and (max-aspect-ratio: 1)");
 const clamp = (x) => Math.max(0, Math.min(1, x));
 function scene(progress) {
 	const ease = (start, end) => {
@@ -50,7 +71,7 @@ function scene(progress) {
 	};
 	const box = figure.getBoundingClientRect();
 	const height = innerHeight;
-	const center = mobile.matches ? Math.min(height * 0.53, height - $("footer").offsetHeight - box.width * 0.36 - 14) : height * 0.46;
+	const center = stacked.matches ? Math.min(height * 0.53, height - $("footer").offsetHeight - box.width * 0.36 - 14) : height * 0.46;
 	const scale = Math.min(1.32, (height * 0.84) / box.width);
 	conversation(ease);
 	lamp(ease);
@@ -63,6 +84,7 @@ function scene(progress) {
 	const light = ease(1.7, 1.92);
 	$(".light").style.opacity = light;
 	$(".light").style.transform = `scale(${0.5 + 0.5 * light})`;
+	$(".rays").style.transform = `scale(${0.75 + 0.25 * ease(1.82, 1.98)})`;
 }
 
 function conversation(ease) {
@@ -74,20 +96,26 @@ function conversation(ease) {
 	const bubble = $(".thread h2");
 	const middle = bubble.offsetTop + bubble.offsetHeight / 2;
 	const origin = intro.offsetTop + $("h1").offsetHeight + 65 * fold - thread.offsetTop - middle;
-	const destination = result.offsetTop + result.offsetHeight / 2 + scrollY - thread.offsetTop - middle;
-	const travel = mobile.matches ? 0 : origin * (1 - enter) + destination * leave;
+	const destination = finish.offsetTop - finish.offsetHeight / 2 + result.offsetHeight + scrollY - thread.offsetTop - middle;
+	const travel = stacked.matches ? 0 : origin * (1 - enter) + destination * leave;
 	thread.style.transformOrigin = `center ${middle}px`;
 	thread.style.transform = `translate(${(1 - open) * 10}%,${travel}px) scale(${0.62 + 0.38 * open},${0.09 + 0.91 * open})`;
 	thread.style.setProperty("--open", `${100 * open}%`);
 	thread.style.setProperty("--caption", ease(0.55, 0.8) - ease(1, 1.24));
 	thread.style.setProperty("--reply", ease(0.7, 0.97) - ease(1, 1.2));
 	thread.style.opacity = ease(0.13, 0.26) - ease(1.53, 1.74);
-	intro.style.transform = `translateY(${mobile.matches ? 0 : 65 * fold}px) scale(${1 - 0.35 * fold}) rotate(${-2 * fold}deg)`;
+	intro.style.transform = `translateY(${stacked.matches ? 0 : 65 * fold}px) scale(${1 - 0.35 * fold}) rotate(${-2 * fold}deg)`;
 	intro.style.opacity = 1 - fold;
 	intro.inert = fold === 1;
 	const headline = ease(1.5, 1.91);
 	result.style.transform = `scale(${0.7 + headline * 0.3},${0.25 + headline * 0.75})`;
 	result.style.opacity = headline;
+	result.style.setProperty("--draw", ease(1.78, 1.97));
+	const act = ease(1.76, 1.95);
+	const actions = $(".finish .actions");
+	actions.style.opacity = act;
+	actions.style.transform = `translateY(${(1 - act) * 24}px)`;
+	actions.style.visibility = act ? "visible" : "hidden";
 }
 
 function lamp(ease) {
@@ -116,7 +144,6 @@ function lamp(ease) {
 	figure.inert = controls === 0;
 }
 
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 let progress = 0,
 	target = 0,
 	lastFrame;
@@ -153,21 +180,38 @@ function onResize() {
 	scene(progress);
 	onScroll();
 }
-redraw();
+// The page opens on an empty plate, and the nozzle prints the cup. Scrolling on finishes it at once.
+function print(now, start) {
+	const time = progress || reduced.matches ? Infinity : now - start;
+	const t = clamp(time / 2300);
+	printed = 0.02 + 0.98 * t * (1.4 - 0.4 * t);
+	const lift = clamp((time - 2300) / 380);
+	nozzle = lift < 1 ? { sweep: Math.sin(time / 105) * (1 - lift), lift } : undefined;
+	drawPlate(plate, printed);
+	redraw();
+	if (nozzle) requestAnimationFrame((next) => print(next, start));
+	else assembly.ariaBusy = null;
+}
+slider.oninput();
 onResize();
+assembly.ariaBusy = "true";
+requestAnimationFrame((now) => print(now, now));
 addEventListener("scroll", onScroll);
 addEventListener("resize", onResize);
 reduced.addEventListener("change", onScroll);
 
-$("#install").onclick = () => {
-	$("#copy span").textContent = "Copy command";
-	$("dialog").showModal();
-};
+for (const install of document.querySelectorAll(".install"))
+	install.onclick = () => {
+		$("#copy span").textContent = "Copy command";
+		$("#copy").classList.remove("done");
+		$("dialog").showModal();
+	};
 $("#copy").onclick = async () => {
 	const command = $("code");
 	try {
 		await navigator.clipboard.writeText(command.textContent);
 		$("#copy span").textContent = "Copied";
+		$("#copy").classList.add("done");
 	} catch {
 		getSelection().selectAllChildren(command);
 		$("#copy span").textContent = "Press ⌘C to copy";

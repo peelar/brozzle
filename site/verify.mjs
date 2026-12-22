@@ -36,7 +36,10 @@ export async function verifyLanding(browser, origin) {
 	);
 	await desktop.keyboard.press("Escape");
 	await installer.waitFor({ state: "hidden" });
-	const model = (page) => page.locator(".cup").evaluate((canvas) => canvas.toDataURL());
+	const model = async (page) => {
+		await page.locator(".assembly:not([aria-busy])").waitFor(); // The cup prints itself first.
+		return page.locator(".cup").evaluate((canvas) => canvas.toDataURL());
+	};
 	const cup = await model(desktop);
 	await desktop.mouse.wheel(0, 650);
 	await desktop.waitForFunction(() => getComputedStyle(document.querySelector(".labels")).opacity === "1");
@@ -65,6 +68,13 @@ export async function verifyLanding(browser, origin) {
 				.evaluateAll((elements) => elements.length === 2 && elements.every((element) => getComputedStyle(element).opacity === "1")),
 		);
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+		// The page ends with the install again, except on a phone, which can't.
+		const install = page.getByRole("region", { name: "From chat to your desk" }).getByRole("button", { name: "Install on Mac" });
+		if (page === desktop) {
+			await install.click();
+			await installer.waitFor();
+			await page.keyboard.press("Escape");
+		} else assert.equal(await install.count(), 0);
 		await page.getByRole("link", { name: "Back to top" }).click();
 		await page.waitForFunction(() => scrollY === 0 && getComputedStyle(document.querySelector(".plate")).opacity === "1");
 	};
@@ -78,7 +88,7 @@ export async function verifyLanding(browser, origin) {
 	phone.on("pageerror", (e) => errors.push(e.message));
 	await phone.goto(origin);
 	await phone.getByText("scan the code with this phone").waitFor();
-	assert.equal(await phone.getByText("Install on Mac").isVisible(), false);
+	assert.equal(await phone.getByText("Install on Mac").filter({ visible: true }).count(), 0);
 	assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	await phone.emulateMedia({ reducedMotion: "reduce" });
 	await phone.evaluate(() => scrollTo(0, 420));
