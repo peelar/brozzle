@@ -179,6 +179,18 @@ export const Preflight = <M>(h: Html.H<M>, warnings?: readonly string[]) =>
 		warnings.map((warning) => h.p(warning)),
 	);
 
+/**
+ * A file's name, which wraps between its parts, before an underscore or a dot, rather than after a hyphen inside one.
+ * A screen reader would read each part as a word, so it reads the whole name from a hidden copy instead.
+ */
+export const FileName = <M>(h: Html.H<M>, name: string) =>
+	h.span
+		.class("file-name")
+		.children(
+			h.span.attr("aria-hidden", "true").children(name.split(/(?=[_.])/).map((part, index) => h.span.key(String(index)).children(part))),
+			h.span.class("hidden").children(name),
+		);
+
 /** An empty or missing screen: a faded card with what belongs here, what is missing, and at most one way on. */
 export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, icon: IconName, title: string, text: string, children?: C) =>
 	h.figure

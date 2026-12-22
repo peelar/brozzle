@@ -39,6 +39,7 @@ import {
 	clock,
 	date,
 	duration,
+	FileName,
 	Icon,
 	IconButton,
 	IconLink,
@@ -560,16 +561,16 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJo
 		.children(
 			h.header(
 				onJobPage
-					? h.h2(facts.file)
+					? h.h2(FileName(h, facts.file))
 					: h.h2.class(isAsking && "tag").children(
 							h.a
 								.class("approval-job-link")
 								.attrs({ href: AppRoute.PrintJob.href({ params: { id: job } }), "aria-label": `Open print job: ${facts.file}` })
-								.children(isAsking ? "Print this?" : facts.file, Icon(h, "next")),
+								.children(isAsking ? "Print this?" : FileName(h, facts.file), Icon(h, "next")),
 						),
 				h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]),
 			),
-			isAsking && !onJobPage && h.p.class("approval-file").children(facts.file),
+			isAsking && !onJobPage && h.p.class("approval-file").children(FileName(h, facts.file)),
 			!isCompact &&
 				h.dl(
 					fact("Time", facts.minutes === null ? "Unknown" : duration(facts.minutes)),

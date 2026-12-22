@@ -1371,6 +1371,16 @@ code {
 	background: var(--secondary);
 	color: var(--ink);
 }
+/* Each part of a file's name is one piece on the line, and breaks inside only when it alone is too long for it. */
+.file-name > [aria-hidden] > span {
+	display: inline-block;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+/* Copied once, from the parts people see. */
+.file-name > .hidden {
+	user-select: none;
+}
 .approval-file {
 	margin-top: 4px;
 	color: #2c2b27;
