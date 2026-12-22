@@ -9,7 +9,7 @@ import { access, signInOwner } from "./access.ts";
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 test("one owner's devices, revocable keys, sessions and shared copies", { timeout: 60000, skip: !hasCad }, async (t) => {
-	const data = mkdtempSync(join(tmpdir(), "accounts-"));
+	const data = mkdtempSync(join(tmpdir(), "access-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
 		env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, AGENT_MODEL: "", DESIGNER_MODEL: "" },
 	});
@@ -153,10 +153,11 @@ test("one owner's devices, revocable keys, sessions and shared copies", { timeou
 	const headers = { authorization: "Bearer " + key.key, origin, accept: "application/json, text/event-stream", "content-type": "application/json" };
 	const tools = () => fetch(origin + "/mcp", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: 1 }) });
 	assert.equal((await tools()).status, 200);
-	// The settings page shares /mcp with the endpoint: a client's stream request is refused, a browser gets the page.
+	// The settings page shares /mcp with the endpoint: a client's stream request is refused, a browser signs in and comes back to the page.
 	assert.equal((await fetch(origin + "/mcp", { headers: { authorization: headers.authorization, accept: "text/event-stream" } })).status, 405);
 	assert.equal((await fetch(origin + "/mcp", { headers: { accept: "text/event-stream" } })).status, 405);
-	assert.match((await get("/mcp", a.cookie)).headers.get("content-type") ?? "", /text\/html/);
+	const browser = await fetch(origin + "/mcp", { redirect: "manual" });
+	assert.deepEqual([browser.status, browser.headers.get("location")], [302, "/login?next=%2Fmcp"]);
 	for (const [name, args] of [
 		["request_print", { queue_item_id: 1 }],
 		["execute", { request_id: crypto.randomUUID(), code: "return await queue.status()" }],
