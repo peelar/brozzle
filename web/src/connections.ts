@@ -9,7 +9,6 @@ import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./st
 import { AccountPanel, workspace } from "./account-panel.ts";
 import { ClaudeCodeSetup } from "./claude-setup.ts";
 import { ConnectionForm } from "./connection-forms.ts";
-import { MakerWorldPanel } from "./makerworld.ts";
 import { Blank, DeveloperMode, Icon, IconButton } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -360,8 +359,6 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 							.class("account-panel")
 							.onMount(AccountPanel({ path: "/watching" })),
 				),
-				// Only a studio has a MakerWorld sign-in, so wait until the page knows it talks to one.
-				setup?.connected && MakerWorldPanel(h, { key: "makerworld", props: {} }),
 			),
 );
 

@@ -44,9 +44,6 @@ it("nothing reads the Bambuddy keys an older setup saved: printers.ts only sees 
 	assert.deepEqual(having(/bambuddy\.json/), ["src/printers.ts"]);
 	assert.doesNotMatch(files.find(({ name }) => name === "src/printers.ts")!.text, /readFileSync\(BAMBUDDY/);
 });
-it("only makerworld.ts uses the MakerWorld sign-in, which is for downloads alone", () => {
-	assert.deepEqual(having(/makerworld\.json/), ["src/makerworld.ts"]);
-});
 it("the image's web build gets every module the browser shares with the studio", () => {
 	const copied = /^COPY (src\/.*) \.\.\/src\/$/m.exec(readFileSync(new URL("../Dockerfile", import.meta.url), "utf8"))![1]!.split(" ");
 	// The browser's shared modules are listed once, for the brozzle/boundaries lint rule.

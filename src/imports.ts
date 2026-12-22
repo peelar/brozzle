@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { finished, pipeline } from "node:stream/promises";
 import { DATA_DIR } from "./auth.ts";
 import { run } from "./cad.ts";
-import type { Credit, Design } from "./api.ts";
+import type { Design } from "./api.ts";
 import { listDesigns, oneAtATime, openSource, readJson, versionFile, withCad, writeVersion } from "./designs.ts";
 import { callMcp } from "./mcp.ts";
 import { cleanText, designKind, type DesignKind, MAX_SOURCE, MAX_UPLOAD, portable, readShare, Refused } from "./portable.ts";
@@ -167,14 +167,7 @@ export function importDesign(agent: { id: string; name: string }, input: ImportI
 	});
 }
 
-/** Saves a downloaded model as a new design, once for each request: a second import of it answers the design the first one saved. */
-export const importFile = (bytes: Buffer, details: Details): Promise<Imported> =>
-	oneAtATime(async () => {
-		const designs = await listDesigns();
-		return (await earlier(designs, details.request)) ?? save(designs, bytes, details);
-	});
-
-type Details = Pick<ImportInput, "file_name" | "design" | "name" | "note" | "kind"> & { request: string; author: string; credit?: Credit };
+type Details = Pick<ImportInput, "file_name" | "design" | "name" | "note" | "kind"> & { request: string; author: string };
 
 /** Call it inside `oneAtATime`. */
 async function save(designs: Design[], bytes: Buffer, input: Details): Promise<Imported> {
@@ -224,7 +217,7 @@ async function save(designs: Design[], bytes: Buffer, input: Details): Promise<I
 			source = portable(await readJson(exported));
 		}
 		await openSource(client, folder, source);
-		return writeVersion(client, { design: target?.id ?? null, name, kind, note, request, author: input.author, ...(input.credit && { credit: input.credit }) });
+		return writeVersion(client, { design: target?.id ?? null, name, kind, note, request, author: input.author });
 	});
 	return { design_id: saved.design, version: saved.version, name, size_mm: saved.size };
 }

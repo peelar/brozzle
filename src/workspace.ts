@@ -1,6 +1,6 @@
 import { inspectRemix, previewRemix, saveRemix } from "./remix.ts";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -58,11 +58,11 @@ import { requestQueueReview, serveMcp } from "./external.ts";
 import { askChoice, askDimensions, askMarkup, Choice, Drawing, Measurements, mentionsProject, OfferDoc, offerProject, ProjectOffer } from "./asks.ts";
 import { images } from "./images.ts";
 import { followPrinters, notify, onNotice } from "./notices.ts";
+import { DATA_DIR } from "./auth.ts";
 import { addDevice, publicKey, removeDevices } from "./push.ts";
 import { alertPicture, dismiss, isWatching, onAlertsChanged, openAlerts, pause, setWatching } from "./alerts.ts";
 import { askModel, watchPrints } from "./watcher.ts";
 import { receiveUpload } from "./imports.ts";
-import { importMakerWorld, makerWorldAccount, signInStep, signOut } from "./makerworld.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
@@ -80,6 +80,8 @@ const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
 const setupPrinter = printerSetup(refreshPrinters);
+// Brozzle no longer downloads from MakerWorld, so the Bambu Lab sign-in an earlier version kept for it goes.
+await rm(join(DATA_DIR, "makerworld.json"), { force: true });
 const { harness, chats, models, providers, claude, choices, chatModel, clearCooldown } = await openStudio();
 
 /** A change of model or effort, checked against what the connected providers offer. */
@@ -705,7 +707,6 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		return void response.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "no-store" }).end(still);
 	}
 	if (pathname === "/api/notifications/stream") return noticeStream(request, response);
-	if (pathname === "/api/makerworld") return json(response, 200, makerWorldAccount());
 	if (pathname === "/api/queue/printers") return json(response, 200, directPrinters(getConnection()));
 	if (pathname === "/api/board") return json(response, 200, board(await listDesigns()));
 	if (pathname === "/api/health") return json(response, 200, { signedIn: providers.isSignedIn() } satisfies Health);
@@ -888,13 +889,6 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			if (!sent) throw new Refused("The browser's push service didn't take it. Turn notifications off and on again.");
 			return;
 		}
-		case "/api/makerworld/import": {
-			const { link, profile } = (await body.json().catch(() => null)) ?? {};
-			if (typeof link !== "string" || link.length > 2000) throw new BadRequest("Paste the address of a MakerWorld model.");
-			return importMakerWorld(link, "Brozzle", Number.isSafeInteger(profile) ? profile : null);
-		}
-		case "/api/makerworld/sign-out":
-			return signOut();
 		default:
 			throw new BadRequest("Not found");
 	}
@@ -964,30 +958,12 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 			return json(response, 400, { error: "Brozzle can only check or install Claude Code. Sign in directly in the studio terminal." });
 		return json(response, 200, await claude.setup.step(input.action));
 	}
-	if (
-		url.pathname === "/api/printer-setup/test" ||
-		url.pathname === "/api/printer-setup/connect" ||
-		url.pathname === "/api/token" ||
-		url.pathname === "/api/makerworld/sign-in"
-	) {
+	if (url.pathname === "/api/printer-setup/test" || url.pathname === "/api/printer-setup/connect" || url.pathname === "/api/token") {
 		response.setHeader("Cache-Control", "no-store");
 		const origin = new URL(home);
 		if (origin.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
 			return json(response, 403, { error: "Open the studio over HTTPS or on localhost to send credentials." });
 		if (Number(request.headers["content-length"]) > 1024) return json(response, 413, { error: "Setup request too large." });
-		if (url.pathname === "/api/makerworld/sign-in") {
-			if (!browserId(request)) return json(response, 400, { error: "Enable cookies and reload the studio to sign in." });
-			try {
-				return json(
-					response,
-					200,
-					await signInStep(browserId(request), await new Response(Readable.toWeb(request) as ReadableStream).json().catch(() => null)),
-				);
-			} catch (error) {
-				// Anything else may carry the password.
-				return json(response, 400, { error: error instanceof Refused ? error.message : "Couldn’t sign in to MakerWorld. Try again." });
-			}
-		}
 		if (url.pathname === "/api/token") {
 			try {
 				await connectToken(browserId(request), request);

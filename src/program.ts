@@ -62,16 +62,12 @@ export function programTools(methods: Tool[]) {
 					const value = unpack(result, images);
 					const visual = result.details?.visual;
 					if (visual) cards.push({ id, name: method.name, visual, text: "" });
-					else if (
-						method.name === "read_thread" ||
-						method.name === "import_makerworld" ||
-						(["slice_model", "prepare_print"].includes(method.name) && value.library_file_id)
-					) {
-						const { thread_id, title, design_id, version, name, creator, print_time_minutes, filament_grams } = value;
+					else if (method.name === "read_thread" || (["slice_model", "prepare_print"].includes(method.name) && value.library_file_id)) {
+						const { thread_id, title, print_time_minutes, filament_grams } = value;
 						cards.push({
 							id,
 							name: method.name === "prepare_print" ? "slice_model" : method.name,
-							text: JSON.stringify({ thread_id, title, design_id, version, name, creator, print_time_minutes, filament_grams }),
+							text: JSON.stringify({ thread_id, title, print_time_minutes, filament_grams }),
 						});
 					}
 					return value;

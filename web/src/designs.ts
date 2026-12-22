@@ -13,7 +13,6 @@ import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
-import { NewDesign } from "./makerworld.ts";
 import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
 import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
 import { attempt, request } from "./portal-common.ts";
@@ -669,6 +668,55 @@ const DesignGallery = Html.component({
 	},
 });
 
+const NewMessage = UiSchema.TaggedEnum({ Menu: { open: Schema.Boolean }, Chat: {} });
+const NewEvents = UiSchema.TaggedEnum({ Chat: {} });
+/** The ways to add a design: describe it in chat, or open a file. */
+const NewDesign = Html.component({
+	name: "NewDesign",
+	props: Schema.Struct({ canOpen: Schema.Boolean }),
+	model: Schema.Struct({ menu: Schema.Boolean }),
+	message: NewMessage,
+	events: NewEvents,
+	restore: false,
+}).make({
+	init: () => ({ menu: false }),
+	update: {
+		Menu: ($, { open }) => $.evolve({ menu: open }),
+		Chat: ($) => $.evolve({ menu: false }).emit(NewEvents.Chat()),
+	},
+	view: (h, { menu }) =>
+		h.div.class("new-design-menu").children(
+			Popover(h, {
+				props: { open: menu, align: "end", sideOffset: 4 },
+				onEmit: {
+					RequestedOpen: () => NewMessage.Menu({ open: true }),
+					RequestedClose: () => NewMessage.Menu({ open: false }),
+					Settled: () => undefined,
+				},
+				view: (popup) =>
+					h.div.children(
+						popup
+							.trigger({ element: h.button.class("button bar-action").attrs({ "aria-label": "New design", title: "New design" }) })
+							.children(Icon(h, "plus"), h.span.class("bar-action-label").children("New design")),
+						popup.portal(h.div)?.children(
+							popup.positioner(h.div).children(
+								popup.popup(h.div.class("design-actions")).children(
+									popup.title(h.h2.class("hidden")).children("New design"),
+									Button(h, { onPress: NewMessage.Chat() }).class("design-action").children(Icon(h, "chat"), "Describe it in chat"),
+									h.props.canOpen &&
+										h.a
+											.class("design-action")
+											.attr("href", AppRoute.Open.href())
+											.on("click", NewMessage.Menu({ open: false }))
+											.children(Icon(h, "open"), "Open a file"),
+								),
+							),
+						),
+					),
+			}),
+		),
+});
+
 export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined) =>
 	h.main.class("page").children(
 		h.header.class("bar").children(
@@ -678,7 +726,7 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 				? NewDesign(h, {
 						key: "new-design",
 						props: { canOpen: !!(setup && cadFor(setup)) },
-						onEmit: { Chat: () => Message.ClickedNewDesign(), Saved: (saved) => Message.SavedDesign(saved) },
+						onEmit: { Chat: () => Message.ClickedNewDesign() },
 					})
 				: setup && cadFor(setup) && IconLink(h, { icon: "open", label: "Open a file", href: AppRoute.Open.href() }),
 		),

@@ -3446,20 +3446,6 @@ a.job-link:hover {
 .job-link .progress {
 	grid-column: 1 / -1;
 }
-/* The print profiles of a MakerWorld model, when the person chooses one. */
-.makerworld-profiles {
-	display: grid;
-	gap: 10px;
-}
-.makerworld-profiles .button {
-	justify-content: space-between;
-	min-height: 56px;
-	padding-block: 8px;
-	text-align: left;
-}
-.makerworld-profiles .meta {
-	font-weight: 400;
-}
 .page > .job-link {
 	margin-bottom: 20px;
 }

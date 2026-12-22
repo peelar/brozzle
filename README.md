@@ -12,7 +12,7 @@ Choose [Claude Code](docs/server.md#connect-an-ai) in Brozzle’s chat, or [conn
 
 ## What it does
 
-- **Designs.** Models in [SolidCraft](https://github.com/tangency-labs/solidcraft) with versioned pictures, STLs and editable source, or imports models from MakerWorld.
+- **Designs.** Models in [SolidCraft](https://github.com/tangency-labs/solidcraft) with versioned pictures, STLs and editable source.
 - **Slices for the purpose.** Prototype to check the fit, standard for one-offs, production for the finished product, with orientation checks and planned pauses.
 - **Lets you step in.** Change a design's named dimensions, edit it in SolidCraft, or inspect the sliced layers.
 - **Asks first.** Every print gets a card with its time, filament, plate and any warnings. Only the button on that card starts it.

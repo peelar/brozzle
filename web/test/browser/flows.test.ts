@@ -226,28 +226,6 @@ for (const [label, viewport, mobile] of [
 			}
 		});
 
-		it("imports a MakerWorld link pasted in the chat once MakerWorld is signed in", async () => {
-			const link = "https://makerworld.com/en/models/1400373-self-watering-seed-starter-with-modular-grow-kit#profileId-1452154";
-			await start("/", "reset?empty=1");
-			await box.fill(`Print this for my seedlings: ${link}`);
-			await send.click();
-			await page.getByText("and send the link again.").waitFor();
-			await page.waitForTimeout(300);
-			await shot("chat-makerworld-sign-in");
-			// What Settings → Printer does, as the settings test shows.
-			for (const body of [{ account: "maker@example.com", password: "x" }, { code: "123456" }])
-				await fetch(`${url}/api/makerworld/sign-in`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-			await box.fill(link);
-			await send.click();
-			const card = page.getByRole("link", { name: /Self Watering Seed Starter with Modular Grow Kit.*By Meyui, from MakerWorld/ });
-			await card.waitFor();
-			await page.getByText("came with Meyui's print profile for your P1S").waitFor();
-			await page.waitForTimeout(300);
-			await shot("chat-makerworld-imported");
-			await card.click();
-			await page.getByText("Standard Digital File License").waitFor();
-		});
-
 		it("streams an answer and stays at the end", async () => {
 			await start("/", "reset?empty=1");
 			await box.fill("How is it going?");

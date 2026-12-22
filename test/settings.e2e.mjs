@@ -75,7 +75,6 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await shot("devices");
 	await tab("Printer").click();
 	assert.equal(await headingLeft("Printer"), inset);
-	assert.equal(await headingLeft("MakerWorld"), inset);
 	await shot("printer");
 	// Links from before go to Devices.
 	await page.goto(origin + "/account");

@@ -784,56 +784,6 @@ for (const [label, viewport, mobile] of [
 			await shot("connections-several");
 		});
 
-		it("signs in to MakerWorld for downloads only, then imports a model that credits its creator", async () => {
-			await page.goto(url + "/designs");
-			await button("New design").click();
-			await page.getByRole("button", { name: "Import from MakerWorld" }).waitFor();
-			await shot("designs-new-menu");
-			await button("Import from MakerWorld").click();
-			const dialog = page.getByRole("dialog");
-			await dialog.getByText("never to print or to reach your printers through Bambu Cloud").waitFor();
-			await shot("makerworld-sign-in-first");
-			await dialog.getByRole("link", { name: "Sign in to MakerWorld" }).click();
-			await page.waitForURL(/\/printer$/);
-
-			await button("Sign in to MakerWorld").click();
-			await page.getByLabel("Bambu Lab email").fill("maker@example.com");
-			await page.getByLabel("Password").fill("a password");
-			await button("Sign in").click();
-			await page.getByText("Enter the code Bambu Lab emailed to you.").waitFor();
-			assert.equal(await page.getByLabel("Password").count(), 0);
-			await page.getByLabel("Code").fill("000000");
-			await button("Confirm").click();
-			await page.getByRole("alert").getByText("Code does not exist").waitFor();
-			await page.getByLabel("Code").fill("123456");
-			await button("Confirm").click();
-			await page.getByText("Signed in as maker@example.com.").waitFor();
-			await shot("makerworld-signed-in");
-
-			await page.goto(url + "/designs");
-			await button("New design").click();
-			await button("Import from MakerWorld").click();
-			const field = page.getByLabel("MakerWorld link");
-			await field.fill("https://example.com/models/1");
-			await button("Import").click();
-			await page.getByRole("alert").getByText("Paste the address").waitFor();
-			await field.fill("https://makerworld.com/en/models/1400373-self-watering-seed-starter-with-modular-grow-kit");
-			await shot("makerworld-import");
-			await button("Import").click();
-			// The model's profiles hold different parts, so the person chooses rather than getting whichever fits the printer.
-			const profiles = page.getByRole("group", { name: "Print profiles" });
-			await profiles.getByText("For your P1S 0.4 nozzle, with its print settings").waitFor();
-			await profiles.getByText("The creator’s default for X1 Carbon 0.4 nozzle, the shape only").waitFor();
-			await shot("makerworld-choose");
-			await profiles.getByRole("button", { name: /7% less filament/ }).click();
-			await page.waitForURL(/\/designs\/self-watering-seed-starter-with-modular-grow-kit/);
-			await page.getByText("on MakerWorld").waitFor();
-			assert.equal(await page.getByRole("link", { name: "Meyui" }).getAttribute("href"), "https://makerworld.com/@Meyui");
-			await page.getByText("Standard Digital File License").waitFor();
-			await page.getByText("Print profile “7% less filament, one color, without a lid” for P1S").waitFor();
-			await shot("makerworld-imported");
-		});
-
 		it("offers no sign-in without a studio", async () => {
 			await fake("alone");
 			await page.goto(url + "/chat");
