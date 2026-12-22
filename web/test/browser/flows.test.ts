@@ -651,11 +651,11 @@ for (const [label, viewport, mobile] of [
 			if (mobile) {
 				await page.locator(".menu").waitFor({ state: "detached" });
 				await openMenu(page);
-				const gap = await toggle.evaluate(
-					(button) => button.closest(".menu")!.querySelector("footer")!.getBoundingClientRect().top - button.getBoundingClientRect().bottom,
-				);
-				assert.ok(gap >= 0 && gap <= 12, `Archived sits ${gap}px above the footer`);
 			}
+			const footerGap = await toggle.evaluate(
+				(button) => button.closest(".side")!.querySelector("footer")!.getBoundingClientRect().top - button.getBoundingClientRect().bottom,
+			);
+			assert.ok(footerGap >= 0 && footerGap <= 12, `Archived sits ${footerGap}px above the footer`);
 			await toggle.click();
 			const archived = page.locator(".chat-list.archived .chat-row:visible");
 			assert.deepEqual(await archived.locator(".chat-name").allInnerTexts(), [open]);

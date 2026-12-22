@@ -570,7 +570,7 @@ code {
 .archived-toggle {
 	gap: 8px;
 	width: 100%;
-	margin-top: 6px;
+	margin-top: auto;
 	padding: 0 10px;
 	border-radius: var(--radius);
 	color: var(--dust);
@@ -724,9 +724,6 @@ code {
 }
 .menu .chat-lists {
 	flex: 1 0 auto;
-}
-.menu .archived-toggle {
-	margin-top: auto;
 }
 .menu .eyebrow {
 	padding: 0 12px 8px;
@@ -3034,8 +3031,14 @@ button.design-version[aria-expanded="true"] {
 		padding: 0 20px 6px;
 	}
 	.rail .chat-lists {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-height: 0;
+		padding: 0 14px;
+	}
+	.rail .chat-list {
 		overflow-y: auto;
-		padding: 0 14px 22px;
 		scrollbar-width: thin;
 		scrollbar-color: rgb(241 238 228 / 0.3) transparent;
 	}
