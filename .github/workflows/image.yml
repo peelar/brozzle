@@ -36,7 +36,7 @@ jobs:
           last=$(docker buildx imagetools inspect "$IMAGE:main" --format '{{json .Image}}' |
             jq -r '."linux/amd64".config.Labels["org.opencontainers.image.revision"]') || last=''
           inputs=(Dockerfile .dockerignore .github/workflows/image.yml package.json bun.lock
-            src scripts web ':(exclude)web/test' ':(exclude)web/verify'
+            src scripts web claude-desktop ':(exclude)web/test' ':(exclude)web/verify'
             desktop/package.json desktop/cohere.c desktop/update.mjs infra/package.json site/package.json)
           if [[ "$last" =~ ^[0-9a-f]{40}$ ]] && git diff --quiet "$last" "$SHA" -- "${inputs[@]}"; then
             echo "No image changes since $last. Keeping :main."

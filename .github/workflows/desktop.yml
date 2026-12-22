@@ -44,7 +44,7 @@ jobs:
           notes=desktop/release-notes.md
           footer='For Apple silicon Macs. Brozzle updates itself within an hour. To update now, choose **Brozzle → Check for Updates…**, or download the ZIP below, unzip it and replace Brozzle.app in Applications after quitting the app. The app is ad-hoc signed.'
           # What the app is built from. A change elsewhere, such as a test, releases nothing.
-          app=(src scripts web desktop package.json bun.lock ':(exclude)web/test' ':(exclude)desktop/release-notes.md')
+          app=(src scripts web desktop claude-desktop package.json bun.lock ':(exclude)web/test' ':(exclude)desktop/release-notes.md')
           publish=false
           if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$SHA" ]; then
@@ -121,6 +121,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/check" && mkdir "$RUNNER_TEMP/check"
           ditto -x -k "$dir/brozzle-macos-arm64.zip" "$RUNNER_TEMP/check"
           codesign --verify --deep --strict "$RUNNER_TEMP/check/Brozzle.app"
+          cmp ../web/dist/brozzle.mcpb "$RUNNER_TEMP/check/Brozzle.app/Contents/Resources/studio/web/dist/brozzle.mcpb"
           bun -e '
             import { installedVersion } from "./update.mjs";
             const found = installedVersion(process.argv[1]);
@@ -136,4 +137,5 @@ jobs:
           gh release create "v$VERSION" \
             "desktop/dist/v$VERSION/brozzle-macos-arm64.zip" \
             "desktop/dist/v$VERSION/brozzle-macos-arm64.zip.sha256" \
+            web/dist/brozzle.mcpb \
             --target "$SHA" --title "Brozzle Desktop v$VERSION" --notes-file "$NOTES"

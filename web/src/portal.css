@@ -166,7 +166,12 @@ span {
 section > *:last-child {
 	margin-bottom: 0;
 }
+/* Leave room for the sticky Settings header when showing a new key. */
+section:has(> #secret) {
+	scroll-margin-top: 84px;
+}
 form + form,
+.agent-key,
 details,
 .actions {
 	margin-top: 18px;

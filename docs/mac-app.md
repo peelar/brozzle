@@ -22,13 +22,14 @@ The app is ad-hoc signed, not notarized by Apple. macOS checks only apps downloa
 
 Keep Brozzle open with **Use this Mac**. Claude Desktop runs the conversation, so you don't need a second AI connection in Brozzle. Tool results, including design previews, go to Claude. The extension only connects to a studio on the same computer.
 
-1. In Brozzle, open **Settings → MCP**. Copy the local URL and create a separate key for Claude Desktop. Leave printer access off unless you want Claude to check status and request prints.
-2. Double-click `brozzle.mcpb`, review the extension in Claude Desktop and install it. Enter the URL and key in the extension settings, never in chat.
-3. Ask Claude to list your Brozzle designs. If the connection fails, check that Brozzle is running and the URL and key are current. Revoke the key in Brozzle to disconnect it.
+1. In Brozzle, open **Settings → MCP → Set up Claude Desktop** and choose **Download brozzle.mcpb**. The [latest Mac release](https://github.com/peelar/brozzle/releases/latest/download/brozzle.mcpb) also includes the extension. If you're connected to a remote studio, switch to **Use this Mac** first. That opens a separate studio, not your remote designs.
+2. Choose an expiry and **Create key**. Design access is included. Allow projects or printer access only if you want those extra tools. **Test connection** checks the key against Brozzle, not the installation in Claude.
+3. Double-click `brozzle.mcpb`, review the extension in Claude Desktop and install it. Use **Copy URL** and **Copy key** to fill in **Local MCP URL** and **Brozzle MCP key** in the extension settings, never in chat. Save before choosing **Done** in Brozzle. The key is shown only once.
+4. Ask Claude to list your Brozzle designs. If the connection fails, check that Brozzle is running and the URL and key are current. To disconnect it, choose **Settings → MCP → Agent keys → Revoke** next to Claude Desktop.
 
 Only you can start a print on its approval card in Brozzle. To use a Claude 3D Build, download the model and open it in Brozzle first. The extension doesn't read your files or fetch artifacts from Claude.
 
-To build the extension from the repository root, run `bunx @anthropic-ai/mcpb@2.1.2 pack claude-desktop brozzle.mcpb`.
+To build the extension from the repository root, run `bun run --cwd web build`. The file is `web/dist/brozzle.mcpb`.
 
 ## Where it keeps things
 

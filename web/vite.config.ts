@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
+import { zipSync } from "fflate";
 import { defineConfig } from "vite";
 
 const api = process.env.API ?? "http://localhost:8080";
@@ -8,6 +9,17 @@ const api = process.env.API ?? "http://localhost:8080";
 export default defineConfig({
 	worker: { format: "es" },
 	plugins: [
+		{
+			name: "claude-desktop-extension",
+			async generateBundle() {
+				const dir = join(import.meta.dirname, "../claude-desktop");
+				const source = zipSync({
+					"manifest.json": await readFile(join(dir, "manifest.json")),
+					"bridge.mjs": await readFile(join(dir, "bridge.mjs")),
+				});
+				this.emitFile({ type: "asset", fileName: "brozzle.mcpb", source });
+			},
+		},
 		{
 			name: "compress-studio-assets",
 			// Vite still rewrites imports during generateBundle. Compress the final bytes.

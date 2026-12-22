@@ -11,6 +11,7 @@ COPY site/package.json ./site/package.json
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --filter brozzle-web --ignore-scripts
 WORKDIR /app/web
 COPY src/api.ts src/assembly.ts src/capabilities.ts src/fit-geometry.ts src/presets.ts src/portable.ts src/project.ts ../src/
+COPY claude-desktop ../claude-desktop/
 COPY web ./
 # The commit this image is built from, shown in Settings. CI passes it; without it nothing is shown.
 ARG REVISION=""
