@@ -40,6 +40,8 @@ import {
 	draftOf,
 	events,
 	isNewChat,
+	keepDrafts,
+	keptDrafts,
 	Message,
 	Navigation,
 	Prints,
@@ -70,6 +72,7 @@ import {
 	withDraft,
 	withoutDraft,
 } from "./studio.ts";
+import { follow, ReturnToDesign, wayBack, wayFrom } from "./trail.ts";
 import { Blank, Icon, type IconName, Wordmark } from "./ui.ts";
 
 const officialDesktopDownload = "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip";
@@ -257,6 +260,7 @@ const StudioNoDeps = StudioDef.make({
 		const defaults = inCloud() ? browserDefaults() : undefined;
 		return $.set({
 			route: $.props.route,
+			back: wayFrom($.props.route),
 			...openChat(chatOf($.props.route) ?? null),
 			chats: null,
 			menu: false,
@@ -277,7 +281,7 @@ const StudioNoDeps = StudioDef.make({
 			copied: null,
 			prints: {},
 			decided: [],
-			drafts: {},
+			drafts: keptDrafts(),
 			voice: null,
 			column: null,
 			slices: [],
@@ -294,10 +298,11 @@ const StudioNoDeps = StudioDef.make({
 	},
 	onPropsChange: ({ undo }, previous) => (undo && undo !== previous.undo ? Message.ClickedArchive({ chat: undo.chat, archived: false }) : undefined),
 	update: {
-		ChangedRoute: ($, { route }) => {
+		ChangedRoute: ($, { route, back = null }) => {
 			const chat = chatOf(route);
 			return $.evolve({
 				route,
+				back,
 				menu: false,
 				settingsMenu: false,
 				toolsMenu: false,
@@ -347,8 +352,13 @@ const StudioNoDeps = StudioDef.make({
 			const next = chat === $.model.chat ? $.evolve({ changing: false }) : $;
 			return error === null ? next : next.send(ToastProvider, complain("The design stays as it was", error));
 		},
-		SavedDesign: ($, { design, version }) =>
-			$.run(ReloadDesigns.make(), Navigation.Design.replace({ params: { id: design }, search: { v: version } }).pipe(Command.asNoop)),
+		SavedDesign: ($, { design, version }) => $.run(ReloadDesigns.make(), ReturnToDesign.make({ design, version })),
+		ReadyForSaved: ($, { design, version }) => {
+			const { route } = $.model;
+			// Its page keeps the chat it was opened from.
+			const chat = route._tag === "Design" && route.params.id === design ? route.search.chat : undefined;
+			return $.run(Navigation.Design.replace({ params: { id: design }, search: { v: version, ...(chat !== undefined && { chat }) } }).pipe(Command.asNoop));
+		},
 		DeletedDesign: ($) => $.run(ReloadDesigns.make(), Navigation.Designs.replace().pipe(Command.asNoop)),
 
 		SelectedPrinter: ($, { defaults }) =>
@@ -630,10 +640,11 @@ const StudioNoDeps = StudioDef.make({
 	subscriptions: ({ model, queries }) => {
 		const own = model.ownSlices.findLast(({ status }) => status === "slicing");
 		return [
-			Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),
+			Router.subscription(AppRoute, model.route, (route, location) => Message.ChangedRoute({ route, back: follow(location) })),
 			// A static host can answer the event stream request with HTML. Wait for the studio check.
 			AsyncResult.getOrElse(queries.setup, () => undefined)?.connected === true && events(model.chat),
 			own && slicing(own),
+			keepDrafts(model.drafts),
 		];
 	},
 	view: (h, model) => {
@@ -678,7 +689,19 @@ const StudioNoDeps = StudioDef.make({
 			return setup || inCloud() ? chatEntry(h, downloadUrl(), installCommand(), AppRoute.Open.href()) : h.main.attr("aria-busy", "true");
 		}
 		const open = () =>
-			setup ? OpenPage(h, { props: { setup }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }) : h.main.class("page").attr("aria-busy", "true");
+			setup
+				? OpenPage(h, {
+						props: {
+							setup,
+							back: wayBack(
+								model,
+								AsyncResult.getOrElse(h.queries.designs, () => []),
+								AppRoute.Designs(),
+							),
+						},
+						onEmit: { Saved: (saved) => Message.SavedDesign(saved) },
+					})
+				: h.main.class("page").attr("aria-busy", "true");
 		const slicingPage = (search: Parameters<typeof slicingView>[3]) =>
 			setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true");
 		if (isAlone) {
@@ -696,11 +719,11 @@ const StudioNoDeps = StudioDef.make({
 					const { route } = model;
 					switch (route._tag) {
 						case "Design":
-							return designView(h, "show", route.params.id, route.search.v, setup, false);
+							return designView(h, model, "show", route.params.id, route.search.v, setup, false);
 						case "Adjust":
-							return designView(h, "adjust", route.params.id, route.search.v, setup, false);
+							return designView(h, model, "adjust", route.params.id, route.search.v, setup, false);
 						case "Editor":
-							return designView(h, "editor", route.params.id, route.search.v, setup, false);
+							return designView(h, model, "editor", route.params.id, route.search.v, setup, false);
 						case "Slicing":
 							return slicingPage(route.search);
 						case "BrowserPrinter":
@@ -746,11 +769,12 @@ const StudioNoDeps = StudioDef.make({
 				Chat: () => chatView(h, model),
 				Projects: ({ search }) => projectsView(h, model, undefined, search),
 				Project: ({ params, search }) => projectsView(h, model, params.id, search),
-				Remix: ({ search }) => remixPage(h, setup?.connected, search.design, search.v),
+				Remix: ({ search }) => remixPage(h, model, setup?.connected, search.design, search.v),
 				Designs: () => designsView(h, model, setup),
 				Design: ({ params, search }) =>
 					designView(
 						h,
+						model,
 						"show",
 						params.id,
 						search.v,
@@ -758,9 +782,9 @@ const StudioNoDeps = StudioDef.make({
 						printer,
 						model.chats?.find(({ id }) => id === search.chat),
 					),
-				Adjust: ({ params, search }) => designView(h, "adjust", params.id, search.v, setup, printer),
-				Editor: ({ params, search }) => designView(h, "editor", params.id, search.v, setup, printer),
-				Instructions: ({ params }) => instructionsView(h, params.id, params.guide),
+				Adjust: ({ params, search }) => designView(h, model, "adjust", params.id, search.v, setup, printer),
+				Editor: ({ params, search }) => designView(h, model, "editor", params.id, search.v, setup, printer),
+				Instructions: ({ params }) => instructionsView(h, model, params.id, params.guide),
 				Draft: () => draftView(h, model),
 				Open: open,
 				Slicing: ({ search }) => slicingPage(search),

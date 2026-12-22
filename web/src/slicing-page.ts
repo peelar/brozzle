@@ -10,7 +10,8 @@ import { Layers } from "./layers.ts";
 import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
-import { Blank, duration, Icon, IconLink, Preflight, weight } from "./ui.ts";
+import { BackLink, wayBack } from "./trail.ts";
+import { Blank, duration, Icon, Preflight, weight } from "./ui.ts";
 import { newId } from "./insecure.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -341,40 +342,38 @@ export const slicingView = StudioDef.fragment(
 		const shown = search.job ? jobs(model).find(({ id }) => id === search.job) : undefined;
 		const loading = AsyncResult.isInitial(h.queries.designs);
 		const design = shown?.design ?? (search.design ? { id: search.design, version: search.v } : null);
-		return h.main.class("page slicing").children(
-			h.header.class("bar").children(
-				setup.connected
-					? IconLink(h, { icon: "back", label: "Printing", href: AppRoute.Prints.href() })
-					: IconLink(h, {
-							icon: "back",
-							label: "Back to the design",
-							href: design ? AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } }) : AppRoute.Open.href(),
-						}),
-				h.h1.class("tag").children(search.job ? "Print job" : "Add item"),
-			),
-			model.queueError && shown?.status !== "failed" && h.p.class("problem").attr("role", "alert").children(model.queueError),
-			shown
-				? detail(h, shown, setup, model, targets)
-				: search.job && model.queueAction?.kind === "prepare"
-					? h.p.attr("role", "status").children("Preparing print…")
-					: search.job
-						? Blank(h, "slicing", "Preview unavailable", "Open the saved design to prepare another preview.", [
-								h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
-							])
-						: loading
-							? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" })
-							: selected
-								? form(h, designs, selected, search.v, model, targets, checking, setup.engines.slicer, search.fit)
-								: !designs.length
-									? Blank(h, "slicing", "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
-											h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
-										])
-									: Blank(
-											h,
-											"slicing",
-											"No previews yet",
-											setup.connected ? "Check that the studio has a slicer and a supported printer connected." : "This page has no slicer.",
-										),
-		);
+		const parent = setup.connected
+			? AppRoute.Prints()
+			: design
+				? AppRoute.Design({ params: { id: design.id }, search: { v: design.version } })
+				: AppRoute.Open();
+		return h.main
+			.class("page slicing")
+			.children(
+				h.header.class("bar").children(BackLink(h, wayBack(model, designs, parent)), h.h1.class("tag").children(search.job ? "Print job" : "Add item")),
+				model.queueError && shown?.status !== "failed" && h.p.class("problem").attr("role", "alert").children(model.queueError),
+				shown
+					? detail(h, shown, setup, model, targets)
+					: search.job && model.queueAction?.kind === "prepare"
+						? h.p.attr("role", "status").children("Preparing print…")
+						: search.job
+							? Blank(h, "slicing", "Preview unavailable", "Open the saved design to prepare another preview.", [
+									h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
+								])
+							: loading
+								? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" })
+								: selected
+									? form(h, designs, selected, search.v, model, targets, checking, setup.engines.slicer, search.fit)
+									: !designs.length
+										? Blank(h, "slicing", "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
+												h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
+											])
+										: Blank(
+												h,
+												"slicing",
+												"No previews yet",
+												setup.connected ? "Check that the studio has a slicer and a supported printer connected." : "This page has no slicer.",
+											),
+			);
 	},
 );

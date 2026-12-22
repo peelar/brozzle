@@ -6,8 +6,9 @@ import { FileDrop } from "effect/ui/kit";
 import { Bench } from "./bench.ts";
 import keyTag from "./key-tag.json" with { type: "json" };
 import { MODEL_FILES } from "./cad.ts";
-import { AppRoute, type Setup, wire } from "./studio.ts";
-import { Icon, IconLink } from "./ui.ts";
+import { type Setup, wire } from "./studio.ts";
+import { BackLink, Way } from "./trail.ts";
+import { Icon } from "./ui.ts";
 
 const OpenMessage = UiSchema.TaggedEnum({
 	Picked: { file: Schema.instanceOf(File) },
@@ -18,7 +19,7 @@ const OpenEvents = UiSchema.TaggedEnum({ Saved: { design: Schema.String, version
 
 export const OpenPage = Html.component({
 	name: "OpenPage",
-	props: Schema.Struct({ setup: wire<Setup>() }),
+	props: Schema.Struct({ setup: wire<Setup>(), back: Way }),
 	model: Schema.Struct({ from: Schema.NullOr(Schema.Union([Schema.Literal("link"), Schema.instanceOf(File)])), rejected: Schema.Boolean }),
 	message: OpenMessage,
 	events: OpenEvents,
@@ -34,7 +35,7 @@ export const OpenPage = Html.component({
 		from !== null
 			? Bench(h, {
 					key: "opened",
-					props: { from: from === "link" ? from : { file: from }, setup: h.props.setup },
+					props: { from: from === "link" ? from : { file: from }, setup: h.props.setup, back: h.props.back },
 					onEmit: { Saved: (saved) => OpenMessage.Saved(saved) },
 				})
 			: FileDrop(h, {
@@ -42,12 +43,7 @@ export const OpenPage = Html.component({
 					onEmit: { Picked: ({ files: [file] }) => (file ? OpenMessage.Picked({ file }) : undefined), Rejected: () => OpenMessage.Rejected() },
 					view: (drop) =>
 						drop.root(h.main.class("page")).children(
-							h.header
-								.class("bar")
-								.children(
-									h.props.setup.connected && IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }),
-									h.h1.class("tag").children("Open a design"),
-								),
+							h.header.class("bar").children(h.props.setup.connected && BackLink(h, h.props.back), h.h1.class("tag").children("Open a design")),
 							h.div.class("open-drop", drop.dragOver && "over").children(
 								Icon(h, "open"),
 								h.p("SolidCraft and shared designs keep their dimensions. STEP, STL and 3MF open as a plain shape."),

@@ -9,7 +9,8 @@ import { outcomeCard, outcomeLabels, recordOutcomeCard } from "./outcome.ts";
 import { printPreview } from "./slicing-page.ts";
 import { needsAttention, printName, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { Blank, date, duration, Failed, Icon, IconButton, IconLink, Picture, PrintNote, plannedPause, weight } from "./ui.ts";
+import { BackLink, wayBack } from "./trail.ts";
+import { Blank, date, duration, Failed, Icon, IconButton, Picture, PrintNote, plannedPause, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -368,7 +369,17 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 /** The board's job, with its own sliced file and, once it ends, the outcome and Reprint. */
 export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: string) =>
 	h.main.class("page print-record").children(
-		h.header.class("bar").children(IconLink(h, { icon: "back", label: "Printing", href: AppRoute.Prints.href() }), h.h1.class("tag").children("Print job")),
+		h.header.class("bar").children(
+			BackLink(
+				h,
+				wayBack(
+					model,
+					AsyncResult.getOrElse(h.queries.designs, () => []),
+					AppRoute.Prints(),
+				),
+			),
+			h.h1.class("tag").children("Print job"),
+		),
 		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
 		AsyncResult.match(h.queries.board, {
 			onInitial: () => h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print" }),

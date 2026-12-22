@@ -4,8 +4,9 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 import type { Instructions, Side } from "../../src/api.ts";
-import { AppRoute, Message, StudioDef, wire } from "./studio.ts";
-import { Blank, Failed, Icon, IconButton, IconLink } from "./ui.ts";
+import { AppRoute, Message, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { BackLink, wayBack } from "./trail.ts";
+import { Blank, Failed, Icon, IconButton } from "./ui.ts";
 
 export const instructionsLink = (design: string, id: string) => AppRoute.Instructions.href({ params: { id: design, guide: id } });
 
@@ -257,25 +258,27 @@ const Player = Html.component({
 	},
 });
 
-export const instructionsView = StudioDef.fragment((h, design: string, id: string) =>
+export const instructionsView = StudioDef.fragment((h, model: StudioModel, design: string, id: string) =>
 	AsyncResult.match(h.queries.designs, {
 		onInitial: () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the instructions" }),
 		onFailure: () => h.main.class("page").children(Failed(h, "The instructions couldn't be loaded.", Message.ClickedReload())),
 		onSuccess: ({ value }) => {
 			const found = value.find((d) => d.id === design);
 			const guide = found?.instructions?.find((g) => g.id === id);
-			const back = AppRoute.Design.href({ params: { id: design }, search: guide ? { v: guide.version } : {} });
+			const page = AppRoute.Design({ params: { id: design }, search: guide ? { v: guide.version } : {} });
 			return h.main
 				.class("page instructions")
 				.children(
 					h.header
 						.class("bar")
 						.children(
-							IconLink(h, { icon: "back", label: found?.name ?? "Design", href: back }),
+							BackLink(h, wayBack(model, value, page)),
 							h.h1.attr("title", guide?.title ?? "").children(guide?.title ?? "Instructions"),
 							guide && h.span.class("design-version").children(`v${guide.version}`),
 						),
-					guide ? Player(h, { key: guide.id, props: { guide, back } }) : Blank(h, "file", "Instructions missing", "These instructions are gone."),
+					guide
+						? Player(h, { key: guide.id, props: { guide, back: AppRoute.print(page) } })
+						: Blank(h, "file", "Instructions missing", "These instructions are gone."),
 				);
 		},
 	}),

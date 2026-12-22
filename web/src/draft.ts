@@ -1,8 +1,10 @@
 import type { AssistantPart } from "../../src/api.ts";
+import { AsyncResult } from "effect/reactivity";
 import { missingChat, withComposer } from "./chat.ts";
 import { liveModel, ModelView, Parameters, Problems } from "./model-view.ts";
 import { AppRoute, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { Blank, Icon, IconButton, IconLink } from "./ui.ts";
+import { BackLink, wayBack } from "./trail.ts";
+import { Blank, Icon, IconButton } from "./ui.ts";
 
 /** The last thing the agent said or does, so that a change can be asked for without leaving. */
 const lastWords = ({ live, entries }: StudioModel) => {
@@ -24,9 +26,14 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 				.key("bar")
 				.class("bar")
 				.children(
-					IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }).class("only-wide"),
-					// A phone has no list of chats next to it to go back with.
-					IconLink(h, { icon: "back", label: "Back to the chat", href: AppRoute.Chat.href({ params: { id: chat! } }) }).class("only-narrow"),
+					BackLink(
+						h,
+						wayBack(
+							model,
+							AsyncResult.getOrElse(h.queries.designs, () => []),
+							AppRoute.Chat({ params: { id: chat! } }),
+						),
+					),
 					h.h1.class("tag").children(design?.name || "Open design"),
 					design?.base && h.span.class("sticker").children(`from v${design.base.version}`),
 				),

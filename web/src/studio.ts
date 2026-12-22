@@ -162,8 +162,12 @@ const Draft = Schema.Struct({
 });
 export type Draft = typeof Draft.Type;
 
+const Back = Schema.NullOr(Schema.Struct({ url: Schema.String, by: Schema.Number }));
+
 const StudioModel = Schema.Struct({
 	route: AppRoute,
+	/** The page this one was opened from, `by` history entries back. Null when it was opened directly. */
+	back: Back,
 	/** The chat that is open, or was before another view. Null for a new one. */
 	chat: ChatId,
 	/** Null until the first list. */
@@ -234,7 +238,7 @@ export type StudioModel = typeof StudioModel.Type;
 export type DraftChange = { parameters: Record<string, string> } | { step: "undo" | "redo" };
 
 export const Message = UiSchema.TaggedEnum({
-	ChangedRoute: { route: AppRoute },
+	ChangedRoute: { route: AppRoute, back: Schema.optional(Back) },
 	ToggledMenu: { open: Schema.Boolean },
 	ToggledSettingsMenu: { open: Schema.Boolean },
 	OpenedEvents: {},
@@ -265,6 +269,8 @@ export const Message = UiSchema.TaggedEnum({
 	},
 	ProgressedSlice: { id: Schema.String, change: wire<Partial<OwnSlice>>() },
 	SavedDesign: { design: Schema.String, version: Schema.Number },
+	/** The saved version can take over the page that shows. */
+	ReadyForSaved: { design: Schema.String, version: Schema.Number },
 	ReceivedAccount: { account: wire<Account>() },
 	ReceivedConnection: { connection: wire<Connection>() },
 	ClickedSignIn: { provider: Schema.String, another: Schema.Boolean },
@@ -440,6 +446,40 @@ const workspaceId = typeof document === "undefined" ? "" : (document.documentEle
 const LATER = "printer-later" + workspaceId;
 export const wasPrinterPutOff = () => typeof localStorage !== "undefined" && localStorage.getItem(LATER) !== null;
 export const PutPrinterOff = Command.make("PutPrinterOff", { args: {} }, () => Effect.sync(() => localStorage.setItem(LATER, "")));
+
+/** The unsent text of each chat, so that a reload, such as Retry 3D's, keeps it. Files can't be kept here. */
+const DRAFTS = "drafts" + workspaceId;
+type Unsent = Record<string, Pick<Draft, "text" | "references" | "messageId">>;
+export const keptDrafts = (): StudioModel["drafts"] => {
+	try {
+		return Object.fromEntries(
+			Object.entries(JSON.parse(sessionStorage.getItem(DRAFTS) ?? "{}") as Unsent).map(([chat, draft]) => [chat, { ...EMPTY, ...draft }]),
+		);
+	} catch {
+		return {};
+	}
+};
+export const keepDrafts = (drafts: StudioModel["drafts"]) =>
+	Subscription.make(
+		"drafts",
+		JSON.stringify(
+			Object.fromEntries(
+				Object.entries(drafts).flatMap(([chat, { text, references, messageId }]) =>
+					text || references.length ? [[chat, { text, references, messageId }]] : [],
+				),
+			) satisfies Unsent,
+		),
+		(unsent) =>
+			Stream.fromEffectDrain(
+				Effect.sync(() => {
+					try {
+						sessionStorage.setItem(DRAFTS, unsent);
+					} catch {
+						// Without storage a reload loses them.
+					}
+				}),
+			),
+	);
 
 const MCP_CHOSEN = "mcp-chosen" + workspaceId;
 export const choseMcp = () => typeof localStorage !== "undefined" && localStorage.getItem(MCP_CHOSEN) !== null;

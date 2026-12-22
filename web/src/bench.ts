@@ -12,7 +12,8 @@ import { readLink } from "./share.ts";
 import { readShare } from "../../src/portable.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, post, type Setup, wire } from "./studio.ts";
-import { Blank, Icon, IconButton, IconLink } from "./ui.ts";
+import { BackLink, Way } from "./trail.ts";
+import { Blank, Icon, IconButton } from "./ui.ts";
 
 const NO_CAD = "This page has no CAD engine, so it can't change or save designs.";
 
@@ -137,7 +138,7 @@ const BenchEvents = UiSchema.TaggedEnum({ Saved: { design: Schema.String, versio
 
 export const Bench = Html.component({
 	name: "Bench",
-	props: Schema.Struct({ from: wire<From>(), setup: wire<Setup>() }),
+	props: Schema.Struct({ from: wire<From>(), setup: wire<Setup>(), back: Way }),
 	model: Schema.Struct({
 		shown: Schema.NullOr(wire<Shown>()),
 		origin: Schema.NullOr(wire<Origin>()),
@@ -207,13 +208,12 @@ export const Bench = Html.component({
 	view: (h, { shown, origin, steps, busy, error, mesh, repairing }) => {
 		const { from, setup } = h.props;
 		const design = typeof from === "object" && "design" in from ? from : undefined;
-		const back = design ? AppRoute.Design.href({ params: { id: design.design.id }, search: { v: design.version } }) : AppRoute.Designs.href();
 		const current = async () => ({ source: shown!.source, stl: shown!.stl });
 		// From this browser to the studio.
 		const canMove = setup.connected && origin?.id != null && isLocal(origin.id);
 		return h.main.class("page bench").children(
 			h.header.class("bar").children(
-				IconLink(h, { icon: "back", label: design?.design.name ?? "All designs", href: back }),
+				BackLink(h, h.props.back),
 				h.h1.class("tag").children(origin?.name ?? design?.design.name ?? "Opening"),
 				design && h.span.class("sticker").children(`v${design.version}`),
 				h.span.class("gap"),

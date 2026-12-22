@@ -129,23 +129,12 @@ for (const [label, viewport, mobile] of [
 			await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) });
 		};
 		const tab = (name: string) => page.getByRole("navigation", { name: "Views" }).getByRole("link", { name });
-		/** Goes to a view. On a phone by its menu, which a page below another one doesn't have. Says how many steps it took. */
+		/** Goes to a view. On a phone by its menu, or straight there from a page with a back arrow, which has no menu. */
 		const visit = async (name: string) => {
-			let steps = 1;
-			if (mobile) {
-				for (; await page.locator(".bar .back:visible").count(); steps++) {
-					const from = page.url();
-					await page.locator(".bar .back:visible").click();
-					await page.waitForURL((url) => url.href !== from);
-				}
-				await openMenu(page);
-			}
+			if (mobile && (await page.locator(".bar .back").count())) return page.locator(".rail").getByText(name, { exact: true }).dispatchEvent("click");
+			if (mobile) await openMenu(page);
 			await tab(name).click();
 			await page.locator(".menu").waitFor({ state: "detached" });
-			return steps;
-		};
-		const goBack = async (steps: number) => {
-			for (; steps > 0; steps--) await page.goBack();
 		};
 		const shown = async (selector: string) => {
 			if (mobile) await openMenu(page);
@@ -248,7 +237,8 @@ for (const [label, viewport, mobile] of [
 			await approval.getByRole("button", { name: "Plate is clear, print it" }).click();
 			await approval.locator('[role="progressbar"][aria-valuenow="8"]').waitFor();
 			await shot("job-detail-printing");
-			await page.getByRole("main").getByRole("link", { name: "Chat", exact: true }).click();
+			await page.locator(".bar .back").click();
+			await page.waitForURL(chat);
 			await approval.click();
 			await page.waitForURL("**/prints/jobs/42");
 			await approval.getByRole("progressbar", { name: "Print progress" }).waitFor();
@@ -345,7 +335,9 @@ for (const [label, viewport, mobile] of [
 			await shot("adjust");
 			assert.deepEqual(await small(), []);
 
-			await goBack(await visit("Printing"));
+			await visit("Printing");
+			await page.waitForURL("**/prints");
+			await page.goBack();
 			await model();
 			assert.equal(await span.inputValue(), "32");
 			await span.fill("wide");
@@ -360,6 +352,9 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL("**/designs/headphone-hook?v=4");
 			await page.getByText("Two wider").first().waitFor();
 			assert.equal(await posts("designs"), 1);
+			// The version took over the design's own entry, so there is no older one to go back through.
+			await page.goBack();
+			await page.waitForURL((at) => at.pathname !== "/designs/headphone-hook");
 		});
 
 		it("doesn't save over a version that came in between", async () => {
@@ -530,9 +525,9 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("region", { name: "Prepare a print" }).getByRole("button", { name: "Prepare", exact: true }).click();
 			await page.waitForURL(/job=/);
 			const job = page.url();
-			const steps = await visit("Designs");
+			await visit("Designs");
 			await heading("Designs");
-			await goBack(steps);
+			await page.goBack();
 			await page.waitForURL(job);
 			await page.getByText(/Layer \d+ of \d+/).waitFor({ timeout: 60_000 });
 			await page.getByText("AGPL-3.0-only").waitFor();
@@ -555,7 +550,9 @@ for (const [label, viewport, mobile] of [
 			assert.equal(name, "Headphone hook");
 			await page.waitForTimeout(2500);
 			await shot("solidcraft");
-			await goBack(await visit("Printing"));
+			await visit("Printing");
+			await page.waitForURL("**/prints");
+			await page.goBack();
 			await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).click();
 			await page.locator(".popup").getByRole("button", { name: "Save" }).click();
 			await page.waitForURL("**/designs/headphone-hook?v=4");
@@ -594,7 +591,8 @@ for (const [label, viewport, mobile] of [
 				await page.getByText("AGPL-3.0-only").waitFor();
 				assert.equal(await page.getByRole("link", { name: "Connect a printer" }).count(), 0);
 				assert.equal(await page.getByRole("button", { name: "Add to queue" }).count(), 0);
-				await page.getByRole("link", { name: "Back to the design" }).click();
+				await page.locator(".bar").getByRole("link", { name: "Add item" }).click();
+				await page.locator(".bar").getByRole("link", { name: "Wall plate" }).click();
 				await page.getByRole("heading", { name: "Wall plate" }).waitFor();
 				await page.getByRole("button", { name: "Design actions" }).click();
 				await page.getByRole("button", { name: "Delete" }).click();

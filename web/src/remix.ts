@@ -1,12 +1,14 @@
 import { Effect, Result, Schema, Stream } from "effect";
 import { Base64 } from "effect/encoding";
+import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { SavedVersion } from "../../src/api.ts";
 import type { Hole, MeshReport, RemixPreview, RemixRequest, RemixSave } from "../../src/remix-types.ts";
 import { newId } from "./insecure.ts";
-import { AppRoute, Message, post, StudioDef, wire } from "./studio.ts";
-import { Blank, IconLink, size } from "./ui.ts";
+import { AppRoute, Message, post, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { BackLink, wayBack } from "./trail.ts";
+import { Blank, size } from "./ui.ts";
 
 // Use the recognised outline and measured centres. The dashed circle marks the old position.
 function drawing(canvas: HTMLCanvasElement, report: MeshReport, selected: number, { x, y, diameter }: Hole) {
@@ -325,14 +327,17 @@ const Editor = Html.component({
 	},
 });
 
-export const remixPage = StudioDef.fragment((h, connected: boolean | undefined, design?: string, version?: number) =>
+export const remixPage = StudioDef.fragment((h, model: StudioModel, connected: boolean | undefined, design?: string, version?: number) =>
 	h.main.class("page remix").children(
 		h.header.class("bar").children(
-			IconLink(h, {
-				icon: "back",
-				label: design && version ? "Design" : "All designs",
-				href: design && version ? AppRoute.Design.href({ params: { id: design }, search: { v: version } }) : AppRoute.Designs.href(),
-			}),
+			BackLink(
+				h,
+				wayBack(
+					model,
+					AsyncResult.getOrElse(h.queries.designs, () => []),
+					design && version ? AppRoute.Design({ params: { id: design }, search: { v: version } }) : AppRoute.Designs(),
+				),
+			),
 			h.h1.class("tag").children("Scale or move a hole"),
 		),
 		connected === undefined

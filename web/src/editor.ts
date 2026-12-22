@@ -6,8 +6,9 @@ import type { Design } from "../../src/api.ts";
 import { type DesignSource, portable } from "../../src/portable.ts";
 import { type Cad, cadFor, readVersion } from "./cad.ts";
 import { type Origin, SaveDialog } from "./save.ts";
-import { AppRoute, type Setup, wire } from "./studio.ts";
-import { Blank, IconLink } from "./ui.ts";
+import { type Setup, wire } from "./studio.ts";
+import { BackLink, Way } from "./trail.ts";
+import { Blank } from "./ui.ts";
 
 type SolidCraft = { request<T = unknown>(method: string, params?: object): Promise<T> };
 type Exported = { text: string; revision: number; dirty: boolean };
@@ -70,7 +71,7 @@ const current = (cad: Cad) => async () => {
 
 export const Editor = Html.component({
 	name: "Editor",
-	props: Schema.Struct({ design: wire<Design>(), version: Schema.Number, setup: wire<Setup>() }),
+	props: Schema.Struct({ design: wire<Design>(), version: Schema.Number, setup: wire<Setup>(), back: Way }),
 	model: Schema.Struct({ ready: Schema.Boolean, error: Schema.NullOr(Schema.String) }),
 	message: EditorMessage,
 	events: EditorEvents,
@@ -84,14 +85,13 @@ export const Editor = Html.component({
 	},
 	view: (h, { ready, error }) => {
 		const { design, version, setup } = h.props;
-		const back = AppRoute.Design.href({ params: { id: design.id }, search: { v: version } });
 		const cad = cadFor(setup);
 		const engine = setup.engines.solidcraft;
 		const origin: Origin = { id: design.id, version, name: design.name, kind: design.kind, note: "" };
 		const problem = engine && cad ? error : "SolidCraft isn't installed here.";
 		return h.main.class("page editor").children(
 			h.header.class("bar").children(
-				IconLink(h, { icon: "back", label: design.name, href: back }),
+				BackLink(h, h.props.back),
 				h.h1.class("tag").children(design.name),
 				h.span.class("sticker").children(`v${version}`),
 				h.span.class("gap"),

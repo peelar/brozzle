@@ -52,6 +52,7 @@ import {
 	weight,
 	Wordmark,
 } from "./ui.ts";
+import { BackLink, here, wayBack } from "./trail.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 import { isLocal as isLocalDesign } from "./store.ts";
@@ -73,7 +74,10 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 	Stream.callback<boolean>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
-				let following = true;
+				// Where the reader left this chat in this history entry. Going back returns there, once enough of it has come in.
+				const entry = here();
+				let place = entry.top;
+				let following = place === undefined;
 				// Returning from another view remounts this log at the end but keeps the old chat state.
 				let reported: boolean | undefined;
 				let last = 0;
@@ -84,10 +88,15 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 					if (reported !== next) Queue.offerUnsafe(queue, (reported = next));
 				};
 				const onScroll = () => {
+					if (place !== undefined) {
+						if (node.scrollTop === last) return;
+						place = undefined;
+					}
 					// The chat also moves by itself when its content changes, so only a move up by hand means leaving.
 					if (isNear()) follow(true);
 					else if (node.scrollTop < last && performance.now() - touched < 1000) follow(false);
 					last = node.scrollTop;
+					entry.top = isNear() ? undefined : last;
 				};
 				const onTouch = () => void (touched = performance.now());
 				// Something the reader opens grows downwards, away from the button they pressed.
@@ -95,7 +104,10 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 					if ((target as Element).closest("[aria-expanded], .outcome button")) following = false;
 				};
 				const observer = new ResizeObserver(() => {
-					if (following) node.scrollTop = node.scrollHeight;
+					if (place !== undefined) {
+						node.scrollTop = place;
+						last = node.scrollTop;
+					} else if (following) node.scrollTop = node.scrollHeight;
 					follow(isNear());
 				});
 				observer.observe(node);
@@ -626,11 +638,14 @@ export const printJobView = StudioDef.fragment((h, model: StudioModel, job: stri
 	const print = model.prints[job];
 	return h.main.class("page print-job").children(
 		h.header.class("bar").children(
-			IconLink(h, {
-				icon: "back",
-				label: print ? "Chat" : "Printing",
-				href: print ? AppRoute.Chat.href({ params: { id: print.chat } }) : AppRoute.Prints.href(),
-			}),
+			BackLink(
+				h,
+				wayBack(
+					model,
+					AsyncResult.getOrElse(h.queries.designs, () => []),
+					print ? AppRoute.Chat({ params: { id: print.chat } }) : AppRoute.Prints(),
+				),
+			),
 			h.h1.class("tag").children("Print job"),
 		),
 		print

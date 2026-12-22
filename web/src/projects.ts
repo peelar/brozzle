@@ -11,7 +11,8 @@ import { copy } from "./insecure.ts";
 import { type Context, type Edit, fitLabel, ProjectEditor, projectLink } from "./project-editor.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, Navigation, post, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, Failed, Icon, IconLink, type IconName, Picture, size } from "./ui.ts";
+import { BackLink, Way, wayBack } from "./trail.ts";
+import { Blank, Failed, Icon, type IconName, Picture, size } from "./ui.ts";
 
 const empty: Project = { id: "", revision: 0, name: "", chats: [], designs: [], parts: [] };
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
@@ -27,7 +28,15 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id: strin
 		return h.main.class("page projects").attr("aria-busy", "true");
 	return Projects(h, {
 		key: id ?? "projects",
-		props: { context: { project, projects, designs, chats }, id, view, pin, filter: { project: id ?? only, store }, failed },
+		props: {
+			context: { project, projects, designs, chats },
+			id,
+			view,
+			pin,
+			filter: { project: id ?? only, store },
+			failed,
+			back: wayBack(model, designs, AppRoute.Projects({ search: {} })),
+		},
 		onEmit: { Reload: () => Message.ClickedReload() },
 	});
 });
@@ -125,6 +134,7 @@ const ProjectsDef = Html.component({
 		/** On a project's page, `project` is that project. */
 		filter: Schema.Struct({ project: Schema.UndefinedOr(Schema.String), store: Schema.UndefinedOr(Schema.String) }),
 		failed: Schema.Boolean,
+		back: Way,
 	}),
 	model: Model,
 	message: Page,
@@ -188,7 +198,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 			.on("click", () => (action === "copy" ? Page.Copy() : Page.Open({ action, index, project: owner })))
 			.children(Icon(h, icon), labelled && h.span.class("bar-action-label").children(label));
 	const header = h.header.class("bar").children(
-		id && IconLink(h, { icon: "back", label: "All projects", href: AppRoute.Projects.href({ search: {} }) }),
+		id && BackLink(h, h.props.back),
 		h.h1.class("tag").children(project.name || "Projects"),
 		h.span.class("gap"),
 		!id

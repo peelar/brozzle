@@ -127,6 +127,16 @@ for (const [label, viewport, mobile] of [
 			assert.ok(overflow <= 0, `the page scrolls by ${overflow}`);
 			await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) });
 		}
+		const arrow = () => page.locator(".bar .back");
+		const top = () => page.locator(".log").evaluate((log) => Math.round(log.scrollTop));
+		/** Scrolls the chat as a finger does. */
+		const scrollTo = async (top: number) => {
+			await page.locator(".log").evaluate((log, top) => {
+				log.dispatchEvent(new Event("touchmove"));
+				log.scrollTop = top;
+			}, top);
+			await page.waitForTimeout(300);
+		};
 		/** How far the chat is from its end. */
 		const gap = () => page.locator(".log").evaluate((log) => Math.round(log.scrollHeight - log.scrollTop - log.clientHeight));
 		const dataTransfer = (name: string) =>
@@ -305,7 +315,7 @@ for (const [label, viewport, mobile] of [
 			assert.ok((await gap()) < 4);
 		});
 
-		it("hides Latest when returning to the same chat at its end", async () => {
+		it("shows Latest when going back to a place in the chat, and not when the chat opens at its end", async () => {
 			await start();
 			await page.getByText("Not now").click();
 			await page.locator(".approval").getByText("Declined").waitFor();
@@ -318,7 +328,18 @@ for (const [label, viewport, mobile] of [
 			if (mobile) await openMenu(page);
 			await page.getByRole("link", { name: "Designs", exact: true }).click();
 			await page.waitForURL(url + "/designs");
+			await page.locator(".menu").waitFor({ state: "detached" });
 			await page.goBack();
+			await page.locator(".approval").getByText("Declined").waitFor();
+			await latest.waitFor();
+			await page.waitForTimeout(300);
+			assert.equal(await top(), 100);
+			if (mobile) await openMenu(page);
+			await page.getByRole("link", { name: "Designs", exact: true }).click();
+			await page.waitForURL(url + "/designs");
+			await page.locator(".menu").waitFor({ state: "detached" });
+			if (mobile) await openMenu(page);
+			await page.locator(".chat-link:visible").filter({ hasText: "I want a hook" }).click();
 			await page.locator(".approval").getByText("Declined").waitFor();
 			await latest.waitFor({ state: "detached" });
 			assert.ok((await gap()) < 4);
@@ -455,10 +476,16 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await height(), before);
 			await page.locator(".approval").getByText("Finished printing").waitFor();
 			await shot("approval-done");
+			const finished = await height();
 			await card.click();
 			await page.waitForURL("**/prints/jobs/41");
 			await card.getByText("Turned 90° about X").waitFor();
 			await card.getByText(/Filament check is off/).waitFor();
+			await arrow().click();
+			await page.waitForURL(`${url}/chats/7`);
+			await card.getByText("Finished printing").waitFor();
+			assert.equal(await height(), finished);
+			assert.equal(await card.locator("dl, .warning").count(), 0);
 			assert.equal((await log()).filter((line) => line === "POST /api/decisions").length, 1);
 		});
 
@@ -1098,6 +1125,136 @@ for (const [label, viewport, mobile] of [
 			// Back is the design, where it was.
 			await page.goBack();
 			await page.waitForURL(/v=2&chat=7$/);
+		});
+
+		it("goes back from a design to the place in the chat it was opened from", async () => {
+			await start("/designs");
+			if (mobile) await openMenu(page);
+			await page.locator(".chat-link:visible").filter({ hasText: "I want a hook" }).click();
+			await page.waitForURL(`${url}/chats/7`);
+			const saved = page.locator(".job-link").filter({ hasText: "Saved v3" });
+			await saved.waitFor();
+			await box.fill("Make the lip thicker.");
+			const left = 150;
+			await scrollTo(left);
+			assert.ok((await gap()) > 200);
+			const isBack = async () => {
+				await page.waitForURL(`${url}/chats/7`);
+				await saved.waitFor();
+				await page.waitForTimeout(300);
+				assert.equal(await top(), left);
+				assert.equal(await box.inputValue(), "Make the lip thicker.");
+			};
+			await saved.click();
+			await page.waitForURL(/v=3&chat=7$/);
+			assert.match((await arrow().getAttribute("aria-label"))!, /^I want a hook for my headphones/);
+			await shot("design-from-chat");
+			await arrow().click();
+			await isBack();
+			await shot("back-in-chat");
+			// The arrow and the browser's Back are one step, so the design is still ahead.
+			await page.goForward();
+			await page.waitForURL(/v=3&chat=7$/);
+			await page.goBack();
+			await isBack();
+
+			// What is done on the design's own pages, or a reload, doesn't lose the way back.
+			await saved.click();
+			await page.getByRole("button", { name: "Design version v3" }).click();
+			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: /^v2/ }).click();
+			await page.waitForURL(/v=2&chat=7$/);
+			await page.locator(".thumb").nth(1).click();
+			await page.getByRole("link", { name: "Adjust" }).click();
+			await page.waitForURL(/\/adjust\?v=2$/);
+			assert.equal(await arrow().getAttribute("aria-label"), "Headphone hook");
+			await arrow().click();
+			await page.waitForURL(/v=2&chat=7$/);
+			await page.reload();
+			await page.getByRole("button", { name: "Design version v2" }).waitFor();
+			await arrow().click();
+			await isBack();
+		});
+
+		it("goes back from every other page to where it was opened", async () => {
+			await start("/designs");
+			await page.getByText("Headphone hook").click();
+			await page.waitForURL("**/designs/headphone-hook");
+			assert.equal(await arrow().getAttribute("aria-label"), "All designs");
+			await arrow().click();
+			await page.waitForURL(`${url}/designs`);
+
+			await start("/chats/7");
+			await page.getByRole("link", { name: "Cable clip" }).click();
+			await page.waitForURL(`${url}/prints/jobs/40`);
+			assert.match((await arrow().getAttribute("aria-label"))!, /^I want a hook/);
+			await arrow().click();
+			await page.waitForURL(`${url}/chats/7`);
+			await page.locator(".job-link").filter({ hasText: "Sliced" }).click();
+			await page.waitForURL(/\/slicing\?job=/);
+			assert.match((await arrow().getAttribute("aria-label"))!, /^I want a hook/);
+			await arrow().click();
+			await page.waitForURL(`${url}/chats/7`);
+
+			// A job from the board goes back to it, also by way of the job's design.
+			await start("/prints");
+			await page
+				.getByRole("region", { name: "Queue", exact: true })
+				.getByRole("link", { name: /Headphone hook/ })
+				.click();
+			await page.waitForURL("**/prints/history/queue-21");
+			await page.getByRole("link", { name: "Open design" }).click();
+			await page.waitForURL("**/designs/headphone-hook?v=3");
+			assert.equal(await arrow().getAttribute("aria-label"), "Print job");
+			await arrow().click();
+			await page.waitForURL("**/prints/history/queue-21");
+			assert.equal(await arrow().getAttribute("aria-label"), "Printing");
+			await arrow().click();
+			await page.waitForURL(`${url}/prints`);
+		});
+
+		it("goes back from a print job to its card, where the chat was left", async () => {
+			await start();
+			const card = page.locator(".approval");
+			await card.locator(".primary").click();
+			await card.getByText("62%").waitFor();
+			await card.getByText("Finished printing").waitFor();
+			await scrollTo((await top()) - 75);
+			await page.getByRole("button", { name: "Latest", exact: true }).waitFor();
+			await page.waitForTimeout(300);
+			const place = async () => ({ top: await top(), card: await card.boundingBox() });
+			const left = await place();
+			for (const leave of [() => arrow().click(), () => page.goBack()]) {
+				// At its start, as Latest may lie over its middle.
+				await card.getByRole("link", { name: /^Open print job/ }).click({ position: { x: 10, y: 10 } });
+				await page.waitForURL("**/prints/jobs/41");
+				await card.locator("dl").waitFor();
+				await leave();
+				await page.waitForURL(`${url}/chats/7`);
+				await card.waitFor();
+				await page.waitForTimeout(300);
+				assert.deepEqual(await place(), left);
+				assert.equal(await card.locator("dl").count(), 0);
+			}
+		});
+
+		it("goes from a page opened directly to the page it belongs under", async () => {
+			for (const [path, label, to] of [
+				["/designs/headphone-hook", /^All designs$/, "/designs"],
+				["/designs/headphone-hook?v=3&chat=7", /^I want a hook/, "/chats/7"],
+				["/designs/headphone-hook/adjust?v=3", /^Headphone hook$/, "/designs/headphone-hook?v=3"],
+				["/prints/jobs/41", /^I want a hook/, "/chats/7"],
+				["/prints/history/gone", /^Printing$/, "/prints"],
+				["/projects/lamp", /^All projects$/, "/projects"],
+			] as const) {
+				const fresh = await page.context().newPage();
+				await fresh.goto(url + path);
+				await fresh
+					.locator(".bar .back")
+					.and(fresh.getByRole("link", { name: label }))
+					.click({ timeout: 5000 });
+				await fresh.waitForURL(url + to);
+				await fresh.close();
+			}
 		});
 
 		it("marks up the chat's design from the + menu, and answers the agent's ask for a drawing", async () => {
