@@ -444,6 +444,9 @@ for (const [label, viewport, mobile] of [
 			const height = () => page.locator(".approval").evaluate((card) => (card as HTMLElement).offsetHeight);
 			await page.getByText("Starting").first().waitFor();
 			assert.equal(await card.locator(".preflight").count(), 0);
+			// Once answered, the card in the chat is compact. The job's page keeps the facts.
+			assert.equal(await card.locator("dl, .warning").count(), 0);
+			await card.getByRole("link", { name: "Open print job: headphone-hook_v3_PLA.gcode.3mf" }).waitFor();
 			const before = await height();
 			await page.getByText("Sending to the printer").waitFor();
 			await page.locator(".approval").getByText("62%").waitFor();
@@ -452,6 +455,10 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await height(), before);
 			await page.locator(".approval").getByText("Finished printing").waitFor();
 			await shot("approval-done");
+			await card.click();
+			await page.waitForURL("**/prints/jobs/41");
+			await card.getByText("Turned 90° about X").waitFor();
+			await card.getByText(/Filament check is off/).waitFor();
 			assert.equal((await log()).filter((line) => line === "POST /api/decisions").length, 1);
 		});
 

@@ -547,43 +547,48 @@ const PRINT_STATUS = {
 	done: "Closed",
 } as const;
 
+/** In a chat, a job shows all its facts only while it asks. Once answered, it is compact and links to its page, which has them. */
 const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJobPage = false) => {
 	const { facts, status, note, progress } = print;
 	const isAsking = status === "awaiting_approval";
+	const isCompact = !isAsking && !onJobPage;
 	const fact = (label: string, value: string) => h.div(h.dt(label), h.dd(value));
 	return h.section
 		.key(job)
-		.class("approval", !onJobPage && "approval-linked")
+		.class("approval", !onJobPage && "approval-linked", isCompact && "approval-compact")
 		.attrs({ "aria-label": `Print ${facts.file}`, "data-status": status })
 		.children(
 			h.header(
 				onJobPage
 					? h.h2(facts.file)
-					: h.h2.class("tag").children(
+					: h.h2.class(isAsking && "tag").children(
 							h.a
 								.class("approval-job-link")
 								.attrs({ href: AppRoute.PrintJob.href({ params: { id: job } }), "aria-label": `Open print job: ${facts.file}` })
-								.children(isAsking ? "Print this?" : "Print job", Icon(h, "next")),
+								.children(isAsking ? "Print this?" : facts.file, Icon(h, "next")),
 						),
 				h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]),
 			),
-			!onJobPage && h.p.class("approval-file").children(facts.file),
-			h.dl(
-				fact("Time", facts.minutes === null ? "Unknown" : duration(facts.minutes)),
-				fact("Weight", facts.grams === null ? "Unknown" : weight(facts.grams)),
-				fact("Layer", facts.layer),
-				fact("Printer", facts.printer),
-				fact("Filament", facts.filament),
-				fact("Build plate", facts.plate),
-				turned(facts.rotation) && fact("Orientation", turned(facts.rotation)!),
-			),
+			isAsking && !onJobPage && h.p.class("approval-file").children(facts.file),
+			!isCompact &&
+				h.dl(
+					fact("Time", facts.minutes === null ? "Unknown" : duration(facts.minutes)),
+					fact("Weight", facts.grams === null ? "Unknown" : weight(facts.grams)),
+					fact("Layer", facts.layer),
+					fact("Printer", facts.printer),
+					fact("Filament", facts.filament),
+					fact("Build plate", facts.plate),
+					turned(facts.rotation) && fact("Orientation", turned(facts.rotation)!),
+				),
 			isAsking && print.camera && LiveCamera(h, print.camera, facts.printer, "The plate now, live"),
 			isAsking && Preflight(h, print.warnings),
 			// Before the approval the print would start now, so the clock time counts from now.
-			facts.pauses?.map(({ layer, minutes, reason }) =>
-				h.p.class("approval-pause").children(Icon(h, "pause"), plannedPause(layer, isAsking ? Date.now() + minutes * 60_000 : null, reason)),
-			),
-			facts.ignoresFilamentCheck &&
+			!isCompact &&
+				facts.pauses?.map(({ layer, minutes, reason }) =>
+					h.p.class("approval-pause").children(Icon(h, "pause"), plannedPause(layer, isAsking ? Date.now() + minutes * 60_000 : null, reason)),
+				),
+			!isCompact &&
+				facts.ignoresFilamentCheck &&
 				h.p.class("warning").children(Icon(h, "alert"), "Filament check is off. This starts even if the spool is wrong or runs out."),
 			h.div.class("approval-foot").children(
 				isAsking

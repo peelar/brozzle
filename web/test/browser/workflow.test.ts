@@ -249,7 +249,7 @@ for (const [label, viewport, mobile] of [
 			await approval.locator('[role="progressbar"][aria-valuenow="8"]').waitFor();
 			await shot("job-detail-printing");
 			await page.getByRole("main").getByRole("link", { name: "Chat", exact: true }).click();
-			await approval.click({ position: { x: 20, y: 100 } });
+			await approval.click();
 			await page.waitForURL("**/prints/jobs/42");
 			await approval.getByRole("progressbar", { name: "Print progress" }).waitFor();
 			assert.equal(await gcode.getAttribute("href"), "api/gcode/91");
