@@ -45,7 +45,7 @@ import type {
 } from "./api.ts";
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { board } from "./board.ts";
-import { ChatsDoc, listChats, nameChat, titleOf } from "./chats.ts";
+import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { design, type DesignDetails } from "./designer.ts";
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
@@ -590,9 +590,7 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	if (question?.tool === "ask_choice") await harness.signal(question.task as never, Choice, "choice", {}, context);
 	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
 	if (known && mentionsProject(text)) await harness.commit(async (tx) => void ((await tx.doc(OfferDoc, known.id)).by = null), context);
-	const sent = await chats.send(chat, input, zoneOf(form.get("zone")));
-	if (!known && own.provider !== CLAUDE && active.provider !== CLAUDE)
-		void nameChat(harness, models, models.getModel(active.provider, active.modelId), chat, sent);
+	await chats.send(chat, input, zoneOf(form.get("zone")));
 
 	// The agent reads it only once the design is done, so the design hears it too.
 	const call = designing(await docsOf(chat));

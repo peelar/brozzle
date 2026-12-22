@@ -5,7 +5,7 @@ import { createModels } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { checkConnection, context, openStudio } from "../src/agent.ts";
 import { board } from "../src/board.ts";
-import { ChatsDoc, listChats } from "../src/chats.ts";
+import { ChatsDoc, listChats, NAMING } from "../src/chats.ts";
 import { listDesigns } from "../src/designs.ts";
 import type { Draft } from "../src/api.ts";
 import { changeDraft, draftStep, getDraft, onDraftChanged } from "../src/draft.ts";
@@ -85,6 +85,15 @@ async function designer(messages: Messages) {
 	return fauxAssistantMessage(`Task ${tasks.length} is done. ${JSON.stringify(tasks.at(-1)?.content)}`);
 }
 
+/** Names a chat "Named <its first word>". "flaky" gets no name the first time, and "unnamed" never does. */
+let flaky = false;
+async function namer(messages: Messages) {
+	const said = JSON.stringify(messages.findLast(({ role }) => role === "user")?.content);
+	if (process.env.NAMING === "hang") await new Promise(() => {});
+	if (/unnamed/.test(said) || (/flaky/.test(said) && !flaky && (flaky = true))) return fauxAssistantMessage([], { stopReason: "length" });
+	return fauxAssistantMessage(`"**Named** ${/first_message\W+(\w+)/.exec(said)?.[1]}."`);
+}
+
 const prompts: Record<string, string> = {};
 /** The model of each turn of the designer, oldest first. */
 const designedWith: string[] = [];
@@ -106,6 +115,7 @@ faux.setResponses(
 	Array.from({ length: 2000 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, model: { id: string }) => {
 		const prompt = getCurrentSystemPrompt(messages);
 		if (prompt === WATCHER_PROMPT) return watcher(messages);
+		if (prompt === NAMING) return namer(messages);
 		const designing = prompt.includes("You design parts");
 		prompts[designing ? "designer" : "agent"] = prompt;
 		if (designing) designedWith.push(model.id);
@@ -161,6 +171,16 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		chat: async () => String(chat.id),
 		archive: () => chats.archive(chat, true),
 		chats: async () => listChats((await harness.snapshot(ChatsDoc, context))!.chats, (await harness.watchTaskGraph(context)).value),
+		/** Makes the chats as they were before the studio kept track of which have a name, with `titles` for some. */
+		age: () =>
+			harness.commit(async (tx) => {
+				const doc = await tx.doc(ChatsDoc);
+				delete doc.namedOld;
+				for (const [id, chat] of Object.entries(doc.chats)) {
+					delete chat.naming;
+					chat.title = args.titles[id] ?? chat.title;
+				}
+			}, context),
 		prompts: async () => prompts,
 		designedWith: async () => designedWith,
 		/** Saves models as Settings does. */

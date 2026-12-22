@@ -167,6 +167,8 @@ With only Zen connected, both start with GPT-6 Luna when available, otherwise th
 
 To change them for one chat, choose the model and effort in its message box, such as **GPT-6.2 Sol · Low**. That chat keeps them from its next message on, and its designer keeps the Design defaults. Every other chat, including those an MCP client starts, follows the defaults. The message box shows no choice when only one model that doesn't reason is available.
 
+A new chat's model also names it, from its first message and at low effort, while it answers. Until then the title is the start of that message. If no name comes, the studio tries four more times within about an hour, also after a restart, and again when you next write in the chat. Each failure is a line in the studio's log that starts with `Couldn't name chat`.
+
 ## Dictation
 
 In the web app, starting a recording asks the studio to load its Cohere model, and **Done** sends the recording there. The model stays loaded for 10 minutes after the last recording, and the box says where the text comes from. Brozzle processes audio in memory, one clip at a time; a second recording waits for the first. If the studio has no model ready or fails to transcribe, the browser uses multilingual Whisper Base locally (about 60 MB, cached when possible), which takes several times longer. Dictation needs HTTPS or localhost. For a source install run `bun run engines -- speech` to install Whisper.

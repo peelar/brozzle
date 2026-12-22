@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { createAssistantMessageEventStream, createProvider, type AssistantMessage, type ProviderStreams, type TranscriptContext } from "@earendil-works/pi-ai";
+import { getCurrentSystemPrompt } from "@earendil-works/pi-ai/utils/transcript";
 import { defineExtension, GenerationTask, hook, type Harness } from "@earendil-works/pi-durable";
 import { DATA_DIR } from "./auth.ts";
 import type { createChats } from "./chats.ts";
@@ -103,15 +104,17 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		};
 		async function run() {
 			const id = await options?.onPayload?.({}, model);
-			if (!connected || typeof id !== "string") throw new Refused("Connect Claude Code in Settings → Agents to chat.");
+			if (!connected) throw new Refused("Connect Claude Code in Settings → Agents to chat.");
 			const { chats, harness } = studio();
-			const chat = await chats.find(id);
-			if (!chat) throw new Refused("Open a studio chat to use Claude Code.");
+			// A request from outside a chat, such as for its name, gets no tools.
+			const chat = typeof id === "string" ? await chats.find(id) : undefined;
+			if (id !== undefined && !chat) throw new Refused("Open a studio chat to use Claude Code.");
 			const request = input(transcript);
 			const token = randomBytes(32).toString("base64url");
 			const server = createServer((req, res) => {
 				if (signal.aborted || req.headers.authorization !== `Bearer ${token}` || req.headers.origin || req.url !== "/mcp") return res.writeHead(403).end();
 				if (req.method !== "POST") return res.writeHead(405).end();
+				if (!chat) return res.writeHead(403).end();
 				void serveMcp(req, res, "", chats, harness, chat).catch(() => res.destroy());
 			});
 			try {
@@ -137,13 +140,10 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 					"",
 					"--strict-mcp-config",
 					"--mcp-config",
-					JSON.stringify({ mcpServers: { brozzle } }),
+					JSON.stringify({ mcpServers: chat ? { brozzle } : {} }),
 					"--permission-mode",
 					"dontAsk",
-					"--allowedTools",
-					"mcp__brozzle",
-					"--append-system-prompt",
-					prompt,
+					...(chat ? ["--allowedTools", "mcp__brozzle", "--append-system-prompt", prompt] : ["--system-prompt", getCurrentSystemPrompt(transcript.messages)]),
 				];
 				signal.throwIfAborted();
 				const child = spawn("claude", args, { cwd, signal, env: { ...claudeEnv, BROZZLE_MCP_TOKEN: token }, stdio: ["pipe", "pipe", "ignore"] });

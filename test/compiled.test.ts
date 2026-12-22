@@ -56,15 +56,18 @@ test("the compiled studio runs the CLI and can use a saved ChatGPT sign-in", asy
 
 		// A model that checks an assembly when asked, and keeps what it was sent.
 		const heard: string[] = [];
+		const named: string[] = [];
 		let program = "";
 		const ai = createServer(async (req, res) => {
 			const body = (await req.toArray()).join("");
 			if (req.method === "GET") return res.end(JSON.stringify({ data: [{ id: "gpt-4.1" }] }));
-			heard.push(body);
+			// Chats are named by a request of their own.
+			const names = body.includes("You name chats");
+			(names ? named : heard).push(body);
 			const calls = body.includes("CHECK-THIS") && !body.includes('"role":"tool"') && body.includes('"name":"execute"');
 			const delta = calls
 				? { tool_calls: [{ index: 0, id: "call", type: "function", function: { name: "execute", arguments: JSON.stringify({ code: program }) } }] }
-				: { content: "Done." };
+				: { content: names ? "Named by the model" : "Done." };
 			res.setHeader("content-type", "text/event-stream");
 			return res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: calls ? "tool_calls" : "stop" }] })}\n\ndata: [DONE]\n\n`);
 		});
@@ -123,6 +126,15 @@ test("the compiled studio runs the CLI and can use a saved ChatGPT sign-in", asy
 				await ask("LOOK-AT-THIS", "-F", `files=@${picture};type=image/jpeg`);
 				const body = await asked("the picture", (body) => body.includes("LOOK-AT-THIS"));
 				assert.ok(body.includes(readFileSync(picture).toString("base64")), "the picture was left out");
+			});
+
+			await t.test("names the chat", async () => {
+				const events = spawn("curl", ["-sSN", "--max-time", "20", "--unix-socket", socket, "http://localhost/api/events"]);
+				let text = "";
+				for await (const part of events.stdout) if ((text += part).includes('"title":"Named by the model"')) break;
+				events.kill();
+				assert.match(text, /"title":"Named by the model"/);
+				assert.ok(named.some((body) => body.includes("LOOK-AT-THIS")));
 			});
 
 			await t.test("inspects a mesh", async () => {

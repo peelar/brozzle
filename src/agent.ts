@@ -12,7 +12,7 @@ import { importMakerWorldTool } from "./makerworld.ts";
 import { proposeFit, showChecks } from "./visuals.ts";
 import { askChoice, askDimensions, askMarkup, offerProject, suggestReplies } from "./asks.ts";
 import { design, designer, designerAgent } from "./designer.ts";
-import { type AgentDefaults, ChatsDoc, createChats } from "./chats.ts";
+import { type AgentDefaults, ChatsDoc, createChats, NameChat, nameOldChats, naming } from "./chats.ts";
 import { CLAUDE, claudeChat, createClaudeProvider } from "./claude.ts";
 import { type FallbackNotice, type FallbackTarget, withFallback } from "./fallback.ts";
 import { fitEffort } from "./portable.ts";
@@ -169,7 +169,7 @@ const studio = (connected = false) =>
 			notifyUser,
 			...(connected ? [...printerControls, requestLanPrint] : []),
 		],
-		tasks: [PrintJob, LanPrint, Sleep],
+		tasks: [PrintJob, LanPrint, Sleep, NameChat],
 	});
 
 const registry = createRegistry();
@@ -265,6 +265,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	);
 	providers.registerAll(models);
 	designerAgent.modelFailure = providers.modelFailure;
+	naming.modelFailure = providers.modelFailure;
 	setWebSearchCheck((piProviderId) => providers.ownerOf(piProviderId)?.webSearch === true);
 	onFallbackNotice = ({ from, to, error }) => {
 		const detail = providers.ownerOf(from.provider)?.redactErrors ? "" : ` (${error})`;
@@ -283,6 +284,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 		await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc), tx.doc(MemoriesDoc), tx.doc(ProjectsDoc)]);
 	}, context);
 	await upgrade(harness);
+	await nameOldChats(harness);
 
 	const findModel = (list: AgentModel[], pick: AgentPick | undefined) => {
 		if (!pick?.model) return undefined;

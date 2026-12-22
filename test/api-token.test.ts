@@ -22,6 +22,7 @@ test(
 		const referenced = Promise.withResolvers<string>();
 		/** Which model and effort each request of the chat and of the designer asked for. */
 		const asked: { by: "chat" | "designer"; model: string; effort?: string }[] = [];
+		const named: { model: string; reasoning_effort?: string; max_completion_tokens?: number }[] = [];
 		const calls = [
 			["design", { task: "Make a small box", follow_up: false }],
 			["new_design", { name: "Box" }],
@@ -47,9 +48,12 @@ test(
 				return response.end(JSON.stringify({ error: { message: "You exceeded your current quota (insufficient_quota)", type: "insufficient_quota" } }));
 			}
 			response.writeHead(200, { "Content-Type": "text/event-stream" });
-			if (JSON.stringify(input.messages).includes("Name this chat")) {
-				// It names the chat from both sides of the first exchange, and its Markdown never reaches the list.
-				assert.match(JSON.stringify(input.messages), /Design a box.*Saved\./);
+			if (JSON.stringify(input.messages).includes("You name chats")) {
+				// The chat's own model names it from the first message, with room to reason, and its Markdown never reaches the list.
+				if (JSON.stringify(input.messages).includes("Design a box")) {
+					assert.doesNotMatch(JSON.stringify(input.messages), /Saved\./);
+					named.push(input);
+				}
 				const chunk = { choices: [{ index: 0, delta: { role: "assistant", content: '"**Box** for _screws_."' }, finish_reason: "stop" }] };
 				return response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
 			}
@@ -191,6 +195,10 @@ test(
 		await fellBack.promise;
 		assert.deepEqual(asked.at(-1), { by: "chat", model: "test-model", effort: undefined });
 		await browser(cookie, '"title":"Box for screws"');
+		assert.equal(named.length, 1);
+		assert.equal(named[0]!.model, "gpt-5.6-sol");
+		assert.equal(named[0]!.reasoning_effort, "low");
+		assert.ok((named[0]!.max_completion_tokens ?? Infinity) > 1000);
 		const [design] = await (await fetch(studio.origin + "/api/designs", { headers: { cookie } })).json();
 		assert.equal(design.versions[0].libraryFileId, null);
 		const stl = await fetch(studio.origin + "/" + design.versions[0].stl, { headers: { cookie } });

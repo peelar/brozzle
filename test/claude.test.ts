@@ -135,6 +135,17 @@ const arg = flag => args[args.indexOf(flag)+1];
 assert.equal(arg('--tools'),'');
 assert.ok(args.includes('--strict-mcp-config'));
 assert.equal(arg('--model'),'opus');
+if(args.includes('--system-prompt')) {
+ // Naming the chat: no tools, and nothing to approve.
+ assert.match(arg('--system-prompt'),/You name chats/);
+ assert.equal(arg('--effort'),'low');
+ assert.deepEqual(JSON.parse(arg('--mcp-config')),{mcpServers:{}});
+ assert.ok(!args.includes('--allowedTools'));
+ let input='';for await(const chunk of process.stdin) input+=chunk;
+ assert.match(input,/Make a block/);
+ send({type:'result',subtype:'success',result:'Solid block'});
+ process.exit(0);
+}
 assert.equal(arg('--effort'),'high');
 const {url} = JSON.parse(arg('--mcp-config')).mcpServers.brozzle;
 assert.ok(!args.join(' ').includes(process.env.BROZZLE_MCP_TOKEN));
@@ -182,6 +193,7 @@ if(content.at(-1).text==='Make a block') {
 		return text;
 	}
 	const first = await events("Saved the block.");
+	assert.match(await events('"title":"Solid block"'), /Solid block/);
 	assert.match(first, /"draft":\[\{"type":"text","text":"Saved "/);
 	assert.match(first, /"saved":\{"design":"block","version":1,"size":\[23,16,5\]/);
 	assert.ok(first.includes(`"chat":"${chat}","queueItemId":`));
