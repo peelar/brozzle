@@ -12,6 +12,7 @@ import type { createChats } from "./chats.ts";
 import { claudeEnv, createClaudeSetup } from "./claude-setup.ts";
 import { serveMcp } from "./external.ts";
 import { preferences } from "./memories.ts";
+import { modelRecommendation } from "./model-recommendations.ts";
 import { Refused } from "./portable.ts";
 import { projectContext } from "./projects.ts";
 import type { StudioProvider } from "./providers.ts";
@@ -220,7 +221,7 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		connected: () => connected,
 		busy: setup.busy,
 		setup,
-		models: () => models,
+		models: () => (connected ? models.map((model) => ({ ...model, recommendation: modelRecommendation(CLAUDE, model.id) })) : []),
 		defaults: () => ({ chat: { provider: CLAUDE, model: "sonnet", effort: "medium" }, designer: { provider: "", model: "", effort: "off" } }),
 		modelRef: (modelId) => ({ provider: CLAUDE, modelId }),
 		ownsPiProvider: (id) => id === CLAUDE,

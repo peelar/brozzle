@@ -115,12 +115,15 @@ function claudeModels(withChatGPT: boolean): AgentChoices {
 	const choices: AgentChoices = withChatGPT ? planModels() : { models: [], providers: [], chat, designer, fallback: null, builtIn: { chat, designer } };
 	choices.providers.push({ id: "claude-code", name: "Claude Code" });
 	for (const name of ["Sonnet", "Opus", "Haiku"]) {
+		const id = name.toLowerCase();
+		const recommendation = modelRecommendation("claude-code", id);
 		choices.models.push({
 			provider: "claude-code",
 			providerName: "Claude Code",
-			id: name.toLowerCase(),
+			id,
 			name,
 			efforts: name === "Haiku" ? ["off"] : ["low", "medium", "high"],
+			...(recommendation && { recommendation }),
 		});
 	}
 	return choices;
@@ -1397,7 +1400,7 @@ const server = createServer(async (request, response) => {
 		}
 		if (name === "chat-model") {
 			const { builtIn } = s.agents;
-			const saved = (role: "chat" | "designer") => ({ ...builtIn[role], ...changePick({}, data[role] ?? {}) }) as typeof builtIn.chat;
+			const saved = (role: "chat" | "designer") => ({ ...builtIn[role], ...changePick(s.agents[role], data[role] ?? {}) });
 			const fallback = Object.hasOwn(data, "fallback")
 				? data.fallback === null || data.fallback?.model === ""
 					? null

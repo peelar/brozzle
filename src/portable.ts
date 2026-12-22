@@ -20,10 +20,9 @@ export function fitEffort(efforts: readonly Effort[], wanted: Effort): Effort {
 	return EFFORTS.slice(at + 1).find((effort) => efforts.includes(effort)) ?? EFFORTS.slice(0, at).findLast((effort) => efforts.includes(effort)) ?? "off";
 }
 
-/** Move recommended routes to the top without changing the order of the remaining choices. */
-export function groupAgentModels(models: readonly AgentModel[]) {
-	const recommended = models.filter((m) => m.recommendation).sort((a, b) => a.recommendation!.rank - b.recommendation!.rank);
-	return { recommended, other: models.filter((m) => !m.recommendation) };
+/** The shortlist, in curated order, from models the studio actually offers. */
+export function recommendedAgentModels(models: readonly AgentModel[]) {
+	return models.filter((m) => m.recommendation).sort((a, b) => a.recommendation!.rank - b.recommendation!.rank);
 }
 
 /** Worded for the person whose request it answers. */

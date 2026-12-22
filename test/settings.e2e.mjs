@@ -104,7 +104,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	const fallback = page.getByRole("combobox", { name: "Fallback", exact: true });
 	assert.equal(await fallback.locator("option:checked").innerText(), "None");
 	for (const [id, design, fb] of [
-		["chatgpt/gpt-6.1-terra", "chatgpt/gpt-6.2-astra", "chatgpt/gpt-6-sol"],
+		["chatgpt/gpt-6-luna", "chatgpt/gpt-6.2-sol", "chatgpt/gpt-6.3-astra"],
 		["chatgpt/gpt-6.2-sol", "chatgpt/gpt-6.3-astra", ""],
 	]) {
 		await model.selectOption(id);

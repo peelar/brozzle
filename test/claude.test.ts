@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { AgentChoices } from "../src/api.ts";
 import { access, signInOwner } from "./access.ts";
 import { createPrinter } from "./printer.ts";
 import { hasSlicer } from "../src/profiles.ts";
@@ -73,9 +74,25 @@ for await (const line of process.stdin) {
 	assert.deepEqual(await step("check"), { step: "connected" });
 	const remaining = await signInOwner(server, origin);
 	assert.equal((await access(origin, "/access/logout", {}, cookie)).status, 200);
-	const settings = await (await fetch(origin + "/api/chat-model", { headers: { cookie: remaining.cookie } })).json();
-	assert.equal(settings.chat.provider, "claude-code");
+	const settings = async (): Promise<AgentChoices> => (await fetch(origin + "/api/chat-model", { headers: { cookie: remaining.cookie } })).json();
+	const { chat, models } = await settings();
+	assert.equal(chat.provider, "claude-code");
+	assert.deepEqual(
+		models.filter((model) => model.recommendation).map(({ provider, id, recommendation }) => [provider, id, recommendation?.caption]),
+		[
+			["claude-code", "sonnet", "For everyday designs"],
+			["claude-code", "opus", "For complex designs"],
+			["claude-code", "haiku", "For simple designs"],
+		],
+	);
 	assert.equal((await step("check", remaining.cookie)).step, "connected", "signing out a device leaves the completed studio login in place");
+	const opus = { provider: "claude-code", model: "opus", effort: "high" };
+	assert.ok((await access(origin, "/api/chat-model", { chat: opus }, remaining.cookie)).ok);
+	assert.ok((await access(origin, "/api/disconnect", { provider: "claude-code" }, remaining.cookie)).ok);
+	assert.ok((await settings()).models.every(({ provider }) => provider !== "claude-code"));
+	assert.ok((await access(origin, "/api/chat-model", { designer: { effort: "high" } }, remaining.cookie)).ok);
+	assert.equal((await step("check", remaining.cookie)).step, "connected");
+	assert.deepEqual((await settings()).chat, opus, "saving another role while Claude is disconnected must leave the saved choice alone");
 });
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;

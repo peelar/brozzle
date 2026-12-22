@@ -27,7 +27,7 @@ import type {
 	Progress as Step,
 	Slice,
 } from "../../src/api.ts";
-import { effortName, fitEffort, groupAgentModels } from "../../src/portable.ts";
+import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
 import { printName } from "./printing.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
@@ -1115,7 +1115,7 @@ const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: bo
 
 /**
  * The model and effort of the open chat, as quiet words in the message box that open a menu. A chat starts with the
- * defaults from Settings, and a pick holds for it from its next message on. Nothing shows when there is nothing to pick.
+ * defaults from Settings, and a pick holds for it from its next message on. The shortlist doesn't change that pick.
  */
 const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, disabled: boolean) => {
 	if (!choices || model.account?.signedIn === false) return false;
@@ -1128,13 +1128,13 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 				: models.find((m) => m.id === pick.model)
 			: undefined;
 	const current = find(own) ?? find(defaults) ?? models[0];
-	if (!current || (models.length < 2 && current.efforts.length < 2)) return false;
+	if (!current) return false;
 	const effort = fitEffort(current.efforts, own.effort ?? defaults.effort);
 	const defaultEffort = fitEffort(current.efforts, defaults.effort);
 	const multiProvider = providers.length > 1;
 	const ambiguousName = multiProvider && models.filter((m) => m.name === current.name).length > 1;
 	const triggerModel = ambiguousName ? `${current.providerName} · ${current.name}` : current.name;
-	const { recommended, other } = groupAgentModels(models);
+	const recommended = recommendedAgentModels(models);
 	const item = (key: string, label: string, chosen: boolean, isDefault: boolean, pick: AgentPick, provider?: string) =>
 		Button(h, { onPress: Message.PickedAgent({ pick }) })
 			.key(key)
@@ -1146,14 +1146,14 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 					.class("tool-label")
 					.children(label, (provider || isDefault) && h.span.class("meta").children([provider, isDefault && "Default"].filter(Boolean).join(" · "))),
 			);
-	const modelItem = (m: AgentModel, showProvider = false) =>
+	const modelItem = (m: AgentModel) =>
 		item(
 			`model-${m.provider}-${m.id}`,
 			m.name,
 			m.provider === current.provider && m.id === current.id,
 			m.provider === defaults.provider && m.id === defaults.model,
 			{ provider: m.provider, model: m.id },
-			[showProvider && m.providerName, m.textOnly && "Text only"].filter(Boolean).join(" · "),
+			multiProvider ? m.providerName : undefined,
 		);
 	return Popover(h, {
 		// Its own ids, so that it isn't placed against the + menu's trigger.
@@ -1179,25 +1179,12 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 					popup.positioner(h.div).children(
 						popup.popup(h.div.class("design-actions agent-menu")).children(
 							popup.title(h.h2.class("hidden")).children("Model and effort for this chat"),
-							models.length > 1 &&
+							recommended.length > 0 &&
 								h.div
 									.class("agent-column", "agent-models")
 									.attr("role", "group")
 									.attr("aria-label", "Model")
-									.children(
-										recommended.length > 0 && [
-											h.p.key("recommended").class("agent-heading").children("Recommended"),
-											...recommended.map((m) => modelItem(m, multiProvider)),
-										],
-										recommended.length > 0 && other.length > 0 && h.p.key("other").class("agent-heading").children("Other models"),
-										multiProvider
-											? providers.flatMap((provider) => {
-													const group = other.filter((m) => m.provider === provider.id);
-													if (!group.length) return [];
-													return [h.p.key(`provider-${provider.id}`).class("agent-heading").children(provider.name), ...group.map((m) => modelItem(m))];
-												})
-											: [!recommended.length && h.p.key("model").class("agent-heading").children("Model"), ...other.map((m) => modelItem(m))],
-									),
+									.children(h.p.class("agent-heading").children("Recommended"), ...recommended.map(modelItem)),
 							current.efforts.length > 1 &&
 								h.div
 									.class("agent-column")
@@ -1207,7 +1194,13 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 										h.p.class("agent-heading").children("Effort"),
 										current.efforts.map((e) => item(`effort-${e}`, effortName(e), e === effort, e === defaultEffort, { effort: e })),
 									),
-							h.p.class("agent-note").children("For this chat, from the next message. New chats start with the defaults in Settings → Agents."),
+							h.p
+								.class("agent-note")
+								.children(
+									recommended.length
+										? "For this chat, from the next message. New chats start with the defaults in Settings → Agents."
+										: "No recommended models are available from your connected providers.",
+								),
 						),
 					),
 				),

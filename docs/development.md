@@ -8,7 +8,9 @@ Build the web app with `bun run --cwd web build`, run `node web/test/browser/fak
 
 ## Model recommendations
 
-Edit [`src/model-recommendations.ts`](../src/model-recommendations.ts) to change the shortlist. Keep the rest of each provider's catalog selectable, and verify IDs against the provider catalog or Brozzle's pinned pi-ai catalogs for ChatGPT and OpenAI. Recommendations never select a model or change its effort. Brozzle only marks matches from a connected provider, and for API keys it requires the endpoint to list the model.
+Edit [`src/model-recommendations.ts`](../src/model-recommendations.ts) to change the shortlist. Only recommended routes that the studio offers appear as new choices. Keep the full catalog for resolving existing picks; the shortlist never changes a saved model or effort. Verify IDs against the provider catalog or Brozzle's pinned pi-ai catalogs for ChatGPT and OpenAI. For API keys, Brozzle requires the endpoint to list the model.
+
+For [Claude Code](https://code.claude.com/docs/en/model-config#model-aliases), recommend the CLI aliases Brozzle supports: `opus` for complex designs, `sonnet` for everyday designs and `haiku` for simple designs. They appear for Conversation only, once Claude Code is connected. Claude Code resolves these aliases for the studio's CLI version and account; they don't pin a model version, and Brozzle doesn't test account access with paid requests.
 
 Snapshot: 2026-12-21, Artificial Analysis [AA-3D v2 leaderboard](https://artificialanalysis.ai/evaluations/aa-3d) and [methodology](https://artificialanalysis.ai/methodology/aa-3d). The benchmark ranks interactive Three.js scenes built through Stirrup by blind preference votes. Use it as a signal for design work, not as a test of printable CAD, print quality, or video generation. The GPT runs used the OpenAI Responses API. None of these scores measures Brozzle at its default efforts or through OpenRouter.
 
