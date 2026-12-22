@@ -2,7 +2,7 @@
 import { Host, Runtime } from "psychoscript";
 
 process.once("disconnect", () => process.exit());
-process.once("message", async ({ code, methods }: { code: string; methods: string[] }) => {
+process.once("message", async ({ code, methods, timeoutMs = 120000 }: { code: string; methods: string[]; timeoutMs?: number }) => {
 	const globals: Record<string, Record<string, Host.Fn>> = {};
 	let waiting = false;
 	for (const method of methods) {
@@ -24,7 +24,7 @@ process.once("message", async ({ code, methods }: { code: string; methods: strin
 			{ type: "async" },
 		);
 	}
-	const runtime = Runtime.make({ globals: () => globals, limits: { timeoutMs: 120000, maxOutputBytes: 64000 } });
+	const runtime = Runtime.make({ globals: () => globals, limits: { timeoutMs, maxOutputBytes: 64000 } });
 	const result = await runtime.execute(code);
 	process.send!({ done: true, result });
 });

@@ -16,6 +16,7 @@ export async function execute(
 	methods: string[],
 	dispatch: (method: string, args: unknown[], signal: AbortSignal) => Promise<unknown>,
 	cancel: AbortSignal,
+	timeoutMs = 120000,
 ) {
 	const session = agent + "/" + document;
 	if (running.has(session)) throw new Error("Document busy. Wait for its current operation to finish.");
@@ -36,12 +37,13 @@ export async function execute(
 	});
 	running.add(session);
 	const controller = new AbortController();
-	const signal = AbortSignal.any([cancel, controller.signal, AbortSignal.timeout(120000)]);
+	const timeout = AbortSignal.timeout(timeoutMs);
+	const signal = AbortSignal.any([cancel, controller.signal, timeout]);
 	let pending: Promise<void> | undefined;
 	try {
 		return await new Promise<unknown>((resolve, reject) => {
 			let calls = 0;
-			const abort = () => reject(new Error("Program cancelled or timed out"));
+			const abort = () => reject(new Error(timeout.aborted ? "Program timed out" : "Program cancelled"));
 			if (signal.aborted) return abort();
 			signal.addEventListener("abort", abort, { once: true });
 			child.once("error", reject);
@@ -78,7 +80,8 @@ export async function execute(
 						});
 				},
 			);
-			child.send({ code, methods });
+			// Let the host's AbortSignal.timeout fire first so callers see TimeoutError rather than an opaque cancellation.
+			child.send({ code, methods, timeoutMs: timeoutMs + 1000 });
 		});
 	} finally {
 		controller.abort();

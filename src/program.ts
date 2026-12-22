@@ -39,7 +39,7 @@ export function programTools(methods: Tool[]) {
 		defineTool({
 			name: "execute",
 			description:
-				"Run sandboxed JavaScript over the methods from search. Await one operation at a time with one options object. Return JSON, e.g. return await studio.list_designs({}). Images and cards appear automatically. No network or filesystem. Earlier writes persist on error: inspect before retrying. Limit: 150 calls or two minutes.",
+				"Run sandboxed JavaScript over the methods from search. Await one operation at a time with one options object. Return JSON, e.g. return await studio.list_designs({}). Images and cards appear automatically. No network or filesystem. Earlier writes persist on error: inspect before retrying. Limit: 150 calls or ten minutes.",
 			parameters: obj({ code: str({ minLength: 1, maxLength: 100000 }) }),
 			executionMode: "sequential",
 			replay: "unsafe",
@@ -73,7 +73,16 @@ export function programTools(methods: Tool[]) {
 				};
 				const chat = String(tool.conversationId);
 				try {
-					const value = await execute(`chat:${chat}`, chat, String(tool.taskId), code, names, dispatch, context.abortSignal ?? new AbortController().signal);
+					const value = await execute(
+						`chat:${chat}`,
+						chat,
+						String(tool.taskId),
+						code,
+						names,
+						dispatch,
+						context.abortSignal ?? new AbortController().signal,
+						10 * 60_000,
+					);
 					return { output: [...text(value).output, ...images], isError: false, details: { cards } };
 				} catch (error) {
 					const message = error instanceof Error ? error.message : String(error);

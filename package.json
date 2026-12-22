@@ -24,7 +24,7 @@
 		"check:fmt": "bun fmt --no-script --check",
 		"check:types": "bun check --no-script && bun check --no-script -p web && bun check --no-script -p infra",
 		"check:web-test": "bun run --cwd web test",
-		"check:root-test": "bun test --parallel test/boundaries.test.ts test/docs.test.ts test/capabilities.test.ts test/lint.test.ts && bun test --timeout 90000 test/compiled.test.ts",
+		"check:root-test": "bun test --parallel test/boundaries.test.ts test/docs.test.ts test/capabilities.test.ts test/lint.test.ts test/execute.test.ts && bun test --timeout 90000 test/compiled.test.ts",
 		"check:knip": "bun ./node_modules/.bin/knip-bun --no-config-hints",
 		"lint": "bun scripts/check-directives.mjs && bun lint --no-script --type-aware --disable-nested-config --report-unused-disable-directives-severity=error --max-warnings=0 .",
 		"format": "bun fmt --no-script",

@@ -205,7 +205,10 @@ const sliceModel = defineTool({
 			});
 		} catch (error) {
 			// A wrong preset name is between the agent and the slicer. It tries again.
-			if (isStarted) show({ status: "failed", error: signal?.aborted ? "Stopped" : error instanceof Error ? error.message : String(error) });
+			if (isStarted) {
+				const reason = signal?.aborted ? ((signal.reason as { name?: unknown } | undefined)?.name === "TimeoutError" ? "Timed out" : "Stopped") : undefined;
+				show({ status: "failed", error: reason ?? (error instanceof Error ? error.message : String(error)) });
+			}
 			throw error;
 		}
 	},
