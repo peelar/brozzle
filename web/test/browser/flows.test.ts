@@ -432,7 +432,18 @@ for (const [label, viewport, mobile] of [
 			const card = page.locator(".approval");
 			await card.getByText(/The overhang may sag/).waitFor();
 			await card.getByText(/Filament check is off/).waitFor();
-			await card.getByText("Turned 90° about X").waitFor();
+			const settings = card.getByText("Print settings");
+			const orientation = card.getByText("Turned 90° about X");
+			assert.ok(await orientation.isHidden());
+			await card.evaluate((node) => node.scrollIntoView({ block: "start" }));
+			const top = async () => (await settings.boundingBox())!.y;
+			const collapsed = await top();
+			await settings.click();
+			await orientation.waitFor();
+			assert.equal(await top(), collapsed);
+			await settings.click();
+			await orientation.waitFor({ state: "hidden" });
+			await card.locator(".primary").scrollIntoViewIfNeeded();
 			await card.locator(".primary").evaluate((approve: HTMLButtonElement) => {
 				approve.click();
 				approve.click();

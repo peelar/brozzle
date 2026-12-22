@@ -100,7 +100,7 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 				const onTouch = () => void (touched = performance.now());
 				// Something the reader opens grows downwards, away from the button they pressed.
 				const onClick = ({ target }: MouseEvent) => {
-					if ((target as Element).closest("[aria-expanded], .outcome button")) following = false;
+					if ((target as Element).closest("[aria-expanded], summary, .outcome button")) following = false;
 				};
 				const observer = new ResizeObserver(() => {
 					if (place !== undefined) {
@@ -553,35 +553,55 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJo
 	const { facts, status, note, code, progress } = print;
 	const isAsking = status === "awaiting_approval";
 	const isCompact = !isAsking && !onJobPage;
+	const pendingInChat = isAsking && !onJobPage;
 	const fact = (label: string, value: string) => h.div(h.dt(label), h.dd(value));
+	const time = facts.minutes === null ? "Unknown" : duration(facts.minutes);
+	const grams = facts.grams === null ? "Unknown" : weight(facts.grams);
+	const orientation = turned(facts.rotation);
 	return h.section
 		.key(job)
-		.class("approval", !onJobPage && "approval-linked", isCompact && "approval-compact")
+		.class("approval", !onJobPage && "approval-linked", isCompact && "approval-compact", pendingInChat && "approval-pending")
 		.attrs({ "aria-label": `Print ${facts.file}`, "data-status": status })
 		.children(
 			h.header(
 				onJobPage
 					? h.h2(FileName(h, facts.file))
-					: h.h2.class(isAsking && "tag").children(
+					: h.h2(
 							h.a
 								.class("approval-job-link")
 								.attrs({ href: AppRoute.PrintJob.href({ params: { id: job } }), "aria-label": `Open print job: ${facts.file}` })
 								.children(isAsking ? "Print this?" : FileName(h, facts.file), Icon(h, "next")),
 						),
-				h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]),
+				!pendingInChat && h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]),
 			),
-			isAsking && !onJobPage && h.p.class("approval-file").children(FileName(h, facts.file)),
-			!isCompact &&
+			onJobPage &&
 				h.dl(
-					fact("Time", facts.minutes === null ? "Unknown" : duration(facts.minutes)),
-					fact("Weight", facts.grams === null ? "Unknown" : weight(facts.grams)),
+					fact("Time", time),
+					fact("Weight", grams),
 					fact("Layer", facts.layer),
 					fact("Printer", facts.printer),
 					fact("Filament", facts.filament),
 					fact("Build plate", facts.plate),
-					turned(facts.rotation) && fact("Orientation", turned(facts.rotation)!),
+					orientation && fact("Orientation", orientation),
 				),
-			isAsking && print.camera && LiveCamera(h, print.camera, facts.printer, "The plate now, live"),
+			onJobPage && isAsking && print.camera && LiveCamera(h, print.camera, facts.printer, "The plate now, live"),
+			pendingInChat && h.p.class("approval-file").children(FileName(h, facts.file)),
+			pendingInChat &&
+				h.div
+					.class("approval-details")
+					.children(
+						h.div
+							.class("approval-facts")
+							.children(
+								h.dl.class("approval-estimates").children(fact("Time", time), fact("Weight", grams), fact("Printer", facts.printer)),
+								h.dl(fact("Filament", facts.filament)),
+								h.details.children(
+									h.summary.class("text-button").children("Print settings"),
+									h.dl(fact("Layer height", facts.layer), fact("Build plate", facts.plate), orientation && fact("Orientation", orientation)),
+								),
+							),
+						print.camera && LiveCamera(h, print.camera, facts.printer, "Build plate · Live"),
+					),
 			isAsking && Preflight(h, print.warnings),
 			// Before the approval the print would start now, so the clock time counts from now.
 			!isCompact &&
