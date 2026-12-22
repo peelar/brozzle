@@ -198,6 +198,51 @@ describe("the studio's own printers", () => {
 		assert.deepEqual(printer.commands, []);
 	});
 
+	it("tests control only on request with the idle printer's current spool", async () => {
+		const previous = printer.report.vt_tray;
+		const probe = async (printerId = 1) => {
+			const response = await fetch(STUDIO + "/api/printer-setup/test", {
+				method: "POST",
+				headers: { origin: STUDIO, "Content-Type": "application/json" },
+				body: JSON.stringify({ printerId }),
+			});
+			return response.json();
+		};
+		try {
+			await start();
+			await until(({ step }) => step === "ready");
+			assert.equal(printer.probes.length, 0);
+			assert.ok((await probe(999)).error);
+			assert.deepEqual(await probe(), { result: "unavailable" });
+			const spool = {
+				tray_info_idx: "GFA00",
+				tray_type: "PLA",
+				tray_color: "FFFFFFFF",
+				tray_sub_brands: "",
+				nozzle_temp_min: "190",
+				nozzle_temp_max: "240",
+				setting_id: "test",
+			};
+			await printer.say({ vt_tray: { id: "254", ...spool }, gcode_state: "RUNNING" });
+			assert.deepEqual(await probe(), { result: "busy" });
+			assert.equal(printer.probes.length, 0);
+			await printer.say({ gcode_state: "IDLE" });
+			assert.deepEqual(await probe(), { result: "accepted" });
+			assert.equal(printer.probes.length, 1);
+			assert.equal(printer.probes[0]!.tray_color, spool.tray_color);
+			assert.equal(printer.probes[0]!.setting_id, spool.setting_id);
+			printer.probeReply = { result: "failed", reason: "mqtt message verify failed" };
+			assert.deepEqual(await probe(), { result: "blocked" });
+			assert.deepEqual(printer.commands, ["ams_filament_setting", "ams_filament_setting"]);
+			assert.equal(printer.starts.length, 0);
+		} finally {
+			printer.probeReply = { result: "success" };
+			printer.commands = [];
+			printer.probes = [];
+			await printer.say({ vt_tray: previous, gcode_state: "IDLE" });
+		}
+	});
+
 	it("serves the board, the G-code and attached models from its own library", async () => {
 		const facts = {
 			model: "Bambu Lab P1S",
@@ -224,6 +269,13 @@ describe("the studio's own printers", () => {
 		writeFileSync(join(data, "slices.json"), JSON.stringify([{ id: "a", file: "hook-v1.stl", status: "done", libraryFileId: file.id }]));
 		await start();
 		await until(({ step }) => step === "ready");
+		const test = await fetch(STUDIO + "/api/printer-setup/test", {
+			method: "POST",
+			headers: { origin: STUDIO, "Content-Type": "application/json" },
+			body: JSON.stringify({ printerId: 1 }),
+		});
+		assert.deepEqual(await test.json(), { result: "busy" });
+		assert.deepEqual(printer.probes, []);
 		// The studio's own print is on the printer, so the printer's status doesn't list it a second time.
 		await printer.say({ gcode_state: "RUNNING", subtask_name: "brozzle-2-hook-v1", mc_percent: 40, mc_remaining_time: 7 });
 		await until(({ printers }) => printers[0]?.state === "busy");

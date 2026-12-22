@@ -64,6 +64,8 @@ export async function createPrinter(serial: string) {
 
 	const printer = {
 		starts: [] as Start[],
+		probes: [] as Record<string, unknown>[],
+		probeReply: { result: "success" } as Record<string, unknown>,
 		commands: [] as string[],
 		files: new Map<string, Buffer>(),
 		/** What it does with a print command. `quiet` prints without an answer, `deaf` doesn't even print. */
@@ -146,6 +148,10 @@ export async function createPrinter(serial: string) {
 		const [[group, content]] = Object.entries(message) as [[string, any]];
 		printer.commands.push(content.command);
 		const answer = (result: string, reason = "") => send({ [group]: { command: content.command, sequence_id: content.sequence_id, result, reason } });
+		if (content.command === "ams_filament_setting") {
+			printer.probes.push(content);
+			return void send({ print: { command: content.command, sequence_id: content.sequence_id, ...printer.probeReply } });
+		}
 		if (content.command !== "project_file") return void answer("success");
 		if (printer.mode === "accepted") return void answer("success");
 		if (printer.mode === "deaf") return void printer.onStart?.();

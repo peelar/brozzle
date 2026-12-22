@@ -1,3 +1,4 @@
+import { PrinterControl } from "./printer-control.ts";
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
@@ -207,6 +208,7 @@ const printers = (h: H, { connection }: StudioModel) => {
 							h.strong(printer.name),
 							printer.model && printer.model !== printer.name && h.span.class("meta").children(printer.model),
 							h.span.class("sticker").attr("data-state", look).children(word),
+							printer.state === "ready" && PrinterControl(h, { key: `test-${printer.id}`, props: { printerId: printer.id } }),
 							printer.problem
 								? h.p.class("printer-problem").children(printer.problem)
 								: job &&

@@ -4714,3 +4714,10 @@ a.job-link:hover {
 .watch-alert .meta {
 	margin: 4px 0 14px;
 }
+.printer-control {
+	flex-basis: 100%;
+}
+.printer-control > p:not(:empty) {
+	margin-block: 8px;
+	max-width: 54ch;
+}

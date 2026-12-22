@@ -118,6 +118,8 @@ export function gcodeOf(id: number): Buffer {
 export const getJob = (id: number) => database().prepare("SELECT * FROM jobs WHERE id = ?").get(id) as Job | undefined;
 /** The job that was sent with this id. */
 export const jobOf = (dispatch: string) => database().prepare("SELECT * FROM jobs WHERE dispatch = ?").get(dispatch) as Job | undefined;
+export const hasActiveJob = (printerId: number) =>
+	Boolean(database().prepare("SELECT 1 FROM jobs WHERE printerId = ? AND state IN ('sending', 'printing') LIMIT 1").get(printerId));
 export const listJobs = () => database().prepare("SELECT * FROM jobs ORDER BY id DESC LIMIT 200").all() as Job[];
 
 export function addJob({ fileId, printerId, printerName, tray, trayName }: Pick<Job, "fileId" | "printerId" | "printerName" | "tray" | "trayName">): Job {

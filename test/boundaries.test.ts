@@ -35,7 +35,8 @@ it("the print watcher only looks: a person's tap on its alert pauses, not the wa
 	// The print lifecycle only reads what the printers say.
 	const lifecycle = files.find(({ name }) => name === "src/print-lifecycle.ts")!.text;
 	assert.deepEqual(names(lifecycle, "printers"), ["onPrintersChanged", "ownPrinters", "type Known", "wasCancelled"]);
-	assert.deepEqual(having(/\breach\(/), ["src/alerts.ts", "src/lan-print.ts", "src/lan-tools.ts", "src/pauses.ts", "src/printers.ts"]);
+	assert.deepEqual(having(/\breach\(/), ["src/alerts.ts", "src/lan-print.ts", "src/lan-tools.ts", "src/pauses.ts", "src/printer-setup.ts", "src/printers.ts"]);
+	assert.deepEqual(having(/\.testControl\(/), ["src/printer-setup.ts", "src/printers.ts"]);
 	assert.deepEqual(having(/\bcontrol\(/), ["src/lan-tools.ts", "src/lan.ts", "src/printers.ts"]);
 });
 it("nothing reads the Bambuddy keys an older setup saved: printers.ts only sees that they are there", () => {

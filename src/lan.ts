@@ -79,7 +79,14 @@ export type Status = {
 	startedAt: number | null;
 };
 
+const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
+export const isIdle = ({ state }: Status) => IDLE.has(state);
+
 type Report = Record<string, any>;
+
+// HMS 0500050000010007 means MQTT command verification failed, even on printers without the fun flag.
+const verificationFailed = (report: Report) =>
+	Array.isArray(report.hms) && report.hms.some((alert) => Number(alert?.attr) === 0x05000500 && Number(alert?.code) === 0x00010007);
 
 /** The full report has these. A change that arrives alone doesn't. */
 const isFull = (report: Report) => ["gcode_state", "subtask_id", "mc_percent"].every((key) => key in report) && ("home_flag" in report || "sdcard" in report);
@@ -112,8 +119,6 @@ export function readStatus(report: Report): Status {
 		);
 	});
 	const outside = Array.isArray(report.vir_slot) ? report.vir_slot[0] : report.vt_tray;
-	// HMS 0500050000010007 means MQTT command verification failed, even on printers without the fun flag.
-	const verifyFailed = Array.isArray(report.hms) && report.hms.some((alert) => Number(alert?.attr) === 0x05000500 && Number(alert?.code) === 0x00010007);
 	const fun = typeof report.fun === "string" ? BigInt(`0x${report.fun}`) : undefined;
 	return {
 		state: String(report.gcode_state ?? "UNKNOWN").toUpperCase(),
@@ -126,7 +131,7 @@ export function readStatus(report: Report): Status {
 		trays: [...units.filter(({ type }) => type), ...(outside ? [trayOf(EXTERNAL, "Spool holder", outside)] : [])],
 		nozzle: report.nozzle_diameter ? String(report.nozzle_diameter) : null,
 		hasCard: !("sdcard" in report) || !/^(?:false|no_sdcard|0)$/i.test(String(report.sdcard)),
-		isOpen: verifyFailed ? false : fun === undefined ? null : (fun & 0x20000000n) === 0n,
+		isOpen: verificationFailed(report) ? false : fun === undefined ? null : (fun & 0x20000000n) === 0n,
 		error: Number(report.print_error ?? 0),
 		startedAt: Number(report.gcode_start_time) > 0 ? Number(report.gcode_start_time) * 1000 : null,
 	};
@@ -147,6 +152,37 @@ export function readAnswer({ print, system }: Report, command: string, id: strin
 	if (!hasCode && (typeof result !== "string" || !result)) return undefined;
 	const reason = String(answer.reason || (hasCode ? `Printer error ${(code >>> 0).toString(16).padStart(8, "0").toUpperCase()}` : result)).slice(0, 200);
 	return { ok: false, reason, ...(hasCode && { code }) };
+}
+
+export type ControlResult = "accepted" | "blocked" | "unknown" | "busy" | "unavailable";
+
+/** A control check writes back only the single external spool the printer just described. Never send a reset. */
+export function controlCheck({ vt_tray, vir_slot }: Report) {
+	if (vir_slot != null || (Array.isArray(vt_tray) && vt_tray.length !== 1)) return;
+	const tray = Array.isArray(vt_tray) ? vt_tray[0] : vt_tray;
+	if (!tray || (tray.id !== EXTERNAL && tray.id !== String(EXTERNAL))) return;
+	const { tray_info_idx, tray_type, tray_sub_brands, tray_color, nozzle_temp_min, nozzle_temp_max, setting_id } = tray;
+	if (typeof tray_info_idx !== "string" || !tray_info_idx.trim() || typeof tray_type !== "string" || !tray_type.trim()) return;
+	if (tray_sub_brands !== undefined && typeof tray_sub_brands !== "string") return;
+	if (typeof tray_color !== "string" || !/^[0-9a-f]{8}$/i.test(tray_color) || tray_color === "00000000") return;
+	if (setting_id !== undefined && typeof setting_id !== "string") return;
+	const temperature = (value: unknown) => (typeof value === "number" || (typeof value === "string" && /^\d+$/.test(value)) ? Number(value) : NaN);
+	const min = temperature(nozzle_temp_min);
+	const max = temperature(nozzle_temp_max);
+	if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min <= 0 || max < min) return;
+	return {
+		command: "ams_filament_setting",
+		ams_id: 255,
+		tray_id: 0,
+		slot_id: 0,
+		tray_info_idx,
+		tray_type,
+		...(tray_sub_brands !== undefined && { tray_sub_brands }),
+		tray_color,
+		nozzle_temp_min: min,
+		nozzle_temp_max: max,
+		...(setting_id && { setting_id }),
+	};
 }
 
 export type StartCommand = { file: string; jobId: string; tray: number };
@@ -314,6 +350,25 @@ export class PrinterLink {
 
 	#answerTo(command: string, id: string): Promise<Answer | undefined> {
 		return this.#wait((message) => readAnswer(message, command, id), ANSWER_MS);
+	}
+
+	async testControl(): Promise<ControlResult> {
+		const status = await this.refresh();
+		if (!status || !this.#report) return "unknown";
+		if (!isIdle(status)) return "busy";
+		if (status.isOpen === false) return "blocked";
+		const print = controlCheck(this.#report);
+		if (!print) return "unavailable";
+		const id = this.#send({ print });
+		const result = await this.#wait<ControlResult>((message) => {
+			if (message.print?.command === "push_status" && verificationFailed(message.print)) return "blocked";
+			const answer = readAnswer(message, print.command, id);
+			if (answer?.ok) return "accepted";
+			if (answer && /mqtt.*verif|^verify failed$/i.test(answer.reason)) return "blocked";
+			// Some firmware answers without a verdict and reports the authorization failure separately.
+			return undefined;
+		}, ANSWER_MS);
+		return result ?? "unknown";
 	}
 
 	/** Undefined when the printer didn't answer. */

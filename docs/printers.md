@@ -13,6 +13,12 @@ brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the
 
 With printers connected directly, it can't print in more than one filament at once or print on printers with two nozzles, and only a P1 or A1 sends camera pictures.
 
+### Test printer control
+
+In **Settings → Printer** or **Printing**, choose **Test printer control** while the printer is idle. Brozzle reads the external spool settings and sends the same values back once. This writes to the printer. It does not start a print or move the toolhead. If the printer doesn't report enough information, Brozzle skips the write.
+
+A successful reply confirms the printer accepted that command. If it blocks local commands, check **LAN Only Mode** and **Developer Mode** on the printer. If the result is inconclusive, check those settings directly. A successful connection alone can't confirm them.
+
 ### The printer is idle after approval
 
 Check the printer's screen and build plate before trying again. A connection lets brozzle read the printer's status and upload a file even when the printer blocks the command to start it. Some printers don't report whether Developer Mode is on.

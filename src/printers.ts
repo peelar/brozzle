@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Connection, Printer } from "./api.ts";
 import { ENABLE_CONTROL } from "./capabilities.ts";
 import { DATA_DIR } from "./auth.ts";
-import { type Address, type Answer, type Command, PrinterLink, readSerial, type StartCommand, type Status, type Trouble } from "./lan.ts";
+import { type Address, type Answer, type Command, type ControlResult, PrinterLink, readSerial, type StartCommand, type Status, type Trouble } from "./lan.ts";
 
 const FILE = join(DATA_DIR, "printers.json");
 /** Off for a studio that doesn't run on its users' network, such as a hosted one: it then never dials a printer. */
@@ -75,8 +75,7 @@ export const readyPrinters = (milliseconds: number) => Promise.all([...open.valu
 export const hasOwnPrinters = () => open.size > 0;
 
 const BUSY = new Set(["RUNNING", "PAUSE", "PREPARE", "SLICING"]);
-const IDLE = new Set(["IDLE", "FINISH", "FAILED"]);
-export const isIdle = ({ state }: Status) => IDLE.has(state);
+export { isIdle } from "./lan.ts";
 /** How a print says that a person cancelled it. */
 const CANCELLED = new Set([0x0300400c, 0x0500400e]);
 export const wasCancelled = ({ state, error }: Status) => state === "FAILED" && CANCELLED.has(error);
@@ -188,6 +187,7 @@ export function photo(id: number, fresh = 1_000): Promise<Buffer> {
  * `sendFile` and `startPrint`, which only lan-print.ts calls, for a job a person approved on its card.
  */
 export type PrinterPort = {
+	testControl(): Promise<ControlResult>;
 	/** What the printer says now, not what it last said. */
 	status(): Promise<Status | undefined>;
 	/** A picture from its camera, shared as `photo` shares it. */
@@ -199,10 +199,22 @@ export type PrinterPort = {
 	sendFile(data: Buffer, name: string, signal: AbortSignal): Promise<void>;
 	startPrint(command: StartCommand): Promise<Answer | undefined>;
 };
+const testing = new Set<number>();
+export const testingControl = (id: number) => testing.has(id);
+
 export function reach(id: number): PrinterPort {
 	const link = linkOf(id);
 	return {
 		status: () => link.refresh(),
+		async testControl() {
+			if (testing.has(id)) return "busy";
+			testing.add(id);
+			try {
+				return await link.testControl();
+			} finally {
+				testing.delete(id);
+			}
+		},
 		still: (fresh) => photo(id, fresh),
 		pause: () => link.control("pause"),
 		resume: () => link.control("resume"),

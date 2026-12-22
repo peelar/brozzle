@@ -957,7 +957,12 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== home) return json(response, 403, { error: `Open the studio at ${home}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
-	if (url.pathname === "/api/printer-setup/connect" || url.pathname === "/api/token" || url.pathname === "/api/makerworld/sign-in") {
+	if (
+		url.pathname === "/api/printer-setup/test" ||
+		url.pathname === "/api/printer-setup/connect" ||
+		url.pathname === "/api/token" ||
+		url.pathname === "/api/makerworld/sign-in"
+	) {
 		response.setHeader("Cache-Control", "no-store");
 		const origin = new URL(home);
 		if (origin.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
@@ -984,7 +989,11 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 				return json(response, 400, { error: error instanceof Refused ? error.message : "Couldn’t save the API token." });
 			}
 		}
-		const result = await setupPrinter(browserId(request), () => new Response(Readable.toWeb(request) as ReadableStream).json());
+		const result = await setupPrinter(
+			browserId(request),
+			() => new Response(Readable.toWeb(request) as ReadableStream).json(),
+			url.pathname === "/api/printer-setup/test" ? "test" : "connect",
+		);
 		return json(response, "error" in result ? 403 : 200, result);
 	}
 	return json(response, 200, (await post(url.pathname, request)) ?? {});

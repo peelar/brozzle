@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { readAnswer, readStatus } from "../src/lan.ts";
+import { controlCheck, readAnswer, readStatus } from "../src/lan.ts";
 
 const reply = (fields: object) => readAnswer({ print: { command: "project_file", sequence_id: "17", ...fields } }, "project_file", "17");
 
@@ -34,4 +34,38 @@ it("recognizes the MQTT verification alert even when the printer omits its acces
 	assert.equal(readStatus({ hms: [{ attr: 0x05000500, code: 0x00010008 }] }).isOpen, null);
 	assert.equal(readStatus({ fun: "20000000" }).isOpen, false);
 	assert.equal(readStatus({ fun: "0" }).isOpen, true);
+});
+
+it("repeats only the external spool's settings, preserving the profile and ignoring unrelated fields", () => {
+	const fields = {
+		tray_info_idx: "GFA00",
+		tray_type: "PLA",
+		tray_sub_brands: "",
+		tray_color: "FFFFFFFF",
+		nozzle_temp_min: 190,
+		nozzle_temp_max: 240,
+		setting_id: "profile",
+	};
+	const tray = { id: "254", ...fields, nozzle_temp_min: "190", remain: 60 };
+	const expected = { command: "ams_filament_setting", ams_id: 255, tray_id: 0, slot_id: 0, ...fields };
+	assert.deepEqual(controlCheck({ vt_tray: tray }), expected);
+	assert.deepEqual(controlCheck({ vt_tray: [tray] }), expected);
+	const basic = controlCheck({ vt_tray: { ...tray, tray_sub_brands: undefined, setting_id: undefined } });
+	assert.ok(basic);
+	assert.equal("tray_sub_brands" in basic, false);
+	assert.equal("setting_id" in basic, false);
+	for (const change of [
+		{ id: "0" },
+		{ tray_info_idx: "" },
+		{ tray_type: "" },
+		{ tray_color: "00000000" },
+		{ nozzle_temp_min: undefined },
+		{ nozzle_temp_max: 150 },
+		{ tray_sub_brands: null },
+	]) {
+		assert.equal(controlCheck({ vt_tray: { ...tray, ...change } }), undefined);
+	}
+	assert.equal(controlCheck({}), undefined);
+	assert.equal(controlCheck({ vt_tray: [tray, tray] }), undefined);
+	assert.equal(controlCheck({ vt_tray: tray, vir_slot: [tray] }), undefined);
 });

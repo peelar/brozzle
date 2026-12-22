@@ -1,9 +1,10 @@
-import { connectFromBrowser } from "./printers.ts";
+import { hasActiveJob } from "./library.ts";
+import { connectFromBrowser, ownPrinter, reach } from "./printers.ts";
 
 export function printerSetup(refresh: () => Promise<unknown>, connect = connectFromBrowser) {
 	const active = new Set<string>();
 	const tries = new Map<string, number[]>();
-	return async (browser: string, body: () => Promise<unknown>) => {
+	return async (browser: string, body: () => Promise<unknown>, action: "connect" | "test" = "connect") => {
 		const refused = { error: "Sign in to your workspace to connect a printer." };
 		if (!browser) return refused;
 		if (active.has(browser)) return { error: "A printer check is already running." };
@@ -16,6 +17,17 @@ export function printerSetup(refresh: () => Promise<unknown>, connect = connectF
 		try {
 			const input = await body();
 			if (!browser) return refused;
+			if (action === "test") {
+				if (!input || typeof input !== "object" || !("printerId" in input) || typeof input.printerId !== "number" || !ownPrinter(input.printerId))
+					return { error: "Choose a connected printer." };
+				const id = input.printerId;
+				if (hasActiveJob(id)) return { result: "busy" };
+				return {
+					result: await reach(id)
+						.testControl()
+						.catch(() => "unknown"),
+				};
+			}
 			const result = await connect(input);
 			if ("name" in result) void refresh().catch(() => {});
 			return result;

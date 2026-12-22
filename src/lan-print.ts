@@ -11,7 +11,7 @@ import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, rel
 import { text } from "./mcp.ts";
 import { plannedPause, waitingNote } from "./pauses.ts";
 import { APPROVAL_VALID, Decision, DECISION_KEY, finish, POLL, PrintsDoc, tell, update } from "./print-job.ts";
-import { cameraOf, errorCode, isIdle, modelOfPrinter, ownPrinter, reach, wasCancelled } from "./printers.ts";
+import { cameraOf, errorCode, isIdle, modelOfPrinter, ownPrinter, reach, testingControl, wasCancelled } from "./printers.ts";
 
 /** How long the printer may take to show a print it was sent. */
 const CONFIRM = Number(process.env.CONFIRM_MS ?? 3 * 60_000);
@@ -146,6 +146,7 @@ export const LanPrint = defineTask<Input, State, null>({
 			if (runtime.signal.aborted) throw runtime.signal.reason;
 
 			if (runtime.now() > decision.value.at + APPROVAL_VALID) return refuse("Approval expired", "the approval expired during the upload.");
+			if (testingControl(job.printerId)) return later("Waiting for the printer control test");
 			if (!claimJob(jobId, dispatch)) return refuse("Printer is busy", "another print was just sent to this printer.");
 			const sentAt = runtime.now();
 			// From here on the print may start, whatever goes wrong.

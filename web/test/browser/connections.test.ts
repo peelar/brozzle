@@ -687,6 +687,46 @@ for (const [label, viewport, mobile] of [
 			await shot("connections-own");
 		});
 
+		it("tests printer control only on request, in Settings and Printing", async () => {
+			await connection(ready);
+			await page.route("**/api/notifications", (route) => route.fulfill({ json: { watching: false, connected: true } }));
+			const sent: unknown[] = [];
+			let result = "accepted";
+			await page.route("**/api/printer-setup/test", async (route) => {
+				sent.push(route.request().postDataJSON());
+				if (result === "error") return route.fulfill({ status: 429, json: { error: "Try again later." } });
+				await route.fulfill({ json: { result } });
+			});
+			await page.goto(url + "/printer");
+			const toggle = page.getByText("Test printer control", { exact: true });
+			await shot("control-collapsed");
+			await toggle.click();
+			await page.getByText(/Resends the current/).waitFor();
+			assert.deepEqual(sent, []);
+			await shot("control-settings");
+			await button("Run test").click();
+			await page.getByText(/Control confirmed/).waitFor();
+			assert.deepEqual(sent, [{ printerId: 1 }]);
+			await shot("control-accepted");
+			await page.goto(url + "/prints");
+			await toggle.click();
+			for (const [outcome, text] of [
+				["blocked", "Control blocked"],
+				["unknown", "Control unconfirmed"],
+				["busy", "The printer is busy."],
+				["unavailable", "Couldn’t safely resend"],
+				["error", "Try again later."],
+			] as const) {
+				result = outcome;
+				await button("Run test").click();
+				await page.locator(".printer-control").getByText(text).waitFor();
+				await shot("control-" + result);
+			}
+			assert.equal(sent.length, 6);
+			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy" }] });
+			await toggle.waitFor({ state: "detached" });
+		});
+
 		it("lists several printers without asking for one", async () => {
 			await connection({
 				step: "ready",

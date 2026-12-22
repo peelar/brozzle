@@ -406,6 +406,7 @@ for (const [label, viewport, mobile] of [
 				const guide = page.getByRole("link", { name: "Developer Mode" });
 				const advice = result === "unconfirmed" ? /Check the printer screen and plate/ : /printer refused the start/;
 				await page.locator(".approval").getByText(advice).waitFor();
+				assert.equal(await page.getByRole("link", { name: "Test control in Settings" }).getAttribute("href"), "/printer");
 				if (result === "refused") await page.getByText(/stays queued until you approve it again/).waitFor();
 				await guide.scrollIntoViewIfNeeded();
 				await page.waitForTimeout(300);

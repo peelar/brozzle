@@ -1,3 +1,4 @@
+import { PrinterControl } from "./printer-control.ts";
 import { BrowserPrinter } from "./browser-printer.ts";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
@@ -224,6 +225,7 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 								.attr("data-state", problem ? "offline" : state)
 								.children(problem && state === "ready" ? "Not ready" : STATE[state]),
 							problem && h.p.class("printer-problem").children(problem),
+							state === "ready" && PrinterControl(h, { key: `test-${id}`, props: { printerId: id } }),
 						),
 					),
 				),
