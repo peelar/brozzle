@@ -125,7 +125,11 @@ Stop the studio before backing up all of `DATA_DIR`. Keep the account database, 
 
 ## Connect an AI
 
-In **Settings → Agents**, connect **ChatGPT**, **OpenRouter**, **OpenCode Zen**, or any combination. Choose **Other** for an OpenAI API key or another OpenAI-compatible endpoint.
+In **Settings → Agents**, connect **ChatGPT**, **Claude Code**, **OpenRouter**, **OpenCode Zen**, or any combination. Choose **Other** for an OpenAI API key or another OpenAI-compatible endpoint.
+
+For **Claude Code**, [install the CLI](https://code.claude.com/docs/en/setup) and run `claude` to sign in as the user running the studio, on that computer. A Docker studio needs the CLI and sign-in inside the container. Select **Connect Claude Code**, then pick Sonnet, Opus or Haiku in a chat or set the default under **Conversation**. Model availability and billing follow your Claude Code account. Disconnecting in Brozzle leaves the CLI signed in.
+
+Claude Code receives the chat’s text history, new photos, text references and studio tool results. Brozzle keeps the conversation and gives the CLI only Brozzle’s tools. To edit an existing CAD file, import it into Designs first. Claude Code designs directly in chat, without a separate Design or Fallback model. Only you can start a print. For the automatic print watcher, choose another image-capable provider as the Conversation default and select Claude Code in individual chats.
 
 Choose **Continue with ChatGPT** in the first chat or in **Settings → Agents**. The first sign-in adds Brozzle to the apps in your ChatGPT account. ChatGPT sends you back to an address on `127.0.0.1`, which reaches Brozzle only when it runs on the computer with your browser. Otherwise that last page can't load: copy its full address, paste it into Brozzle and select **Finish sign-in**. Wait for **ChatGPT connected** before continuing. See and limit what Brozzle uses of your plan, or disconnect it, in [ChatGPT's settings](https://chatgpt.com/settings/usage).
 

@@ -18,7 +18,7 @@ export const CHATGPT_PROVIDER = "chatgpt";
 export const OPENAI_API_PROVIDER = "openai-api";
 export const OPENROUTER_PROVIDER = "openrouter";
 
-export type ProviderAuthKind = "oauth" | "api-key";
+export type ProviderAuthKind = ProviderStatus["auth"];
 
 export interface StudioProvider {
 	readonly id: string;

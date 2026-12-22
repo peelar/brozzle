@@ -21,6 +21,7 @@ import { printerSetup } from "./printer-setup.ts";
 import { programCards } from "./program.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import { CHATGPT_PROVIDER, OPENAI_API_PROVIDER } from "./providers.ts";
+import { CLAUDE } from "./claude.ts";
 import type {
 	AgentChange,
 	ArchiveRequest,
@@ -104,9 +105,9 @@ followPrinters();
 watchPrints(
 	askModel(models, async () => {
 		const active = await chatModel();
-		return models.getModel(active.provider, active.modelId);
+		return active.provider === CLAUDE ? undefined : models.getModel(active.provider, active.modelId);
 	}),
-	() => isWatching() && providers.isSignedIn(),
+	() => isWatching() && providers.connected().some((p) => p.id !== CLAUDE),
 );
 void harness.closed.then(async (end) => {
 	console.error("The agent stopped:", end);
@@ -317,6 +318,22 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 		const update: ChatUpdate = {
 			...(ask && { ask }),
 			entries: added.flatMap((entry): ChatEntry[] => {
+				if (entry.kind === "studio.saved") {
+					const id = String(entry.id);
+					const saved = entry.data as NonNullable<DesignDetails["saved"]>;
+					return [
+						{ id, type: "assistant", parts: [{ type: "call", name: "design", id, args: {} }] },
+						{
+							id: `${id}-saved`,
+							type: "result",
+							callId: id,
+							saved,
+							text: "",
+							pictures: [`api/designs/${saved.design}/v${saved.version}/iso.png`],
+							isError: false,
+						},
+					];
+				}
 				const shown = chatEntry(entry);
 				if (!shown) return [];
 				const cards = programCards(entry);
@@ -574,7 +591,8 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
 	if (known && mentionsProject(text)) await harness.commit(async (tx) => void ((await tx.doc(OfferDoc, known.id)).by = null), context);
 	const sent = await chats.send(chat, input, zoneOf(form.get("zone")));
-	if (!known) void nameChat(harness, models, models.getModel(active.provider, active.modelId), chat, sent);
+	if (!known && own.provider !== CLAUDE && active.provider !== CLAUDE)
+		void nameChat(harness, models, models.getModel(active.provider, active.modelId), chat, sent);
 
 	// The agent reads it only once the design is done, so the design hears it too.
 	const call = designing(await docsOf(chat));
@@ -666,7 +684,11 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	}
 	if (pathname === "/api/chat-model") return json(response, 200, await choices());
 	if (pathname === "/api/notifications")
-		return json(response, 200, { publicKey: publicKey(), watching: isWatching(), connected: providers.isSignedIn() } satisfies NotificationSettings);
+		return json(response, 200, {
+			publicKey: publicKey(),
+			watching: isWatching(),
+			connected: providers.isSignedIn() && (await chatModel()).provider !== CLAUDE,
+		} satisfies NotificationSettings);
 	const alert = /^\/api\/alerts\/([a-f0-9-]{36})\.jpg$/.exec(pathname)?.[1];
 	if (alert) {
 		const picture = (() => {
@@ -817,6 +839,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			const [chat, designer] = [await agentChange(input?.chat), await agentChange(input?.designer)];
 			const hasFallback = !!input && Object.hasOwn(input, "fallback");
 			const fb = hasFallback ? (input.fallback === null ? { provider: "", model: "", effort: "" as const } : await agentChange(input.fallback)) : undefined;
+			if (designer.provider === CLAUDE || fb?.provider === CLAUDE) throw new BadRequest("Claude Code runs whole chats. Choose another provider for this role.");
 			await chats.configure({
 				chatProvider: chat.provider,
 				chatModel: chat.model,

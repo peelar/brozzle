@@ -107,6 +107,22 @@ function planModels(recommendations = true, bothProviders = false): AgentChoices
 		builtIn,
 	};
 }
+function claudeModels(withChatGPT: boolean): AgentChoices {
+	const chat = { provider: "claude-code", model: "sonnet", effort: "medium" as Effort };
+	const designer = { provider: "", model: "", effort: "off" as Effort };
+	const choices: AgentChoices = withChatGPT ? planModels() : { models: [], providers: [], chat, designer, fallback: null, builtIn: { chat, designer } };
+	choices.providers.push({ id: "claude-code", name: "Claude Code" });
+	for (const name of ["Sonnet", "Opus", "Haiku"]) {
+		choices.models.push({
+			provider: "claude-code",
+			providerName: "Claude Code",
+			id: name.toLowerCase(),
+			name,
+			efforts: name === "Haiku" ? ["off"] : ["low", "medium", "high"],
+		});
+	}
+	return choices;
+}
 /** An API key for a provider that offers one model, which doesn't reason. */
 function tokenModel(): AgentChoices {
 	const only = { provider: "openai-api", model: "gpt-4.1", effort: "off" as Effort };
@@ -969,6 +985,10 @@ const server = createServer(async (request, response) => {
 		case "/fake/models":
 			s.agents = searchParams.has("token") ? tokenModel() : planModels(!searchParams.has("no-recommendations"), searchParams.has("both"));
 			if (searchParams.has("both")) s.account = defaultAccount(true, true);
+			if (searchParams.has("claude")) {
+				s.account = defaultAccount(!searchParams.has("only"));
+				s.account.providers.push({ id: "claude-code", name: "Claude Code", auth: "cli", connected: false });
+			}
 			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
@@ -1173,7 +1193,7 @@ const server = createServer(async (request, response) => {
 			let chat = s.chats.find(({ id, ...chat }) => (form.has("chat") ? id === form.get("chat") : chat.startedBy === startedBy));
 			if (!chat) {
 				const field = (name: string) => form.get(name) as string | null;
-				const agent = changePick({}, { model: field("model") ?? "", effort: (field("effort") ?? "") as Effort });
+				const agent = changePick({}, { provider: field("provider") ?? "", model: field("model") ?? "", effort: (field("effort") ?? "") as Effort });
 				s.chats.push(
 					(chat = { ...talk(String(n++), text || files.map((file) => file.name).join(", ")), startedBy, ...(Object.keys(agent).length && { agent }) }),
 				);
@@ -1278,7 +1298,13 @@ const server = createServer(async (request, response) => {
 			s.account = { signedIn: providers.some((provider) => provider.connected), providers };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
-		if (name === "sign-in") {
+		if (name === "sign-in" && data.provider === "claude-code") {
+			if (failsNow("claude")) return json(400, { error: "Run claude in a terminal on the studio computer and sign in, then try again." });
+			s.agents = claudeModels(s.account.signedIn);
+			s.account.providers.find((p) => p.id === data.provider)!.connected = true;
+			s.account.signedIn = true;
+			clients.forEach((client) => emit(client, "account", s.account));
+		} else if (name === "sign-in") {
 			log.push(`sign-in${data.another ? " with another account" : ""}`);
 			const providers = s.account.providers.map((provider) =>
 				provider.id === (data.provider ?? "chatgpt") ? { ...provider, link: "https://example.com/authorize" } : provider,
@@ -1297,6 +1323,7 @@ const server = createServer(async (request, response) => {
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
 		if (name === "disconnect") {
+			if (data.provider === "claude-code") s.agents = planModels();
 			const providers = s.account.providers.map((provider) => (!data.provider || provider.id === data.provider ? { ...provider, connected: false } : provider));
 			s.account = { signedIn: providers.some((provider) => provider.connected), providers };
 			clients.forEach((client) => emit(client, "account", s.account));

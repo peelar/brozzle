@@ -89,16 +89,19 @@ export const Models = Html.component({
 	},
 	view: (h, { choices, picks, saved, busy, error }) => {
 		if (!choices || !picks) return notice(h, error);
-		const { models, providers, builtIn } = choices;
-		const { recommended, other } = groupAgentModels(models);
-		const multiProvider = providers.length > 1;
+		const { models, builtIn } = choices;
+		// Claude Code does its own CAD in chat, not delegated design or fallback calls.
+		const delegated = models.filter(({ provider }) => provider !== "claude-code");
 		const option = (value: string, label: string, chosen: string, isDefault = false, caption?: string) =>
 			h.option
 				.key(value)
 				.attrs({ value, selected: value === chosen ? "" : undefined })
 				.children(`${label}${isDefault ? " (default)" : ""}${caption ? ` · ${caption}` : ""}`);
 
-		const modelOptions = (chosen: string, builtInPick?: ResolvedAgentPick) => {
+		const modelOptions = (models: AgentModel[], chosen: string, builtInPick?: ResolvedAgentPick) => {
+			const { recommended, other } = groupAgentModels(models);
+			const providers = choices.providers.filter(({ id }) => models.some((m) => m.provider === id));
+			const multiProvider = providers.length > 1;
 			const renderItem = (m: AgentModel) => {
 				const value = encodeModel(m.provider, m.id);
 				const isDefault = builtInPick !== undefined && m.provider === builtInPick.provider && m.id === builtInPick.model;
@@ -121,9 +124,10 @@ export const Models = Html.component({
 		};
 
 		const pickable = (role: Role) => {
-			if (role === "fallback" && models.length < 2) return false;
+			const available = role === "chat" ? models : delegated;
+			if (!available.length || (role === "fallback" && models.length < 2)) return false;
 			const current = picks[role];
-			const model = current && findModel(models, current.provider, current.model);
+			const model = current && findModel(available, current.provider, current.model);
 			const efforts = model?.efforts ?? [];
 			const defaultEffort = role !== "fallback" && current && changed(choices, builtIn[role], { provider: current.provider, model: current.model }).effort;
 			const chosenValue = current ? encodeModel(current.provider, current.model) : "";
@@ -140,9 +144,12 @@ export const Models = Html.component({
 						),
 						h.select
 							.attrs({ name: role + "-model", "aria-label": label })
-							.disabled(models.length < 2)
+							.disabled(role !== "fallback" && available.length < 2)
 							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: value === "" ? { model: "" } : decodeModel(value) }))
-							.children(role === "fallback" && option("", "None", chosenValue), modelOptions(chosenValue, role === "fallback" ? undefined : builtIn[role])),
+							.children(
+								role === "fallback" && option("", "None", chosenValue),
+								modelOptions(available, chosenValue, role === "fallback" ? undefined : builtIn[role]),
+							),
 					),
 					current &&
 						efforts.length > 1 &&
@@ -171,6 +178,7 @@ export const Models = Html.component({
 						single
 							? h.p(`${models[0]?.name ?? builtIn.chat.model} handles conversation and design. Connect another provider for more choices.`)
 							: [pickable("chat"), pickable("designer"), pickable("fallback")],
+						picks.chat.provider === "claude-code" && h.p("Claude Code designs parts itself. It doesn’t use the design or fallback models."),
 					),
 			),
 		);

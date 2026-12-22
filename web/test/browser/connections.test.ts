@@ -108,6 +108,65 @@ for (const [label, viewport, mobile] of [
 		const message = () => page.getByLabel("Message", { exact: true });
 		const primaries = () => page.locator(".log .primary:visible, .onboarding .primary:visible").allTextContents();
 
+		it("connects Claude Code through the studio CLI and offers it only for conversation", async () => {
+			await fake("models?claude");
+			await fake("fail?path=claude");
+			await page.goto(`${url}/agents?workspace`);
+			const row = page.locator("#provider-claude-code");
+			await row.click();
+			await link("install Claude Code").waitFor();
+			assert.equal(await page.locator(".provider-panel code").innerText(), "claude");
+			assert.equal(await page.locator(".provider-panel input").count(), 0);
+			const connect = button("Connect Claude Code");
+			const signIn = page.waitForRequest("**/api/sign-in");
+			await connect.click();
+			assert.deepEqual((await signIn).postDataJSON(), { provider: "claude-code", another: false });
+			await page.locator('p[data-type="error"]').filter({ hasText: "Run claude in a terminal" }).waitFor();
+			await connect.click();
+			await row.getByText("Connected").waitFor();
+			const chat = page.locator('[name="chat-model"]');
+			await chat.selectOption("claude-code/opus");
+			for (const role of ["designer", "fallback"]) {
+				const select = page.locator(`[name="${role}-model"]`);
+				assert.equal(await select.locator('option[value^="claude-code/"]').count(), 0);
+				assert.equal(await select.locator('option[value^="chatgpt/"]').count(), 11);
+			}
+			await button("Save").click();
+			await page.getByText("Saved.").waitFor();
+			await page.reload();
+			assert.equal(await chat.inputValue(), "claude-code/opus");
+			await row.click();
+			await button("Disconnect").click();
+			await row.getByText("Connect", { exact: true }).waitFor();
+			await chat.locator('option[value^="claude-code/"]').first().waitFor({ state: "detached" });
+			assert.equal(await chat.inputValue(), "chatgpt/gpt-6.2-sol");
+		});
+
+		it("uses Claude Code alone for chat without an empty design or fallback picker", async () => {
+			await fake("models?claude&only");
+			await page.goto(`${url}/agents?workspace`);
+			await page.locator("#provider-claude-code").click();
+			await button("Connect Claude Code").click();
+			const chat = page.locator('[name="chat-model"]');
+			assert.equal(await chat.inputValue(), "claude-code/sonnet");
+			assert.equal(await page.locator('[name="chat-effort"]').inputValue(), "medium");
+			assert.equal(await page.locator('[name="designer-model"], [name="fallback-model"]').count(), 0);
+			await chat.selectOption("claude-code/opus");
+			await button("Save").click();
+			await page.getByText("Saved.").waitFor();
+			await page.goto(url);
+			await page.getByRole("button", { name: /Model: Opus/ }).click();
+			const picker = page.locator("#agent-menu");
+			await picker.getByText("Sonnet").waitFor();
+			await picker.getByRole("button", { name: "Haiku" }).click();
+			await message().fill("Design a headphone hook");
+			await button("Send").click();
+			await page.waitForURL("**/chats/**");
+			const agent = (await fake<string[]>("log")).find((line) => line.startsWith("agent "));
+			assert.deepEqual(JSON.parse(agent!.slice(6)), { provider: "claude-code", model: "haiku" });
+			assert.equal(page.context().pages().length, 1);
+		});
+
 		it("recommends connected model routes without replacing the other choices", async () => {
 			await fake("models?both");
 			const settings = `${url}/agents?workspace`;

@@ -50,7 +50,7 @@ export type Health = { signedIn: boolean; dictation?: "cohere" };
 export type ProviderStatus = {
 	id: string;
 	name: string;
-	auth: "oauth" | "api-key";
+	auth: "oauth" | "api-key" | "cli";
 	connected: boolean;
 	/** The ChatGPT account Brozzle is registered with. It stays after signing out, for signing in again. */
 	email?: string;

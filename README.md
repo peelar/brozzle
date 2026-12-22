@@ -8,6 +8,8 @@
 
 Tell it what you need. It designs the part, slices it and queues it. Nothing prints until you say so. Brozzle runs on your [Mac](docs/mac-app.md) or a [server you host](docs/server.md) and works with [Bambu Lab printers](docs/printers.md) over the local network.
 
+Choose [Claude Code](docs/server.md#connect-an-ai) in Brozzle’s chat, or [connect Claude Desktop](docs/mac-app.md#connect-claude-desktop) to work from Claude. Both can design and slice parts. You approve prints in Brozzle.
+
 ## What it does
 
 - **Designs.** Models in [SolidCraft](https://github.com/tangency-labs/solidcraft) with versioned pictures, STLs and editable source, or imports models from MakerWorld.

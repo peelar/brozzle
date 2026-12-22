@@ -244,8 +244,17 @@ async function saved(id: unknown, version?: unknown) {
 	return { design, found };
 }
 
-export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin: string, chats: ReturnType<typeof createChats>, harness: Harness) {
-	const agent: AgentAccess = JSON.parse(Buffer.from(String(req.headers["x-brozzle-agent"]), "base64url").toString());
+export async function serveMcp(
+	req: IncomingMessage,
+	res: ServerResponse,
+	origin: string,
+	chats: ReturnType<typeof createChats>,
+	harness: Harness,
+	chat?: Conversation,
+) {
+	const agent: AgentAccess = chat
+		? { id: `chat-${chat.id}`, name: "Claude Code", workspace: true, print: true }
+		: JSON.parse(Buffer.from(String(req.headers["x-brozzle-agent"]), "base64url").toString());
 	const offline = !hasPrinter();
 	const tools = [...modeling, ...(offline ? printerMethods : printerTools())];
 	const available = new Map<string, Capability>(agent.workspace ? Object.entries(workspaceMethods) : []);
@@ -385,7 +394,14 @@ export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin
 			if (method === "fits.propose")
 				return { ...value, url: origin + "/designs/" + value.design + "?v=" + value.version, stl: origin + "/api/fits/" + value.id + ".stl" };
 			if (method === "projects.check") return { ...value, url: origin + value.url };
-			if (method === "designs.save") return { ...value, ...((await dispatch("designs.export", [value.design_id, value.version], signal)) as object) };
+			if (method === "designs.save") {
+				if (chat)
+					await chat.commit(
+						(tx) => tx.appendEntry(chat.id, { kind: "studio.saved", data: { design: value.design_id, version: value.version, size: value.size_mm } }),
+						context,
+					);
+				return { ...value, ...((await dispatch("designs.export", [value.design_id, value.version], signal)) as object) };
+			}
 			if (method === "slicer.slice" && value.library_file_id) return { ...value, gcode: origin + "/api/gcode/" + value.library_file_id };
 			return value;
 		};
@@ -398,7 +414,7 @@ export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin
 	};
 
 	const server = new Server({ name: "brozzle", version: "2.0.0" }, { capabilities: { tools: {} }, instructions });
-	const toolsForKey = agent.print ? catalog : catalog.filter((t) => t.name !== "request_print");
+	const toolsForKey = catalog.filter((t) => (agent.print || t.name !== "request_print") && (!chat || !["upload_url", "import_design"].includes(t.name)));
 	server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsForKey }));
 	const stop = new AbortController();
 	server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
@@ -419,8 +435,8 @@ export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin
 				const saved = await importDesign(agent, args as ImportInput);
 				result = text({ ...saved, url: origin + "/designs/" + saved.design_id + "?v=" + saved.version });
 			} else {
-				const doc = typeof args.document === "string" ? args.document : "main";
-				const owner = await chats.start(agent.id + "/" + doc, agent.name + " · " + doc, true, agent.name);
+				const doc = !chat && typeof args.document === "string" ? args.document : "main";
+				const owner = chat ?? (await chats.start(agent.id + "/" + doc, agent.name + " · " + doc, true, agent.name));
 				if (params.name === "execute") result = await runProgram(owner, doc, String(args.request_id), String(args.code), signal);
 				else {
 					const ask = printerTools().find((t) => t.name === "request_print");

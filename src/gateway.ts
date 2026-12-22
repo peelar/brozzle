@@ -42,6 +42,8 @@ export function worker(id: string, origin: string): Promise<string> {
 		if (process.env[key]) env[key] = process.env[key];
 	}
 	env.HOME = directory(id);
+	// Only the Claude Code process uses the host's home. Studio data stays workspace-local.
+	env.CLAUDE_HOST_HOME = process.env.HOME;
 	const child = spawnWorker("workspace", new URL("workspace.ts", import.meta.url), { env, execArgv: [] });
 	const ready = new Promise<string>((resolve, reject) => {
 		const timer = setTimeout(() => child.kill(), 60000);

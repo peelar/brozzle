@@ -19,6 +19,7 @@ const unlisted = new Set([
 	"TMPDIR",
 	"BROZZLE_DESKTOP",
 	"WORKSPACE_SOCKET",
+	"CLAUDE_HOST_HOME",
 	"POLL_MS",
 	"CONFIRM_MS",
 	"APPROVAL_VALID_MS",

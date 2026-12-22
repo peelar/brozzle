@@ -94,6 +94,28 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 				);
 };
 
+const cliControls = (h: H, { id, name, connected }: ProviderStatus) =>
+	h.div.class("step").children(
+		h.p(`${name} designs parts directly in chat with Brozzle’s tools. It can ask you to approve a print, but only you can start it.`),
+		!connected &&
+			h.p(
+				"On the computer running this studio, ",
+				outside(h, "https://code.claude.com/docs/en/setup", "install Claude Code"),
+				", then run ",
+				h.code("claude"),
+				" in a terminal and sign in. Brozzle uses that sign-in. Don’t enter credentials here.",
+			),
+		h.div.class("actions").children(
+			connected
+				? Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
+						.class("text-button")
+						.children(Icon(h, "unplug"), "Disconnect")
+				: Button(h, { onPress: Message.ClickedSignIn({ provider: id, another: false }) })
+						.class("button", "primary")
+						.children(`Connect ${name}`),
+		),
+	);
+
 const apiKeyControls = (h: H, provider: ProviderStatus) => {
 	const { id, name, connected, api } = provider;
 	const keyUrl = id === "openrouter" ? "https://openrouter.ai/settings/keys" : id === "opencode" ? "https://opencode.ai/console/models" : undefined;
@@ -257,7 +279,9 @@ const providerRow = (h: H, provider: ProviderStatus, open: boolean) => {
 						toggle
 							.class("provider-row")
 							.children(
-								h.span.class("provider-mark").children(id === "chatgpt" ? chatGptMark(h) : h.img.attrs({ src: `/${id}.svg`, alt: "" })),
+								h.span
+									.class("provider-mark")
+									.children(id === "chatgpt" ? chatGptMark(h) : auth === "cli" ? Icon(h, "code") : h.img.attrs({ src: `/${id}.svg`, alt: "" })),
 								h.span.class("provider-name").children(name),
 								h.span.class("provider-state").children(Icon(h, connected ? "check" : "plus"), status),
 							),
@@ -277,7 +301,7 @@ const providerRow = (h: H, provider: ProviderStatus, open: boolean) => {
 								: `Use your paid ${name} plan.`,
 						),
 					auth === "api-key" && connected && provider.api && h.p.children(provider.api.modelId && `${provider.api.modelId} · `, provider.api.baseUrl),
-					auth === "oauth" ? oauthControls(h, provider, true, true) : apiKeyControls(h, provider),
+					auth === "oauth" ? oauthControls(h, provider, true, true) : auth === "cli" ? cliControls(h, provider) : apiKeyControls(h, provider),
 				),
 	];
 };

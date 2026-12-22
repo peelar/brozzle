@@ -13,6 +13,7 @@ import { proposeFit, showChecks } from "./visuals.ts";
 import { askChoice, askDimensions, askMarkup, offerProject, suggestReplies } from "./asks.ts";
 import { design, designer, designerAgent } from "./designer.ts";
 import { type AgentDefaults, ChatsDoc, createChats } from "./chats.ts";
+import { CLAUDE, claudeChat, createClaudeProvider } from "./claude.ts";
 import { type FallbackNotice, type FallbackTarget, withFallback } from "./fallback.ts";
 import { fitEffort } from "./portable.ts";
 import { listDesignsTool } from "./designs.ts";
@@ -172,7 +173,7 @@ const studio = (connected = false) =>
 	});
 
 const registry = createRegistry();
-for (const extension of [studio(), designer, webSearch, fitImages]) registry.install(extension);
+for (const extension of [studio(), designer, webSearch, fitImages, claudeChat]) registry.install(extension);
 
 const RETRY = 30_000;
 const changes = new EventEmitter().setMaxListeners(0);
@@ -254,6 +255,10 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 			createOpenAiApiProvider(),
 			createOpenRouterProvider(),
 			createZenProvider(),
+			createClaudeProvider(
+				() => ({ chats, harness }),
+				() => reconfigure(),
+			),
 		],
 		(piProviderId) => fallback.limitedUntil(piProviderId),
 	);
@@ -290,7 +295,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	 * saved choice no longer offered, such as after disconnecting a provider, falls through to the next.
 	 */
 	const resolve = (role: "chat" | "designer", ...picks: (AgentPick | undefined)[]): ResolvedAgentPick => {
-		const list = providers.offered(models);
+		const list = providers.offered(models).filter((model) => role === "chat" || model.provider !== CLAUDE);
 		const builtIn = providers.builtIn()[role];
 		const all = [...picks, builtIn];
 		const matched = all.map((pick) => findModel(list, pick)).find(Boolean) ?? list[0];
@@ -302,7 +307,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 		};
 	};
 	const resolveFallback = (doc: AgentDefaults): ResolvedAgentPick | null => {
-		if (!doc.fallbackModel) return null;
+		if (!doc.fallbackModel || doc.fallbackProvider === CLAUDE) return null;
 		const matched = findModel(providers.offered(models), { provider: doc.fallbackProvider, model: doc.fallbackModel });
 		if (!matched) return null;
 		return {
@@ -329,7 +334,10 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 			: { provider: doc.designerProvider, model: doc.designerModel, effort: doc.designerEffort };
 	const settings = (pick: ResolvedAgentPick) => ({ model: providers.modelRef(pick), thinkingLevel: pick.effort });
 	designerAgent.settings = (doc) => settings(resolve("designer", chosen(doc, "designer")));
-	const chats = createChats(harness, (doc, own) => ({ ...AGENT, ...settings(resolve("chat", own, chosen(doc, "chat"))) }));
+	const chats = createChats(harness, (doc, own) => {
+		const pick = resolve("chat", own, chosen(doc, "chat"));
+		return { ...AGENT, ...settings(pick), ...(pick.provider === CLAUDE && { extensions: [claudeChat, fitImages] }) };
+	});
 	reconfigure = () => chats.configure();
 	const choices = async (): Promise<AgentChoices> => {
 		const doc = (await harness.snapshot(ChatsDoc, context))!;
