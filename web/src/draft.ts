@@ -34,7 +34,9 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 				? h.div
 						.key("work")
 						.class("draft-work")
-						.children(Blank(h, live.busy ? "On it" : "Nothing open", live.busy ? "The shape appears here as it is built." : "Describe a part below."))
+						.children(
+							Blank(h, "designs", live.busy ? "On it" : "Nothing open", live.busy ? "The shape appears here as it is built." : "Describe a part below."),
+						)
 				: h.div
 						.key(`work-${chat}`)
 						.class("draft-work bench-work")

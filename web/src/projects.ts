@@ -236,7 +236,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 	const main = h.main.class("page projects");
 	const editor = model.edit && ProjectEditor(h, { key: "editor", props: { edit: model.edit }, onEmit: { Closed: (e) => Page.Closed(e) } });
 	if (failed) return main.children(header, editor, Failed(h, "Couldn't load the project library.", Page.Reload()));
-	if (id && !project.id) return main.children(header, editor, Blank(h, "Project missing", "This project is no longer available."));
+	if (id && !project.id) return main.children(header, editor, Blank(h, "open", "Project missing", "This project is no longer available."));
 	const status = [editor, h.p.class("project-status").attr("role", "status").children(model.status)];
 	const isShopping = view === "shopping";
 	const tab = (label: string, href: string, active: boolean) => h.a.attrs({ href, "aria-current": active ? "page" : undefined }).children(label);
@@ -416,6 +416,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 			!selected?.saved || !placed.length
 				? Blank(
 						h,
+						"fit",
 						"Assemble a design",
 						pin && !selected
 							? "This version is no longer linked. Choose a version from Overview."

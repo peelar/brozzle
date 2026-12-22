@@ -227,7 +227,7 @@ export const Bench = Html.component({
 					}),
 			),
 			!shown && error
-				? Blank(h, "Can't open it", error)
+				? Blank(h, "alert", "Can't open it", error)
 				: h.div.class("bench-work").children(
 						// An empty view while the design is built, so that the 3D view starts meanwhile.
 						ModelView(h, { stl: shown?.url ?? "", view: design?.design.id ?? "new", label: origin?.name ?? "The model", busy }, [

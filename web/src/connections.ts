@@ -338,7 +338,7 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 					onEmit: { Selected: ({ defaults }) => Message.SelectedPrinter({ defaults }) },
 				})
 			: h.div.children(
-					Blank(h, "Nothing to connect", "This page works by itself. Designs stay in this browser.", [
+					Blank(h, "plug", "Nothing to connect", "This page works by itself. Designs stay in this browser.", [
 						h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Designs"),
 					]),
 				)

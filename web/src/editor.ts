@@ -103,7 +103,7 @@ export const Editor = Html.component({
 					}),
 			),
 			problem
-				? Blank(h, "Can't open it", problem)
+				? Blank(h, "alert", "Can't open it", problem)
 				: h.div
 						.class("editor-frame")
 						.attr("aria-busy", ready ? undefined : "true")

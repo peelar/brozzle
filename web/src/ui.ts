@@ -179,8 +179,11 @@ export const Preflight = <M>(h: Html.H<M>, warnings?: readonly string[]) =>
 		warnings.map((warning) => h.p(warning)),
 	);
 
-export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, title: string, text: string, children?: C) =>
-	h.figure.class("empty-library").children(h.figcaption.children(h.strong(title), h.p(text), children));
+/** An empty or missing screen: a faded card with what belongs here, what is missing, and at most one way on. */
+export const Blank = <M, C extends View.Children<M> = []>(h: Html.H<M>, icon: IconName, title: string, text: string, children?: C) =>
+	h.figure
+		.class("empty-library")
+		.children(h.span.class("sketch-card").attr("aria-hidden", "true").children(Icon(h, icon)), h.figcaption.children(h.strong(title), h.p(text), children));
 
 export const Failed = <M>(h: Html.H<M>, text: string, onRetry: M) =>
 	h.div

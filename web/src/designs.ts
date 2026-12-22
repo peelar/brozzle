@@ -663,7 +663,7 @@ const DesignGallery = Html.component({
 						),
 					)
 				: !connected && !canOpen
-					? Blank(h, "No designs yet", "This page has no CAD engine, so it can't open designs.")
+					? Blank(h, "designs", "No designs yet", "This page has no CAD engine, so it can't open designs.")
 					: emptyDesigns(h, !connected),
 		);
 	},
@@ -724,7 +724,7 @@ export const designView = StudioDef.fragment(
 								h.header
 									.class("bar")
 									.children(IconLink(h, { icon: "back", label: "All designs", href: AppRoute.Designs.href() }), h.h1.class("tag").children("Design")),
-								Blank(h, "Design missing", "This design is gone."),
+								Blank(h, "designs", "Design missing", "This design is gone."),
 							);
 			},
 		}),

@@ -636,7 +636,7 @@ export const printJobView = StudioDef.fragment((h, model: StudioModel, job: stri
 			? [approvalCard(h, job, print, model.decided.includes(job), true), printPreview(h, model, print.local?.fileId, print.facts.file)]
 			: model.chats === null
 				? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print job" })
-				: Blank(h, "Print job unavailable", "This job is no longer available."),
+				: Blank(h, "prints", "Print job unavailable", "This job is no longer available."),
 	);
 });
 
@@ -1456,7 +1456,7 @@ export const missingChat = (h: H, { missing }: StudioModel) =>
 		.class("page")
 		.children(
 			h.header.class("bar").children(h.h1.class("tag").children("Chat")),
-			Blank(h, "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.NewChat.href()).children("New chat")]),
+			Blank(h, "chat", "Chat missing", "This chat doesn’t exist.", [h.a.class("button").attr("href", AppRoute.NewChat.href()).children("New chat")]),
 		);
 
 /** The chat and its open design share the same draft, files and references. */

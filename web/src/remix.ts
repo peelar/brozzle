@@ -338,9 +338,9 @@ export const remixPage = StudioDef.fragment((h, connected: boolean | undefined, 
 		connected === undefined
 			? false
 			: !connected
-				? Blank(h, "Studio required", "Connect to a studio to change a mesh.")
+				? Blank(h, "server", "Studio required", "Connect to a studio to change a mesh.")
 				: !design || !version
-					? Blank(h, "No design chosen", "Open a design, then choose Adjust.")
+					? Blank(h, "adjust", "No design chosen", "Open a design, then choose Adjust.")
 					: Editor(h, { key: design + "/" + version, props: { design, version }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }),
 	),
 );

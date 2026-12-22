@@ -310,6 +310,11 @@ code {
 .design-gallery:has(> .empty-library) {
 	margin-block: auto;
 }
+/* An empty or missing screen sits in the middle of the space under the header, as an empty library does. */
+:is(.page, .draft-work):has(> .empty-library) {
+	display: flex;
+	flex-direction: column;
+}
 .empty-library {
 	margin-block: auto;
 	padding-block: 32px;
@@ -333,9 +338,15 @@ code {
 	font-size: 17px;
 }
 .sketch-versions,
-.sketch-fan {
+.sketch-fan,
+.empty-library > .sketch-card {
 	color: var(--dust);
 	opacity: 0.45;
+}
+/* One card alone, for what belongs on a screen that is empty or gone. */
+.empty-library > .sketch-card {
+	rotate: -6deg;
+	margin-bottom: -4px;
 }
 .sketch-card {
 	display: grid;
@@ -2798,6 +2809,26 @@ button.design-version[aria-expanded="true"] {
 	to {
 		clip-path: inset(0);
 	}
+}
+/*
+ * While a screen or a part of one loads, a print builds up layer by layer on its plate in the middle of it.
+ * It shows only after a moment, so that a quick load doesn't flash it.
+ */
+[aria-busy="true"]:empty {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 160px;
+}
+[aria-busy="true"]:empty::after {
+	content: "";
+	width: 30px;
+	height: 27px;
+	border-bottom: 3px solid var(--ink);
+	background: repeating-linear-gradient(to top, var(--accent) 0 4px, transparent 4px 6px);
+	animation:
+		settle 200ms 400ms both,
+		build 1s steps(4) 400ms infinite alternate;
 }
 
 /* A chat the agent is working in: a dot as quiet as the printer's, breathing. */

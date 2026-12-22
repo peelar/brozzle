@@ -83,7 +83,7 @@ const form = (
 	fit?: string,
 ) => {
 	const design = designs.find((design) => design.id === id);
-	if (!design) return Blank(h, "Design missing", "This design is gone.");
+	if (!design) return Blank(h, "designs", "Design missing", "This design is gone.");
 	const choices = isLocal(id) ? [] : targets;
 	const target = model.targetPrinter === null ? choices[0] : choices.find((p) => p.id === model.targetPrinter);
 	const settings = model.sliceSettings;
@@ -93,7 +93,7 @@ const form = (
 	const filament = materials.includes(settings.filament) ? settings.filament : materials[0]!;
 	const version = design.versions.find(({ number }) => number === v) ?? design.versions[0]!;
 	const strip = design.fits?.find((f) => f.id === fit && f.version === version.number);
-	if (fit !== undefined && !strip) return Blank(h, "Fit test unavailable", "Open the saved design to choose a strip.");
+	if (fit !== undefined && !strip) return Blank(h, "fit", "Fit test unavailable", "Open the saved design to choose a strip.");
 	const name = strip ? `Fit strip · ${design.name}` : design.name;
 	return h.section
 		.class("slice-form")
@@ -358,7 +358,7 @@ export const slicingView = StudioDef.fragment(
 				: search.job && model.queueAction?.kind === "prepare"
 					? h.p.attr("role", "status").children("Preparing print…")
 					: search.job
-						? Blank(h, "Preview unavailable", "Open the saved design to prepare another preview.", [
+						? Blank(h, "slicing", "Preview unavailable", "Open the saved design to prepare another preview.", [
 								h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
 							])
 						: loading
@@ -366,11 +366,12 @@ export const slicingView = StudioDef.fragment(
 							: selected
 								? form(h, designs, selected, search.v, model, targets, checking, setup.engines.slicer, search.fit)
 								: !designs.length
-									? Blank(h, "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
+									? Blank(h, "slicing", "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
 											h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
 										])
 									: Blank(
 											h,
+											"slicing",
 											"No previews yet",
 											setup.connected ? "Check that the studio has a slicer and a supported printer connected." : "This page has no slicer.",
 										),

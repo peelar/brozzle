@@ -275,7 +275,7 @@ export const instructionsView = StudioDef.fragment((h, design: string, id: strin
 							h.h1.attr("title", guide?.title ?? "").children(guide?.title ?? "Instructions"),
 							guide && h.span.class("design-version").children(`v${guide.version}`),
 						),
-					guide ? Player(h, { key: guide.id, props: { guide, back } }) : Blank(h, "Instructions missing", "These instructions are gone."),
+					guide ? Player(h, { key: guide.id, props: { guide, back } }) : Blank(h, "file", "Instructions missing", "These instructions are gone."),
 				);
 		},
 	}),

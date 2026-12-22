@@ -375,7 +375,7 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 			onFailure: () => Failed(h, "The print job couldn't be loaded.", Message.ClickedReload()),
 			onSuccess: ({ value: board }) => {
 				const item = board.done.find((one) => one.id === id) ?? board.printing.find((one) => one.id === id) ?? board.planned.find((one) => one.id === id);
-				if (!item) return Blank(h, "Print job unavailable", "This job is no longer on the board.");
+				if (!item) return Blank(h, "prints", "Print job unavailable", "This job is no longer on the board.");
 				const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 				const job = finishedJobs(model).get(item.id);
 				const print = job ? model.prints[job] : undefined;
