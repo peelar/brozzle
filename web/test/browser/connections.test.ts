@@ -644,12 +644,9 @@ for (const [label, viewport, mobile] of [
 			await link("Add item").click();
 			await page.waitForURL(`${url}/slicing`);
 			await page.getByRole("heading", { name: "Add item", level: 1 }).waitFor();
-			await page.locator(".jobs a", { hasText: "headphone-hook_v3" }).waitFor();
+			await page.getByRole("region", { name: "Prepare a print" }).waitFor();
 			await shot("add-item-no-printer");
-			await page.locator("main").getByRole("link", { name: "Printing", exact: true }).click();
-			await page.waitForURL(`${url}/prints`);
-			await page.locator(".jobs a", { hasText: "headphone-hook_v3" }).click();
-			await page.waitForURL("**/slicing?job=c3");
+			await page.goto(`${url}/slicing?job=c3`);
 			await page.getByText("Layer 11 of 20").waitFor();
 			await link("G-code").waitFor();
 			await link("Connect a printer").waitFor();

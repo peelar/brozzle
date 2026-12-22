@@ -51,6 +51,8 @@ type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 };
 type State = {
 	startProblem?: string;
+	holdSlice?: boolean;
+	finishSlice?: () => void;
 	chats: Talk[];
 	designs: Design[];
 	board: Board;
@@ -383,6 +385,7 @@ const board = (): Board => ({
 	planned: [
 		{
 			id: "queue-21",
+			fileId: 82,
 			title: "Headphone hook",
 			printer: "P1S",
 			state: "held",
@@ -429,6 +432,7 @@ const board = (): Board => ({
 	done: [
 		{
 			id: "queue-19",
+			fileId: 1_000_019,
 			title: "Cable clip",
 			printer: "P1S",
 			state: "completed",
@@ -583,7 +587,9 @@ function reset(empty = false) {
 				],
 		designs: empty ? [] : designs(),
 		board: empty ? { planned: [], printing: [], done: [] } : board(),
-		slices: empty ? [] : [sliced()],
+		slices: empty
+			? []
+			: [sliced(), sliced({ id: "clip", file: "cable-clip.stl", design: { id: "cable-clip", version: 1 }, libraryFileId: 1_000_019, minutes: 12, grams: 2.1 })],
 		projects: empty ? [] : projects(),
 		account: defaultAccount(true, false),
 		agents: planModels(),
@@ -605,6 +611,7 @@ function reset(empty = false) {
 					41: {
 						chat: "7",
 						queueItemId: 21,
+						local: { fileId: 82, nozzle: "0.4", material: "PLA" },
 						facts,
 						status: "awaiting_approval",
 						camera: "api/printers/1/camera.jpg",
@@ -851,12 +858,13 @@ function job(chat: Talk) {
 		slice({});
 	});
 	[20, 45, 70, 90].forEach((progress, i) => soon(3000 + i * 900, () => slice({ stage: "Generating infill", progress })));
-	soon(6800, () => {
+	const complete = () => {
 		slice({ status: "done", progress: 100, minutes: 24, grams: 6.2, libraryFileId: 91 });
 		finish(cut, { library_file_id: 91, print_time_minutes: 24, filament_grams: 6.2 });
 		s.prints[42] = {
 			chat: chat.id,
 			queueItemId: 22,
+			local: { fileId: 91, nozzle: "0.4", material: "PLA" },
 			facts: { ...facts, file: "cable-hook_v1.gcode.3mf", minutes: 24, grams: 6.2 },
 			status: "awaiting_approval",
 			note: "Waiting for your approval",
@@ -870,7 +878,9 @@ function job(chat: Talk) {
 		});
 		chat.busy = false;
 		all();
-	});
+	};
+	if (s.holdSlice) s.finishSlice = complete;
+	else soon(6800, complete);
 }
 const set = (job: string, change: Partial<Print>) => {
 	Object.assign(s.prints[job]!, change);
@@ -1005,6 +1015,7 @@ const server = createServer(async (request, response) => {
 			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
+			s.holdSlice = searchParams.has("hold-slice");
 			if (searchParams.has("unconfirmed")) s.startProblem = START_UNCONFIRMED;
 			if (searchParams.has("refused")) s.startProblem = ENABLE_CONTROL;
 			if (s.startProblem) {
@@ -1018,6 +1029,10 @@ const server = createServer(async (request, response) => {
 				s.prints[41]!.warnings = ["The overhang may sag. Try turning on supports or rotating the part."];
 				s.prints[41]!.facts = { ...s.prints[41]!.facts, rotation: [90, 0, 0] };
 			}
+			return json(200, {});
+		case "/fake/finish-slice":
+			s.finishSlice?.();
+			delete s.finishSlice;
 			return json(200, {});
 		case "/fake/drop":
 			disconnect();

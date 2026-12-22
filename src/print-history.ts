@@ -42,6 +42,7 @@ export function historyItems(designs: Design[]): BoardItem[] {
 		const minutes = Math.round((Date.parse(record.endedAt!) - Date.parse(record.startedAt)) / 60_000);
 		return {
 			id: record.jobId === null ? `record-${record.id}` : `queue-${record.jobId}`,
+			...(file && { fileId: file.id }),
 			title,
 			printer: record.printerName,
 			state: record.state as Exclude<PrintRecord["state"], "printing">,

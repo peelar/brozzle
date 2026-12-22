@@ -466,6 +466,8 @@ export type Board = {
 export type BoardItem = {
 	/** Queue item, record, or the printer of a print it didn't get from here, for example `queue-12`, `record-3` or `printer-1`. */
 	id: string;
+	/** The library file this job uses, when the studio still has it. */
+	fileId?: number;
 	title: string;
 	printer: string | null;
 	state: "held" | "queued" | "printing" | "completed" | "failed" | "cancelled" | "skipped" | "unknown";

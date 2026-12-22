@@ -1270,6 +1270,48 @@ code {
 .approval h2 {
 	font-size: 26px;
 }
+.approval-job-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 44px;
+	text-decoration: none;
+}
+.approval-job-link::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: var(--radius);
+}
+.approval-job-link:is(:hover, :focus-visible)::after {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+}
+/* The card links to its job; its own buttons and other controls still work independently. */
+.approval-linked :is(button, a:not(.approval-job-link)) {
+	position: relative;
+}
+.print-job > :is(.approval, .slice-detail),
+.slicing > .slice-detail {
+	max-width: 760px;
+}
+.print-job > .approval {
+	margin: 0 0 20px;
+}
+.print-job .approval h2 {
+	overflow-wrap: anywhere;
+}
+@media (min-width: 1200px) {
+	.print-job:has(> .slice-detail) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		align-content: start;
+		align-items: start;
+	}
+	.print-job .bar {
+		grid-column: 1 / -1;
+	}
+}
 .approval .sticker {
 	background: var(--ink);
 	color: var(--paper);
@@ -3497,16 +3539,6 @@ a.job-link:hover {
 	flex-basis: 100%;
 	margin-top: 0;
 }
-.previews {
-	max-width: 640px;
-}
-.previews h2 {
-	font-size: 17px;
-	margin-bottom: 10px;
-}
-.prints > .previews {
-	margin-top: 24px;
-}
 .item .resume-print {
 	margin-top: 12px;
 	padding-inline: 12px;
@@ -3632,27 +3664,6 @@ a.job-link:hover {
 	color: var(--dust);
 	font-size: 14px;
 }
-.preview-row {
-	display: grid;
-	grid-template-columns: 20px minmax(0, 1fr) auto;
-	align-items: center;
-	gap: 12px;
-	min-height: 52px;
-	padding: 8px 10px;
-	border-top: 1px solid color-mix(in srgb, var(--line) 25%, transparent);
-	text-decoration: none;
-}
-.jobs a:hover,
-.jobs [aria-current] {
-	background: var(--slab);
-}
-.jobs [aria-current] {
-	box-shadow: inset 4px 0 var(--accent);
-}
-.jobs-title {
-	overflow-wrap: anywhere;
-}
-
 @media (min-width: 900px) {
 	.bench-work {
 		grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
@@ -3664,15 +3675,6 @@ a.job-link:hover {
 	}
 	.draft-work .model-view {
 		height: calc(100dvh - 260px);
-	}
-	.page.slicing {
-		display: grid;
-		grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
-		align-content: start;
-		align-items: start;
-	}
-	.page.slicing .bar {
-		grid-column: 1 / -1;
 	}
 	.layers-plate {
 		height: min(56dvh, 620px);

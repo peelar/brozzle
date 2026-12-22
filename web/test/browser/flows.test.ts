@@ -58,6 +58,8 @@ const RULED = [
 	"/slicing",
 	"/slicing?job=c3",
 	"/prints",
+	"/prints/jobs/41",
+	"/prints/jobs/gone",
 	"/prints/history/gone",
 	"/agents",
 	"/printer",

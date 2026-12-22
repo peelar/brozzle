@@ -77,7 +77,9 @@ export const AppRoute = Route.union({
 			job: Schema.optional(Schema.String),
 		},
 	}),
-	/** One print in Done, by its id on the board. */
+	/** A job shown in chat, by its approval task ID. */
+	PrintJob: Route.make("/prints/jobs/:id", { params: { id: Schema.String } }),
+	/** A print by its ID on the board. */
 	PrintRecord: Route.make("/prints/history/:id", { params: { id: Schema.String } }),
 	Prints: Route.make("/prints"),
 	/** Settings' address while it had an Account tab. It opens Devices. */

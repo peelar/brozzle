@@ -303,45 +303,26 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioMode
 		);
 };
 
-const previewList = (h: H, all: Job[], shown?: Job) =>
-	all.length > (shown ? 1 : 0) &&
-	h.section.class("previews").children(
-		h.h2("Print previews"),
-		h.ol
-			.class("jobs")
-			.attr("aria-label", "Print previews")
-			.children(
-				all.map((job) => {
-					const slicing = job.status === "slicing";
-					const row = slicing
-						? h.div
-						: h.a.attrs({ href: AppRoute.Slicing.href({ search: { job: job.id } }), "aria-current": job === shown ? "true" : undefined });
-					return h.li
-						.key(job.id)
-						.children(
-							row
-								.class("preview-row")
-								.children(
-									slicing ? h.span.class("spinner").attr("aria-hidden", "true") : Icon(h, job.status === "failed" ? "alert" : "check"),
-									h.span.class("jobs-title").children(job.title),
-									h.span
-										.class("meta")
-										.children(
-											slicing
-												? job.progress === null
-													? "Slicing…"
-													: `Slicing · ${Math.round(job.progress)}%`
-												: job.minutes !== null
-													? `${duration(job.minutes)}, ${weight(job.grams ?? 0)}`
-													: "Failed",
-										),
-								),
-						);
-				}),
+/** Only show the G-code for the file actually attached to the print. */
+export const printPreview = (h: H, model: StudioModel, fileId: number | undefined, name: string) => {
+	const slice = fileId !== undefined ? model.slices.find(({ libraryFileId }) => libraryFileId === fileId) : undefined;
+	if (!slice) return false;
+	const gcode = `api/gcode/${fileId}`;
+	return h.section
+		.class("slice-detail")
+		.attr("aria-label", "Slicing and preview")
+		.children(
+			h.h2("Slicing and preview"),
+			h.p.class("meta").children(h.span(modeName(slice.mode)), h.span(slice.filament), h.span(slice.profile)),
+			Layers(h, { key: gcode, props: { gcode } }),
+			h.div.class("actions").children(
+				h.a
+					.class("button")
+					.attrs({ href: gcode, download: `${name.replace(/(?:\.gcode)?\.\w+$/, "")}.gcode` })
+					.children(Icon(h, "download"), "G-code"),
 			),
-	);
-
-export const previews = (h: H, model: StudioModel) => previewList(h, jobs(model));
+		);
+};
 
 export const slicingView = StudioDef.fragment(
 	(
@@ -350,7 +331,6 @@ export const slicingView = StudioDef.fragment(
 		setup: Setup,
 		search: { design?: string | undefined; v?: number | undefined; job?: string | undefined; fit?: string | undefined },
 	) => {
-		const all = jobs(model);
 		const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 		const { listTargets } = printerCapabilities(model.connection?.step);
 		const targets = listTargets ? AsyncResult.getOrElse(h.queries.targets, () => []) : [];
@@ -358,7 +338,7 @@ export const slicingView = StudioDef.fragment(
 			setup.connected && (!model.connection || model.connection.step === "checking" || (listTargets && AsyncResult.isInitial(h.queries.targets)));
 		const first = designs[0]?.id;
 		const selected = (setup.engines.slicer || targets.length) && (search.design ?? (!search.job ? first : undefined));
-		const shown = search.job ? all.find(({ id }) => id === search.job) : selected ? undefined : all[0];
+		const shown = search.job ? jobs(model).find(({ id }) => id === search.job) : undefined;
 		const loading = AsyncResult.isInitial(h.queries.designs);
 		const design = shown?.design ?? (search.design ? { id: search.design, version: search.v } : null);
 		return h.main.class("page slicing").children(
@@ -370,7 +350,7 @@ export const slicingView = StudioDef.fragment(
 							label: "Back to the design",
 							href: design ? AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } }) : AppRoute.Open.href(),
 						}),
-				h.h1.class("tag").children(search.job || shown ? "Print preview" : "Add item"),
+				h.h1.class("tag").children(search.job ? "Print job" : "Add item"),
 			),
 			model.queueError && shown?.status !== "failed" && h.p.class("problem").attr("role", "alert").children(model.queueError),
 			shown
@@ -394,7 +374,6 @@ export const slicingView = StudioDef.fragment(
 											"No previews yet",
 											setup.connected ? "Check that the studio has a slicer and a supported printer connected." : "This page has no slicer.",
 										),
-			previewList(h, all, shown),
 		);
 	},
 );

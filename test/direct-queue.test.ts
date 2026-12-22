@@ -14,6 +14,7 @@ it("a saved version makes one held job across retries, only on the chosen printe
 		return t.skip("Install the slicer with npm run engines -- slicer");
 	}
 	const { directPrinters, preparePrint, enqueuePrint } = await import("../src/direct-queue.ts");
+	const { board } = await import("../src/board.ts");
 	const { getFile, pathOf, listJobs } = await import("../src/library.ts");
 	const { ownConnection, readyPrinters, usePrinters } = await import("../src/printers.ts");
 	const printer = await createPrinter("03000A000000004");
@@ -80,6 +81,7 @@ it("a saved version makes one held job across retries, only on the chosen printe
 	assert.equal(job?.state, "held");
 	assert.equal(job?.fileId, preview.libraryFileId);
 	assert.equal(job?.id, first.queueItemId);
+	assert.equal(board([]).planned.find(({ id }) => id === `queue-${first.queueItemId}`)?.fileId, preview.libraryFileId);
 	assert.equal(JSON.parse(readFileSync(join(data, "slices.json"), "utf8"))[0].direct.queueItemId, first.queueItemId);
 
 	const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;

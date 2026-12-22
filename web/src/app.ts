@@ -6,7 +6,7 @@ import { Drawer, NavigationLinks, Toaster, ToasterRelay, ToastProvider } from "e
 import { PRINTER } from "../../src/presets.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { chatEntry } from "./chat-entry.ts";
-import { ATTACHABLE, chatView, LogEnd, PHOTOS, MessageBox, ActiveReference, suggestedReplies } from "./chat.ts";
+import { ATTACHABLE, chatView, LogEnd, PHOTOS, MessageBox, ActiveReference, printJobView, suggestedReplies } from "./chat.ts";
 import { InlineBox } from "./inline-message.ts";
 import { awaiting, chatList } from "./chats.ts";
 import { settingsLink, settingsView } from "./settings.ts";
@@ -147,7 +147,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 			href: AppRoute.Prints.href(),
 			icon: "prints",
 			label: "Printing",
-			active: here === "Slicing" || here === "Prints" || here === "PrintRecord",
+			active: here === "Slicing" || here === "Prints" || here === "PrintRecord" || here === "PrintJob",
 			badge: share(printing),
 			status: status === "connected" ? undefined : status,
 		},
@@ -763,6 +763,7 @@ const StudioNoDeps = StudioDef.make({
 				Open: open,
 				Slicing: ({ search }) => slicingPage(search),
 				Prints: () => (setup ? printsView(h, model) : h.main.class("page").attr("aria-busy", "true")),
+				PrintJob: ({ params }) => printJobView(h, model, params.id),
 				PrintRecord: ({ params }) => (setup ? printRecordView(h, model, params.id) : h.main.class("page").attr("aria-busy", "true")),
 				Account: () => settingsView(h, model, setup, "Devices", AppRoute.Devices.href()),
 				Devices: () => settingsView(h, model, setup, "Devices"),

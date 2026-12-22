@@ -30,6 +30,7 @@ import type {
 import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
 import { printName } from "./printing.ts";
+import { printPreview } from "./slicing-page.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, CHIP, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -357,9 +358,10 @@ const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
 		);
 };
 const sliceProgress = (h: H, { id, file, stage, progress }: Slice) =>
-	h.div
+	h.a
 		.key(id)
 		.class("job-link")
+		.attr("href", AppRoute.Slicing.href({ search: { job: id } }))
 		.children(
 			Icon(h, "slicing"),
 			h.span
@@ -376,6 +378,7 @@ const sliceProgress = (h: H, { id, file, stage, progress }: Slice) =>
 						.root(h.div.class("progress").attr("aria-label", `Slicing ${file}`))
 						.children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill")))),
 			}),
+			Icon(h, "next"),
 		);
 
 /** When the agent set itself to come back, and what for, from what `sleep` answered. */
@@ -519,7 +522,13 @@ const entryView = (
 			if (entry.job && print?.finished)
 				return row.children(
 					Icon(h, "prints"),
-					h.div.class("print-feedback").children(h.span(`${print.facts.file} · ${print.note}`), outcomeCard(h, entry.job, print, print.chat)),
+					h.div.class("print-feedback").children(
+						h.a
+							.class("text-button")
+							.attr("href", AppRoute.PrintJob.href({ params: { id: entry.job } }))
+							.children(`${print.facts.file} · ${print.note}`),
+						outcomeCard(h, entry.job, print, print.chat),
+					),
 				);
 			return row.children(Icon(h, entry.wake ? "clock" : "prints"), h.span(entry.text));
 		case "topic":
@@ -538,20 +547,27 @@ const PRINT_STATUS = {
 	done: "Closed",
 } as const;
 
-const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
+const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJobPage = false) => {
 	const { facts, status, note, progress } = print;
 	const isAsking = status === "awaiting_approval";
 	const fact = (label: string, value: string) => h.div(h.dt(label), h.dd(value));
 	return h.section
 		.key(job)
-		.class("approval")
+		.class("approval", !onJobPage && "approval-linked")
 		.attrs({ "aria-label": `Print ${facts.file}`, "data-status": status })
 		.children(
 			h.header(
-				h.h2.class("tag").children(isAsking ? "Print this?" : "Print job"),
+				onJobPage
+					? h.h2(facts.file)
+					: h.h2.class("tag").children(
+							h.a
+								.class("approval-job-link")
+								.attrs({ href: AppRoute.PrintJob.href({ params: { id: job } }), "aria-label": `Open print job: ${facts.file}` })
+								.children(isAsking ? "Print this?" : "Print job", Icon(h, "next")),
+						),
 				h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]),
 			),
-			h.p.class("approval-file").children(facts.file),
+			!onJobPage && h.p.class("approval-file").children(facts.file),
 			h.dl(
 				fact("Time", facts.minutes === null ? "Unknown" : duration(facts.minutes)),
 				fact("Weight", facts.grams === null ? "Unknown" : weight(facts.grams)),
@@ -599,6 +615,25 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
 			),
 		);
 };
+
+export const printJobView = StudioDef.fragment((h, model: StudioModel, job: string) => {
+	const print = model.prints[job];
+	return h.main.class("page print-job").children(
+		h.header.class("bar").children(
+			IconLink(h, {
+				icon: "back",
+				label: print ? "Chat" : "Printing",
+				href: print ? AppRoute.Chat.href({ params: { id: print.chat } }) : AppRoute.Prints.href(),
+			}),
+			h.h1.class("tag").children("Print job"),
+		),
+		print
+			? [approvalCard(h, job, print, model.decided.includes(job), true), printPreview(h, model, print.local?.fileId, print.facts.file)]
+			: model.chats === null
+				? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print job" })
+				: Blank(h, "Print job unavailable", "This job is no longer available."),
+	);
+});
 
 /** Open prints of this chat, and those answered on this page until the next message. */
 const openPrints = ({ chat, prints, decided }: StudioModel) =>

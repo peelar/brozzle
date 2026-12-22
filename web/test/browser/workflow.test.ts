@@ -104,7 +104,7 @@ for (const [label, viewport, mobile] of [
 			);
 
 		it("carries one message to the approval card, and shows the same job on every tab", async () => {
-			await start();
+			await start("/", "reset?hold-slice");
 			assert.deepEqual(await tabs(), [...(mobile ? [] : ["New chat"]), "Projects", "Designs", "Printing"]);
 			const box = page.getByLabel("Message", { exact: true });
 			await box.fill("Design a cable hook and print it");
@@ -133,14 +133,16 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "and make it blue");
 			await shot("job-draft");
 
-			await visit("Printing");
-			const preview = page.getByRole("list", { name: "Print previews" }).getByRole("listitem").filter({ hasText: "cable-hook_v1" });
-			await preview.getByText(/Slicing · \d+%/).waitFor();
-			assert.equal(await preview.getByRole("link").count(), 0, "there are no layers to preview yet");
-			if (mobile) await page.getByRole("button", { name: "Menu, a chat is active", exact: true }).waitFor();
+			await page.locator(".draft-words").click();
+			const cutting = page.getByRole("link", { name: /Slicing cable-hook_v1/ });
+			await cutting.waitFor();
 			assert.deepEqual(await shown(".badge"), [], "slicing must not show printing progress");
+			await cutting.click();
+			await heading("Print job");
+			await page.getByRole("progressbar", { name: "Slicing progress" }).and(page.locator('[aria-valuenow="90"]')).waitFor();
+			assert.equal(await page.getByRole("slider", { name: "Layer" }).count(), 0, "there are no layers to preview yet");
 			await shot("job-slicing");
-			await preview.getByRole("link", { name: /24 min/ }).click();
+			await fake("finish-slice");
 			await page.getByText("24 min", { exact: true }).waitFor();
 			await page.getByText("Layer 11 of 20").waitFor();
 			await page.getByText("2 prints need your OK").click();
@@ -158,6 +160,29 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await posts("decisions"), 0);
 			await page.locator(".job-link", { hasText: "24 min, 6.2 g" }).click();
 			await page.locator(".slice-detail", { hasText: "cable-hook_v1" }).waitFor();
+			await page.goBack();
+			const approval = page.getByRole("region", { name: "Print cable-hook_v1.gcode.3mf" });
+			await approval.click({ position: { x: 20, y: 100 } });
+			await page.waitForURL("**/prints/jobs/42");
+			await approval.getByRole("heading", { name: "cable-hook_v1.gcode.3mf" }).waitFor();
+			await page.getByText("Layer 11 of 20").waitFor();
+			const gcode = page.getByRole("link", { name: "G-code", exact: true });
+			assert.equal(await gcode.getAttribute("href"), "api/gcode/91");
+			await page.reload();
+			await approval.getByRole("button", { name: "Plate is clear, print it" }).waitFor();
+			assert.equal(await posts("queue/prepare"), 0);
+			assert.equal(await posts("queue/add"), 0);
+			assert.equal(await posts("decisions"), 0);
+			await shot("job-detail-awaiting-approval");
+			await approval.getByRole("button", { name: "Plate is clear, print it" }).click();
+			await approval.locator('[role="progressbar"][aria-valuenow="8"]').waitFor();
+			await shot("job-detail-printing");
+			await page.getByRole("main").getByRole("link", { name: "Chat", exact: true }).click();
+			await approval.click({ position: { x: 20, y: 100 } });
+			await page.waitForURL("**/prints/jobs/42");
+			await approval.getByRole("progressbar", { name: "Print progress" }).waitFor();
+			assert.equal(await gcode.getAttribute("href"), "api/gcode/91");
+			assert.equal(await posts("decisions"), 1);
 		});
 
 		it("keeps the open design, the work and the card of each chat to that chat", async () => {
@@ -279,10 +304,31 @@ for (const [label, viewport, mobile] of [
 
 		it("opens the same version for printer preparation from an older preview", async () => {
 			await start("/prints");
+			await page
+				.getByRole("region", { name: "Queue", exact: true })
+				.getByRole("link", { name: /Headphone hook/ })
+				.click();
+			await page.waitForURL("**/prints/history/queue-21");
+			assert.equal(await page.getByRole("link", { name: "G-code", exact: true }).getAttribute("href"), "api/gcode/82");
+			await page.getByRole("link", { name: "Printing", exact: true }).last().click();
+			if (mobile) await page.getByRole("button", { name: /Done/ }).click();
+			await page
+				.getByRole("region", { name: "Done", exact: true })
+				.getByRole("link", { name: /Cable clip/ })
+				.click();
+			await page.waitForURL("**/prints/history/queue-19");
+			assert.equal(await page.getByRole("link", { name: "G-code", exact: true }).getAttribute("href"), "api/gcode/1000019");
+			await shot("job-detail-done");
+			await page.getByRole("link", { name: "Printing", exact: true }).last().click();
+			await heading("Printing");
+			const previews = page.getByRole("list", { name: "Print previews" });
+			assert.equal(await previews.count(), 0);
 			await page.getByRole("link", { name: "Add item", exact: true }).click();
 			await heading("Add item");
 			if (!without("slicer")) await page.getByRole("region", { name: "Prepare a print" }).waitFor();
-			await page.locator(".jobs a", { hasText: "headphone-hook_v3" }).click();
+			assert.equal(await previews.count(), 0);
+			await page.goto(`${url}/chats/7`);
+			await page.locator(".job-link", { hasText: "2 h 14 min, 38 g" }).click();
 			await page.waitForURL("**/slicing?job=c3");
 			await page.getByText("Layer 11 of 20").waitFor();
 			const lines = () => page.locator(".layers canvas").getAttribute("data-lines");
@@ -412,16 +458,14 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await small(), []);
 			await page.getByRole("region", { name: "Prepare a print" }).getByRole("button", { name: "Prepare", exact: true }).click();
 			await page.waitForURL(/job=/);
-			await visit("Designs");
+			const job = page.url();
+			const steps = await visit("Designs");
 			await heading("Designs");
-			await visit("Printing");
-			const own = page.locator(".jobs a", { hasText: "Headphone hook v2" });
-			await own.filter({ hasText: " g" }).waitFor({ timeout: 60_000 });
-			await own.click();
-			await page.getByText(/Layer \d+ of \d+/).waitFor();
+			await goBack(steps);
+			await page.waitForURL(job);
+			await page.getByText(/Layer \d+ of \d+/).waitFor({ timeout: 60_000 });
 			await page.getByText("AGPL-3.0-only").waitFor();
 			await shot("sliced-here");
-			assert.equal(await page.locator(".jobs a").count(), 2);
 			await page.getByRole("link", { name: "Prepare for printer" }).click();
 			const printer = page.getByRole("combobox", { name: "Printer", exact: true });
 			assert.equal(await printer.inputValue(), "1");

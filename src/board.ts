@@ -63,6 +63,7 @@ export function board(designs: Design[]): Board {
 		const status = printer?.status;
 		return {
 			id: `queue-${job.id}`,
+			...(file && { fileId: file.id }),
 			title: file?.name ?? `Queue item ${job.id}`,
 			printer: job.printerName,
 			state: job.state === "sending" ? "printing" : job.state,
