@@ -5,15 +5,37 @@
 	padding-block: 10px;
 	overflow-wrap: anywhere;
 }
-.geometry-checks summary,
-.fit-section summary {
+/* A plain summary is a row a finger hits, led by the chevron that summary.text-button ends with. */
+:is(.geometry-checks, .fit-section details, .fit-settings) > summary:not([class]) {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 44px;
+	list-style: none;
 	cursor: pointer;
 	font-weight: 720;
-	padding: 4px 0;
+}
+:is(.geometry-checks, .fit-section details, .fit-settings) > summary:not([class])::-webkit-details-marker {
+	display: none;
+}
+:is(.geometry-checks, .fit-section details, .fit-settings) > summary:not([class])::before {
+	content: "";
+	flex: none;
+	width: 7px;
+	height: 7px;
+	margin: 0 2px 3px;
+	border: solid currentColor;
+	border-width: 0 2px 2px 0;
+	rotate: -45deg;
+	transition: rotate 140ms ease;
+}
+:is(.geometry-checks, .fit-section details, .fit-settings)[open] > summary:not([class])::before {
+	rotate: 45deg;
+	margin-bottom: 5px;
 }
 .geometry-checks summary .meta {
-	float: right;
-	margin-left: 6px;
+	margin-left: auto;
+	text-align: right;
 	font-size: 13px;
 	font-weight: 500;
 }
@@ -80,7 +102,6 @@
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .fit-settings summary {
-	cursor: pointer;
 	font-size: 14px;
 }
 .fit-settings input {
