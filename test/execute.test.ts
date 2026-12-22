@@ -12,6 +12,7 @@ describe("program execution timeouts and cancellation", () => {
 	after(() => rmSync(data, { recursive: true, force: true }));
 
 	it("aborts a slow host call with TimeoutError and reports a timeout", async () => {
+		let started = false;
 		let reason: unknown;
 		await assert.rejects(
 			execute(
@@ -22,6 +23,7 @@ describe("program execution timeouts and cancellation", () => {
 				["studio.wait"],
 				(_method, _args, signal) =>
 					new Promise((_, reject) => {
+						started = true;
 						signal.addEventListener(
 							"abort",
 							() => {
@@ -32,10 +34,11 @@ describe("program execution timeouts and cancellation", () => {
 						);
 					}),
 				new AbortController().signal,
-				150,
+				1500,
 			),
 			/Program timed out/,
 		);
+		assert.equal(started, true);
 		assert.equal((reason as { name?: unknown } | undefined)?.name, "TimeoutError");
 	});
 
