@@ -872,8 +872,13 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		}
 		case "/api/notifications/unsubscribe":
 			return removeDevices({ endpoint: ((await body.json().catch(() => null)) ?? {}).endpoint });
-		case "/api/notifications/forget":
-			return removeDevices({ session: String(((await body.json().catch(() => null)) ?? {}).session ?? "") });
+		case "/api/session-ended": {
+			// Only the studio itself says so, never a browser.
+			if (browserId(request)) throw new BadRequest("Not found");
+			const session = String(((await body.json().catch(() => null)) ?? {}).session ?? "");
+			removeDevices({ session });
+			return claude.setup.endSession(session);
+		}
 		case "/api/notifications/watching":
 			return setWatching(((await body.json().catch(() => null)) ?? {}).on);
 		case "/api/alerts/pause":
@@ -954,9 +959,11 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 		if (!browserId(request)) return json(response, 401, { error: "Sign in to the studio first." });
 		if (Number(request.headers["content-length"]) > 1024) return json(response, 413, { error: "Setup request too large." });
 		const input = await new Response(Readable.toWeb(request) as ReadableStream).json().catch(() => null);
-		if (!input || Object.keys(input).length !== 1 || (input.action !== "check" && input.action !== "install"))
-			return json(response, 400, { error: "Brozzle can only check or install Claude Code. Sign in directly in the studio terminal." });
-		return json(response, 200, await claude.setup.step(input.action));
+		const origin = new URL(home);
+		const local = ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
+		if (origin.protocol !== "https:" && !local && (input?.action === "login" || input?.action === "finish"))
+			return json(response, 403, { error: "Open the studio over HTTPS or on localhost to sign in." });
+		return json(response, 200, await claude.setup.step(browserId(request), local, input));
 	}
 	if (url.pathname === "/api/printer-setup/test" || url.pathname === "/api/printer-setup/connect" || url.pathname === "/api/token") {
 		response.setHeader("Cache-Control", "no-store");

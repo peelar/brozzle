@@ -60,6 +60,7 @@ type State = {
 	projects: Project[];
 	account: Account;
 	connection: Connection;
+	claude: { count: number; link?: string; here?: boolean; ended?: boolean; percent?: number };
 	agents: AgentChoices;
 };
 
@@ -601,6 +602,7 @@ function reset(empty = false) {
 		account: defaultAccount(true, false),
 		agents: planModels(),
 		connection: { step: "ready", printers: [{ id: 1, name: "Workshop", model: "P1S", state: "ready" }], slicer: true },
+		claude: { count: 0 },
 		prints: empty
 			? {}
 			: {
@@ -638,6 +640,13 @@ function disconnect() {
 reset();
 
 const emit = <K extends keyof Events>({ response }: Client, type: K, data: Events[K]) => response.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+function connectClaude() {
+	s.claude = { count: s.claude.count };
+	s.agents = claudeModels(s.account.signedIn);
+	const providers = s.account.providers.map((p) => (p.id === "claude-code" ? { id: p.id, name: p.name, auth: p.auth, connected: true } : p));
+	s.account = { signedIn: true, providers };
+	clients.forEach((client) => emit(client, "account", s.account));
+}
 /** Pauses the chat on a call that asks the person, as `ask_dimensions` does. */
 export function ask(id: string, ask: NonNullable<ChatUpdate["ask"]>) {
 	const chat = s.chats.find((chat) => chat.id === id)!;
@@ -969,6 +978,19 @@ const server = createServer(async (request, response) => {
 				s.account.providers.push({ id: "claude-code", name: "Claude Code", auth: "cli", connected: false });
 			}
 			return json(200, {});
+		case "/fake/claude":
+			if (searchParams.has("here")) s.claude.here = true;
+			if (searchParams.has("ended")) {
+				s.claude.ended = true;
+				const providers = s.account.providers.map((p) => {
+					const { link: _, ...rest } = p;
+					return rest;
+				});
+				s.account = { ...s.account, providers };
+				clients.forEach((client) => emit(client, "account", s.account));
+			}
+			if (searchParams.has("done")) connectClaude();
+			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
 			s.holdSlice = searchParams.has("hold-slice");
@@ -1276,14 +1298,50 @@ const server = createServer(async (request, response) => {
 			s.account = { signedIn: providers.some((provider) => provider.connected), providers };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
+		// `/fake/fail?path=claude` starts without the CLI, and `path=claude-login` signed out. The code is good#code, and with
+		// `/fake/claude?here` the browser is on the studio's computer, where `/fake/claude?done` comes back from Claude.
 		if (name === "claude-code") {
+			const { link, here } = s.claude;
+			const row = s.account.providers.find((p) => p.id === "claude-code")!;
+			const show = (next?: string) => {
+				s.claude = { count: s.claude.count, ...(here && { here }), ...(next && { link: next }) };
+				const { link: _, ...rest } = row;
+				s.account = { ...s.account, providers: s.account.providers.map((p) => (p === row ? { ...rest, ...(next && { link: next }) } : p)) };
+				clients.forEach((client) => emit(client, "account", s.account));
+			};
+			const open = () => ({ step: "open", id: s.claude.link, url: `https://claude.ai/${s.claude.link}`, ...(here && { here: "https://claude.com/here" }) });
 			if (data.action === "check" && failsNow("claude")) return json(200, { step: "missing", downloadMB: 320 });
-			if (data.action === "install") return json(200, { step: "sign-in" });
-			if (data.action !== "check") return json(400, { error: "Sign in directly in the studio terminal." });
-			s.agents = claudeModels(s.account.signedIn);
-			s.account.providers.find((p) => p.id === "claude-code")!.connected = true;
-			s.account.signedIn = true;
-			clients.forEach((client) => emit(client, "account", s.account));
+			if (data.action === "install") {
+				s.claude.percent = 0;
+				return json(200, { step: "installing", percent: 0 });
+			}
+			if (data.action === "check" && s.claude.percent !== undefined) {
+				s.claude.percent += 40;
+				if (s.claude.percent < 100) return json(200, { step: "installing", percent: s.claude.percent });
+				delete s.claude.percent;
+				return json(200, { step: "sign-in" });
+			}
+			if (data.action === "check" && failsNow("claude-login")) return json(200, { step: "sign-in" });
+			if (data.action === "check") return json(200, link ? open() : { step: "ready" });
+			if (data.action === "login") {
+				show(`attempt-${++s.claude.count}`);
+				return later(300, () => json(200, open()));
+			}
+			if (data.action === "status" && s.claude.ended) return json(200, { step: "sign-in", error: "The sign-in timed out." });
+			if (data.action === "status" && !row.connected) return json(200, open());
+			if (data.action === "cancel") {
+				show();
+				return json(200, { step: "sign-in" });
+			}
+			if (data.action === "finish" && data.id !== link) return json(200, { step: "sign-in", error: "That sign-in ended." });
+			if (data.action === "finish" && !data.code.includes("#"))
+				return json(200, { ...open(), error: "That isn’t the whole code. Copy all of it, then paste it again." });
+			if (data.action === "finish" && data.code !== "good#code") {
+				show();
+				return json(200, { step: "sign-in", error: "Claude didn’t accept that code. Get a new one." });
+			}
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			connectClaude();
 			return json(200, { step: "connected" });
 		} else if (name === "sign-in") {
 			log.push(`sign-in${data.another ? " with another account" : ""}`);

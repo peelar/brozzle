@@ -68,13 +68,18 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 	const changes = new EventEmitter();
 	const running = new Set<AbortController>();
 	let connected = existsSync(enabled);
-	const setup = createClaudeSetup(cwd, async () => {
-		if (connected) return;
-		writeFileSync(enabled, "", { mode: 0o600 });
-		connected = true;
-		await configure();
-		changes.emit("change");
-	});
+	const changed = () => void changes.emit("change");
+	const setup = createClaudeSetup(
+		cwd,
+		async () => {
+			if (connected) return;
+			writeFileSync(enabled, "", { mode: 0o600 });
+			connected = true;
+			await configure();
+			changed();
+		},
+		changed,
+	);
 	const models = ["Sonnet", "Opus", "Haiku"].map((label) => ({
 		provider: CLAUDE,
 		providerName: name,
@@ -217,9 +222,12 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 				}),
 			);
 		},
-		status: () => ({ id: CLAUDE, name, auth: "cli", connected }),
+		status: (browser) => {
+			const link = connected ? undefined : setup.link(browser);
+			return { id: CLAUDE, name, auth: "cli", connected, ...(link && { link }) };
+		},
 		connected: () => connected,
-		busy: setup.busy,
+		busy: () => false,
 		setup,
 		models: () => (connected ? models.map((model) => ({ ...model, recommendation: modelRecommendation(CLAUDE, model.id) })) : []),
 		defaults: () => ({ chat: { provider: CLAUDE, model: "sonnet", effort: "medium" }, designer: { provider: "", model: "", effort: "off" } }),
@@ -228,10 +236,8 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		piProviderIds: () => [CLAUDE],
 		check: async () => {},
 		async signIn() {
-			const result = await setup.step("check");
-			if (result.step === "connected") return;
-			if (result.step === "missing") throw new Refused("Install Claude Code on the studio computer, then try again.");
-			throw new Refused(result.error ?? "Run claude auth login on the studio computer, then try again.");
+			const result = await setup.connect();
+			if (result.step !== "connected") throw new Refused(result.error ?? "Connect Claude Code in Settings → Agents.");
 		},
 		async disconnect() {
 			rmSync(enabled, { force: true });

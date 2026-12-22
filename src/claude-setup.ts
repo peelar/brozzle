@@ -1,6 +1,9 @@
-import { execFile } from "node:child_process";
-import { lstatSync, mkdirSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { ClaudeSetup } from "./api.ts";
 import { claudeDownloadSize, installClaude } from "./claude-install.ts";
@@ -37,15 +40,133 @@ async function probe(cwd: string) {
 	return "broken";
 }
 
-export function createClaudeSetup(cwd: string, enable: () => Promise<void>) {
-	let checking = false;
-	// Only the studio user runs `claude auth login`. Brozzle checks its status and never handles the sign-in.
-	async function check(): Promise<ClaudeSetup> {
-		const status = await probe(cwd).catch(() => "broken");
-		if (status === "ready") {
-			await enable();
-			return { step: "connected" };
+type Link = Extract<ClaudeSetup, { step: "open" }>;
+const METHODS = ["claudeai", "console", "sso"] as const;
+type Method = (typeof METHODS)[number];
+/** Longer than T3 Code's five minutes: on a phone, signing in to Claude can mean waiting for an email. */
+const EXPIRES = 10 * 60_000;
+const ENDED = "That sign-in ended.";
+
+/** The first sign-in page in what the CLI printed or opened. */
+function claudeLink(text: string) {
+	for (const [match] of text.matchAll(/https:\/\/[!-~]+/g)) {
+		const url = URL.parse(match);
+		if (url && !url.username && !url.password && /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/.test(url.hostname)) return url.href;
+	}
+}
+
+/**
+ * Runs Claude Code's own `claude auth login`, which exchanges the code and keeps the credentials, as T3 Code does.
+ * Brozzle only shows its link and passes the pasted one-time code to its stdin. The code and the CLI's output are never kept or logged.
+ */
+function startLogin(cwd: string, local: boolean, method: Method, connected: () => Promise<boolean>, changed: () => void) {
+	const id = randomUUID();
+	// On the studio's own computer Claude can return to the CLI by itself. This stands in for the browser to learn that link.
+	const dir = local ? mkdtempSync(join(tmpdir(), "br-claude-")) : undefined;
+	const helper = dir && join(dir, "browser");
+	if (helper) writeFileSync(helper, '#!/bin/sh\numask 077\nprintf "%s\\n" "$@" > "$0.partial" && mv "$0.partial" "$0.url"\n', { mode: 0o700 });
+	// The CLI reads BROWSER=true as "no browser".
+	const child = spawn("claude", ["auth", "login", `--${method}`], { cwd, env: { ...claudeEnv, BROWSER: helper ?? "true" } });
+	let link: Link | undefined;
+	let error: string | undefined = "Claude Code couldn’t start the sign-in. Try again.";
+	let started = false;
+	let ended = false;
+	let finished = false;
+	const stop = (reason?: string) => {
+		if (ended) return;
+		ended = true;
+		error = reason;
+		child.kill("SIGKILL");
+		if (dir) rmSync(dir, { recursive: true, force: true });
+	};
+	const expiry = setTimeout(() => stop("The sign-in timed out."), EXPIRES).unref();
+	// Only until the link is found.
+	let output = "";
+	child.stdout.setEncoding("utf8").on("data", (part: string) => {
+		if (!link && output.length < 64 * 1024) output += part;
+	});
+	child.stderr.resume();
+	child.stdin.on("error", () => {});
+	const done = new Promise<ClaudeSetup>((res) => {
+		// `close` follows a failed spawn too.
+		child.on("error", () => {});
+		child.once("close", async (code) => {
+			clearTimeout(expiry);
+			if (dir) rmSync(dir, { recursive: true, force: true });
+			link = undefined;
+			const ready = !ended && code === 0 && (await connected().catch(() => false));
+			finished = true;
+			res(ready ? { step: "connected" } : { step: "sign-in", ...(error && { error }) });
+			changed();
+		});
+	});
+	const open = (async (): Promise<ClaudeSetup> => {
+		const began = Date.now();
+		let printed = 0;
+		while (!ended && child.exitCode === null && Date.now() - began < 15_000) {
+			const url = claudeLink(output.slice(0, output.lastIndexOf("\n") + 1));
+			if (url) {
+				printed ||= Date.now();
+				let here: string | undefined;
+				try {
+					here = helper && claudeLink(readFileSync(`${helper}.url`, "utf8"));
+				} catch {
+					// The CLI hasn't opened it.
+				}
+				// Without a desktop the CLI may never open a browser. The code works there too.
+				if (!helper || here || Date.now() - printed > 1000) {
+					link = { step: "open", id, url, ...(here && { here }) };
+					started = true;
+					output = "";
+					error = "Claude Code couldn’t finish the sign-in. Try again.";
+					changed();
+					return link;
+				}
+			}
+			await delay(50);
 		}
+		stop(error);
+		return done;
+	})();
+	return {
+		id,
+		method,
+		open,
+		running: () => !finished,
+		link: () => link,
+		status: (): ClaudeSetup | Promise<ClaudeSetup> => link ?? (started ? done : open),
+		stop: (reason?: string) => {
+			stop(reason);
+			return done;
+		},
+		async finish(value: unknown): Promise<ClaudeSetup> {
+			if (!link) return done;
+			const partial = { ...link, error: "That isn’t the whole code. Copy all of it, then paste it again." };
+			const code = typeof value === "string" ? value.trim() : "";
+			if (!/^[!-~]{1,900}$/.test(code)) return partial;
+			error = "Claude didn’t accept that code. Get a new one.";
+			// The CLI exits after a code it refuses, but complains and asks again after one that isn't whole.
+			const complained = new Promise<void>((res) => child.stderr.once("data", () => setTimeout(res, 1500)));
+			const silent = setTimeout(() => stop("Claude Code didn’t answer. Try again."), 30_000);
+			child.stdin.write(`${code}\n`);
+			return Promise.race([done, complained.then(() => (link ? partial : done))]).finally(() => clearTimeout(silent));
+		},
+	};
+}
+
+export function createClaudeSetup(cwd: string, enable: () => Promise<void>, changed: () => void) {
+	let installing: { percent: number } | undefined;
+	let installError: string | undefined;
+	let active: (ReturnType<typeof startLogin> & { browser: string }) | undefined;
+	const signedOut = new Set<string>();
+	// A studio that stops doesn't leave a sign-in running.
+	process.once("exit", () => void active?.stop());
+
+	/** Only looks. Connecting takes a person's tap, so a studio they disconnected stays that way. */
+	async function check(): Promise<ClaudeSetup> {
+		if (installing) return { step: "installing", ...installing };
+		const status = await probe(cwd).catch(() => "broken");
+		if (status === "ready") return { step: "ready" };
 		if (status === "broken")
 			return {
 				step: "manual",
@@ -53,28 +174,67 @@ export function createClaudeSetup(cwd: string, enable: () => Promise<void>) {
 					"Claude Code is installed, but the studio couldn’t check it. Run claude --version and claude auth status --json as the studio user, then check again.",
 			};
 		if (status === "missing") {
-			if (bin && claudeDownloadSize) return { step: "missing", downloadMB: claudeDownloadSize };
+			if (bin && claudeDownloadSize) return { step: "missing", downloadMB: claudeDownloadSize, ...(installError && { error: installError }) };
 			return { step: "manual", error: "This studio can’t install Claude Code automatically. Install it as the studio user, then check again." };
 		}
 		return { step: "sign-in" };
 	}
+	async function connect(): Promise<ClaudeSetup> {
+		const found = await check();
+		if (found.step !== "ready") return found;
+		await enable();
+		return { step: "connected" };
+	}
+	/** Runs on its own, since a phone or a proxy ends a request that waits for minutes. */
+	async function install(): Promise<ClaudeSetup> {
+		const found = await check();
+		if (found.step !== "missing" || !bin) return found;
+		if (!installing) {
+			const progress = (installing = { percent: 0 });
+			installError = undefined;
+			void installClaude(join(bin, "claude"), (percent) => (progress.percent = percent))
+				.catch(() => {
+					installError = "The studio couldn’t install Claude Code. Check its internet connection and disk space, then try again.";
+				})
+				.finally(() => (installing = undefined));
+		}
+		return { step: "installing", ...installing };
+	}
 	return {
-		busy: () => checking,
-		async step(action: "check" | "install"): Promise<ClaudeSetup> {
-			if (checking) throw new Refused("Wait for the current Claude Code setup to finish.");
-			checking = true;
-			try {
-				const current = await check();
-				if (action !== "install" || current.step !== "missing" || !bin) return current;
-				try {
-					await installClaude(join(bin, "claude"));
-				} catch {
-					return { ...current, error: "The studio couldn’t install Claude Code. Check its internet connection and disk space, then try again." };
-				}
-				return await check();
-			} finally {
-				checking = false;
+		connect,
+		/** The sign-in this browser started, for its row in Settings. No other device sees the link. */
+		link: (browser?: string) => (active?.browser === browser ? active?.link()?.url : undefined),
+		/** Ends what a removed device started. A finished sign-in belongs to the studio and stays. */
+		async endSession(browser: string) {
+			signedOut.add(browser);
+			if (active?.browser === browser) await active.stop();
+		},
+		async step(browser: string, local: boolean, input: { action?: unknown; id?: unknown; code?: unknown; method?: unknown } | null): Promise<ClaudeSetup> {
+			const { action, id, code, method = "claudeai" } = input ?? {};
+			if (action === "status" || action === "finish" || action === "cancel") {
+				if (active?.browser !== browser || active.id !== id) return { step: "sign-in", error: ENDED };
+				if (action === "status") return active.status();
+				return action === "finish" ? active.finish(code) : active.stop();
 			}
+			if (action === "install") return install();
+			const known = METHODS.find((name) => name === method);
+			if ((action !== "check" && action !== "connect" && action !== "login") || !known) throw new Refused("Unknown Claude Code setup step.");
+			const found = await (action === "check" ? check() : connect());
+			if (found.step !== "sign-in") {
+				// Someone signed in another way, such as in a terminal.
+				if (found.step === "connected") await active?.stop();
+				return found;
+			}
+			if (action !== "login") {
+				if (!active?.running()) return found;
+				return active.browser === browser ? active.status() : { ...found, error: "Another device started signing in. Signing in here ends that." };
+			}
+			if (signedOut.has(browser)) throw new Refused("Sign in to the studio first.");
+			// The same page asking again, such as after a reload, keeps its link. Anything else starts over.
+			if (active?.running() && active.browser === browser && active.method === known) return active.status();
+			void active?.stop(ENDED);
+			active = { ...startLogin(cwd, local, known, async () => (await connect()).step === "connected", changed), browser };
+			return active.open;
 		},
 	};
 }

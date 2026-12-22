@@ -77,6 +77,7 @@ for (const [label, viewport, mobile] of [
 			page.setDefaultTimeout(5_000);
 			crashes = [];
 			page.on("pageerror", ({ message }) => crashes.push(message));
+			await context.route(/^https:\/\/claude\./, (route) => route.fulfill({ contentType: "text/html", body: "<h1>Claude</h1>" }));
 			await fake("reset?empty=1");
 		});
 		afterEach(async () => {
@@ -108,37 +109,66 @@ for (const [label, viewport, mobile] of [
 		const message = () => page.getByLabel("Message", { exact: true });
 		const primaries = () => page.locator(".log .primary:visible, .onboarding .primary:visible").allTextContents();
 
-		it("connects Claude Code through the studio CLI and offers it only for conversation", async () => {
+		it("connects Claude Code without leaving the browser and offers it only for conversation", async () => {
 			await fake("models?claude");
 			await fake("fail?path=claude");
 			await page.goto(`${url}/agents?workspace`);
 			const row = page.locator("#provider-claude-code");
 			await row.waitFor();
 			assert.ok(!(await posts()).includes("POST /api/claude-code"));
-			const check = page.waitForRequest("**/api/claude-code");
 			await row.click();
-			assert.deepEqual((await check).postDataJSON(), { action: "check" });
-			await button("Install on this studio").waitFor();
-			assert.equal((await posts()).filter((line) => line === "POST /api/claude-code").length, 1);
-			const install = page.waitForRequest("**/api/claude-code");
-			await button("Install on this studio").click();
-			assert.deepEqual((await install).postDataJSON(), { action: "install" });
+			await button("Install Claude Code").waitFor();
+			await shot("claude-install");
+			assert.equal((await posts()).filter((line) => line === "POST /api/claude-code").length, 1, "nothing installs before it is asked to");
+			await button("Install Claude Code").click();
+			await page.getByText("Installing Claude Code… 40%").waitFor();
+			await shot("claude-installing");
+			await link("Open Claude").waitFor();
 			const panel = page.getByRole("region", { name: /Claude Code/ });
-			const instructions = panel.getByText("Terminal instructions", { exact: true });
-			await instructions.waitFor();
-			const docker = panel.getByText("docker exec -it brozzle claude auth login", { exact: true });
-			assert.equal(await docker.isVisible(), false);
-			assert.equal(await panel.getByText(/All paired devices can use this Claude account/).isVisible(), true);
-			await instructions.click();
-			await docker.waitFor();
-			await panel.getByText("claude auth login", { exact: true }).waitFor();
-			await panel.getByText(/connect over SSH first/).waitFor();
-			await panel.getByText(/paste any one-time code into the same terminal/i).waitFor();
-			assert.equal(await panel.locator("input").count(), 0);
-			assert.equal(await link("Open Claude").count(), 0);
-			const confirm = page.waitForRequest("**/api/claude-code");
-			await button("I’ve signed in").click();
-			assert.deepEqual((await confirm).postDataJSON(), { action: "check" });
+			assert.equal(await panel.locator("input").count(), 0, "one step at a time");
+			assert.equal(await panel.getByText("docker exec -it brozzle claude auth login").isVisible(), false);
+			await row.getByText("Finish sign-in").waitFor();
+			await shot("claude-open");
+
+			// Claude opens in its own tab, and this one waits for the code.
+			const openClaude = async (name: string) => {
+				const tab = page.waitForEvent("popup");
+				await link(name).click();
+				const popup = await tab;
+				await popup.close();
+			};
+			await openClaude("Open Claude");
+			const code = panel.getByLabel("Code from Claude");
+			await code.waitFor();
+			await shot("claude-code");
+			await code.fill("good");
+			await button("Connect").click();
+			await panel.getByText(/isn’t the whole code/).waitFor();
+			assert.equal(await code.inputValue(), "");
+			assert.equal(await link("Reopen Claude").getAttribute("href"), "https://claude.ai/attempt-1");
+			await code.fill("old#code");
+			await button("Connect").click();
+			await panel.getByText(/didn’t accept that code/).waitFor();
+			await link("Open Claude").waitFor();
+			assert.equal(await link("Open Claude").getAttribute("href"), "https://claude.ai/attempt-2", "a refused code gets a new link");
+			await shot("claude-refused");
+
+			// A phone may drop the page while Claude is open.
+			await page.reload();
+			await code.waitFor();
+			await button("Cancel").click();
+			await button("Sign in to Claude").waitFor();
+			await row.getByText("Connect", { exact: true }).waitFor();
+			await panel.getByText("Other ways to sign in").click();
+			await panel.getByText("docker exec -it brozzle claude auth login", { exact: true }).waitFor();
+			await shot("claude-other-ways");
+			const other = page.waitForRequest((request) => request.url().endsWith("/api/claude-code") && request.postDataJSON().action === "login");
+			await button("Anthropic Console").click();
+			assert.equal((await other).postDataJSON().method, "console");
+			await openClaude("Open Claude");
+			await code.fill("good#code");
+			await code.press("Enter");
+			await page.getByText("Claude Code connected").first().waitFor();
 			await row.getByText("Connected").waitFor();
 			const chat = page.locator('[name="chat-model"]');
 			await chat.selectOption("claude-code/opus");
@@ -162,6 +192,47 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await row.getAttribute("aria-expanded"), "false");
 			await chat.locator('option[value^="claude-code/"]').first().waitFor({ state: "detached" });
 			assert.equal(await chat.inputValue(), "chatgpt/gpt-6.2-sol");
+			await row.click();
+			await panel.getByText("This studio is signed in to Claude Code.").waitFor();
+			await shot("claude-ready");
+			assert.equal(await row.getByText("Connected").count(), 0, "looking at it again doesn't undo Disconnect");
+			await panel.getByRole("button", { name: "Connect", exact: true }).click();
+			await row.getByText("Connected").waitFor();
+		});
+
+		it("finishes the Claude Code sign-in by itself on the studio’s own computer, and starts over when it ends", async () => {
+			await fake("models?claude");
+			await fake("claude?here");
+			await fake("fail?path=claude-login");
+			await page.goto(`${url}/agents?workspace`);
+			const row = page.locator("#provider-claude-code");
+			await row.click();
+			const panel = page.getByRole("region", { name: /Claude Code/ });
+			const open = async () => {
+				const tab = page.waitForEvent("popup");
+				await link("Open Claude").click();
+				await (await tab).close();
+			};
+			assert.equal(await link("Open Claude").getAttribute("href"), "https://claude.com/here");
+			await open();
+			await panel.getByText("Waiting for Claude…").waitFor();
+			await shot("claude-waiting");
+			await button("Use a code instead").click();
+			assert.equal(await link("Open Claude").getAttribute("href"), "https://claude.ai/attempt-1");
+			await open();
+			await panel.getByLabel("Code from Claude").fill("old#code");
+			await button("Connect").click();
+			await panel.getByText(/didn’t accept that code/).waitFor();
+			assert.equal(await link("Open Claude").getAttribute("href"), "https://claude.ai/attempt-2", "the next try takes a code too");
+			await open();
+			await panel.getByLabel("Code from Claude").waitFor();
+			await fake("claude?ended");
+			await panel.getByText("The sign-in timed out.").waitFor();
+			await shot("claude-ended");
+			await button("Sign in to Claude").click();
+			await open();
+			await fake("claude?done");
+			await row.getByText("Connected").waitFor();
 		});
 
 		it("uses Claude Code alone for chat without an empty design or fallback picker", async () => {
@@ -169,6 +240,10 @@ for (const [label, viewport, mobile] of [
 			await page.goto(`${url}/agents?workspace`);
 			const row = page.locator("#provider-claude-code");
 			await row.click();
+			await page
+				.getByRole("region", { name: /Claude Code/ })
+				.getByRole("button", { name: "Connect", exact: true })
+				.click();
 			await row.getByText("Connected").waitFor();
 			const chat = page.locator('[name="chat-model"]');
 			assert.equal(await chat.inputValue(), "claude-code/sonnet");

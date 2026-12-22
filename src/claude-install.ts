@@ -16,13 +16,18 @@ const platform = `${process.platform}-${process.arch}`;
 const target = targets[platform];
 export const claudeDownloadSize = target && Math.ceil(target[0] / 1_000_000);
 
-export async function installClaude(destination: string) {
+/** A slow connection may take as long as it keeps moving. */
+const STALLED = 60_000;
+
+export async function installClaude(destination: string, progress: (percent: number) => void) {
 	const [size, checksum] = target;
 	const bin = dirname(destination);
 	await mkdir(bin, { recursive: true });
 	const directory = await mkdtemp(join(bin, ".claude-install-"));
 	const file = join(directory, "claude");
-	const signal = AbortSignal.timeout(240_000);
+	const stop = new AbortController();
+	const { signal } = stop;
+	const stalled = setTimeout(() => stop.abort(new Error("Claude Code download stalled")), STALLED);
 	try {
 		const response = await fetch(`${release}/${platform}/claude`, { redirect: "error", signal });
 		if (!response.ok || !response.body) throw new Error("Claude Code download unavailable");
@@ -34,7 +39,9 @@ export async function installClaude(destination: string) {
 				for await (const chunk of source) {
 					bytes += chunk.length;
 					if (bytes > size) throw new Error("Claude Code download larger than expected");
+					stalled.refresh();
 					hash.update(chunk);
+					progress(Math.floor((bytes / size) * 100));
 					yield chunk;
 				}
 			},
@@ -45,6 +52,7 @@ export async function installClaude(destination: string) {
 		// Atomic and no clobber, even if someone installed the CLI while the download was running.
 		await link(file, destination);
 	} finally {
+		clearTimeout(stalled);
 		await rm(directory, { force: true, recursive: true });
 	}
 }

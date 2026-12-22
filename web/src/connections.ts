@@ -104,7 +104,7 @@ const cliControls = (h: H, { id, connected }: ProviderStatus) =>
 						.children(Icon(h, "unplug"), "Disconnect"),
 				)
 			: ClaudeCodeSetup(h, { props: {} }),
-		h.p.class("meta").children("All paired devices can use this Claude account. Pair only your own devices."),
+		h.p.class("meta").children("All paired devices share this Claude account. Pair only your own."),
 	);
 
 const apiKeyControls = (h: H, provider: ProviderStatus) => {

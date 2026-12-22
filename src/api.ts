@@ -70,8 +70,17 @@ export type ProviderStatus = {
 	limitedUntil?: number;
 };
 
-/** POST /api/claude-code checks or installs the CLI; sign-in happens in the studio terminal. */
-export type ClaudeSetup = ({ step: "missing"; downloadMB: number } | { step: "manual" | "sign-in" | "connected" }) & { error?: string };
+/**
+ * `POST /api/claude-code`. The page at `url` ends with a one-time code to paste. The one at `here` returns to the studio by
+ * itself, for a browser on the studio's own computer. Only the browser that started a sign-in gets its links.
+ */
+export type ClaudeSetup = (
+	| { step: "missing"; downloadMB: number }
+	| { step: "installing"; percent: number }
+	/** `ready` is signed in to Claude, which connects only when asked to. */
+	| { step: "manual" | "sign-in" | "ready" | "connected" }
+	| { step: "open"; id: string; url: string; here?: string }
+) & { error?: string };
 
 /** Studio AI access across all configured providers. */
 export type Account = {

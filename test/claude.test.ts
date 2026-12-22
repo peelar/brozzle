@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { AgentChoices } from "../src/api.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import type { AgentChoices, ProviderStatus } from "../src/api.ts";
 import { access, signInOwner } from "./access.ts";
 import { createPrinter } from "./printer.ts";
 import { hasSlicer } from "../src/profiles.ts";
@@ -27,8 +28,8 @@ test("Claude setup checks the studio and connects only after its CLI confirms si
 	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
 	const { cookie } = await signInOwner(server, origin);
 	const post = (body: object, session = cookie) => access(origin, "/api/claude-code", body, session);
-	const step = async (action: string, session = cookie) => {
-		const response = await post({ action }, session);
+	const step = async (action: string, more: object = {}, session = cookie) => {
+		const response = await post({ action, ...more }, session);
 		assert.match(response.headers.get("cache-control") ?? "", /no-store/);
 		const result = await response.json();
 		assert.ok(response.ok, JSON.stringify(result));
@@ -41,10 +42,12 @@ test("Claude setup checks the studio and connects only after its CLI confirms si
 	assert.equal((await step("check")).step, "manual");
 	rmSync(cli);
 
+	// Behaves as Claude Code 2.1.352 does: one login takes a code or its own callback, and only a whole code ends it.
 	writeFileSync(
 		cli,
 		`#!${process.execPath}
-import { existsSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 const file = process.env.HOME + '/signed-in';
 const args = process.argv.slice(2).join(' ');
 if (args === '--version') process.exit(0);
@@ -53,25 +56,100 @@ if (args === 'auth status --json') {
   console.log(JSON.stringify({loggedIn}));
   process.exit(loggedIn ? 0 : 1);
 }
-if (args !== 'auth login') process.exit(2);
+const method = /^auth login --(claudeai|console|sso)$/.exec(args)?.[1];
+if (!method) process.exit(2);
+appendFileSync(process.env.HOME + '/logins', process.pid + '\\n');
+const { BROWSER } = process.env;
+if (BROWSER !== 'true') execFileSync(BROWSER, ['https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A57123%2Fcallback']);
+console.log('If the browser didn\\'t open, visit:\\nhttps://claude.ai/oauth/authorize?' + method + process.pid);
+process.stdout.write('Paste code here if prompted > ');
+setInterval(() => { if (existsSync(process.env.HOME + '/callback')) { writeFileSync(file, ''); process.exit(0); } }, 50);
 process.stdin.setEncoding('utf8');
 for await (const line of process.stdin) {
-  if (line.trim() === 'test-code') writeFileSync(file, 'test');
+  if (!line.includes('#')) { console.error("That doesn't look like the full code."); continue; }
+  if (line.trim() === 'saves#nothing') process.exit(0);
+  if (line.trim() !== 'test#code') { console.error("Couldn't log in"); process.exit(1); }
+  writeFileSync(file, '');
   process.exit(0);
 }
 `,
 		{ mode: 0o700 },
 	);
+	const alive = () =>
+		readFileSync(join(data, "logins"), "utf8")
+			.trim()
+			.split("\n")
+			.filter((pid) => {
+				try {
+					return process.kill(Number(pid), 0);
+				} catch {
+					return false;
+				}
+			}).length;
+	const row = async (session = cookie): Promise<ProviderStatus> => {
+		const events = await fetch(origin + "/api/events", { headers: { cookie: session } });
+		let text = "";
+		for await (const part of events.body!.pipeThrough(new TextDecoderStream())) {
+			text += part;
+			const found = /event: account\ndata: (.*)\n\n/.exec(text);
+			if (found) return JSON.parse(found[1]).providers.find(({ id }: ProviderStatus) => id === "claude-code");
+		}
+		throw new Error("no account event");
+	};
 	assert.deepEqual(await step("install"), { step: "sign-in" }, "install must reuse the CLI that appeared after checking");
-	for (const action of ["login", "finish", "use-code", "check"]) {
-		const response = await post(action === "login" ? { action } : { action, code: "test-code" });
-		assert.equal(response.status, 400);
-		assert.match((await response.json()).error, /Sign in directly in the studio terminal/);
-	}
-	assert.deepEqual(await step("check"), { step: "sign-in" });
-	const terminal = spawnSync(cli, ["auth", "login"], { env: { HOME: data }, input: "test-code\n", timeout: 5000 });
-	assert.equal(terminal.status, 0);
-	assert.deepEqual(await step("check"), { step: "connected" });
+	assert.equal((await post({ action: "login", method: "--help" })).status, 400);
+
+	const link = await step("login");
+	assert.equal(link.step, "open");
+	assert.match(link.url, /^https:\/\/claude\.ai\/oauth\/authorize\?claudeai/);
+	assert.match(link.here, /localhost%3A57123/, "a browser on the studio's computer needs no code");
+	assert.deepEqual(await step("check"), link, "coming back to the page finds the same sign-in");
+	assert.deepEqual(await step("login"), link);
+	assert.equal((await row()).link, link.url);
+
+	const other = await signInOwner(server, origin);
+	assert.equal((await row(other.cookie)).link, undefined, "another device never sees the link");
+	assert.match((await step("check", {}, other.cookie)).error, /Another device/);
+	assert.equal((await step("finish", { id: link.id, code: "test#code" }, other.cookie)).step, "sign-in");
+	assert.deepEqual(await step("status", { id: link.id }), link);
+
+	const partial = await step("finish", { id: link.id, code: "test" });
+	assert.equal(partial.id, link.id, "part of a code keeps the sign-in");
+	assert.match(partial.error, /whole code/);
+	const refused = await step("finish", { id: link.id, code: "old#code" });
+	assert.equal(refused.step, "sign-in");
+	assert.match(refused.error, /didn’t accept/);
+	const second = await step("login", { method: "console" });
+	assert.match(second.url, /\?console/);
+	assert.equal((await step("finish", { id: second.id, code: "saves#nothing" })).step, "sign-in", "exit zero alone does not connect an account");
+	assert.deepEqual(await step("cancel", { id: (await step("login")).id }), { step: "sign-in" });
+	assert.equal(alive(), 0);
+
+	// Another device takes over, and removing that device ends what it started.
+	const mine = await step("login");
+	const theirs = await step("login", {}, other.cookie);
+	assert.match((await step("status", { id: mine.id })).error, /ended/);
+	assert.equal(alive(), 1);
+	assert.equal((await post({ session: "x" })).status, 400);
+	assert.equal((await access(origin, "/api/session-ended", { session: "x" }, cookie)).status, 400);
+	assert.equal((await access(origin, "/access/logout", {}, other.cookie)).status, 200);
+	assert.equal(alive(), 0, "signing out a device ends its unfinished sign-in");
+	assert.notEqual(theirs.id, mine.id);
+
+	const last = await step("login");
+	assert.equal((await step("finish", { id: last.id, code: " test#code\n" })).step, "connected");
+	assert.equal((await row()).connected, true);
+	assert.equal((await row()).link, undefined);
+	assert.deepEqual(await step("login"), { step: "connected" }, "a valid login needs no other");
+
+	// Claude returning to the studio's own computer finishes without a code.
+	rmSync(join(data, "signed-in"));
+	const here = await step("login");
+	writeFileSync(join(data, "callback"), "");
+	for (let tries = 0; tries < 50 && (await step("status", { id: here.id })).step === "open"; tries++) await delay(100);
+	assert.deepEqual(await step("status", { id: here.id }), { step: "connected" });
+	assert.equal(alive(), 0);
+
 	const remaining = await signInOwner(server, origin);
 	assert.equal((await access(origin, "/access/logout", {}, cookie)).status, 200);
 	const settings = async (): Promise<AgentChoices> => (await fetch(origin + "/api/chat-model", { headers: { cookie: remaining.cookie } })).json();
@@ -85,13 +163,15 @@ for await (const line of process.stdin) {
 			["claude-code", "haiku", "For simple designs"],
 		],
 	);
-	assert.equal((await step("check", remaining.cookie)).step, "connected", "signing out a device leaves the completed studio login in place");
+	assert.equal((await row(remaining.cookie)).connected, true, "signing out a device leaves the completed studio login in place");
 	const opus = { provider: "claude-code", model: "opus", effort: "high" };
 	assert.ok((await access(origin, "/api/chat-model", { chat: opus }, remaining.cookie)).ok);
 	assert.ok((await access(origin, "/api/disconnect", { provider: "claude-code" }, remaining.cookie)).ok);
 	assert.ok((await settings()).models.every(({ provider }) => provider !== "claude-code"));
 	assert.ok((await access(origin, "/api/chat-model", { designer: { effort: "high" } }, remaining.cookie)).ok);
-	assert.equal((await step("check", remaining.cookie)).step, "connected");
+	assert.deepEqual(await step("check", {}, remaining.cookie), { step: "ready" });
+	assert.equal((await row(remaining.cookie)).connected, false, "looking at a disconnected Claude Code doesn't connect it");
+	assert.equal((await step("connect", {}, remaining.cookie)).step, "connected");
 	assert.deepEqual((await settings()).chat, opus, "saving another role while Claude is disconnected must leave the saved choice alone");
 });
 
