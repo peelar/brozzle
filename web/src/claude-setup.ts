@@ -25,7 +25,7 @@ export const ClaudeCodeSetup = Html.component({
 	message: Change,
 	restore: false,
 }).make({
-	init: () => ({ result: null, pending: null, error: "" }),
+	init: ($) => $.set({ result: null, pending: "check", error: "" }).run(SetUp.make({ action: "check" })),
 	update: {
 		Submitted: ($, { action }) => ($.model.pending ? $.model : $.evolve({ pending: action, error: "" }).run(SetUp.make({ action }))),
 		Result: (_, { result }) => ({ result, pending: null, error: result.error ?? "" }),
@@ -41,6 +41,7 @@ export const ClaudeCodeSetup = Html.component({
 		return h.div
 			.class("step")
 			.children(
+				!result && pending === "check" && h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), "Checking Claude Code on this studio…"),
 				error && h.p.class("note-error").attr("role", "alert").children(error),
 				missing && h.p(`This studio couldn’t find Claude Code. Installing downloads about ${result.downloadMB} MB from Anthropic to the studio.`),
 				(missing || result?.step === "manual") &&
@@ -66,12 +67,10 @@ export const ClaudeCodeSetup = Html.component({
 				],
 				result?.step === "connected"
 					? h.p.attr("role", "status").children("Claude Code connected.")
-					: h.div
-							.class("actions")
-							.children(
-								missing && button("install", "Install on this studio", true, "Installing…"),
-								button("check", result ? "Check again" : "Check this studio", !missing, "Checking…"),
-							),
+					: (result !== null || error !== "") &&
+							h.div
+								.class("actions")
+								.children(missing && button("install", "Install on this studio", true, "Installing…"), button("check", "Check again", !missing, "Checking…")),
 			);
 	},
 });

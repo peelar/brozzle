@@ -113,12 +113,13 @@ for (const [label, viewport, mobile] of [
 			await fake("fail?path=claude");
 			await page.goto(`${url}/agents?workspace`);
 			const row = page.locator("#provider-claude-code");
-			await row.click();
-			assert.equal(await button("Install on this studio").count(), 0);
-			assert.equal(await page.locator(".provider-panel input").count(), 0);
+			await row.waitFor();
+			assert.ok(!(await posts()).includes("POST /api/claude-code"));
 			const check = page.waitForRequest("**/api/claude-code");
-			await button("Check this studio").click();
+			await row.click();
 			assert.deepEqual((await check).postDataJSON(), { action: "check" });
+			await button("Install on this studio").waitFor();
+			assert.equal((await posts()).filter((line) => line === "POST /api/claude-code").length, 1);
 			const install = page.waitForRequest("**/api/claude-code");
 			await button("Install on this studio").click();
 			assert.deepEqual((await install).postDataJSON(), { action: "install" });
@@ -142,6 +143,7 @@ for (const [label, viewport, mobile] of [
 			await row.click();
 			await button("Disconnect").click();
 			await row.getByText("Connect", { exact: true }).waitFor();
+			assert.equal(await row.getAttribute("aria-expanded"), "false");
 			await chat.locator('option[value^="claude-code/"]').first().waitFor({ state: "detached" });
 			assert.equal(await chat.inputValue(), "chatgpt/gpt-6.2-sol");
 		});
@@ -149,8 +151,9 @@ for (const [label, viewport, mobile] of [
 		it("uses Claude Code alone for chat without an empty design or fallback picker", async () => {
 			await fake("models?claude&only");
 			await page.goto(`${url}/agents?workspace`);
-			await page.locator("#provider-claude-code").click();
-			await button("Check this studio").click();
+			const row = page.locator("#provider-claude-code");
+			await row.click();
+			await row.getByText("Connected").waitFor();
 			const chat = page.locator('[name="chat-model"]');
 			assert.equal(await chat.inputValue(), "claude-code/sonnet");
 			assert.equal(await page.locator('[name="chat-effort"]').inputValue(), "medium");
