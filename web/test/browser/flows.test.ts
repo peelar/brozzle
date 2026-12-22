@@ -987,6 +987,34 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Dead end").waitFor();
 		});
 
+		it("starts Design checks collapsed even when findings need review", async () => {
+			await start("/designs/headphone-hook");
+			const summary = page.locator("summary").filter({ hasText: "Design checks" });
+			const open = () => summary.evaluate((el) => (el.parentElement as HTMLDetailsElement).open);
+			const collapsed = async (version: number) => {
+				await summary.getByText(`v${version} · 1/3 passed`).waitFor();
+				assert.equal(await open(), false);
+			};
+			await collapsed(3);
+			await summary.click();
+			await page.getByText("The wall at the lip is thinner than 1.2 mm.").waitFor();
+			await page.getByRole("button", { name: "Locate on model" }).click();
+			await page.getByRole("button", { name: "Hide location" }).waitFor();
+			assert.equal(await open(), true);
+			await summary.press("Enter");
+			await collapsed(3);
+			await summary.click();
+			await page.getByRole("button", { name: "Design version v3" }).click();
+			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: /^v2/ }).click();
+			await collapsed(2);
+			await summary.click();
+			await page.reload();
+			await collapsed(2);
+			await page.getByRole("link", { name: "All designs" }).click();
+			await page.getByText("Headphone hook", { exact: true }).click();
+			await collapsed(3);
+		});
+
 		/** Marks up the design's view and takes it to the chat, with the button that says where it goes. */
 		async function markUp(name: string, button: string, hint: string) {
 			await page.locator(".stage canvas[data-triangles]").waitFor();

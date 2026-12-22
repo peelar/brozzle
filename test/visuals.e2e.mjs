@@ -76,6 +76,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	);
 	const browser = await launch();
 	t.after(() => browser.close());
+	const checks = (page) => page.locator(".geometry-checks summary");
 	const tab = async (width) => {
 		const page = await browser.newPage({ viewport: { width, height: 880 } });
 		page.setDefaultTimeout(15000);
@@ -83,6 +84,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 		page.on("pageerror", (e) => console.error(e));
 		await page.context().addCookies(cookie.split("; ").map((s) => ({ name: s.slice(0, s.indexOf("=")), value: s.slice(s.indexOf("=") + 1), url: origin })));
 		await page.goto(origin + "/designs/display-case?v=1");
+		await checks(page).click();
 		await page.getByText("Wall thickness").waitFor();
 		return page;
 	};
@@ -136,6 +138,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	await chat.getByText("Prepare strip").waitFor();
 	await chat.reload();
 	await chat.getByText("Prepare strip").waitFor();
+	await checks(chat).click();
 	await chat.getByText("Overhangs").waitFor();
 	await chat.setViewportSize({ width: 1050, height: 1040 });
 	await proof(chat, "chat-fit");
@@ -148,6 +151,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	await chat.getByText("All too narrow").click();
 	await chat.getByText("Try larger widths.").waitFor();
 	await desktop.goto(origin + "/designs/display-case?v=1");
+	await checks(desktop).click();
 	await desktop.getByText("Test an opening").click();
 	await desktop.getByLabel("Opening width").selectOption("portWidth");
 	assert.equal(await desktop.getByRole("spinbutton", { name: "A", exact: true }).inputValue(), "13.1");

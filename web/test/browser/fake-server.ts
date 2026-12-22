@@ -320,6 +320,14 @@ const version = (number: number, note: string, d: number, size: DesignVersion["s
 	source: `api/designs/${slug}/${number}/model.json`,
 	libraryFileId: 60 + number,
 });
+const hookChecks = {
+	engine: "SolidCraft",
+	checks: [
+		{ kind: "dimensions", status: "pass", detail: "The opening matches the desk thickness." },
+		{ kind: "thickness", status: "warning", detail: "The wall at the lip is thinner than 1.2 mm.", point: [10, 0, 2] },
+		{ kind: "overhang", status: "unknown", detail: "Print orientation has not been checked." },
+	],
+} satisfies NonNullable<DesignVersion["verification"]>;
 const designs = (): Design[] => [
 	{
 		id: "headphone-hook",
@@ -328,12 +336,13 @@ const designs = (): Design[] => [
 		versions: [
 			{
 				...version(3, "Thicker lip and rounded edges where the headband sits.", 0.1, [62, 40, 48], [B, A, B, A, B], "hh"),
+				verification: hookChecks,
 				parameters: [
 					{ name: "deskGap", value: 25.3 },
 					{ name: "lip", value: 4 },
 				],
 			},
-			version(2, "Wider opening for the 25 mm desk, 0.3 mm clearance.", 0.5, [62, 40, 44], [A, B], "hh"),
+			{ ...version(2, "Wider opening for the 25 mm desk, 0.3 mm clearance.", 0.5, [62, 40, 44], [A, B], "hh"), verification: hookChecks },
 			version(1, "First shape.", 1, [60, 38, 40], [B], "hh"),
 		],
 	},

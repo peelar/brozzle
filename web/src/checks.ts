@@ -26,10 +26,8 @@ export const Checks = Html.component({
 			version,
 			fit,
 		} = h.props;
-		const review = checks.some((c) => c.status !== "pass");
 		return h.details
-			.class("geometry-checks")
-			.attrs({ open: review ? "" : undefined })
+			.class("geometry-checks") // Leave the open state to the browser so it survives re-renders.
 			.children(
 				h.summary.children(
 					"Design checks",
