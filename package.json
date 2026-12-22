@@ -17,7 +17,7 @@
 	},
 	"scripts": {
 		"start": "node src/server.ts",
-		"compile": "bun compile --no-script --aot-allow-code-from-disk --asset src/bambu-ca.pem --asset src/portal.html src/studio-entry.ts",
+		"compile": "bun compile --no-script --no-aot --asset src/bambu-ca.pem --asset src/portal.html src/studio-entry.ts",
 		"connect": "bun scripts/workspace-connect.ts",
 		"check": "bun run --parallel check:lint check:fmt check:types check:web-test check:root-test check:knip",
 		"check:lint": "bun run lint",

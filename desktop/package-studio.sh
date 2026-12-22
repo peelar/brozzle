@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the local server as an AOT Bun executable, outside Electron's app directory.
+# Build the local server as a standalone Bun executable (with JIT for the WASM slicer), outside Electron's app directory.
 set -eu
 cd "$(dirname "$0")"
 test "$(uname -sm)" = "Darwin arm64" || { echo "Package on an Apple silicon Mac." >&2; exit 1; }

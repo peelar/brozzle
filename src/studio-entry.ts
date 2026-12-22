@@ -1,4 +1,4 @@
-// Unified entrypoint for `bun compile --aot`: serves the studio, dispatches internal workers,
+// Unified entrypoint for `bun compile --no-aot` (keeps JSC's WASM JIT for the slicer): serves the studio, dispatches internal workers,
 // runs the `brozzle` CLI (`--brozzle-cli`), and runs the Mac updater (`--brozzle-update`).
 const mode = process.argv[2];
 

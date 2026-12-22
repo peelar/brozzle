@@ -44,6 +44,14 @@ test("the compiled studio runs the CLI and can use a saved ChatGPT sign-in", asy
 			}
 		});
 
+		await t.test("keeps JSC's WebAssembly JIT enabled so the slicer doesn't fall back to WasmIPInt", async () => {
+			// AOT builds strip the JIT and refuse BUN_JSC_useWasmIPInt=0 on startup.
+			const { stdout } = await promisify(execFile)(binary, ["--brozzle-cli", "--help"], {
+				env: { PATH: process.env.PATH, BUN_JSC_useWasmIPInt: "0" },
+			});
+			assert.match(stdout, /Usage: brozzle/);
+		});
+
 		const openai = { type: "oauth", access: "test", refresh: "unused", expires: Date.now() + 3600000, clientId: "test" };
 		writeFileSync(join(dir, "auth.json"), JSON.stringify({ credentials: { openai } }));
 		const worker = spawn(binary, ["--brozzle-worker=workspace"], {
