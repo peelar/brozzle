@@ -246,6 +246,10 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	const { models } = fallback;
 
 	let reconfigure = async () => {};
+	const claude = createClaudeProvider(
+		() => ({ chats, harness }),
+		() => reconfigure(),
+	);
 	const providers = createProviderRegistry(
 		[
 			createChatGptProvider(models, async () => {
@@ -255,10 +259,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 			createOpenAiApiProvider(),
 			createOpenRouterProvider(),
 			createZenProvider(),
-			createClaudeProvider(
-				() => ({ chats, harness }),
-				() => reconfigure(),
-			),
+			claude,
 		],
 		(piProviderId) => fallback.limitedUntil(piProviderId),
 	);
@@ -360,7 +361,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	harness.resume();
-	return { harness, chats, models, providers, choices, chatModel, clearCooldown: fallback.clearCooldown };
+	return { harness, chats, models, providers, claude, choices, chatModel, clearCooldown: fallback.clearCooldown };
 }
 
 /** A check already in progress may have read the old printer list. */

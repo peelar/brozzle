@@ -1,15 +1,15 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { EventEmitter, once } from "node:events";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { promisify } from "node:util";
 import { createAssistantMessageEventStream, createProvider, type AssistantMessage, type ProviderStreams, type TranscriptContext } from "@earendil-works/pi-ai";
 import { defineExtension, GenerationTask, hook, type Harness } from "@earendil-works/pi-durable";
 import { DATA_DIR } from "./auth.ts";
 import type { createChats } from "./chats.ts";
+import { claudeEnv, createClaudeSetup } from "./claude-setup.ts";
 import { serveMcp } from "./external.ts";
 import { preferences } from "./memories.ts";
 import { Refused } from "./portable.ts";
@@ -32,12 +32,6 @@ export const claudeChat = defineExtension({
 });
 
 type Studio = { chats: ReturnType<typeof createChats>; harness: Harness };
-const home = process.env.CLAUDE_HOST_HOME ?? process.env.HOME;
-const env = {
-	HOME: home,
-	TMPDIR: process.env.TMPDIR,
-	PATH: [home && join(home, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH].filter(Boolean).join(delimiter),
-};
 const cwd = join(DATA_DIR, CLAUDE);
 const enabled = join(cwd, "connected");
 
@@ -68,11 +62,17 @@ function input({ messages }: TranscriptContext) {
 	return JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n";
 }
 
-export function createClaudeProvider(studio: () => Studio, configure: () => Promise<void>): StudioProvider {
+export function createClaudeProvider(studio: () => Studio, configure: () => Promise<void>) {
 	const changes = new EventEmitter();
 	const running = new Set<AbortController>();
 	let connected = existsSync(enabled);
-	let busy = false;
+	const setup = createClaudeSetup(cwd, async () => {
+		if (connected) return;
+		writeFileSync(enabled, "", { mode: 0o600 });
+		connected = true;
+		await configure();
+		changes.emit("change");
+	});
 	const models = ["Sonnet", "Opus", "Haiku"].map((label) => ({
 		provider: CLAUDE,
 		providerName: name,
@@ -145,7 +145,7 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 					prompt,
 				];
 				signal.throwIfAborted();
-				const child = spawn("claude", args, { cwd, signal, env: { ...env, BROZZLE_MCP_TOKEN: token }, stdio: ["pipe", "pipe", "ignore"] });
+				const child = spawn("claude", args, { cwd, signal, env: { ...claudeEnv, BROZZLE_MCP_TOKEN: token }, stdio: ["pipe", "pipe", "ignore"] });
 				const exit = once(child, "close").catch(() => [1]);
 				child.stdin.on("error", () => child.kill());
 				child.stdin.end(request);
@@ -218,7 +218,8 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		},
 		status: () => ({ id: CLAUDE, name, auth: "cli", connected }),
 		connected: () => connected,
-		busy: () => busy,
+		busy: setup.busy,
+		setup,
 		models: () => models,
 		defaults: () => ({ chat: { provider: CLAUDE, model: "sonnet", effort: "medium" }, designer: { provider: "", model: "", effort: "off" } }),
 		modelRef: (modelId) => ({ provider: CLAUDE, modelId }),
@@ -226,24 +227,10 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		piProviderIds: () => [CLAUDE],
 		check: async () => {},
 		async signIn() {
-			busy = true;
-			try {
-				mkdirSync(cwd, { recursive: true, mode: 0o700 });
-				const result = await promisify(execFile)("claude", ["auth", "status", "--json"], { cwd, env, timeout: 15000 }).catch((error) => {
-					throw new Refused(
-						error.code === "ENOENT"
-							? "Install Claude Code on the studio computer, then try again."
-							: "Run claude auth login on the studio computer, then try again.",
-					);
-				});
-				if (!JSON.parse(result.stdout).loggedIn) throw new Refused("Sign in to Claude Code on the studio computer first.");
-				writeFileSync(enabled, "", { mode: 0o600 });
-				connected = true;
-				await configure();
-				changes.emit("change");
-			} finally {
-				busy = false;
-			}
+			const result = await setup.step("check");
+			if (result.step === "connected") return;
+			if (result.step === "missing") throw new Refused("Install Claude Code on the studio computer, then try again.");
+			throw new Refused(result.error ?? "Run claude auth login on the studio computer, then try again.");
 		},
 		async disconnect() {
 			rmSync(enabled, { force: true });
@@ -255,5 +242,5 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 			changes.on("change", listener);
 			return () => void changes.off("change", listener);
 		},
-	};
+	} satisfies StudioProvider & { setup: typeof setup };
 }

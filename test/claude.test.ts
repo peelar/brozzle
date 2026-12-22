@@ -1,13 +1,82 @@
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { access, signInOwner } from "./access.ts";
 import { createPrinter } from "./printer.ts";
 import { hasSlicer } from "../src/profiles.ts";
+
+test("Claude setup checks the studio and connects only after its CLI confirms sign-in", { timeout: 30_000 }, async (t) => {
+	const data = mkdtempSync(join(tmpdir(), "claude-setup-"));
+	const bin = join(data, ".local/bin");
+	const cli = join(bin, "claude");
+	mkdirSync(bin, { recursive: true });
+	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
+		env: { ...process.env, HOME: data, DATA_DIR: data, BROZZLE_DESKTOP: "1", PORT: "0", PATH: "/usr/bin:/bin" },
+	});
+	t.after(async () => {
+		const closed = once(server, "exit");
+		server.kill();
+		await closed;
+		rmSync(data, { recursive: true, force: true });
+	});
+	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
+	const { cookie } = await signInOwner(server, origin);
+	const post = (body: object, session = cookie) => access(origin, "/api/claude-code", body, session);
+	const step = async (action: string, session = cookie) => {
+		const response = await post({ action }, session);
+		assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+		const result = await response.json();
+		assert.ok(response.ok, JSON.stringify(result));
+		return result;
+	};
+	assert.equal((await post({ action: "install" }, "")).status, 401);
+	assert.equal((await step("check")).step, "missing");
+	assert.equal(existsSync(cli), false);
+	symlinkSync(join(bin, "removed"), cli);
+	assert.equal((await step("check")).step, "manual");
+	rmSync(cli);
+
+	writeFileSync(
+		cli,
+		`#!${process.execPath}
+import { existsSync, writeFileSync } from 'node:fs';
+const file = process.env.HOME + '/signed-in';
+const args = process.argv.slice(2).join(' ');
+if (args === '--version') process.exit(0);
+if (args === 'auth status --json') {
+  const loggedIn = existsSync(file);
+  console.log(JSON.stringify({loggedIn}));
+  process.exit(loggedIn ? 0 : 1);
+}
+if (args !== 'auth login') process.exit(2);
+process.stdin.setEncoding('utf8');
+for await (const line of process.stdin) {
+  if (line.trim() === 'test-code') writeFileSync(file, 'test');
+  process.exit(0);
+}
+`,
+		{ mode: 0o700 },
+	);
+	assert.deepEqual(await step("install"), { step: "sign-in" }, "install must reuse the CLI that appeared after checking");
+	for (const action of ["login", "finish", "use-code", "check"]) {
+		const response = await post(action === "login" ? { action } : { action, code: "test-code" });
+		assert.equal(response.status, 400);
+		assert.match((await response.json()).error, /Sign in directly in the studio terminal/);
+	}
+	assert.deepEqual(await step("check"), { step: "sign-in" });
+	const terminal = spawnSync(cli, ["auth", "login"], { env: { HOME: data }, input: "test-code\n", timeout: 5000 });
+	assert.equal(terminal.status, 0);
+	assert.deepEqual(await step("check"), { step: "connected" });
+	const remaining = await signInOwner(server, origin);
+	assert.equal((await access(origin, "/access/logout", {}, cookie)).status, 200);
+	const settings = await (await fetch(origin + "/api/chat-model", { headers: { cookie: remaining.cookie } })).json();
+	assert.equal(settings.chat.provider, "claude-code");
+	assert.equal((await step("check", remaining.cookie)).step, "connected", "signing out a device leaves the completed studio login in place");
+});
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 test("Claude Code uses the selected chat's tools, history, design and approval card", { skip: !hasCad || !hasSlicer(), timeout: 60000 }, async (t) => {
@@ -43,6 +112,7 @@ test("Claude Code uses the selected chat's tools, history, design and approval c
 import assert from 'node:assert/strict';
 const args = process.argv.slice(2);
 const send = data => console.log(JSON.stringify(data));
+if(args[0]==='--version') process.exit(0);
 if(args[0]==='auth'){send({loggedIn:true});process.exit(0)}
 const arg = flag => args[args.indexOf(flag)+1];
 assert.equal(arg('--tools'),'');

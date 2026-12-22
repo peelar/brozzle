@@ -1317,12 +1317,15 @@ const server = createServer(async (request, response) => {
 			s.account = { signedIn: providers.some((provider) => provider.connected), providers };
 			clients.forEach((client) => emit(client, "account", s.account));
 		}
-		if (name === "sign-in" && data.provider === "claude-code") {
-			if (failsNow("claude")) return json(400, { error: "Run claude in a terminal on the studio computer and sign in, then try again." });
+		if (name === "claude-code") {
+			if (data.action === "check" && failsNow("claude")) return json(200, { step: "missing", downloadMB: 320 });
+			if (data.action === "install") return json(200, { step: "sign-in" });
+			if (data.action !== "check") return json(400, { error: "Sign in directly in the studio terminal." });
 			s.agents = claudeModels(s.account.signedIn);
-			s.account.providers.find((p) => p.id === data.provider)!.connected = true;
+			s.account.providers.find((p) => p.id === "claude-code")!.connected = true;
 			s.account.signedIn = true;
 			clients.forEach((client) => emit(client, "account", s.account));
+			return json(200, { step: "connected" });
 		} else if (name === "sign-in") {
 			log.push(`sign-in${data.another ? " with another account" : ""}`);
 			const providers = s.account.providers.map((provider) =>

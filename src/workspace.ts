@@ -80,7 +80,7 @@ const ORIGIN = process.env.ORIGIN ?? `http://localhost:${PORT}`;
 const MAX_BODY = 100 * 1024 * 1024;
 
 const setupPrinter = printerSetup(refreshPrinters);
-const { harness, chats, models, providers, choices, chatModel, clearCooldown } = await openStudio();
+const { harness, chats, models, providers, claude, choices, chatModel, clearCooldown } = await openStudio();
 
 /** A change of model or effort, checked against what the connected providers offer. */
 async function agentChange(input: unknown): Promise<AgentChange> {
@@ -957,6 +957,15 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (request.method !== "POST") return json(response, 405, { error: "Not allowed" });
 	if (request.headers.origin !== home) return json(response, 403, { error: `Open the studio at ${home}` });
 	if (Number(request.headers["content-length"] ?? Infinity) > MAX_BODY) return json(response, 413, { error: "The files are larger than 100 MB" });
+	if (url.pathname === "/api/claude-code") {
+		response.setHeader("Cache-Control", "no-store");
+		if (!browserId(request)) return json(response, 401, { error: "Sign in to the studio first." });
+		if (Number(request.headers["content-length"]) > 1024) return json(response, 413, { error: "Setup request too large." });
+		const input = await new Response(Readable.toWeb(request) as ReadableStream).json().catch(() => null);
+		if (!input || Object.keys(input).length !== 1 || (input.action !== "check" && input.action !== "install"))
+			return json(response, 400, { error: "Brozzle can only check or install Claude Code. Sign in directly in the studio terminal." });
+		return json(response, 200, await claude.setup.step(input.action));
+	}
 	if (
 		url.pathname === "/api/printer-setup/test" ||
 		url.pathname === "/api/printer-setup/connect" ||

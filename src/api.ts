@@ -70,6 +70,9 @@ export type ProviderStatus = {
 	limitedUntil?: number;
 };
 
+/** POST /api/claude-code checks or installs the CLI; sign-in happens in the studio terminal. */
+export type ClaudeSetup = ({ step: "missing"; downloadMB: number } | { step: "manual" | "sign-in" | "connected" }) & { error?: string };
+
 /** Studio AI access across all configured providers. */
 export type Account = {
 	/** True while at least one provider is connected. */

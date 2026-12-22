@@ -7,6 +7,7 @@ import type { Account, Connection, Design, ProviderStatus } from "../../src/api.
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { AccountPanel, workspace } from "./account-panel.ts";
+import { ClaudeCodeSetup } from "./claude-setup.ts";
 import { ConnectionForm } from "./connection-forms.ts";
 import { MakerWorldPanel } from "./makerworld.ts";
 import { Blank, DeveloperMode, Icon, IconButton } from "./ui.ts";
@@ -98,23 +99,14 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 const cliControls = (h: H, { id, name, connected }: ProviderStatus) =>
 	h.div.class("step").children(
 		h.p(`${name} designs parts directly in chat with Brozzle’s tools. It can ask you to approve a print, but only you can start it.`),
-		!connected &&
-			h.p(
-				"On the computer running this studio, ",
-				outside(h, "https://code.claude.com/docs/en/setup", "install Claude Code"),
-				", then run ",
-				h.code("claude"),
-				" in a terminal and sign in. Brozzle uses that sign-in. Don’t enter credentials here.",
-			),
-		h.div.class("actions").children(
-			connected
-				? Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
+		h.p("Every paired device can use this studio’s Claude account. Pair only your own devices."),
+		connected
+			? h.div.class("actions").children(
+					Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
 						.class("text-button")
-						.children(Icon(h, "unplug"), "Disconnect")
-				: Button(h, { onPress: Message.ClickedSignIn({ provider: id, another: false }) })
-						.class("button", "primary")
-						.children(`Connect ${name}`),
-		),
+						.children(Icon(h, "unplug"), "Disconnect"),
+				)
+			: ClaudeCodeSetup(h, { props: {} }),
 	);
 
 const apiKeyControls = (h: H, provider: ProviderStatus) => {

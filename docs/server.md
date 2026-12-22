@@ -127,7 +127,15 @@ Stop the studio before backing up all of `DATA_DIR`. Keep the account database, 
 
 In **Settings → Agents**, connect **ChatGPT**, **Claude Code**, **OpenRouter**, **OpenCode Zen**, or any combination. Choose **Other** for an OpenAI API key or another OpenAI-compatible endpoint.
 
-For **Claude Code**, [install the CLI](https://code.claude.com/docs/en/setup) and run `claude` to sign in as the user running the studio, on that computer. A Docker studio needs the CLI and sign-in inside the container. Select **Connect Claude Code**, then pick Sonnet, Opus or Haiku in a chat or set the default under **Conversation**. Model availability and billing follow your Claude Code account. Disconnecting in Brozzle leaves the CLI signed in.
+For **Claude Code**, choose **Check this studio**. Brozzle checks the studio you’re connected to, even if you opened it in the Mac app. It reuses an existing sign-in when the studio can find it. If the studio can’t find Claude Code, **Install on this studio** downloads and verifies the official CLI from Anthropic. Nothing downloads until you choose that button.
+
+On the studio computer, run `claude auth login` as the studio user. If it runs on another computer, connect to that computer over SSH first. For a studio set up with Brozzle’s Docker installer, run `docker exec -it brozzle claude auth login`. Open the link Claude Code shows and follow its instructions. If it shows a one-time code, paste it into Claude Code in that same terminal, never into Brozzle. When Claude Code is signed in, choose **Check again** in Brozzle. You can then choose Sonnet, Opus or Haiku in a chat or set the default under **Conversation**. Model availability and billing follow your Claude account.
+
+Pair only your own devices. Each has its own studio session, and every paired device can use the Claude sign-in on the studio. That sign-in stays on the studio when you remove a device or disconnect Claude Code in Brozzle. To remove the Claude sign-in itself, run `claude auth logout` as the studio user (inside the container for Docker).
+
+If you installed Claude Code from a terminal and the check can’t find it, check as the user running the studio. Brozzle looks in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and the studio’s `PATH`. A terminal may have different paths. To install it yourself, follow the [official instructions](https://code.claude.com/docs/en/setup) as the studio user.
+
+The Docker image doesn’t ship Claude Code. Run [the installer](#install-it-with-one-command) again on an existing Docker studio to add the `studio-home` named volume at `/home/node` before installing the CLI. If you write your own Compose file, add that mount yourself. The volume holds the CLI and its sign-in across container replacements, separately from `/data`. Studio exports don’t include it; sign in again when moving to a new studio.
 
 Claude Code receives the chat’s text history, new photos, text references and studio tool results. Brozzle keeps the conversation and gives the CLI only Brozzle’s tools. To edit an existing CAD file, import it into Designs first. Claude Code designs directly in chat, without a separate Design or Fallback model. Only you can start a print. For the automatic print watcher, choose another image-capable provider as the Conversation default and select Claude Code in individual chats.
 

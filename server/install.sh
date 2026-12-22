@@ -54,8 +54,10 @@ services:
       - "127.0.0.1:${BROZZLE_PORT:-8080}:8080"
     volumes:
       - data:/data
+      - studio-home:/home/node
 volumes:
   data:
+  studio-home:
 EOF
 touch .env
 chmod 600 .env

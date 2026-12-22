@@ -80,5 +80,7 @@ RUN printf '#!/bin/sh\nexec /app/bin/brozzle-studio --brozzle-cli "$@"\n' > /usr
 COPY --from=web /app/web/dist ./web/dist
 COPY --from=engines /app/engines ./engines
 USER node
-VOLUME /data
+# Claude Code is downloaded at the owner's request. Its executable and sign-in stay outside studio data and exports.
+ENV PATH="/home/node/.local/bin:${PATH}"
+VOLUME ["/data", "/home/node"]
 CMD ["/app/bin/brozzle-studio"]
