@@ -3950,6 +3950,15 @@ a.job-link:hover {
 	padding: 0;
 	min-height: 44px;
 }
+@media (hover: hover) {
+	.rail footer .icon-button:hover {
+		background: transparent;
+		color: var(--accent);
+	}
+}
+.rail footer .icon-button:focus-visible {
+	outline-color: var(--accent);
+}
 .rail footer [aria-current] {
 	background: var(--accent);
 	color: var(--ink);
