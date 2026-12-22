@@ -8,7 +8,7 @@ import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./st
 import { AccountPanel, workspace } from "./account-panel.ts";
 import { ConnectionForm } from "./connection-forms.ts";
 import { MakerWorldPanel } from "./makerworld.ts";
-import { Blank, Icon, IconButton } from "./ui.ts";
+import { Blank, DeveloperMode, Icon, IconButton } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -180,13 +180,12 @@ const command = (h: H, text: string, copied: string | null) =>
 			IconButton(h, { icon: copied === text ? "check" : "copy", label: copied === text ? "Copied" : `Copy ${text}`, onPress: Message.ClickedCopy({ text }) }),
 		);
 
-const DEVELOPER_MODE = "https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode";
-
 const guide = (h: H) =>
 	h.ol
 		.class("guide")
 		.children(
-			h.li("On the printer, turn on LAN Only Mode and ", outside(h, DEVELOPER_MODE, "Developer Mode"), ". Bambu Cloud and the Handy app lose it."),
+			h.li("On the printer, enable ", h.strong("LAN Only Mode"), ". This disconnects Bambu Cloud and Handy."),
+			h.li("Then enable ", DeveloperMode(h), " so Brozzle can start prints."),
 			h.li("Note its IP address and access code."),
 		);
 
@@ -381,7 +380,7 @@ export const printerStep = (h: H, page = false) =>
 		.children(
 			h.p.class("eyebrow").children("Step 2 of 2 · Optional"),
 			page ? h.h1("Connect a printer?") : h.h2("Connect a printer?"),
-			h.p("Queue and approve prints from Brozzle. Without one, you can still design and download files."),
+			h.p("You can design and download files without one."),
 			guide(h),
 			ConnectionForm(h, { key: "printer-setup", props: { path: "printer-setup/connect" } }),
 			Button(h, { onPress: Message.ClickedPrinterLater() }).class("text-button").children("Skip for now"),

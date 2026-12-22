@@ -420,8 +420,35 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await status(item, "done", 20);
 		assert.equal((await card(item)).note, "Not clear whether it started");
 		assert.equal(await state(item), "nobody knows how it ended");
+		assert.match((await ask<string[]>("events")).join(), /Check the printer/);
+		const events = (await ask<string[]>("heard")).join();
+		assert.match(events, /LAN Only Mode.*Developer Mode/);
+		assert.doesNotMatch(events, /was sent to|Tell the user/);
+		assert.equal(count("project_file"), 1);
 		assert.equal(await ask<string>("say", { text: `print ${item}` }), "done");
 		assert.equal((await card(item)).status, "done", "it can't be put up again");
+	});
+
+	it("distinguishes an accepted command from a confirmed start", async () => {
+		printer.mode = "accepted";
+		const item = await queue();
+		await approve(item);
+		await status(item, "done");
+		assert.match((await ask<string[]>("heard")).join(), /accepted the command but never showed the job/);
+		assert.equal(await state(item), "nobody knows how it ended");
+		assert.equal(count("project_file"), 1);
+	});
+
+	it("keeps a coded refusal on the card and in the queue without guessing the cause", async () => {
+		printer.mode = "error-code";
+		const item = await queue();
+		await approve(item);
+		await status(item, "done", 20);
+		assert.equal(await state(item), HELD);
+		assert.match((await card(item)).note, /05024007/);
+		assert.match((await use("queue_overview")).text, /05024007/);
+		assert.doesNotMatch((await card(item)).note, /Developer Mode/);
+		assert.equal(count("project_file"), 1);
 	});
 
 	it("holds the job again when the printer refuses it", async () => {
@@ -430,7 +457,8 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await approve(item);
 		await status(item, "done");
 		assert.equal(await state(item), HELD);
-		assert.match((await ask<string[]>("events")).join(), /Developer Mode/);
+		assert.match((await ask<string[]>("heard")).join(), /LAN Only Mode.*Developer Mode/);
+		assert.match((await card(item)).note, /LAN Only Mode.*Developer Mode/);
 		printer.mode = "prints";
 		await approve(item);
 		await status(item, "printing");

@@ -3,6 +3,7 @@ import { bool, num, obj } from "@earendil-works/pi-schema";
 import { type Context } from "@earendil-works/chord/context";
 import { defineDoc, defineSignal, defineTask, type SubmissionDraft, type TaskRuntime, type Tx } from "@earendil-works/pi-durable";
 import type { Print } from "./api.ts";
+import { ENABLE_CONTROL, START_UNCONFIRMED } from "./capabilities.ts";
 import { ChatsDoc } from "./chats.ts";
 import { Refused } from "./portable.ts";
 
@@ -69,7 +70,8 @@ export async function finish<Input, State>(
 		Object.assign(print, { status: "done", note });
 		if (state === "completed" || state === "failed") print.finished = { state, at: new Date(runtime.now()).toISOString() };
 		if (!(await tx.doc(ChatsDoc)).chats[String(runtime.conversationId)]?.external) {
-			await conversation.admit(tx, event(message, `print-${job}-end`, print.finished ? { job } : {}));
+			const shown = note === START_UNCONFIRMED || note === ENABLE_CONTROL ? { text: "Check the printer." } : print.finished ? { job } : {};
+			await conversation.admit(tx, event(message, `print-${job}-end`, shown));
 		}
 		return { status: "terminal", outcome: { status: "completed", result: null } };
 	}, context);

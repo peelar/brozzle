@@ -32,7 +32,23 @@ import { printName } from "./printing.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { Blank, clock, date, duration, Icon, IconButton, IconLink, type IconName, Preflight, turned, size, plannedPause, weight, Wordmark } from "./ui.ts";
+import {
+	Blank,
+	clock,
+	date,
+	duration,
+	Icon,
+	IconButton,
+	IconLink,
+	type IconName,
+	Preflight,
+	PrintNote,
+	turned,
+	size,
+	plannedPause,
+	weight,
+	Wordmark,
+} from "./ui.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 import { isLocal as isLocalDesign } from "./store.ts";
@@ -567,7 +583,7 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean) => {
 							props: { value: status === "printing" ? progress : status === "done" ? null : 0, valueText: note },
 							view: (bar) =>
 								status === "done"
-									? h.p(note)
+									? h.p(PrintNote(h, note))
 									: bar
 											.root(h.div.class("progress").attr("aria-label", "Print progress"))
 											.children(

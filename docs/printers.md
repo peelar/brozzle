@@ -13,6 +13,15 @@ brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the
 
 With printers connected directly, it can't print in more than one filament at once or print on printers with two nozzles, and only a P1 or A1 sends camera pictures.
 
+### The printer is idle after approval
+
+Check the printer's screen and build plate before trying again. A connection lets brozzle read the printer's status and upload a file even when the printer blocks the command to start it. Some printers don't report whether Developer Mode is on.
+
+In the printer's network settings, turn on **LAN Only Mode** first, then [**Developer Mode**](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode). If the printer shows an error, resolve it before approving another print.
+
+- **Refused** — the job stays in the queue. Approve it again when the printer is ready.
+- **Not known** — brozzle couldn't confirm the start and won't send the job again. Only if you're sure it didn't print, queue the file again and approve it.
+
 ### Pause a print partway through
 
 Ask for a pause where you want to do something at the printer by hand: load another colour for lettering, put in a magnet or a nut before it is covered, or look at the part. Say where as a layer, a height, a time ("after about 2 hours", "at 18:30") or a feature of the model, and what it is for. The agent slices the pause into the file the way Bambu Studio's **Add pause** does, with the printer's own pause command, and the approval card says where it pauses, about when, and what for. For a print that already runs, it can schedule a pause instead: the Printing page shows it, with a way to cancel it, and it pauses once when the printer starts that layer, so that layer has begun when it stops. Either way the printer waits until you have done it and choose **Resume**, on the printer or the Printing page, and devices with [notifications](devices.md#notifications) on hear of it, with what the pause is for. brozzle never resumes or starts a print by itself.

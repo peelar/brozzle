@@ -398,6 +398,33 @@ for (const [label, viewport, mobile] of [
 			assert.ok((await log()).includes("zone Pacific/Kiritimati"));
 		});
 
+		for (const result of ["unconfirmed", "refused"]) {
+			it(`guides a printer start that was ${result}`, async () => {
+				await page.emulateMedia({ reducedMotion: "reduce" });
+				await start("/chats/7", "reset?" + result);
+				await page.locator(".approval .primary").click();
+				const guide = page.getByRole("link", { name: "Developer Mode" });
+				const advice = result === "unconfirmed" ? /Check the printer screen and plate/ : /printer refused the start/;
+				await page.locator(".approval").getByText(advice).waitFor();
+				if (result === "refused") await page.getByText(/stays queued until you approve it again/).waitFor();
+				await guide.scrollIntoViewIfNeeded();
+				await page.waitForTimeout(300);
+				await shot("approval-" + result);
+				await page.goto(url + "/prints");
+				if (mobile && result === "unconfirmed") await page.locator(".column-picker button", { hasText: "Done" }).click();
+				await page.locator(".item-note").getByText(advice).waitFor();
+				await guide.waitFor();
+				await shot("board-" + result);
+				if (result === "unconfirmed") {
+					await page.locator(".item", { has: guide }).getByRole("heading").getByRole("link").click();
+					await page.locator(".print-record").getByText(advice).waitFor();
+					await page.getByText("Estimate", { exact: true }).waitFor();
+					await page.waitForTimeout(300);
+					await shot("record-" + result);
+				}
+			});
+		}
+
 		it("sends one approval for two taps and follows the print", async () => {
 			await start("/chats/7", "reset?overhang");
 			const card = page.locator(".approval");

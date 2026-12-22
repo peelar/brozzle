@@ -8,7 +8,7 @@ import { outcomeCard, outcomeLabels, recordOutcomeCard } from "./outcome.ts";
 import { previews } from "./slicing-page.ts";
 import { needsAttention, printName, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { Blank, date, duration, Failed, Icon, IconButton, IconLink, Picture, plannedPause, weight } from "./ui.ts";
+import { Blank, date, duration, Failed, Icon, IconButton, IconLink, Picture, PrintNote, plannedPause, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -84,7 +84,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					print?.local?.mode && h.span(print.local.mode),
 					isEnded(item) && h.span(date(item.at)),
 				),
-				item.note && h.p.class("item-note").children(item.note),
+				item.note && h.p.class("item-note").children(PrintNote(h, item.note)),
 				item.halted === "planned" &&
 					item.printerId !== undefined &&
 					Button(h, {
@@ -371,8 +371,8 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 					["Result", item.state === "completed" ? "Finished" : STATE[item.state]],
 					["Printer", item.printer],
 					["Started", item.record && date(item.record.startedAt)],
-					["Ended", date(item.at)],
-					["Took", item.minutes !== null && duration(item.minutes)],
+					[item.state === "unknown" ? "Last checked" : "Ended", date(item.at)],
+					[item.state === "unknown" ? "Estimate" : "Took", item.minutes !== null && duration(item.minutes)],
 					["Filament", [item.grams !== null && weight(item.grams), item.filament].filter(Boolean).join(" ")],
 					["Started from", item.record && (item.record.outside ? "Outside Brozzle" : "Brozzle")],
 				] as const;
@@ -382,7 +382,7 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 						? h.img.class("record-photo").attrs({ src: item.picture, alt: `The camera of ${item.printer ?? "the printer"} at the end of the print` })
 						: Picture(h, version?.pictures[0]),
 					h.h2.class("record-title").children(printName(item, designs)),
-					item.note && h.p.class("item-note").children(item.note),
+					item.note && h.p.class("item-note").children(PrintNote(h, item.note)),
 					h.dl.class("record-facts").children(facts.filter(([, value]) => value).map(([term, value]) => h.div.key(term).children(h.dt(term), h.dd(value)))),
 					job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item),
 					(item.record?.canReprint || item.design) &&

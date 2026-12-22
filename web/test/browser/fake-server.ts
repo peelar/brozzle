@@ -30,6 +30,7 @@ import type {
 	SaveRequest,
 	Slice,
 } from "../../../src/api.ts";
+import { ENABLE_CONTROL, START_UNCONFIRMED } from "../../../src/capabilities.ts";
 import { modelRecommendation } from "../../../src/model-recommendations.ts";
 import { EFFORTS } from "../../../src/portable.ts";
 import { serveWeb } from "../../../src/web.ts";
@@ -49,6 +50,7 @@ type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 	timers: NodeJS.Timeout[];
 };
 type State = {
+	startProblem?: string;
 	chats: Talk[];
 	designs: Design[];
 	board: Board;
@@ -878,6 +880,14 @@ function decide(job: string, allow: boolean) {
 		all();
 	};
 	if (!allow) return later(300, () => end("Declined", "You turned down headphone-hook. It stays in the queue."));
+	if (s.startProblem) {
+		const note = s.startProblem;
+		if (note === START_UNCONFIRMED) {
+			const item = s.board.planned.shift()!;
+			s.board.done.unshift({ ...item, state: "unknown", note });
+		} else s.board.planned[0]!.note = note;
+		return later(300, () => end(note, "Check the printer."));
+	}
 	later(300, () => set(job, { status: "starting", note: "Starting" }));
 	later(1500, () => set(job, { status: "waiting", note: "Sending to the printer" }));
 	[8, 35, 62, 90].forEach((progress, i) =>
@@ -992,6 +1002,15 @@ const server = createServer(async (request, response) => {
 			return json(200, {});
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
+			if (searchParams.has("unconfirmed")) s.startProblem = START_UNCONFIRMED;
+			if (searchParams.has("refused")) s.startProblem = ENABLE_CONTROL;
+			if (s.startProblem) {
+				s.prints[41]!.facts = { ...facts, ignoresFilamentCheck: false };
+				s.chats[0]!.entries = [
+					{ id: "h1", type: "user", text: "Print the headphone hook on the P1S.", files: [], pictures: [] },
+					{ id: "h2", type: "assistant", parts: [{ type: "text", text: "The hook is queued. Check the build plate before approving." }] },
+				];
+			}
 			if (searchParams.has("overhang")) {
 				s.prints[41]!.warnings = ["The overhang may sag. Try turning on supports or rotating the part."];
 				s.prints[41]!.facts = { ...s.prints[41]!.facts, rotation: [90, 0, 0] };

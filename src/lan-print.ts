@@ -4,6 +4,7 @@ import { bool, num, obj, opt } from "@earendil-works/pi-schema";
 import type { Context } from "@earendil-works/chord/context";
 import { defineTask, defineTool } from "@earendil-works/pi-durable";
 import type { Print } from "./api.ts";
+import { ENABLE_CONTROL, START_UNCONFIRMED } from "./capabilities.ts";
 import { ChatsDoc } from "./chats.ts";
 import { EXTERNAL, type Status, type Tray } from "./lan.ts";
 import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, releaseJob, setJob } from "./library.ts";
@@ -17,7 +18,8 @@ const CONFIRM = Number(process.env.CONFIRM_MS ?? 3 * 60_000);
 const LOOK = Math.min(POLL, 3_000);
 
 type Input = { jobId: number; approves: string; dispatch: string; name: string; ignoresFilamentCheck: boolean };
-type Sent = { sentAt: number; pauses: number; paused: boolean; seen: boolean };
+type StartReply = "accepted" | "no reply" | "connection error";
+type Sent = { sentAt: number; reply?: StartReply; pauses: number; paused: boolean; seen: boolean };
 type State = { phase: "ask" } | { phase: "send" } | ({ phase: "watch" } & Sent);
 
 /** What the person saw on the card. Anything else needs a new approval. */
@@ -76,16 +78,17 @@ export const LanPrint = defineTask<Input, State, null>({
 			if (decision?.kind !== "value" || decision.value.allow !== true) {
 				return finish(runtime, "Declined", `The user declined to print ${name} (queue item ${jobId}). It is still queued and will not start.`, context);
 			}
-			const watch = (sentAt: number) =>
-				runtime.commit(() => ({ status: "running", checkpoint: { phase: "watch", sentAt, pauses: 0, paused: false, seen: false } }), context);
+			const watch = (sentAt: number, reply?: StartReply) =>
+				runtime.commit(() => ({ status: "running", checkpoint: { phase: "watch", sentAt, reply, pauses: 0, paused: false, seen: false } }), context);
 			const refuse = (note: string, why: string) =>
-				finish(runtime, note, `${name} (queue item ${jobId}) was not started: ${why} It is still queued. Ask for approval again once that is fixed.`, context);
+				finish(runtime, note, `${name} (queue item ${jobId}) was not started: ${why} It stays in the queue and needs a new approval.`, context);
 
 			const job = getJob(jobId);
 			const file = job && getFile(job.fileId);
 			if (!job || !file) return finish(runtime, "Removed", `Queue item ${jobId} (${name}) was removed from the queue.`, context);
 			// Sent before a crash, or about to be. Either way it isn't sent again.
-			if (job.dispatch === dispatch && job.state === "held") return refuse("Refused by the printer", "the printer refused this command.");
+			if (job.dispatch === dispatch && job.state === "held")
+				return refuse(job.note ?? "Refused by the printer", job.note ?? "The printer refused this command.");
 			if (job.dispatch === dispatch) return watch(Date.parse(job.sentAt!));
 			if (job.state !== "held") return finish(runtime, "Already sent", `Queue item ${jobId} (${name}) was already sent to the printer.`, context);
 			if (runtime.now() > decision.value.at + APPROVAL_VALID) return refuse("Approval expired", "the printer could not be reached in time after the approval.");
@@ -148,15 +151,17 @@ export const LanPrint = defineTask<Input, State, null>({
 			// From here on the print may start, whatever goes wrong.
 			const answer = await reach(job.printerId)
 				.startPrint({ file: remote, jobId: dispatch, tray: job.tray })
-				.catch(() => undefined);
+				.catch(() => null);
 			if (answer?.ok === false) {
-				const why = /verify/i.test(answer.reason)
-					? "the printer only takes commands from Bambu Lab's own software. Turn on Developer Mode on the printer."
-					: `the printer refused it: ${answer.reason}.`;
-				releaseJob(jobId, dispatch, "The printer refused it");
-				return refuse("Refused by the printer", why);
+				const blocked = /mqtt.*verif|^verify failed$/i.test(answer.reason) || ownPrinter(job.printerId)?.status?.isOpen === false;
+				const note = blocked ? ENABLE_CONTROL : `Printer refused the start: ${answer.reason}`;
+				console.error("Print start refused", { jobId, dispatch, blocked, code: answer.code });
+				releaseJob(jobId, dispatch, note);
+				return refuse(note, `${note}.`);
 			}
-			return watch(sentAt);
+			const reply = answer === null ? "connection error" : answer ? "accepted" : "no reply";
+			if (!answer) console.error("Print start awaiting confirmation", { jobId, dispatch, reply });
+			return watch(sentAt, reply);
 		},
 
 		watch: async (task, runtime, context) => {
@@ -192,10 +197,20 @@ export const LanPrint = defineTask<Input, State, null>({
 						`The printer shows something else now, so how ${name} ended isn't known. Tell the user to look at the plate.`,
 					);
 				if (isSettled) {
+					console.error("Print start unconfirmed", {
+						jobId,
+						dispatch,
+						reply: next.reply ?? "unknown",
+						elapsedMs: runtime.now() - next.sentAt,
+						state: status.state,
+						error: status.error,
+						isOpen: status.isOpen,
+					});
+					const evidence = next.reply === "accepted" ? "The printer accepted the command but never showed the job." : "The printer never confirmed the start.";
 					return end(
 						"unknown",
-						"Not clear whether it started",
-						`${name} was sent to ${printer.name} once, and the printer doesn't show it. Tell the user to look at the printer. It is not in the queue any more: queue and ask again only when the user says that it didn't print.`,
+						START_UNCONFIRMED,
+						`${name} on ${printer.name}: ${evidence} Check the printer screen and build plate. If it didn't print, check LAN Only Mode and Developer Mode in the printer's network settings. Only queue it again after confirming it didn't print. A new approval is required.`,
 					);
 				}
 				await update(runtime, { status: "waiting", note: "Waiting for the printer to start" }, context);

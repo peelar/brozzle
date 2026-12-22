@@ -101,7 +101,7 @@ function trayOf(id: number, name: string, tray: Report): Tray {
 	return { id, name, type: tray.tray_type || null, filamentId: tray.tray_info_idx || null, color: tray.tray_type && color ? `#${color.toUpperCase()}` : null };
 }
 
-function readStatus(report: Report): Status {
+export function readStatus(report: Report): Status {
 	const number = (value: unknown) => (value === undefined || value === null || value === "" ? null : Number(value));
 	const units = ((report.ams?.ams ?? []) as Report[]).flatMap((unit) => {
 		const ams = Number(unit.id);
@@ -112,6 +112,8 @@ function readStatus(report: Report): Status {
 		);
 	});
 	const outside = Array.isArray(report.vir_slot) ? report.vir_slot[0] : report.vt_tray;
+	// HMS 0500050000010007 means MQTT command verification failed, even on printers without the fun flag.
+	const verifyFailed = Array.isArray(report.hms) && report.hms.some((alert) => Number(alert?.attr) === 0x05000500 && Number(alert?.code) === 0x00010007);
 	const fun = typeof report.fun === "string" ? BigInt(`0x${report.fun}`) : undefined;
 	return {
 		state: String(report.gcode_state ?? "UNKNOWN").toUpperCase(),
@@ -124,14 +126,29 @@ function readStatus(report: Report): Status {
 		trays: [...units.filter(({ type }) => type), ...(outside ? [trayOf(EXTERNAL, "Spool holder", outside)] : [])],
 		nozzle: report.nozzle_diameter ? String(report.nozzle_diameter) : null,
 		hasCard: !("sdcard" in report) || !/^(?:false|no_sdcard|0)$/i.test(String(report.sdcard)),
-		isOpen: fun === undefined ? null : (fun & 0x20000000n) === 0n,
+		isOpen: verifyFailed ? false : fun === undefined ? null : (fun & 0x20000000n) === 0n,
 		error: Number(report.print_error ?? 0),
 		startedAt: Number(report.gcode_start_time) > 0 ? Number(report.gcode_start_time) * 1000 : null,
 	};
 }
 
 export type Trouble = "offline" | "access-code" | "wrong-printer";
-export type Answer = { ok: true } | { ok: false; reason: string };
+export type Answer = { ok: true } | { ok: false; reason: string; code?: number };
+export function readAnswer({ print, system }: Report, command: string, id: string): Answer | undefined {
+	const answer = print ?? system;
+	if (answer?.command !== command) return undefined;
+	const sequence = answer.sequence_id;
+	if (sequence !== id && !(typeof sequence === "number" && String(sequence) === id)) return undefined;
+	const { result, err_code } = answer;
+	if (typeof result === "string" && /^(?:success|ok)$/i.test(result)) return { ok: true };
+	// Some firmware gives only err_code. Zero without a result doesn't confirm that the command worked.
+	const code = typeof err_code === "number" || typeof err_code === "string" ? Number(err_code) : 0;
+	const hasCode = Number.isInteger(code) && code !== 0 && code >= -0x80000000 && code <= 0xffffffff;
+	if (!hasCode && (typeof result !== "string" || !result)) return undefined;
+	const reason = String(answer.reason || (hasCode ? `Printer error ${(code >>> 0).toString(16).padStart(8, "0").toUpperCase()}` : result)).slice(0, 200);
+	return { ok: false, reason, ...(hasCode && { code }) };
+}
+
 export type StartCommand = { file: string; jobId: string; tray: number };
 
 const COMMANDS = {
@@ -222,7 +239,11 @@ export class PrinterLink {
 		if (!this.#mqtt.connected) throw new Error("The printer isn't connected");
 		const id = String(++this.#sequence);
 		const [[group, content]] = Object.entries(message) as [[string, object]];
-		this.#mqtt.publish(`device/${this.#address.serial}/request`, JSON.stringify({ [group]: { sequence_id: id, ...content } }), { qos: 0 }, () => undefined);
+		this.#mqtt.publish(`device/${this.#address.serial}/request`, JSON.stringify({ [group]: { sequence_id: id, ...content } }), { qos: 0 }, (error) => {
+			// A publish failure is not proof that the printer never got the command.
+			if (error && "command" in content && content.command === "project_file" && "subtask_id" in content)
+				console.error("Print start publish failed", { dispatch: content.subtask_id, error: error.name });
+		});
 		return id;
 	}
 
@@ -292,11 +313,7 @@ export class PrinterLink {
 	}
 
 	#answerTo(command: string, id: string): Promise<Answer | undefined> {
-		return this.#wait<Answer>(({ print, system }) => {
-			const answer = print ?? system;
-			if (answer?.command !== command || answer.sequence_id !== id || typeof answer.result !== "string") return undefined;
-			return /^(?:success|ok)$/i.test(answer.result) ? { ok: true } : { ok: false, reason: String(answer.reason || answer.result).slice(0, 200) };
-		}, ANSWER_MS);
+		return this.#wait((message) => readAnswer(message, command, id), ANSWER_MS);
 	}
 
 	/** Undefined when the printer didn't answer. */

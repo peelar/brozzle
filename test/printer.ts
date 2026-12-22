@@ -67,7 +67,7 @@ export async function createPrinter(serial: string) {
 		commands: [] as string[],
 		files: new Map<string, Buffer>(),
 		/** What it does with a print command. `quiet` prints without an answer, `deaf` doesn't even print. */
-		mode: "prints" as "prints" | "quiet" | "deaf" | "refuses",
+		mode: "prints" as "prints" | "quiet" | "deaf" | "refuses" | "error-code" | "accepted",
 		/** Called when a print command arrived, before anything else happens. */
 		onStart: undefined as (() => unknown) | undefined,
 		/** How long it goes on reporting the state from before, after it took a print command. */
@@ -147,7 +147,9 @@ export async function createPrinter(serial: string) {
 		printer.commands.push(content.command);
 		const answer = (result: string, reason = "") => send({ [group]: { command: content.command, sequence_id: content.sequence_id, result, reason } });
 		if (content.command !== "project_file") return void answer("success");
+		if (printer.mode === "accepted") return void answer("success");
 		if (printer.mode === "deaf") return void printer.onStart?.();
+		if (printer.mode === "error-code") return void send({ print: { command: content.command, sequence_id: Number(content.sequence_id), err_code: 84033543 } });
 		if (printer.mode === "refuses") return void answer("failed", "mqtt message verify failed");
 		printer.starts.push(content);
 		await printer.onStart?.();

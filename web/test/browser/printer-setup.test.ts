@@ -43,6 +43,9 @@ test("printer setup works without AI, clears rejected codes and allows a second 
 		});
 		await page.goto(url + "/printer");
 		const button = (name: string) => page.getByRole("button", { name, exact: true });
+		await page.getByText("LAN Only Mode", { exact: true }).waitFor();
+		await page.getByRole("link", { name: "Developer Mode" }).waitFor();
+		await page.screenshot({ animations: "disabled", path: "screenshots/guide-" + width + ".png" });
 		await button("Connect printer").click();
 		await page.getByLabel("Printer IP address").fill("192.168.1.25");
 		await page.getByLabel("Printer name").fill("Desk");
