@@ -1,3 +1,4 @@
+import { withAbortSignal } from "@earendil-works/chord/context";
 import { defineTool, type EntryRecord } from "@earendil-works/pi-durable";
 import { compile, obj, str } from "@earendil-works/pi-schema";
 import type { Visual } from "./api.ts";
@@ -55,17 +56,21 @@ export function programTools(methods: Tool[]) {
 					if (args.length > 1 || !schema.check(input)) throw new Error(`${name} takes one object: ${JSON.stringify(schema.errors(input))}`);
 					const id = `${tool.callId}-${++sequence}`;
 					const api = Object.create(tool, { callId: { value: id } });
-					const result = (await method.execute(input, api, Object.create(context, { abortSignal: { value: signal } }))) as Output & {
+					const result = (await method.execute(input, api, withAbortSignal(signal, context))) as Output & {
 						details?: { visual?: Visual };
 					};
 					const value = unpack(result, images);
 					const visual = result.details?.visual;
 					if (visual) cards.push({ id, name: method.name, visual, text: "" });
-					else if (method.name === "read_thread" || method.name === "import_makerworld" || (method.name === "slice_model" && value.library_file_id)) {
+					else if (
+						method.name === "read_thread" ||
+						method.name === "import_makerworld" ||
+						(["slice_model", "prepare_print"].includes(method.name) && value.library_file_id)
+					) {
 						const { thread_id, title, design_id, version, name, creator, print_time_minutes, filament_grams } = value;
 						cards.push({
 							id,
-							name: method.name,
+							name: method.name === "prepare_print" ? "slice_model" : method.name,
 							text: JSON.stringify({ thread_id, title, design_id, version, name, creator, print_time_minutes, filament_grams }),
 						});
 					}

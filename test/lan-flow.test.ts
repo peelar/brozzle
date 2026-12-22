@@ -1,9 +1,9 @@
 // The whole way of a model to a simulated printer, with the real CAD program and slicer. Needs `npm run engines -- slicer`.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import type { Design, Print, Slice } from "../src/api.ts";
+import type { Design, FitTest, Print, Slice } from "../src/api.ts";
 import { hasSlicer } from "../src/profiles.ts";
 import { unzip, zipEntries, zipFiles } from "../src/zip.ts";
 import { createStudio, until } from "./driver.ts";
@@ -116,6 +116,25 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		const { slice_settings: settings } = await inspect();
 		assert.equal(settings.initial_layer_speed, "23");
 		assert.equal(settings.enable_support, "1");
+		const fit: FitTest = {
+			id: crypto.randomUUID().replaceAll("-", ""),
+			design: design!.id,
+			version: 1,
+			parameter: "opening",
+			original: 20,
+			widths: [19, 20, 21],
+			height: 8,
+			wall: 2,
+			createdAt: record.at,
+			result: { choice: "B", at: record.at },
+		};
+		mkdirSync(join(studio.data, "fits"), { recursive: true });
+		writeFileSync(join(studio.data, "fits", fit.id + ".json"), JSON.stringify(fit));
+		const evidence = await history("recall_prints", { design_id: design!.id });
+		assert.deepEqual(evidence.fits, [fit]);
+		assert.equal(evidence.prints[0].result, "worked");
+		assert.equal(evidence.prints[0].slice_settings.initial_layer_speed, "23");
+		assert.doesNotMatch(JSON.stringify(evidence), /Lid slides freely/);
 		assert.equal(settings.textured_plate_temp_initial_layer, /^; textured_plate_temp_initial_layer = (\d+)$/m.exec(text)![1]);
 		assert.ok(!("hot_plate_temp" in settings) && !("machine_start_gcode" in settings));
 		const denied = (external: boolean) => studio.ask("use", { chat: external ? "visitor" : "second", external, tool: "inspect_print", args: { job_id: job } });
@@ -123,6 +142,7 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		assert.match(JSON.stringify(await history("read_thread", { thread_id: hit.thread_id })), /enable_support/);
 		assert.equal((await use("print_history", { result: "failed" })).total, 0);
 		await studio.ask("memories", { action: "toggle", enabled: false });
+		assert.deepEqual(await studio.ask("use", { tool: "recall_prints", args: { design_id: design!.id } }), { isError: true, text: "Workshop recall is off." });
 		assert.deepEqual(await recall(), { isError: true, text: "Workshop recall is off." });
 		assert.deepEqual(await denied(false), { isError: true, text: "Workshop recall is off." });
 		await studio.ask("memories", { action: "toggle", enabled: true });
@@ -151,6 +171,13 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		const [other] = JSON.parse(readFileSync(join(studio.data, "slices.json"), "utf8")) as Slice[];
 		assert.equal(other!.file, name);
 		assert.equal(other!.design, null, "an attachment with the same filename isn't evidence for v1");
+		const prepared = await use("execute", {
+			code: `return await studio.prepare_print({file_id:${model},mode:"prototype",tray_id:${trays[0].tray_id},filament_presets:[${JSON.stringify(trays[0].preset)}]})`,
+		});
+		const card = Object.values(await studio.ask<Record<string, Print>>("prints")).find((p) => p.queueItemId === prepared.queue_item_id)!;
+		assert.equal(card.status, "awaiting_approval");
+		assert.equal(prepared.url, "/prints/" + card.review);
+		assert.equal(printer.starts.length, 1);
 	});
 
 	it("slices what people attach, whatever the format", async () => {

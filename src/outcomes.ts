@@ -3,9 +3,10 @@ import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type { Print, PrintOutcome } from "./api.ts";
 import { Stale } from "./designs.ts";
 import { readPhoto } from "./camera.ts";
+import { listFits } from "./fit.ts";
 import { gcodeOf, getFile, getJob } from "./library.ts";
 import { type Output, text } from "./mcp.ts";
-import { checkMemory, recallChats } from "./memories.ts";
+import { checkMemory, MemoriesDoc, recallChats } from "./memories.ts";
 import { Refused } from "./portable.ts";
 import { PrintsDoc } from "./print-job.ts";
 import { reportOf, setOutcome } from "./print-history.ts";
@@ -184,6 +185,47 @@ function settingsOf(fileId: number | undefined) {
 		return null;
 	}
 }
+
+export const recallPrints = defineTool({
+	name: "recall_prints",
+	description:
+		"Compare up to ten finished prints of a saved design across versions, including verified slice settings. Machine completion does not prove fit. Only studio chats can see owner ratings and physical fit evidence, with memories on.",
+	parameters: obj({ design_id: str({ minLength: 1, maxLength: 100 }) }),
+	replay: "safe",
+	execute: async ({ design_id }, tool, context) => {
+		// Only the MCP adapter sets agentName. A printer key can compare machine results,
+		// never personal outcomes, notes, fit decisions, conversation links or photos.
+		const studio = !("agentName" in tool);
+		const allowed = studio ? await recallChats(tool, context) : (await tool.snapshot(MemoriesDoc, context))?.enabled;
+		if (!allowed) return text("Workshop recall is off.", true);
+		const { prints } = (await tool.snapshot(PrintsDoc, context))!;
+		const entries: Entry[] = Object.entries(prints).flatMap(([id, print]) => (print.finished ? [printRecord(id, print)!] : []));
+		if (studio) entries.push(...unheld(prints).map(historyEntry));
+		const matches = entries
+			.flatMap((entry) => {
+				if (!("source" in entry) || entry.source?.design !== design_id) return [];
+				return [
+					{
+						job_id: entry.job_id,
+						at: entry.at,
+						version: entry.source.version,
+						state: entry.state,
+						printer: entry.printer,
+						filament: entry.filament,
+						plate: entry.plate,
+						nozzle: entry.nozzle,
+						mode: entry.mode,
+						fileId: entry.fileId,
+						rotation: "rotation" in entry ? entry.rotation : undefined,
+						...(studio && { result: entry.outcome?.result, material: "material" in entry ? entry.material : undefined }),
+					},
+				];
+			})
+			.sort((a, b) => b.at.localeCompare(a.at));
+		const recent = matches.slice(0, 10).map(({ fileId, ...entry }) => ({ ...entry, slice_settings: settingsOf(fileId) }));
+		return text({ prints: recent, ...(studio && { fits: (await listFits(design_id)).filter((f) => f.result).slice(0, 10) }) });
+	},
+});
 
 export const inspectPrint = defineTool({
 	name: "inspect_print",

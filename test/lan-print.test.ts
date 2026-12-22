@@ -527,6 +527,14 @@ describe("a print on the studio's own printer needs one approval and starts once
 			[first],
 		);
 		assert.equal(report.earlier[0].outcome.result, "worked");
+		const { prints } = JSON.parse((await use("recall_prints", { design_id: "hook" })).text);
+		assert.deepEqual(
+			prints.map(({ job_id, result }: { job_id: string; result: string }) => [job_id, result]),
+			[
+				[last, "failed"],
+				[first, "worked"],
+			],
+		);
 		assert.equal(printer.starts.length, 3);
 	});
 
@@ -659,6 +667,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"ask_markup",
 			"ask_choice",
 			"offer_project",
+			"suggest_replies",
 			"sleep",
 			"cancel_sleep",
 			"notify_user",
@@ -667,6 +676,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.deepEqual(await ask<string[]>("tools"), connected);
 		const methods = await use("search", { query: "api" });
 		assert.match(methods.text, /studio.add_to_queue/);
+		for (const method of ["assess_print", "optimize_print", "recall_prints", "prepare_print"]) assert.ok(JSON.parse(methods.text).includes("studio." + method));
 		assert.doesNotMatch(methods.text, /request_print|control_printer|pause_print|start_print/);
 		const schema = await use("search", { query: "studio.slice_model" });
 		const [slice] = JSON.parse(schema.text);
@@ -679,7 +689,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		}
 		connect();
 		assert.deepEqual(await ask<string[]>("tools"), base);
-		assert.doesNotMatch((await use("search", { query: "api" })).text, /studio.add_to_queue/);
+		assert.doesNotMatch((await use("search", { query: "api" })).text, /studio\.(add_to_queue|assess_print|optimize_print|recall_prints|prepare_print)/);
 		connect(printer);
 		assert.deepEqual(await ask<string[]>("tools"), connected);
 		writeFileSync(join(studio.data, "printers.json"), "{");

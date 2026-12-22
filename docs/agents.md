@@ -82,20 +82,29 @@ return await remix.preview(edit)
 
 Review the report and note. To keep the result, call `remix.save` with the same fields plus the returned `hash`, a new design `name` and a unique `request` string (a UUID works). Reuse it for retries. For a uniform scale use `operation:"scale", percent:110`. For face repairs use `operation:"repair"`. Import a raw STL first, as below; a mesh that isn't closed can only be repaired from the studio's Open page.
 
-## Request approval
+## Compare print options and request approval
 
-Only queue a part the person has asked to print. For a single LAN printer with a compatible loaded spool, a program can use
+With printer access and a connected printer, use `printers.assess`, `printers.optimize`, `printers.recall` and `printers.prepare` inside `execute`. The built-in equivalents are `studio.assess_print`, `studio.optimize_print`, `studio.recall_prints` and `studio.prepare_print`. Search for each method by its full name for the schema.
+
+For one printer with a known first spool, compare the saved orientation to printing on the side with supports:
 
 ```js
-const [{trays}] = await printers.status()
+const [{printer_id,trays}] = await printers.status()
 const file = await designs.file("sample",1)
-const sliced = await slicer.slice({
-  file_id:file.library_file_id, mode:"prototype", filament_presets:[trays[0].preset]
+const plan = {
+  file_id:file.library_file_id, mode:"prototype", printer_id,
+  tray_id:trays[0].tray_id, filament_presets:[trays[0].preset]
+}
+return await printers.optimize({
+  ...plan, options:[{supports:false},{rotate_x:90,supports:true}]
 })
-return await queue.add({library_file_id:sliced.library_file_id})
 ```
 
-Call the separate MCP tool `request_print` with the returned `queue_item_id`. Show the returned URL to the owner. The owner checks the file, printer, plate and spool before approving or declining. Closing the client leaves the held job in Brozzle. Use `return await queue.status()` to check recent requests. Never submit another job to resolve an uncertain outcome.
+Use `printers.assess(plan)` for just one estimate. Both run the slicer without saving a slice or queuing. Compare `print_time_minutes`, `filament_grams` and `warnings` about the part, printer and spool. `optimize` takes two to six options and returns them in order with a reusable `plan` or an `error`. Consider fit and strength before choosing. If the preset is unknown, check the material and use `slicer.presets`.
+
+With memories enabled, `printers.recall({design_id:"sample"})` returns up to ten recent confirmed machine results across versions with selected slice settings (`null` if unavailable). Completion is not evidence of fit. Only a built-in chat can recall owner ratings and answered fit tests. This summary omits personal notes.
+
+Only when the person asks to print, pass the chosen `plan` object to `printers.prepare` in a new program. It slices again, saves the file, holds the job and requests approval. Give the owner its `url` to check the file, printer, plate and spool. Do not queue it again. For a previously sliced file use `queue.add({library_file_id})` and the separate MCP tool `request_print` with the returned `queue_item_id` instead. Closing the client leaves the held job in Brozzle. Use `return await queue.status()` to check recent requests. Never submit another job to resolve an uncertain outcome.
 
 ## Limits and retries
 

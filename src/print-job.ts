@@ -1,9 +1,10 @@
 // What every print shares: the person's decision on its card, the cards themselves, and the events that tell its chat.
 import { bool, num, obj } from "@earendil-works/pi-schema";
 import { type Context } from "@earendil-works/chord/context";
-import { defineDoc, defineSignal, defineTask, type SubmissionDraft, type TaskRuntime } from "@earendil-works/pi-durable";
+import { defineDoc, defineSignal, defineTask, type SubmissionDraft, type TaskRuntime, type Tx } from "@earendil-works/pi-durable";
 import type { Print } from "./api.ts";
 import { ChatsDoc } from "./chats.ts";
+import { Refused } from "./portable.ts";
 
 const MINUTE = 60_000;
 export const POLL = Number(process.env.POLL_MS ?? 30_000);
@@ -21,6 +22,14 @@ export const PrintsDoc = defineDoc<{ prints: Record<string, Print> }>({
 	initial: () => ({ prints: {} }),
 	checkpointWhen: () => false,
 });
+
+/** Concurrent requests open the same card, which the original chat can still decide. */
+export async function reviewPath(tx: Tx, id: number) {
+	const { prints } = await tx.doc(PrintsDoc);
+	const card = Object.values(prints).find((p) => p.queueItemId === id && p.status === "awaiting_approval");
+	if (!card) throw new Refused("This print is no longer waiting for approval.");
+	return "/prints/" + (card.review ??= crypto.randomUUID());
+}
 
 /**
  * An input from the system rather than the person. The UI shows it as an event: with the same text, unless `shown` has a

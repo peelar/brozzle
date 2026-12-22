@@ -27,7 +27,7 @@ const approves = (job: Job, { sha256 }: LibraryFile, tray: Tray | undefined) =>
 const trayIn = (status: Status | undefined, id: number) => status?.trays.find((tray) => tray.id === id);
 
 /** What speaks against printing this file on this printer, whatever the person approves. */
-export function misfit({ facts }: LibraryFile, printerId: number): string | undefined {
+export function misfit({ facts }: Pick<LibraryFile, "facts">, printerId: number): string | undefined {
 	const printer = ownPrinter(printerId);
 	if (!printer) return "That printer is not connected to this studio any more.";
 	if (!facts) return "This file is a model. Slice it first.";
@@ -38,7 +38,7 @@ export function misfit({ facts }: LibraryFile, printerId: number): string | unde
 	return undefined;
 }
 /** The check a person can turn off. */
-export function filamentProblem({ facts }: LibraryFile, tray: Tray | undefined): string | undefined {
+export function filamentProblem({ facts }: Pick<LibraryFile, "facts">, tray: Tray | undefined): string | undefined {
 	if (!tray) return "The spool it was queued for is gone.";
 	if (!tray.type) return `The printer doesn't know what is on the ${tray.name.toLowerCase()}.`;
 	// "PLA" and "PLA-S" are different filaments to the printer too.

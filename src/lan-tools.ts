@@ -1,17 +1,18 @@
 // Studio methods prepare jobs. Only the separate printer controls can affect a running printer.
-import { arr, bool, int, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
-import { defineTool } from "@earendil-works/pi-durable";
+import { arr, bool, int, map, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
+import type { Context } from "@earendil-works/chord/context";
+import { defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { Slice } from "./api.ts";
 import { designFile, savedSource, toStl, versionFile } from "./designs.ts";
 import type { Command, Tray } from "./lan.ts";
-import { filamentProblem, misfit } from "./lan-print.ts";
+import { filamentProblem, misfit, requestLanPrint } from "./lan-print.ts";
 import { addFile, addJob, cancelPause, deleteJob, getFile, getJob, type LibraryFile, listFiles, listJobs, listPauses, pathOf, readChecked } from "./library.ts";
-import { text, type Tool } from "./mcp.ts";
+import { text, type Tool, unpack, type Output } from "./mcp.ts";
 import { recallChats } from "./memories.ts";
-import { previousProblem } from "./outcomes.ts";
+import { previousProblem, recallPrints } from "./outcomes.ts";
 import { plannedPause, printOf, schedulePause } from "./pauses.ts";
 import { PLATES } from "./presets.ts";
-import { PrintsDoc } from "./print-job.ts";
+import { PrintsDoc, reviewPath } from "./print-job.ts";
 import { type Known, ownPrinter, ownPrinters, reach } from "./printers.ts";
 import { filamentOf, presetNames } from "./profiles.ts";
 import { ChatsDoc } from "./chats.ts";
@@ -106,111 +107,167 @@ const findPresets = defineTool({
 	},
 });
 
+const sliceFields = {
+	file_id: int({ description: "Library file to slice" }),
+	mode: oneOf(["prototype", "standard", "production"]),
+	filament_presets: arr(str(), { description: "The exact name of one filament preset", minItems: 1, maxItems: 1 }),
+	process_preset: opt(str({ description: "Exact process preset name, instead of the mode's" })),
+	settings: opt(
+		map(union([str(), num(), bool()]), {
+			description: 'Process settings to change, for example {"enable_support": true}. Names as in Bambu Studio\'s process presets.',
+		}),
+	),
+	build_plate: opt(oneOf(PLATES, { description: "Build plate on the printer. Default: Textured PEI Plate" })),
+	pauses: opt(
+		arr(obj(pauseAt("after the print starts")), {
+			description:
+				"Planned pauses, each said one way and with its reason. The printer waits before that layer until the user has done it and resumes. A clock time assumes the print starts now.",
+		}),
+	),
+	...rotation,
+};
+const sliceParameters = obj({
+	...sliceFields,
+	printer: printerProfile,
+	estimate_only: opt(bool({ description: "Return time, grams and warnings without saving anything." })),
+});
+const planFields = { ...sliceFields, printer_id: printerId, tray_id: int({ description: "Spool to check, from get_printer_status" }) };
+const plan = obj(planFields);
+
+async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecutionApi, context: Context, target?: { printerId: number; trayId: number }) {
+	const { mode } = args;
+	const signal = context.abortSignal;
+	const zone = (await tool.snapshot(ChatsDoc, context))?.chats[String(tool.conversationId)]?.zone;
+	const file = getFile(args.file_id);
+	if (!file) throw new Error(`There is no library file ${args.file_id}`);
+	if (file.facts) throw new Error(`${file.name} is sliced already. Slice the model it was made from.`);
+	const printer = pickProfile(args.printer);
+	const data = readChecked(file);
+	const source = await savedSource(file.name, data);
+	let slice: Slice = {
+		id: tool.callId,
+		...("agentName" in tool ? { agent: String(tool.agentName) } : {}),
+		chat: String(tool.conversationId),
+		file: file.name,
+		design: source ? { id: source.design, version: source.version } : null,
+		mode,
+		profile: printer,
+		filament: args.filament_presets[0]!,
+		status: "slicing",
+		stage: null,
+		progress: null,
+		minutes: null,
+		grams: null,
+		libraryFileId: null,
+		at: new Date().toISOString(),
+	};
+	const show = (change: Partial<Slice>) => void putSlice((slice = { ...slice, ...change }));
+	let isStarted = false;
+	try {
+		const base = file.name.replace(/\.[^.]+$/, "");
+		const settings = settingsOf(args.settings);
+		const model = await toStl(data, pathOf(file));
+		const verification = source ? (await versionFile(source.design, source.version)).verification : undefined;
+		const sliced = await runSlicer(
+			model,
+			base,
+			{
+				printer,
+				mode,
+				verification,
+				filament: args.filament_presets[0]!,
+				process: args.process_preset,
+				settings,
+				plate: args.build_plate ?? "Textured PEI Plate",
+				pauses: args.pauses?.map((at) => readAt(at, zone)),
+				rotation: turnOf(args),
+			},
+			(progress, stage) => {
+				if (args.estimate_only) return;
+				isStarted = true;
+				if (stage !== slice.stage || progress !== slice.progress) show({ stage, progress });
+			},
+			signal,
+		);
+		const { facts, process } = sliced;
+		const { warnings } = facts;
+		const risks = [...(warnings ?? [])];
+		if (target) {
+			const current = pickPrinter(target.printerId);
+			const tray = current.status?.trays.find((t) => t.id === target.trayId);
+			const problem =
+				misfit({ facts }, current.id) ?? current.problem ?? (!current.status ? "Printer offline; cannot check the spool." : filamentProblem({ facts }, tray));
+			if (problem && !args.estimate_only) throw new Error(problem);
+			if (problem) risks.push(problem);
+			if (current.state === "busy") risks.push("Printer is busy.");
+			if (tray && !presetOf(tray, current.profile)) risks.push("Loaded filament preset is unknown. Check the spool.");
+			else if (tray && tray.filamentId !== facts.filamentId) risks.push("Loaded spool differs from the selected filament preset.");
+		}
+		const estimate = { print_time_minutes: facts.minutes, filament_grams: facts.grams };
+		if (args.estimate_only) return { ...estimate, warnings: risks };
+		const { id, name } = addFile(`${base}.gcode.3mf`, sliced.file, { ...facts, mode, source });
+		show({ status: "done", progress: 100, minutes: facts.minutes, grams: facts.grams, libraryFileId: id, ...(warnings && { warnings }) });
+		return {
+			library_file_id: id,
+			name,
+			...estimate,
+			process_preset: process,
+			settings,
+			build_plate: facts.plate,
+			...(facts.rotation && { rotation_degrees: facts.rotation }),
+			...(facts.pauses && { pauses: describePauses(facts.pauses, zone), time_zone: zoneName(zone) }),
+			warnings: target ? risks : warnings,
+		};
+	} catch (error) {
+		// A wrong preset name is between the agent and the slicer. It tries again.
+		if (isStarted) {
+			const reason = signal?.aborted ? ((signal.reason as { name?: unknown } | undefined)?.name === "TimeoutError" ? "Timed out" : "Stopped") : undefined;
+			show({ status: "failed", error: reason ?? (error instanceof Error ? error.message : String(error)) });
+		}
+		throw error;
+	}
+}
+
 const sliceModel = defineTool({
 	name: "slice_model",
 	description: `Slice an STL, STEP or 3MF from the library into a print-ready file, and get its print time and filament use. The model is printed in its saved orientation unless rotated, and in one filament. A pause stops it before a layer for something the user does by hand, such as loading another filament or putting a part in. Creates a new library file; prints nothing. Modes: prototype (0.28 mm layers, 2 walls, 8% infill), standard (Bambu's 0.20 mm defaults), production (0.08 mm high quality, 4 walls, 20% infill). ${ROTATION}`,
-	parameters: obj({
-		file_id: int({ description: "Library file to slice" }),
-		estimate_only: opt(bool({ description: "Return time, grams and warnings without saving anything. Use for each alternative in a comparison." })),
-		mode: oneOf(["prototype", "standard", "production"]),
-		filament_presets: arr(str(), { description: "The exact name of one filament preset", minItems: 1, maxItems: 1 }),
-		process_preset: opt(str({ description: "Exact process preset name, instead of the mode's" })),
-		settings: opt(
-			map(union([str(), num(), bool()]), {
-				description: 'Process settings to change, for example {"enable_support": true}. Names as in Bambu Studio\'s process presets.',
-			}),
-		),
-		build_plate: opt(oneOf(PLATES, { description: "Build plate on the printer. Default: Textured PEI Plate" })),
-		pauses: opt(
-			arr(obj(pauseAt("after the print starts")), {
-				description:
-					"Planned pauses, each said one way and with its reason. The printer waits before that layer until the user has done it and resumes. A clock time assumes the print starts now.",
-			}),
-		),
-		printer: printerProfile,
-		...rotation,
-	}),
+	parameters: sliceParameters,
 	replay: "safe",
-	execute: async (args, tool, context) => {
-		const { mode } = args;
-		const signal = context.abortSignal;
-		const zone = (await tool.snapshot(ChatsDoc, context))?.chats[String(tool.conversationId)]?.zone;
-		const file = getFile(args.file_id);
-		if (!file) throw new Error(`There is no library file ${args.file_id}`);
-		if (file.facts) throw new Error(`${file.name} is sliced already. Slice the model it was made from.`);
-		const printer = pickProfile(args.printer);
-		const data = readChecked(file);
-		const source = await savedSource(file.name, data);
-		let slice: Slice = {
-			id: tool.callId,
-			...("agentName" in tool ? { agent: String(tool.agentName) } : {}),
-			chat: String(tool.conversationId),
-			file: file.name,
-			design: source ? { id: source.design, version: source.version } : null,
-			mode,
-			profile: printer,
-			filament: args.filament_presets[0]!,
-			status: "slicing",
-			stage: null,
-			progress: null,
-			minutes: null,
-			grams: null,
-			libraryFileId: null,
-			at: new Date().toISOString(),
-		};
-		const show = (change: Partial<Slice>) => void putSlice((slice = { ...slice, ...change }));
-		let isStarted = false;
-		try {
-			const base = file.name.replace(/\.[^.]+$/, "");
-			const settings = settingsOf(args.settings);
-			const model = await toStl(data, pathOf(file));
-			const verification = source ? (await versionFile(source.design, source.version)).verification : undefined;
-			const sliced = await runSlicer(
-				model,
-				base,
-				{
-					printer,
-					mode,
-					verification,
-					filament: args.filament_presets[0]!,
-					process: args.process_preset,
-					settings,
-					plate: args.build_plate ?? "Textured PEI Plate",
-					pauses: args.pauses?.map((at) => readAt(at, zone)),
-					rotation: turnOf(args),
-				},
-				(progress, stage) => {
-					if (args.estimate_only) return;
-					isStarted = true;
-					if (stage !== slice.stage || progress !== slice.progress) show({ stage, progress });
-				},
-				signal,
-			);
-			const { facts, process } = sliced;
-			const { warnings } = facts;
-			if (args.estimate_only) return text({ print_time_minutes: facts.minutes, filament_grams: facts.grams, warnings: warnings ?? [] });
-			const { id, name } = addFile(`${base}.gcode.3mf`, sliced.file, { ...facts, mode, source });
-			show({ status: "done", progress: 100, minutes: facts.minutes, grams: facts.grams, libraryFileId: id, ...(warnings && { warnings }) });
-			return text({
-				library_file_id: id,
-				name,
-				print_time_minutes: facts.minutes,
-				filament_grams: facts.grams,
-				process_preset: process,
-				settings,
-				build_plate: facts.plate,
-				...(facts.rotation && { rotation_degrees: facts.rotation }),
-				...(facts.pauses && { pauses: describePauses(facts.pauses, zone), time_zone: zoneName(zone) }),
-				warnings,
-			});
-		} catch (error) {
-			// A wrong preset name is between the agent and the slicer. It tries again.
-			if (isStarted) {
-				const reason = signal?.aborted ? ((signal.reason as { name?: unknown } | undefined)?.name === "TimeoutError" ? "Timed out" : "Stopped") : undefined;
-				show({ status: "failed", error: reason ?? (error instanceof Error ? error.message : String(error)) });
+	execute: async (args, tool, context) => text(await slicePart(args, tool, context)),
+});
+
+async function plannedSlice({ printer_id, tray_id, ...args }: Static<typeof plan>, tool: ToolExecutionApi, context: Context, estimate_only: boolean) {
+	const printer = pickPrinter(printer_id);
+	const result = await slicePart({ ...args, printer: printer.profile, estimate_only }, tool, context, { printerId: printer.id, trayId: tray_id });
+	return { printer_id: printer.id, tray_id, ...result };
+}
+
+const assessPrint = defineTool({
+	name: "assess_print",
+	description: `Estimate a library model with the selected printer's profile. Check slicer warnings, printer and spool without saving or queuing. ${ROTATION}`,
+	parameters: plan,
+	replay: "safe",
+	execute: async (args, tool, context) => text(await plannedSlice(args, tool, context, true)),
+});
+const optimizePrint = defineTool({
+	name: "optimize_print",
+	description: `Compare actual time, grams and warnings without saving. Each option replaces the rotation and support switch. Choose for strength and fit as well as cost; pass its plan to prepare_print only on request. ${ROTATION}`,
+	parameters: obj({ ...planFields, options: arr(obj({ ...rotation, supports: bool() }), { minItems: 2, maxItems: 6 }) }),
+	replay: "safe",
+	execute: async ({ options, ...base }, tool, context) => {
+		const results = [];
+		for (const { supports, ...turn } of options) {
+			context.abortSignal?.throwIfAborted();
+			const selected = { ...base, rotate_x: 0, rotate_y: 0, rotate_z: 0, ...turn, settings: { ...base.settings, enable_support: supports } };
+			try {
+				const estimate = await plannedSlice(selected, tool, context, true);
+				results.push({ plan: { ...selected, printer_id: estimate.printer_id }, ...estimate });
+			} catch (error) {
+				context.abortSignal?.throwIfAborted();
+				results.push({ error: error instanceof Error ? error.message : String(error) });
 			}
-			throw error;
 		}
+		return text({ options: results });
 	},
 });
 
@@ -380,6 +437,26 @@ const addToQueue = defineTool({
 	},
 });
 
+const preparePrint = defineTool({
+	name: "prepare_print",
+	description: `Only when asked to print: save one selected slice, hold it and show the human approval card. Return its URL. Never starts a print. ${ROTATION}`,
+	parameters: plan,
+	replay: "unsafe",
+	execute: async (args, tool, context) => {
+		const sliced = await plannedSlice(args, tool, context, false);
+		if (!("library_file_id" in sliced)) throw new Error("No slice was saved.");
+		const { library_file_id, printer_id, tray_id } = sliced;
+		context.abortSignal?.throwIfAborted();
+		const queued = unpack((await addToQueue.execute({ library_file_id, printer_id, tray_id }, tool, context)) as Output, []);
+		const { queue_item_id } = queued;
+		const asked = (await requestLanPrint.execute({ queue_item_id }, tool, context)) as Output;
+		if (asked.isError)
+			return text(`Queue item ${queue_item_id} is held. ${asked.output[0]?.type === "text" ? asked.output[0].text : "Review unavailable."}`, true);
+		const url = await tool.commit((tx) => reviewPath(tx, queue_item_id), context);
+		return text({ ...queued, ...sliced, state: "awaiting_approval", url });
+	},
+});
+
 const deleteQueueItem = defineTool({
 	name: "delete_queue_item",
 	description: "Remove a job that waits in the queue. One that is printing is stopped with control_printer.",
@@ -452,5 +529,18 @@ const cameraSnapshot = defineTool({
 	},
 });
 
-export const printerMethods: Tool[] = [designFile, findPresets, sliceModel, printerStatus, listLibrary, queueOverview, addToQueue, deleteQueueItem];
+export const printerMethods: Tool[] = [
+	designFile,
+	findPresets,
+	sliceModel,
+	assessPrint,
+	optimizePrint,
+	recallPrints,
+	preparePrint,
+	printerStatus,
+	listLibrary,
+	queueOverview,
+	addToQueue,
+	deleteQueueItem,
+];
 export const printerControls: Tool[] = [...orders, cameraSnapshot];

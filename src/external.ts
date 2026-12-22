@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { withAbortSignal } from "@earendil-works/chord/context";
 import { compile, obj } from "@earendil-works/pi-schema";
 import { defineTool, type Conversation, type Harness, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -24,7 +25,7 @@ import { addFile } from "./library.ts";
 import { programOutput, text, unpack, type Output, type Tool as Capability } from "./mcp.ts";
 import { Refused } from "./portable.ts";
 import { PLATES } from "./presets.ts";
-import { PrintsDoc } from "./print-job.ts";
+import { PrintsDoc, reviewPath } from "./print-job.ts";
 import { checkAssemblyTool, listProjects, projectFields, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
 import { slice, type SliceJob } from "./slicer.ts";
@@ -115,6 +116,10 @@ const native: Record<string, string> = {
 	"printers.status": "get_printer_status",
 	"printers.list": "printer_overview",
 	"printers.filaments": "list_loaded_spools",
+	"printers.assess": "assess_print",
+	"printers.optimize": "optimize_print",
+	"printers.recall": "recall_prints",
+	"printers.prepare": "prepare_print",
 	"queue.list": "queue_overview",
 	"queue.add": "add_to_queue",
 };
@@ -216,7 +221,7 @@ async function invoke(tool: Capability, args: object, owner: Conversation, image
 		commit: owner.commit.bind(owner),
 		snapshot: harness.snapshot.bind(harness),
 	} as unknown as ToolExecutionApi;
-	const result = (await programOutput.run(true, () => tool.execute(args, api, Object.create(context, { abortSignal: { value: signal } })))) as Output;
+	const result = (await programOutput.run(true, () => tool.execute(args, api, withAbortSignal(signal, context)))) as Output;
 	return unpack(result, images);
 }
 
@@ -229,15 +234,7 @@ export async function requestQueueReview(input: unknown, chats: ReturnType<typeo
 	if (!ask) throw new Refused("Check your printer connection before requesting a print.");
 	const owner = await chats.start("print-queue", "Print queue", true);
 	await invoke(ask, { queue_item_id: id }, owner, [], AbortSignal.timeout(120_000), "Print queue", harness);
-	// A chat may already be showing this card. Assign its URL atomically so concurrent
-	// clicks open the same review and the original chat can still decide it.
-	const review = await harness.commit(async (tx) => {
-		const { prints } = await tx.doc(PrintsDoc);
-		const card = Object.values(prints).find((p) => p.queueItemId === id && p.status === "awaiting_approval");
-		if (!card) throw new Refused("This print is no longer waiting for approval.");
-		return (card.review ??= randomUUID());
-	}, context);
-	return { url: "/prints/" + review };
+	return { url: await harness.commit((tx) => reviewPath(tx, id), context) };
 }
 
 async function saved(id: unknown, version?: unknown) {
@@ -265,7 +262,9 @@ export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin
 	const overview = methods.map((name) => name + (signatures[name] ?? "(options = {})")).join("\n");
 	const instructions = [
 		guide,
-		agent.print && !offline && "Use queue.add only when asked. Give the human the link from request_print.",
+		agent.print &&
+			!offline &&
+			"Use printers.assess or printers.optimize for estimates, printers.recall for machine results only. Only when asked to print, call printers.prepare with the chosen plan and give the human its URL. For an existing held job use request_print instead.",
 		agent.workspace && workspaceGuide,
 		overview,
 	]
@@ -378,6 +377,7 @@ export async function serveMcp(req: IncomingMessage, res: ServerResponse, origin
 			const tool = available.get(method);
 			if (!tool) throw new Error("Unknown method");
 			const value = await invoke(tool, input, owner, images, signal, agent.name, harness);
+			if (method === "printers.prepare") return { ...value, url: origin + value.url };
 			if (method === "designs.checks") {
 				const fits = (value.fits as FitTest[]).filter((f) => f.version === input.version).map(({ result: _result, ...proposal }) => proposal);
 				return { ...value, fits };

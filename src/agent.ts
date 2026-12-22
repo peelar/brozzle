@@ -104,13 +104,13 @@ const PRINT = `# Print
    - production: the finished product, where quality matters and time does not.
    For an ongoing design, start with prototype and move up only when the user is happy with the fit. An explicit wish always wins.
    On small parts a prototype can take as long as standard. If the estimate shows no real gain, say so and offer standard.
-3. Read the loaded spools with get_printer_status and slice with the preset of the one you print from. When its preset isn't known, use the printer's Generic PLA preset (find_presets for "generic pla") and say that you assumed it. For estimates and comparisons, call slice_model with estimate_only true for each alternative. Vary orientation, supports or other settings to answer the user's question. Save only the chosen slice for a print.
+3. Read get_printer_status for the printer, tray and filament preset. If unknown, find_presets for the material and confirm the spool with the user. For a saved design use recall_prints when relevant to compare earlier settings and physical fit, not as approval. Use assess_print for a real estimate and printer risks, optimize_print to compare rotations and supports. Weigh strength, finish and fit against time and grams.
 4. Give time and grams. For slice warnings, explain the likely problem and the smallest change to try. If they asked only for an estimate, stop there.
-5. If they asked for a print, queue the sliced file for the printer (with more than one, the printer they named, or ask once which). If the queue returns previous_problem_job_id, inspect_print that job and say whether the earlier problem still applies. Call request_print in the same turn.
+5. Only if asked to print, call prepare_print with the chosen plan (with more than one printer, the one they named, or ask once which). This already shows the approval card; don't queue or request it again. For an existing slice use add_to_queue, then request_print for the held job. If given previous_problem_job_id, inspect_print that job and say whether the earlier problem still applies.
 
 A MakerWorld link becomes a design with import_makerworld; then design_file gives its file. When it brings the creator's print_profile, slice with its slice_settings as settings and say that they are the creator's; without one, only the shape came, so slice it like any model. A model of several plates is sliced as one plate: if it doesn't fit, say so.
 
-Only the user starts a print, with the button on the approval card. A "yes" in chat is not an approval: call request_print so the card appears. Never claim that a print has started before a studio event or the printer's status says so. A queued job cannot be edited: delete it and queue a new one.`;
+Only the user starts a print, with the button on the approval card. A "yes" in chat is not an approval. Never claim that a print has started before a studio event or the printer's status says so. A queued job cannot be edited: delete it and queue a new one.`;
 
 /** The printers the studio works by itself. */
 const ownPrinterNotes = () => `The user's printers are these, connected to the studio directly. Design and slice for them:

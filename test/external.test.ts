@@ -111,13 +111,42 @@ for (const connected of [false, true])
 				);
 				assert.ok((await fetch(sliced.gcode, { headers: { cookie } })).ok);
 				await run("return await queue.add({library_file_id:123})", true);
+				assert.doesNotMatch(client.getInstructions()!, /printers\.(assess|optimize|prepare|recall)/);
 				return;
 			}
+			const limited = new Client({ name: "design", version: "1" });
+			const { key } = await (await access(origin, "/access/key", { name: "Design", print: false, workspace: true }, cookie)).json();
+			await limited.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: "Bearer " + key } } }));
+			assert.doesNotMatch(limited.getInstructions()!, /printers\.(assess|optimize|prepare|recall)/);
+			const denied = await limited.callTool({
+				name: "execute",
+				arguments: { request_id: crypto.randomUUID(), code: 'return await printers.recall({design_id:"block"})' },
+			});
+			assert.equal(denied.isError, true);
+			await limited.close();
+			const base = `const [{trays}] = await printers.status(); const plan={file_id:${design.library_file_id},mode:"prototype",tray_id:trays[0].tray_id,filament_presets:[trays[0].preset]};`;
+			const files = await run("return await slicer.files()");
+			const risk = await run(base + "return await printers.assess({...plan,tray_id:trays[1].tray_id})");
+			assert.match(risk.warnings.join(" "), /holds PETG/);
+			assert.match(await run(base + "return await printers.prepare({...plan,tray_id:trays[1].tray_id})", true), /holds PETG/);
+			const compared = await run(base + "return await printers.optimize({...plan,options:[{supports:false},{rotate_x:90,supports:true}]})");
+			for (const entry of compared.options) assert.ok(entry.print_time_minutes > 0 && entry.filament_grams > 0);
+			assert.equal(compared.options[1].plan.settings.enable_support, true);
+			assert.deepEqual(await run("return await slicer.files()"), files);
+			assert.deepEqual(await run("return await queue.list()"), []);
+			const request = crypto.randomUUID();
+			const selected = `return await printers.prepare(${JSON.stringify(compared.options[1].plan)})`;
+			const prepared = await run(selected, false, "main", request);
+			assert.equal(prepared.state, "awaiting_approval");
+			assert.deepEqual(prepared.rotation_degrees, [90, 0, 0]);
+			assert.match(await run(selected, true, "main", request), /Already submitted/);
+			assert.equal((await run("return await queue.list()")).length, 1);
+			const { queue_item_id } = prepared;
 			const prepare = `const [{trays}] = await printers.status()
 	const sliced=await slicer.slice({file_id:${design.library_file_id},mode:"prototype",filament_presets:[trays[0].preset]})
 	return await queue.add({library_file_id:sliced.library_file_id})`;
-			const { queue_item_id } = await run(prepare);
 			const link = await call("request_print", { queue_item_id });
+			assert.equal(prepared.url, link.url);
 			const [card] = await run("return await queue.status()");
 			assert.equal(card.status, "awaiting_approval");
 			assert.ok(!("local" in card));
@@ -153,6 +182,13 @@ for (const connected of [false, true])
 			const rating = { job: history[0].job, outcome: { result: "failed", note: "Corner lifted" } };
 			assert.ok((await access(origin, "/api/outcomes", rating, cookie)).ok);
 			assert.ok(!("finished" in (await current())));
+			const recalled = await run('return await printers.recall({design_id:"block"})');
+			assert.equal(recalled.prints[0].state, "completed");
+			assert.equal(recalled.prints[0].slice_settings.enable_support, "1");
+			assert.doesNotMatch(JSON.stringify(recalled), /Corner lifted|failed|"result"|"fits"|"note"|"chat"/);
+			assert.ok((await access(origin, "/api/memories", { action: "toggle", enabled: false }, cookie)).ok);
+			assert.match(await run('return await printers.recall({design_id:"block"})', true), /recall is off/);
+			assert.ok((await access(origin, "/api/memories", { action: "toggle", enabled: true }, cookie)).ok);
 			const retry = await run(prepare);
 			assert.ok(!("previous_problem_job_id" in retry));
 			await call("request_print", { queue_item_id: retry.queue_item_id });
