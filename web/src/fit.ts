@@ -155,7 +155,7 @@ export const Fit = Html.component({
 								!!result.version && h.a.attr("href", designLink(design, result.version)).children("View v" + result.version),
 							)
 					: stale
-						? h.p(`The design is on v${h.props.current} now. Check its dimensions before testing again.`)
+						? h.p(`The main version is v${h.props.current} now. Check its dimensions before testing again.`)
 						: model.pending
 							? h.p.attr("role", "status").children("Saving result…")
 							: model.step === "strip"

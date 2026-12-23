@@ -62,7 +62,7 @@ const PageEvents = UiSchema.TaggedEnum({
 	Target: { printer: Schema.Number },
 	Discussed: { text: Schema.String, files: Schema.Array(Schema.instanceOf(File)) },
 	Deleted: {},
-	/** Back, forward or "Use this version". */
+	/** Back, forward or "Set as main version". */
 	Went: { version: Schema.Number },
 });
 
@@ -284,7 +284,7 @@ const DesignPage = Html.component({
 								.children(
 									h.span.class("stencil").children(`v${other.number}`),
 									h.span(other.note),
-									h.span.class("meta").children(date(other.createdAt), other.number === currentOf(design) && " · Current"),
+									h.span.class("meta").children(date(other.createdAt), other.number === currentOf(design) && " · Main"),
 								),
 						),
 					),
@@ -482,8 +482,8 @@ const DesignPage = Html.component({
 							VersionSteps(h, design, version.number, { onGo: (number) => PageMessage.WentToVersion({ number }) }),
 							version.number !== currentOf(design) &&
 								Button(h, { onPress: PageMessage.WentToVersion({ number: version.number }) })
-									.class("button use-version")
-									.children("Use this version"),
+									.class("button set-main")
+									.children("Set as main version"),
 							!unavailable &&
 								IconButton(h, {
 									icon: "markup",

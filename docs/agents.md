@@ -36,7 +36,7 @@ await cad.screenshot({view:"iso"})
 return {volume, saved:await designs.save("Sample", "Parametric block")}
 ```
 
-Await one operation at a time. Return compact JSON. Screenshots arrive as MCP image blocks. Use `cad.inspect()` and `cad.topology()` to choose features. For another iteration, reopen the saved version with `await designs.open("sample",1)` or keep using the current document. Without a number it opens the version the user is on, which `designs.list()` calls `current`. Saving appends a version, also from an older one, and the design is on the new one then. `await designs.save("Sample copy","Apart","one-off",{new_design:true})` makes a design of its own. When the user asks for an earlier or later version, `await designs.go("sample","back")` puts them on it. It takes `"back"`, `"forward"` or a number, and every version stays. If another client saved first, read `designs.versions("sample")`, open the latest and reapply the intended change. Avoid overwriting someone else's edits.
+Await one operation at a time. Return compact JSON. Screenshots arrive as MCP image blocks. Use `cad.inspect()` and `cad.topology()` to choose features. For another iteration, reopen the saved version with `await designs.open("sample",1)` or keep using the current document. Without a number it opens the main version, the one the user is on, which `designs.list()` calls `current`. Saving appends a version, also from an older one, and the design is on the new one then. `await designs.save("Sample copy","Apart","one-off",{new_design:true})` makes a design of its own. When the user asks for an earlier or later version, `await designs.go("sample","back")` makes it the main version. It takes `"back"`, `"forward"` or a number, and every version stays. If another client saved first, read `designs.versions("sample")`, open the latest and reapply the intended change. Avoid overwriting someone else's edits.
 
 Use `cad.batch(steps,{dry_run:true})` to evaluate a change and roll it back. To estimate material without writing a library file, run this against the sample document with the local slicer installed.
 
@@ -69,7 +69,7 @@ curl --fail -T bracket.step -H "Authorization: Bearer $BROZZLE_MCP_TOKEN" "$URL"
 
 Then call `import_design` with `{"file_name":"bracket.step","upload_id":"…","request_id":"<new UUID>"}`. Add `design` to make it the next version of an existing design, and `name`, `note` or `kind` to describe it. A file you have in memory and that is up to 512 KB can go inline as `content_base64` instead. Retry a call that timed out with the same `request_id`: it answers with the first import rather than making another.
 
-To move a folder of designs in, import its files one at a time, keeping each returned id. With workspace access, then add them with `projects.save`, as `{design, version, follows, requirement}` entries in a new or existing project. With `follows: true` the project keeps to the design's newest version; without it, it stays at `version`. Imports only add to the library; they can't slice, queue or print anything.
+To move a folder of designs in, import its files one at a time, keeping each returned id. With workspace access, then add them with `projects.save`, as `{design, version, follows, requirement}` entries in a new or existing project. With `follows: true` the project keeps to the design's main version; without it, it stays at `version`. Imports only add to the library; they can't slice, queue or print anything.
 
 ## Projects and mesh edits
 

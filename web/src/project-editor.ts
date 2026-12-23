@@ -232,7 +232,7 @@ export const ProjectEditor = Html.component({
 						h.select
 							.value(String(version))
 							.on("change", ({ value }) => Message.Version({ version: Number(value) }))
-							.children(options.map(({ d, v, follows }, i) => option(String(i), d.name + (follows ? " · current version" : " · keep at v" + v.number)))),
+							.children(options.map(({ d, v, follows }, i) => option(String(i), d.name + (follows ? " · main version" : " · keep at v" + v.number)))),
 					),
 					h.label.children("What it must do", input("requirement", pin?.requirement, 500).attr("placeholder", "What needs to fit?")),
 					!choice.follows &&

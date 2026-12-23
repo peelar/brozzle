@@ -51,7 +51,7 @@ export async function fitParameters(design: string, version: number) {
 async function current({ design, version }: FitRequest) {
 	if (!(await versionNumbers(design)).length) throw new Refused("Choose a saved design.");
 	const now = await currentVersion(design);
-	if (now !== version) throw new Stale(`Version ${now} is now current. Review the opening there before making a new test.`);
+	if (now !== version) throw new Stale(`Version ${now} is the main version now. Review the opening there before making a new test.`);
 }
 
 const changed = new Set<() => void>();

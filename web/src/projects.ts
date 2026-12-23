@@ -529,7 +529,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		!design || !saved
 			? ["A design of this project is no longer available."]
 			: !follows && versionOf(design).number !== version
-				? [`${design.name} is kept at v${version}. The design is on v${versionOf(design).number}.`]
+				? [`${design.name} is kept at v${version}. The main version is v${versionOf(design).number}.`]
 				: [],
 	);
 	const isOpen = (key: string) => model.open.includes(key);
