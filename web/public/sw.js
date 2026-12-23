@@ -1,5 +1,6 @@
 // On a phone, the studio is only there while the computer is awake, Brozzle runs and Tailscale is on. When it isn't, pages
-// say so and what to check, instead of the browser's own error. Nothing else is kept on the phone.
+// say so and what to check, instead of the browser's own error. The page itself keeps
+// the speech model a person downloaded, in a cache of its own that updates leave alone.
 const KEPT = "brozzle-offline-1";
 const OFFLINE = ["/offline.html", "/icon.svg"];
 
@@ -15,7 +16,7 @@ self.addEventListener("activate", (event) => {
 	event.waitUntil(
 		caches
 			.keys()
-			.then((names) => Promise.all(names.filter((name) => name !== KEPT).map((name) => caches.delete(name))))
+			.then((names) => Promise.all(names.filter((name) => name.startsWith("brozzle-offline-") && name !== KEPT).map((name) => caches.delete(name))))
 			.then(() => self.clients.claim()),
 	);
 });

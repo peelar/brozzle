@@ -30,6 +30,9 @@ export const AccountPanel = Mount.make("AccountPanel", { args: { path: Schema.St
 			const { Notifications, Watching } = yield* Effect.promise(() => import("./notifications.ts"));
 			if (path === "/watching") yield* BrowserHost.mountEffect(Watching, {}, panel, { head: false });
 			else yield* BrowserHost.mountEffect(Notifications, {}, panel, { head: false });
+		} else if (path === "/speech") {
+			const { PhoneSpeech } = yield* Effect.promise(() => import("./phone-speech.ts"));
+			yield* BrowserHost.mountEffect(PhoneSpeech, {}, panel, { head: false });
 		} else if (path === "/agents") yield* BrowserHost.mountEffect(Models, {}, panel, { head: false });
 		else if (path === "/memories") yield* BrowserHost.mountEffect(Memories, {}, panel, { head: false });
 		else if (path === "/mcp") yield* BrowserHost.mountEffect(Agents(), {}, panel, { head: false });

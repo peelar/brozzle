@@ -106,6 +106,12 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 				.key("notifications")
 				.class("account-panel")
 				.onMount(AccountPanel({ path: "/notifications" })),
+		devices &&
+			!connecting &&
+			h.div
+				.key("speech")
+				.class("account-panel")
+				.onMount(AccountPanel({ path: "/speech" })),
 		tab === "Agents"
 			? agentsView(h, model)
 			: tab === "Printer" || !workspace()
