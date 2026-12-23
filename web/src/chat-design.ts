@@ -82,6 +82,8 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null): 
 	let changes = 0;
 	/** The last change was a look inside, which the card doesn't show. */
 	let isCut = false;
+	/** The agent gave parts colors, which the card doesn't show either. */
+	let isColored = false;
 	let isAnswered = false;
 	let newest: Work | undefined;
 
@@ -124,7 +126,9 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null): 
 				calls.set(part.id, { name: part.name, args: part.args, index });
 				if (!CHANGING.has(part.name)) continue;
 				changes++;
-				isCut = /section|opacity|visib/i.test(JSON.stringify(part.args ?? null));
+				const args = JSON.stringify(part.args ?? null);
+				isCut = /section|opacity|visib/i.test(args);
+				isColored = !/^(new|open)_design$/.test(part.name) && (isColored || /"appearance\./.test(args));
 				begun ??= index;
 				changed = index;
 			}
@@ -133,7 +137,7 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null): 
 			const call = calls.get(entry.callId);
 			if (call?.name === "screenshot") {
 				const { view = "iso", camera, labels } = (call.args ?? {}) as Record<string, unknown>;
-				if (!entry.isError && !isCut && !camera && !labels && (view === "iso" || view === "home")) shots.set(entry.id, changes);
+				if (!entry.isError && !isCut && !isColored && !camera && !labels && (view === "iso" || view === "home")) shots.set(entry.id, changes);
 			}
 			const at = call?.index ?? index;
 			const saved = savedBy(call?.name, entry);

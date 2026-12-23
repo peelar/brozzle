@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import type { Verification } from "../src/api.ts";
-import { command, inspect, measurePrintable, run } from "../src/cad.ts";
+import { analysis, command, inspect, measurePrintable, run } from "../src/cad.ts";
 import { PRINTER } from "../src/presets.ts";
 import { hasSlicer } from "../src/profiles.ts";
 import { slice } from "../src/slicer.ts";
@@ -86,6 +86,8 @@ describe("SolidCraft verification", { skip: !hasCad && "solidcraft-cli is not in
 			assert.equal(report.checks[1]!.body, "Body2");
 			assert.match(report.checks[2]!.detail, /5 mm³/);
 			assert.equal(report.checks[2]!.point?.length, 3);
+			// The colors of a check would cover those of the parts in later pictures.
+			assert.equal((await analysis<{ active: string | null }>(client, "inspect.analysis", {})).active, null);
 			assert.deepEqual(await inspect(client), before);
 		}));
 

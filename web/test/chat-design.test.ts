@@ -136,6 +136,14 @@ test("a picture that repeats the card is left out, one that shows something else
 	const url = (id: string) => `api/images/${id}/0`;
 	it.says([early, same, back, near, after, inside].map((id) => `![A view](${url(id)})`).join("\n"));
 	assert.deepEqual([...designCards(it.entries, null).taken.get(it.entries.at(-1)!.id)!], [url(same), url(after)]);
+	// The card has one color, so a picture with the parts in theirs says more, also after later changes.
+	it.asks("Show the light bar lit");
+	it.changes("", { commands: [{ command: "appearance.assign", params: { bodies: ["Light bar"], color: "#00e5ff" } }] });
+	it.changes();
+	const colored = it.looks({ view: "iso" });
+	it.saves("box", 2);
+	it.says(`![Lit](${url(colored)})`);
+	assert.equal(designCards(it.entries, null).taken.get(it.entries.at(-1)!.id), undefined);
 	// Without a design in the answer, the picture is all there is.
 	it.asks("Show me");
 	it.says(`![A view](${url(after)})`);

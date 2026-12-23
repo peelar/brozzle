@@ -1,6 +1,6 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { DesignTargets, Verification } from "./api.ts";
-import { analysis } from "./cad.ts";
+import { analysis, command } from "./cad.ts";
 
 type Check = Verification["checks"][number];
 type Point = [number, number, number];
@@ -138,5 +138,7 @@ export async function verify(client: Client, bodies: number, extents: Point, tar
 	await check("thickness", () => thickness(client, bodies));
 	await check("overhang", () => overhang(client));
 	if (bodies > 1) await check("interference", () => interference(client, bodies));
+	// Otherwise its colors cover those of the parts in every later picture.
+	await command(client, "inspect.analysis", { off: true }).catch((error: Error) => console.error("The thickness colors are still on:", error.message));
 	return { engine: `SolidCraft ${client.getServerVersion()?.version ?? ""}`.trim(), targets, checks };
 }
