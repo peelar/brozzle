@@ -800,6 +800,34 @@ for (const [label, viewport, mobile] of [
 			}
 		});
 
+		it("gives an error that happens again while it still shows its full reading time", async () => {
+			await page.clock.install();
+			await start();
+			await page.route("**/api/chats/archive", (route) =>
+				route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "The studio is busy" }) }),
+			);
+			if (mobile) await openMenu(page);
+			const button = page.getByRole("button", { name: "Archive “What is the printer doing?”" }).filter({ visible: true });
+			// A closing toast stays in the page until its exit ran.
+			const error = page.locator(".toast:not([data-ending-style])", { hasText: "The studio is busy" });
+			async function fail() {
+				const refused = page.waitForResponse("**/api/chats/archive");
+				await button.press("Enter");
+				await refused;
+				// The paused clock still lets the studio draw.
+				await page.waitForTimeout(100);
+				await error.waitFor();
+			}
+			await fail();
+			await page.clock.runFor(7000);
+			await fail();
+			await page.clock.runFor(9000);
+			await page.waitForTimeout(100);
+			assert.equal(await error.count(), 1, "the repeat doesn't take over what was left of the first one's time");
+			await page.clock.runFor(2000);
+			await error.waitFor({ state: "detached", timeout: 2000 });
+		});
+
 		it("shows a print in the chat that asked for it, and points there from the others", async () => {
 			await start("/chats/5");
 			await page.locator(".entry.user").waitFor();

@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { Drawer, NavigationLinks, Toaster, ToasterRelay, ToastProvider } from "effect/ui/kit";
 import { PRINTER } from "../../src/presets.ts";
@@ -73,6 +73,7 @@ import {
 	withDraft,
 	withoutDraft,
 } from "./studio.ts";
+import { expire, post } from "./toasts.ts";
 import { follow, ReturnToDesign, wayBack, wayFrom } from "./trail.ts";
 import { Blank, Icon, type IconName, Wordmark } from "./ui.ts";
 
@@ -86,8 +87,7 @@ const desktopDownload = (() => {
 	}
 })();
 
-export const complain = (title: string, description: string) =>
-	({ _tag: "RequestedAdd", toast: { id: title, title, description, type: "error", priority: "high" } }) as const;
+export const complain = (title: string, description: string) => post({ id: title, title, description, type: "error", priority: "high" });
 
 /** How far one job is, or how many run at the same time. */
 const share = (jobs: readonly { progress: number | null }[]) =>
@@ -319,7 +319,7 @@ const StudioNoDeps = StudioDef.make({
 		ToggledMenu: ($, { open }) => $.evolve({ menu: open, settingsMenu: false }),
 		ToggledSettingsMenu: ($, { open }) => $.evolve({ settingsMenu: open }),
 		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make(), CheckBuild.make({})),
-		FoundBuild: ($) => $.send(ToastProvider, { _tag: "RequestedAdd", toast: { id: BUILD, title: "Brozzle updated", type: "success" } }),
+		FoundBuild: ($) => $.send(ToastProvider, post({ id: BUILD, title: "Brozzle updated", type: "success" })),
 		LostEvents: ($) => $.evolve({ lost: true }),
 		ReceivedChat: ($, { chat, update }) => {
 			if (chat !== $.model.chat) return $.model;
@@ -427,9 +427,7 @@ const StudioNoDeps = StudioDef.make({
 						: next;
 			// Only this browser saw the sign-in link. The provider status, not the callback POST, confirms the connection.
 			const completed = account.providers.find((p) => p.connected && !p.link && !p.error && before?.providers.some((old) => old.id === p.id && old.link));
-			return completed
-				? ready.send(ToastProvider, { _tag: "RequestedAdd", toast: { id: `connected-${completed.id}`, title: `${completed.name} connected`, type: "success" } })
-				: ready;
+			return completed ? ready.send(ToastProvider, post({ id: `connected-${completed.id}`, title: `${completed.name} connected`, type: "success" })) : ready;
 		},
 		ToggledProvider: ($, { id }) => $.evolve({ providerPanel: $.model.providerPanel === id ? null : id }),
 		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),
@@ -561,10 +559,10 @@ const StudioNoDeps = StudioDef.make({
 			);
 			// With the last one back, the next one archived doesn't show the archived ones at once.
 			if (!archived) return chats?.some((other) => other.archived && other.id !== chat) ? next : next.evolve({ showArchived: false });
-			const toasted = next.send(ToastProvider, {
-				_tag: "RequestedAdd",
-				toast: { id: ARCHIVED + chat, title: "Chat archived", description: chats?.find(({ id }) => id === chat)?.title, type: "archived" },
-			});
+			const toasted = next.send(
+				ToastProvider,
+				post({ id: ARCHIVED + chat, title: "Chat archived", description: chats?.find(({ id }) => id === chat)?.title, type: "archived" }),
+			);
 			if ((route._tag !== "Chat" && route._tag !== "Draft") || route.params.id !== chat) return toasted;
 			// The one below takes its place, as in a mail app.
 			const at = shown.findIndex(({ id }) => id === chat);
@@ -579,15 +577,15 @@ const StudioNoDeps = StudioDef.make({
 		ToggledArchived: ($) => $.evolve({ showArchived: (shown) => !shown }),
 		FailedPost: ($, { reason }) => $.send(ToastProvider, complain("That didn't work", reason)),
 		Paired: ($, { device }) =>
-			$.send(ToastProvider, {
-				_tag: "RequestedAdd",
-				toast: {
+			$.send(
+				ToastProvider,
+				post({
 					id: "paired",
 					title: device === "phone" ? "Phone connected" : "Browser connected",
 					description: `This ${device} is connected to your studio.`,
 					type: "success",
-				},
-			}),
+				}),
+			),
 
 		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom }),
 		ClickedLatest: ($) => $.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
@@ -831,95 +829,6 @@ const ARCHIVED = "archived:";
 /** The toast about a newer build. It stays until it is answered. */
 const BUILD = "build";
 
-/** Each toast keeps its remaining reading time. A tap may expand the kit's stack, but it doesn't pin it open. */
-const ExpireToast = Mount.make("ExpireToast", { args: { id: Schema.String, timeout: Schema.Number } }, (node: HTMLDivElement, { id, timeout }) =>
-	Effect.callback<void>((resume) => {
-		const viewport = node.parentElement!;
-		const doc = node.ownerDocument;
-		const win = doc.defaultView!;
-		const controller = new AbortController();
-		const options = { signal: controller.signal };
-		let hovered = win.matchMedia("(any-hover: hover)").matches && viewport.matches(":hover");
-		let pressed = false;
-		let keyboard = true;
-		let remaining = timeout;
-		let since = 0;
-		let timer: number | undefined;
-		const stop = () => {
-			controller.abort();
-			win.clearTimeout(timer);
-		};
-		const sync = () => {
-			if (controller.signal.aborted) return;
-			const focused = keyboard && viewport.matches(":is(:focus-visible, :has(:focus-visible))");
-			if (hovered || pressed || focused || doc.hidden || !doc.hasFocus()) {
-				if (timer === undefined) return;
-				win.clearTimeout(timer);
-				timer = undefined;
-				remaining = Math.max(0, remaining - (win.performance.now() - since));
-			} else if (timer === undefined) {
-				since = win.performance.now();
-				timer = win.setTimeout(() => {
-					stop();
-					resume(Effect.void);
-				}, remaining);
-			}
-		};
-		viewport.addEventListener(
-			"pointerenter",
-			(event) => {
-				if (event.pointerType === "touch") return;
-				hovered = true;
-				sync();
-			},
-			options,
-		);
-		viewport.addEventListener(
-			"pointerleave",
-			(event) => {
-				if (event.pointerType === "touch") return;
-				hovered = false;
-				sync();
-			},
-			options,
-		);
-		// A press can lift outside the stack. A tap's focus transfer shouldn't count as keyboard focus.
-		doc.addEventListener(
-			"pointerdown",
-			(event) => {
-				keyboard = false;
-				if (event.pointerType === "touch") hovered = false;
-				pressed = event.composedPath().includes(viewport);
-				sync();
-			},
-			{ ...options, capture: true },
-		);
-		const released = () => {
-			pressed = false;
-			sync();
-		};
-		doc.addEventListener("pointerup", released, { ...options, capture: true });
-		doc.addEventListener("pointercancel", released, { ...options, capture: true });
-		doc.addEventListener(
-			"keydown",
-			() => {
-				keyboard = true;
-				queueMicrotask(sync);
-			},
-			options,
-		);
-		for (const event of ["focusin", "focusout"] as const) viewport.addEventListener(event, () => queueMicrotask(sync), options);
-		win.addEventListener("focus", sync, options);
-		win.addEventListener("blur", released, options);
-		doc.addEventListener("visibilitychange", sync, options);
-		sync();
-		return Effect.sync(stop);
-	}).pipe(
-		Effect.flatMap(() => Toaster.use((toaster) => toaster.close(id))),
-		Effect.as(Component.noop),
-	),
-);
-
 const AppMessage = UiSchema.TaggedEnum({ ClickedUndoArchive: { chat: Schema.String }, ClickedReload: {} });
 const Reload = Command.make("Reload", { args: {} }, () => Effect.sync(() => location.reload()).pipe(Effect.as(Component.noop)));
 
@@ -946,8 +855,7 @@ export const App = Html.component({
 						toasts.viewport(h.div.class("toasts")).children(
 							toasts.toasts.map((toast) => {
 								const card = h.div.class("toast");
-								const timeout = toast.type === "archived" ? 8000 : toast.type === "error" || toast.id === "paired" ? 10_000 : 5000;
-								const element = toast.transitionStatus === "ending" || toast.id === BUILD ? card : card.onMount(ExpireToast({ id: toast.id, timeout }));
+								const element = toast.transitionStatus === "ending" || toast.id === BUILD ? card : card.onMount(expire(toast));
 								return toasts.root({ element, toast }).children(
 									h.span.class("toast-mark").children(Icon(h, toast.type === "archived" ? "archive" : toast.type === "success" ? "check" : "alert")),
 									h.div(
