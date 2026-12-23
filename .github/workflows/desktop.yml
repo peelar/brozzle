@@ -95,6 +95,15 @@ jobs:
         with:
           path: desktop/dist/cache
           key: desktop-assets-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/package-studio.sh', 'desktop/build-speech.sh') }}
+      # So that a release doesn't depend on the engines' hosts answering.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.plan.outputs.build == 'true'
+        with:
+          path: |
+            engines/slicer
+            engines/solidcraft
+            engines/speech
+          key: engines-${{ runner.os }}-${{ hashFiles('src/engines.json', 'scripts/engines.ts', 'scripts/install.ts') }}
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: steps.plan.outputs.build == 'true'
         with:

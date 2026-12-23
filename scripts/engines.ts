@@ -4,6 +4,7 @@
 //   npm run engines -- slicer    one
 // The CAD engine isn't published anywhere. `npm run cad` builds it.
 import { createHash } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import pins from "../src/engines.json" with { type: "json" };
 import { asGzip, unzip, zipEntries } from "../src/zip.ts";
 import { install, keep } from "./install.ts";
@@ -11,10 +12,26 @@ import { install, keep } from "./install.ts";
 type Download = { url: string; sha256: string };
 type Pin = { files?: Record<string, Download>; archive?: Download & { folder: string } };
 
+/** Tries again for about a minute when the host is busy or the connection breaks. Any other answer won't change. */
+async function get(url: string): Promise<Buffer> {
+	for (let wait = 4; ; wait *= 2) {
+		let problem: string;
+		try {
+			const response = await fetch(url);
+			if (response.ok) return Buffer.from(await response.arrayBuffer());
+			problem = `answered ${response.status}`;
+			if (response.status < 500 && response.status !== 429) wait = Infinity;
+		} catch (error) {
+			problem = `failed: ${(error as Error).message}`;
+		}
+		if (wait > 32) throw new Error(`${url} ${problem}`);
+		console.log(`${url} ${problem}. Trying again in ${wait} s`);
+		await sleep(wait * 1000);
+	}
+}
+
 async function download({ url, sha256 }: Download): Promise<Buffer> {
-	const response = await fetch(url);
-	if (!response.ok) throw new Error(`${url} answered ${response.status}`);
-	const data = Buffer.from(await response.arrayBuffer());
+	const data = await get(url);
 	const found = createHash("sha256").update(data).digest("hex");
 	if (found !== sha256) throw new Error(`${url} has the SHA-256 ${found}, not the pinned ${sha256}`);
 	return data;

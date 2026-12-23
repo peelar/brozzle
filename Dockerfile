@@ -60,10 +60,10 @@ RUN mkdir /speech && tar -xzf native.tar.gz -C /speech --strip-components=1 --ex
 
 FROM --platform=$BUILDPLATFORM oven/bun:1.5-slim AS engines
 WORKDIR /app
-COPY package.json ./
-COPY scripts ./scripts
-COPY src ./src
-RUN bun run engines
+# Only what the script needs, so that other changes don't download the engines again.
+COPY scripts/engines.ts scripts/install.ts ./scripts/
+COPY src/engines.json src/runtime.ts src/web.ts src/zip.ts ./src/
+RUN bun scripts/engines.ts
 
 FROM debian:bookworm-slim
 WORKDIR /app
