@@ -69,7 +69,7 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 									h.a
 										.class("draft-words")
 										.attr("href", AppRoute.Chat.href({ params: { id: chat! } }))
-										.children(live.busy ? h.span.class("rattle").attr("aria-hidden", "true") : Icon(h, "chat"), h.span(words ?? "At work")),
+										.children(live.busy ? h.span.class("rattle").attr("aria-hidden", "true") : Icon(h, "chat"), h.span(words ?? "On it")),
 								Problems(h, design.problems),
 								Parameters(h, design.parameters, { disabled: isLocked, onChange: (parameters) => Message.ChangedDraft({ change: { parameters } }) }),
 							),

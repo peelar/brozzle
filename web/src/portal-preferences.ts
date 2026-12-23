@@ -321,7 +321,7 @@ export const Memories = Html.component({
 								.class("memory-item")
 								.children(h.span(item.text), editing === null && [button("edit", "Edit memory", item.id), button("delete", "Delete memory", item.id)]),
 				),
-				!memories.length && editing === null && [h.p.class("meta").children("No saved memories yet."), button("add", "Add first memory", "", true)],
+				!memories.length && editing === null && [h.p.class("meta").children("Nothing to remember yet."), button("add", "Add first memory", "", true)],
 			),
 			doomed &&
 				h.dialog

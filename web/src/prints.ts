@@ -16,7 +16,7 @@ import { Blank, date, duration, Failed, Icon, IconButton, Picture, PrintNote, pl
 type H = Html.H<typeof Message.Type>;
 
 const COLUMNS = [
-	{ value: "planned", label: "Queue", blank: "The queue is empty." },
+	{ value: "planned", label: "Queue", blank: "Nobody’s in line." },
 	{ value: "printing", label: "Printing", blank: "The printer is having a break." },
 	{ value: "done", label: "Done", blank: "Nothing has come off the plate yet." },
 ] as const;

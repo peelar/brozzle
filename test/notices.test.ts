@@ -40,7 +40,7 @@ describe("a phone hears what happens on the printer", () => {
 		const notice = await heard(/done/);
 		assert.deepEqual(notice, {
 			title: "hook-v2 is done",
-			body: "Big one finished printing.",
+			body: "Big one finished printing. Come and get it.",
 			url: "/prints",
 			tag: "printer-1",
 			signedFor: new URL(service.subscription.endpoint).origin,

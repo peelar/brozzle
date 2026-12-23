@@ -269,10 +269,10 @@ for (const [label, viewport, mobile] of [
 			await inbox.getByText("Paused at 62%").waitFor();
 			assert.equal(await page.locator(".lettering").count(), 0);
 			assert.equal(await page.locator(".notice").innerText(), "Headphone hook needs your OK");
-			await inbox.getByText("Recent chat").waitFor();
+			await inbox.getByText("Left off here").waitFor();
 			await box.fill("A new part");
 			await fake("busy?chat=5");
-			await inbox.getByText("Working").waitFor();
+			await inbox.getByText("On it").waitFor();
 			assert.deepEqual(await inbox.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), [
 				"/prints",
 				"/chats/5",
@@ -281,7 +281,7 @@ for (const [label, viewport, mobile] of [
 			await inbox.getByText("Paused at 62%").click();
 			await page.getByRole("button", { name: "Resume", exact: true }).waitFor();
 			await page.goBack();
-			await inbox.getByText("Working").click();
+			await inbox.getByText("On it").click();
 			await page.waitForURL("**/chats/5");
 			await page.goBack();
 			await inbox.getByText("Design ready").waitFor();
@@ -439,7 +439,7 @@ for (const [label, viewport, mobile] of [
 			await start("/", "reset?empty=1");
 			await box.fill("How is it going?");
 			await send.click();
-			await page.getByText("Working…").waitFor();
+			await page.getByText("On it…").waitFor();
 			assert.equal(
 				await page
 					.locator(".entry.assistant")
@@ -451,7 +451,7 @@ for (const [label, viewport, mobile] of [
 			await page.waitForTimeout(2800);
 			assert.ok((await gap()) < 4);
 			await shot("streaming");
-			await page.getByText("Working…").waitFor({ state: "detached", timeout: 9000 });
+			await page.getByText("On it…").waitFor({ state: "detached", timeout: 9000 });
 			assert.equal(await box.inputValue(), "");
 			assert.equal(await page.locator(".entry.user").count(), 1);
 		});
@@ -462,7 +462,7 @@ for (const [label, viewport, mobile] of [
 			await send.click();
 			const table = page.locator(".prose table");
 			await table.getByRole("link", { name: "Adafruit SHT45 breakout #5665" }).waitFor({ timeout: 9000 });
-			await page.getByText("Working…").waitFor({ state: "detached", timeout: 9000 });
+			await page.getByText("On it…").waitFor({ state: "detached", timeout: 9000 });
 			// A word that spans two lines was broken in it.
 			const broken = await table.evaluate((table) =>
 				[...table.querySelectorAll("th, td")].flatMap((cell) => {
@@ -941,7 +941,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Next up").waitFor();
 			await shot("queued");
 			await page.getByLabel("Stop the answer").click();
-			await page.getByText("Working…").waitFor({ state: "detached" });
+			await page.getByText("On it…").waitFor({ state: "detached" });
 			await box.fill("fail please");
 			await send.click();
 			await page.getByText("The model is overloaded").waitFor();
@@ -985,13 +985,13 @@ for (const [label, viewport, mobile] of [
 			await start("/chats/5");
 			await box.fill("How is it going?");
 			await send.click();
-			await page.getByText("Working…").waitFor();
+			await page.getByText("On it…").waitFor();
 			await box.fill("Half a thought");
 			await newChat();
 			await page.locator(".welcome").waitFor();
 			if (!mobile) assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
 			assert.equal(await box.inputValue(), "");
-			assert.equal(await page.getByText("Working…").count(), 0);
+			assert.equal(await page.getByText("On it…").count(), 0);
 			await box.fill("Another thought");
 			await openChat("25 mm desk");
 			await page.getByText("Version 3 is ready").waitFor();

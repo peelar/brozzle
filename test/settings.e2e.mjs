@@ -117,7 +117,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	const enabled = page.getByRole("switch", { name: "Use memories" });
 	await enabled.waitFor();
 	assert.equal(await enabled.getAttribute("aria-checked"), "true");
-	await page.getByText("No saved memories yet.").waitFor();
+	await page.getByText("Nothing to remember yet.").waitFor();
 	assert.equal(await headingLeft("Use memories"), inset);
 	const first = "I prefer rounded corners on storage trays.";
 	const second = "Use PETG for outdoor parts.";

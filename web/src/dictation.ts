@@ -182,12 +182,12 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				if (signal.aborted) return;
 				if (text) return end({ voice: null, text });
 				// This device heard all of it and found no words. The studio isn't sent the audio to check.
-				if ((native || phone) && text === "") return fail("No speech detected. Try again closer to the microphone.");
+				if ((native || phone) && text === "") return fail("Didn’t catch that. Try again, closer to the microphone.");
 			}
 			const decoded = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await clip.arrayBuffer());
 			if (signal.aborted) return;
 			const samples = decoded.getChannelData(0).slice();
-			if (!samples.some((sample) => Math.abs(sample) > 0.003)) return fail("No speech detected. Check your microphone.");
+			if (!samples.some((sample) => Math.abs(sample) > 0.003)) return fail("Didn’t hear a thing. Check your microphone.");
 			if (native) {
 				const text = await native.transcribe(samples.buffer).catch(() => null);
 				if (signal.aborted) return;
@@ -214,7 +214,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				if (signal.aborted) return;
 				if (data.error) failed();
 				else if (data.ready) show();
-				else if (!data.text) fail("No speech detected. Try again closer to the microphone.");
+				else if (!data.text) fail("Didn’t catch that. Try again, closer to the microphone.");
 				else end({ voice: null, text: data.text });
 			};
 			show();

@@ -32,7 +32,7 @@ function noticeOf({ kind, printer, status, before }: PrintEvent): Notice | undef
 	const job = named(RUNS.has(status.state) ? status : before);
 	const about = { url: "/prints", tag: `printer-${printer.id}` };
 	const wasRunning = RUNS.has(before.state);
-	if (kind === "finished" && wasRunning) return { ...about, title: `${job} is done`, body: `${printer.name} finished printing.` };
+	if (kind === "finished" && wasRunning) return { ...about, title: `${job} is done`, body: `${printer.name} finished printing. Come and get it.` };
 	if (kind === "cancelled" && wasRunning) return { ...about, title: `${job} was cancelled`, body: `${printer.name} stopped printing.` };
 	if (kind === "failed" && wasRunning)
 		return {

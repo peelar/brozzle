@@ -426,7 +426,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 								.attr("href", id ? link() : AppRoute.Projects.href({ search: { view: "shopping" } }))
 								.children(id ? "Show every store" : "Clear filters"),
 						)
-					: h.p.class("meta").children("Nothing left to buy.")),
+					: h.p.class("meta").children("Nothing left to buy. Go build.")),
 			shown.map((n) => row(n.project, n.part, n.index, !id)),
 		);
 	};
@@ -452,7 +452,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 								h.span.class("sketch-card").children(Icon(h, "plug")),
 								h.span.class("sketch-card").children(Icon(h, "chat")),
 							),
-						h.figcaption("A project gathers what one build needs: the design versions to print, the parts to buy and the chats about it."),
+						h.figcaption("One build, one place: the designs to print, the parts to buy and the chats about it."),
 					)
 				: isShopping
 					? shoppingList()

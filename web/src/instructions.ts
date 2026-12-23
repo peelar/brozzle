@@ -316,7 +316,7 @@ const Player = Html.component({
 								warning,
 							),
 						),
-						row(total + 1, "Built", [h.p("Everything is in place."), assemblyCard(h, guide, (text) => Action.Discuss({ text }))]),
+						row(total + 1, "Built", [h.p("Everything is in place. Any parts left over?"), assemblyCard(h, guide, (text) => Action.Discuss({ text }))]),
 					),
 				h.footer.class("assembly-guide-nav steps").children(
 					current &&

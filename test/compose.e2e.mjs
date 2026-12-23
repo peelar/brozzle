@@ -176,7 +176,7 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	await button("Done").click();
 	await page
 		.locator(".prompt")
-		.getByText(model ? "Studio is transcribing…" : /^(Loading speech model|Transcribing locally)…/)
+		.getByText(model ? "Typing it up in the studio…" : /^(Loading speech model|Typing it up on this device)…/)
 		.waitFor();
 	await page.locator(".speech-pulse").waitFor();
 	assert.ok(await page.locator(".speech-pulse").evaluate((el) => el.getAnimations({ subtree: true }).length > 0));

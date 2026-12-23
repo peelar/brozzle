@@ -38,4 +38,5 @@ Passing tests are not enough. Deliver irrefutable proof that what you built work
 - Never start a print on a real printer from a test.
 - This repository is public. No private addresses, host names, emails, keys or chat logs, in code, fixtures, screenshots or commit messages.
 - Pages and buttons follow [these rules](docs/development.md#pages-and-buttons), in the app and the settings pages alike. Decide which action matters before adding a button next to another.
+- Text in the app is plain first: it says what is happening or what a button does, and calls a thing what the rest of the app calls it. An empty, waiting or finished moment may have a short, dry line, such as “All ears.” or “Nobody’s in line.”, if it still informs on the hundredth reading. Approving or stopping a print, faults, sign-in, deleting and safety stay plain.
 - Nothing may assume one particular home setup. What differs between installs is a setting with a default, listed in `docs/settings.md`.

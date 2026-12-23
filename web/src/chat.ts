@@ -283,7 +283,7 @@ const TOOLS: Record<string, { doing: string; stopped: string }> = {
 	slice_model: { doing: "Slicing", stopped: "The slicing stopped before it finished." },
 	request_print: { doing: "Asking to print", stopped: "The print request stopped before it reached you." },
 	add_to_queue: { doing: "Queueing", stopped: "Queueing stopped before it finished." },
-	camera_snapshot: { doing: "Looking through the camera", stopped: "The camera picture didn’t come through." },
+	camera_snapshot: { doing: "Peeking through the camera", stopped: "The camera picture didn’t come through." },
 	sleep: { doing: "Planning to come back", stopped: "Couldn’t plan to come back." },
 	notify_user: { doing: "Notifying you", stopped: "The notification didn’t go out." },
 	get_printer_status: { doing: "Checking the printer", stopped: "Checking the printer stopped before it finished." },
@@ -347,7 +347,7 @@ const CallFailed = Html.component({
 
 const doing = (parts: readonly AssistantPart[], { results, live }: StudioModel) => {
 	const running = parts.findLast((part): part is Call => part.type === "call" && !results[part.id]);
-	return `${(running && TOOLS[running.name]?.doing) ?? (live.modeling ? "Designing" : "Working")}…`;
+	return `${(running && TOOLS[running.name]?.doing) ?? (live.modeling ? "Designing" : "On it")}…`;
 };
 
 /** `picture` is of the design it is about, and stands in the icon's place. */
@@ -878,7 +878,7 @@ const inbox = StudioDef.fragment((h, model: StudioModel, designs: readonly Desig
 		);
 	}
 	for (const chat of chats) {
-		if (chat.busy) rows.push(row(chat.title, "Working", date(chat.at), "chat", AppRoute.Chat.href({ params: { id: chat.id } })));
+		if (chat.busy) rows.push(row(chat.title, "On it", date(chat.at), "chat", AppRoute.Chat.href({ params: { id: chat.id } })));
 		if (rows.length >= 3) break;
 	}
 	// Both lists are newest first. Show only the most recent thing to return to this week.
@@ -899,7 +899,7 @@ const inbox = StudioDef.fragment((h, model: StudioModel, designs: readonly Desig
 					AppRoute.Design.href({ params: { id: latest.id }, search: { v: version.number } }),
 				),
 			);
-		} else if (recent) rows.push(row(recent.title, "Recent chat", date(recent.at), "clock", AppRoute.Chat.href({ params: { id: recent.id } })));
+		} else if (recent) rows.push(row(recent.title, "Left off here", date(recent.at), "clock", AppRoute.Chat.href({ params: { id: recent.id } })));
 	}
 	return rows.length
 		? h.section
@@ -1501,12 +1501,12 @@ const composer = (
 										: voice.phase === "recording"
 											? "Recording"
 											: voice.where === "studio"
-												? "Studio is transcribing…"
+												? "Typing it up in the studio…"
 												: voice.where !== "device"
-													? "Transcribing…"
+													? "Typing it up…"
 													: voice.loading
 														? "Loading speech model…"
-														: "Transcribing locally…",
+														: "Typing it up on this device…",
 								),
 							voice.phase === "recording" && h.canvas.class("waveform").attr("aria-hidden", "true"),
 							voice.phase === "recording" &&

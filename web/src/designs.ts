@@ -669,7 +669,7 @@ const emptyDesigns = <M>(h: Html.H<M>, local: boolean) =>
 				),
 			),
 		h.figcaption.children(
-			h.p("A design is one thing you print, with every version you save of it."),
+			h.p("Clean plate so far. Your designs land here, with every version you save."),
 			local && h.p("Open a file or a shared link. Designs stay in this browser."),
 			local && h.a.class("button primary").attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a file"),
 		),
