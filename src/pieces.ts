@@ -5,6 +5,8 @@ import type { Print, PrintOutcome } from "./api.ts";
 export type PiecePrint = {
 	job: string;
 	version: number;
+	/** The number of the one plate it printed, of a design that has several. */
+	plate?: number;
 	/** Printing from the moment the person approved it. A print that waits for approval isn't one yet. */
 	state: "printing" | "completed" | "failed";
 	/** When it ended. */
@@ -17,11 +19,12 @@ export type PiecePrint = {
 export function printsOf(prints: Readonly<Record<string, Print>>, design: string): PiecePrint[] {
 	const found: PiecePrint[] = [];
 	for (const [job, { local, finished, status }] of Object.entries(prints)) {
-		const version = local?.source?.design === design ? local.source.version : undefined;
-		if (version === undefined) continue;
-		if (finished) found.push({ job, version, state: finished.state, at: finished.at, ...(finished.outcome && { outcome: finished.outcome }) });
+		if (local?.source?.design !== design) continue;
+		const { version, plate } = local.source;
+		const of = { job, version, ...(plate !== undefined && { plate }) };
+		if (finished) found.push({ ...of, state: finished.state, at: finished.at, ...(finished.outcome && { outcome: finished.outcome }) });
 		// Done without a confirmed end was declined or never reached the printer.
-		else if (status === "starting" || status === "waiting" || status === "printing") found.push({ job, version, state: "printing" });
+		else if (status === "starting" || status === "waiting" || status === "printing") found.push({ ...of, state: "printing" });
 	}
 	return found.sort((a, b) => (b.at ?? "9").localeCompare(a.at ?? "9") || Number(b.job) - Number(a.job));
 }

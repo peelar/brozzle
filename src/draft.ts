@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from "node:util";
 import { arr, bool, int, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Draft, DraftRequest, GoRequest, SavedVersion } from "./api.ts";
+import type { Draft, DraftRequest, GoRequest, PlateArea, SavedVersion } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, openCad, run } from "./cad.ts";
 import {
@@ -23,6 +23,7 @@ import {
 	listDesignsTool,
 	moveDesign,
 	oneAtATime,
+	platesIn,
 	readJson,
 	versionFile,
 	versionNumbers,
@@ -44,7 +45,7 @@ const notesFileOf = (owner: ConversationId) => join(FOLDER, `${owner}.json`);
 const IDLE = 10 * 60_000;
 
 /** What the design file doesn't say. `news` is what the person changed that the agent hasn't heard of. */
-type Notes = { chat: string; news: string[]; draft: Draft };
+type Notes = { chat: string; news: string[]; draft: Draft; /** Of the file or version it was opened from. */ plates?: PlateArea[] };
 type Session = {
 	owner: ConversationId;
 	notes: Notes;
@@ -316,6 +317,7 @@ async function keepUnsaved(session: Session, client: Client): Promise<SavedVersi
 			note: "Changes that weren’t saved yet.",
 			chat: session.notes.chat,
 			isAhead: true,
+			plates: session.notes.plates,
 			...(design && { from: base!.version }),
 		}),
 	);
@@ -326,6 +328,7 @@ async function openVersion(session: Session, client: Client, { design, version }
 	await run(client, "open", { path: join(DESIGNS, design, `v${version}`, "model.sc") });
 	// Saved elsewhere at once, so that later changes never touch the file.
 	const { name } = await readJson<{ name: string }>(join(DESIGNS, design, "design.json"));
+	await keepNotes(session, { plates: (await versionFile(design, version)).plates ?? [] });
 	await keep(session, client, { base: { id: design, version, newest: (await versionNumbers(design))[0]! }, name });
 }
 
@@ -517,6 +520,7 @@ const newDesign = defineTool({
 		change(conversationId, async (client, session) => {
 			const kept = await replaced(session, client, discard);
 			const result = await run(client, "new_design", { name });
+			await keepNotes(session, { plates: [] });
 			await keep(session, client, { base: null, name });
 			return tell(result, kept);
 		}),
@@ -525,7 +529,7 @@ const newDesign = defineTool({
 const openDesign = defineTool({
 	name: "open_design",
 	description:
-		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. Unsaved changes of the design open now are kept as a version. A saved change to an older version becomes a new version, and the later ones stay. To put the user on another version, use go_to_version.",
+		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The parts of a 3MF with several plates lie plate by plate, side by side: leave them there, since save_version splits the plates by where they lie. Unsaved changes of the design open now are kept as a version. A saved change to an older version becomes a new version, and the later ones stay. To put the user on another version, use go_to_version.",
 	parameters: obj({
 		attachment: opt(str({ description: "Path of an attached file, instead of design_id" })),
 		design_id: opt(str()),
@@ -540,6 +544,7 @@ const openDesign = defineTool({
 			if (found) await openVersion(session, client, { design: id!, version: found.number });
 			else {
 				await run(client, "open", { path: attachment! });
+				await keepNotes(session, { plates: platesIn(attachment!, await readFile(attachment!)) });
 				await keep(session, client, { base: null, name: "" });
 			}
 			return tell(await callMcp(client, "inspect_design", {}), kept);
@@ -591,7 +596,7 @@ const targets = obj(
 const saveVersion = defineTool({
 	name: "save_version",
 	description:
-		"Keep the open design as a version the user can browse: saves it, takes screenshots from six sides, and puts its STL into the print library. Do this whenever there is something worth showing or printing. Returns the library file id for slicing.",
+		"Keep the open design as a version the user can browse: saves it, takes screenshots from six sides, and puts its STL into the print library. Do this whenever there is something worth showing or printing. Returns the library file id for slicing, or one for each plate of a design that has several.",
 	parameters: obj({
 		design_id: opt(str({ description: "Existing design to add a version to. Omit for a new design." })),
 		name: str({ description: "Short name of the design, in the user's language" }),
@@ -619,17 +624,18 @@ const saveVersion = defineTool({
 					targets,
 					chat: session.notes.chat,
 					...(base && base.id === design_id && { from: base.version }),
+					plates: session.notes.plates,
 					author: "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
 				});
 			}).finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
-			const { design, version, size, libraryFileId } = saved;
+			const { design, version, size, library } = saved;
 			await keep(session, client, { base: { id: design, version, newest: version }, name });
 			await tool.commit((tx) => adoptDesign(tx, session.notes.chat, design), context);
 			return {
 				output: [
 					{
 						type: "text" as const,
-						text: JSON.stringify({ design_id: design, version, library_file_id: libraryFileId, size_mm: size, verification: saved.verification }),
+						text: JSON.stringify({ design_id: design, version, ...library, size_mm: size, verification: saved.verification }),
 					},
 					{ type: "image" as const, data: await readFile(join(DESIGNS, design, `v${version}`, "iso.png"), "base64"), mimeType: "image/png" },
 				],

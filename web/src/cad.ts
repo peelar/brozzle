@@ -1,6 +1,7 @@
 // Opens designs and changes their parameters, wherever a CAD program is at hand: on the studio's machine, or in a
 // worker of this page when there is no studio. Both build the same design into the same mesh.
-import type { Design, Parameter, RebuildRequest, Rebuilt } from "../../src/api.ts";
+import type { Design, Parameter, PlateArea, RebuildRequest, Rebuilt } from "../../src/api.ts";
+import { BED_FILE, PLATES_FILE, readPlates } from "../../src/plates.ts";
 import type { Setup } from "./studio.ts";
 import { type DesignSource, MAX_SOURCE, portable } from "../../src/portable.ts";
 
@@ -92,10 +93,29 @@ export async function versionFile(design: Design, version: number): Promise<Mode
 }
 export const readVersion = async (design: Design, version: number) => readSource(await versionFile(design, version));
 
+/** The plates of a 3MF that has several, for `Origin`. */
+export async function platesOf({ name, data }: ModelFile): Promise<PlateArea[]> {
+	if (!/\.3mf$/i.test(name)) return [];
+	try {
+		const [settings, project] = await Promise.all([PLATES_FILE, BED_FILE].map((path) => unzipText(data, path)));
+		return readPlates(settings, project);
+	} catch {
+		// The CAD program says what is wrong with a damaged file.
+		return [];
+	}
+}
+
 /** The design in a file. SolidCraft's own files are ZIP archives with the JSON in them. Nothing for exchange formats. */
 export async function readSource({ name, data }: ModelFile): Promise<unknown> {
 	if (/\.json$/i.test(name) || data[0] === 0x7b) return JSON.parse(new TextDecoder().decode(data));
 	if (!/\.sc$/i.test(name)) return undefined;
+	const text = await unzipText(data, "document.json");
+	if (text === undefined) throw new Error("This file holds no design.");
+	return JSON.parse(text);
+}
+
+/** One file of a ZIP archive as text. */
+async function unzipText(data: Uint8Array<ArrayBuffer>, path: string): Promise<string | undefined> {
 	const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
 	let end = data.length - 22;
 	while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
@@ -111,13 +131,13 @@ export async function readSource({ name, data }: ModelFile): Promise<unknown> {
 			view.getUint16(at + 32, true),
 			view.getUint32(at + 42, true),
 		];
-		if (new TextDecoder().decode(data.subarray(at + 46, at + 46 + nameLength)) === "document.json") {
+		if (new TextDecoder().decode(data.subarray(at + 46, at + 46 + nameLength)) === path) {
 			if (size > MAX_SOURCE) throw new Error("This design is larger than 16 MB.");
 			const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
 			const body = new Blob([data.subarray(start, start + packed)]).stream();
-			return new Response(method === 0 ? body : body.pipeThrough(new DecompressionStream("deflate-raw"))).json();
+			return new Response(method === 0 ? body : body.pipeThrough(new DecompressionStream("deflate-raw"))).text();
 		}
 		at += 46 + nameLength + extra + comment;
 	}
-	throw new Error("This file holds no design.");
+	return undefined;
 }

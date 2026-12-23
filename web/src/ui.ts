@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { Mount, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { PrintCode } from "../../src/api.ts";
+import type { DesignVersion, PrintCode } from "../../src/api.ts";
 
 export const DeveloperMode = <M>(h: Html.H<M>) =>
 	h.a
@@ -232,6 +232,30 @@ export const DesignPicture = <M>(h: Html.H<M>, src: string | null, icon: IconNam
 		.class("design-picture")
 		.attr("aria-hidden", "true")
 		.children(Icon(h, icon), src !== null && h.img.key(src).attrs({ src, alt: "" }).onMount(HideBroken({})));
+
+/** The plates of a version to choose from by how they look and what they are called. `onPick` gets their number, or nothing for all of them where `isWhole` offers that. */
+export const PlateStrip = <M>(
+	h: Html.H<M>,
+	{ plates = [], pictures }: Pick<DesignVersion, "plates" | "pictures">,
+	picked: number | undefined,
+	onPick: (plate: number | undefined) => M,
+	isWhole = false,
+) => {
+	const tile = (number: number | undefined, name: string, picture: string | null) =>
+		h.button
+			.key(String(number ?? "all"))
+			.class("plate-tile")
+			.attrs({ type: "button", "aria-pressed": `${number === picked}` })
+			.on("click", onPick(number))
+			.children(DesignPicture(h, picture), h.span(name));
+	return h.div
+		.class("plate-strip")
+		.attrs({ role: "group", "aria-label": "Plates" })
+		.children(
+			isWhole && tile(undefined, "All plates", pictures[0] ?? null),
+			plates.map(({ number, name, picture }) => tile(number, name, picture)),
+		);
+};
 
 export const duration = (minutes: number) => {
 	const hours = Math.floor(minutes / 60);

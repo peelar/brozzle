@@ -223,6 +223,9 @@ test("a piece's standing comes from the prints a person approved, and only the o
 	assert.deepEqual(standing(ofCase, 3), { earlier: ofCase[0] });
 	assert.deepEqual(standing(printsOf(prints, "lid"), 1).print?.state, "printing");
 	assert.deepEqual(standing(printsOf(prints, "hook"), 1), {});
+	// One plate of a design with several isn't the whole design.
+	const tray = { local: { source: { design: "seedling", version: 1, plate: 2 } }, status: "printing" } as Print;
+	assert.deepEqual(standing(printsOf({ "10": tray }, "seedling"), 1).print, { job: "10", version: 1, plate: 2, state: "printing" });
 });
 
 test("pins the original and tested revisions and rejects mismatched tests", { skip: !hasCad }, async (t) => {

@@ -1,15 +1,18 @@
 // What the names of files say about the designs they came from, for the studio and its pages.
-import type { Design } from "./api.ts";
+import type { Design, DesignRef, SavedVersion } from "./api.ts";
+
+/** What `writeVersion` calls the files of a version or a plate of it, without the extension. */
+export const fileNameOf = ({ id, version, plate }: DesignRef) => `${id}-v${version}${plate === undefined ? "" : `-plate-${plate}`}`;
 
 /** A strip that tests a fit, whose file is named after the whole design. */
 const STRIP = /^(.+)-fit-[a-f0-9]{8}(?=\.|$)/i;
 
 /** The design a library file or print came from, by the name `writeVersion` gave it. */
-export function designOf(filename: string | null | undefined, designs: readonly Design[]): { id: string; version: number } | null {
+export function designOf(filename: string | null | undefined, designs: readonly Design[]): DesignRef | null {
 	// A fit strip must never show the picture of the entire part at approval.
 	if (STRIP.test(filename ?? "")) return null;
-	const [, id, version] = /^(.+)-v(\d+)(?:[._ ]|$)/.exec(filename ?? "") ?? [];
-	return designs.some((design) => design.id === id) ? { id: id!, version: Number(version) } : null;
+	const [, id, version, plate] = /^(.+)-v(\d+)(?:-plate-(\d+))?(?:[._ ]|$)/.exec(filename ?? "") ?? [];
+	return designs.some((design) => design.id === id) ? { id: id!, version: Number(version), ...(plate && { plate: Number(plate) }) } : null;
 }
 
 /** A file's name as words: "Desk hook v2" for `desk-hook-v2.gcode.3mf`. */
@@ -37,15 +40,17 @@ export const wordedCheck = (detail: string) =>
 /** What a slice or a print is of, as a person knows it. */
 export type Subject = {
 	name: string;
+	/** The name of the plate, when it is one of several. `name` ends with it. */
+	plate?: string;
 	/** The design's page, while the design is there. */
-	design: { id: string; version: number } | null;
+	design: DesignRef | null;
 	picture: string | null;
 	/** It came from a design that isn't there any more. */
 	isDeleted: boolean;
 };
 
 /** `design` is the version the file was made from, when that is known. Without `designs`, they are still loading. */
-export function subjectOf(file: string, design: { id: string; version: number } | null | undefined, designs: readonly Design[] | null): Subject {
+export function subjectOf(file: string, design: DesignRef | null | undefined, designs: readonly Design[] | null): Subject {
 	const strip = STRIP.exec(file)?.[1];
 	if (strip) {
 		const whole = subjectOf(strip, design ?? designOf(strip, designs ?? []), designs);
@@ -53,14 +58,18 @@ export function subjectOf(file: string, design: { id: string; version: number } 
 	}
 	const saved = design && designs?.find(({ id }) => id === design.id);
 	const version = saved?.versions.find(({ number }) => number === design?.version);
-	return saved && version
-		? { name: `${saved.name} v${version.number}`, design: { id: saved.id, version: version.number }, picture: version.pictures[0] ?? null, isDeleted: false }
-		: { name: inWords(file), design: null, picture: null, isDeleted: !!design && designs !== null };
+	if (!saved || !version) return { name: inWords(file), design: null, picture: null, isDeleted: !!design && designs !== null };
+	const name = `${saved.name} v${version.number}`;
+	if (design?.plate === undefined) return { name, design: { id: saved.id, version: version.number }, picture: version.pictures[0] ?? null, isDeleted: false };
+	const plate = version.plates?.find(({ number }) => number === design.plate);
+	const plateName = plate?.name ?? `Plate ${design.plate}`;
+	// Never the picture of the whole design, which is more than this prints.
+	return { name: `${name} · ${plateName}`, plate: plateName, design, picture: plate?.picture ?? null, isDeleted: false };
 }
 
+/** The version or plate that a sliced file says it was made from. */
+export const refOf = ({ design, version, plate }: SavedVersion): DesignRef => ({ id: design, version, ...(plate !== undefined && { plate }) });
+
 /** Prints from before the studio kept the design with the file are told by the file's name. */
-export const printSubject = (
-	{ facts, local }: { facts: { file: string }; local?: { source?: { design: string; version: number } } },
-	designs: readonly Design[] | null,
-): Subject =>
-	subjectOf(facts.file, local ? local.source && { id: local.source.design, version: local.source.version } : designOf(facts.file, designs ?? []), designs);
+export const printSubject = ({ facts, local }: { facts: { file: string }; local?: { source?: SavedVersion } }, designs: readonly Design[] | null): Subject =>
+	subjectOf(facts.file, local ? local.source && refOf(local.source) : designOf(facts.file, designs ?? []), designs);

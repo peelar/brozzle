@@ -1,11 +1,14 @@
 import type { BoardItem, Connection, Design, Print, Printer } from "../../src/api.ts";
+import { fileNameOf, subjectOf } from "../../src/design-name.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 
 export function printName(item: BoardItem, designs: readonly Design[]) {
-	const design = item.design && designs.find((d) => d.id === item.design?.id);
-	const version = design?.versions.find((v) => v.number === item.design?.version);
-	return design && version && item.title === `${design.id}-v${version.number}.gcode.3mf` ? `${design.name} v${version.number}` : item.title;
+	const { name, design } = subjectOf(item.title, item.design, designs);
+	return design && item.title === `${fileNameOf(design)}.gcode.3mf` ? name : item.title;
 }
+
+/** The camera's photo at its end, or what it prints. */
+export const printPicture = (item: BoardItem, designs: readonly Design[]) => item.picture ?? subjectOf(item.title, item.design, designs).picture;
 
 /** Turned down on its card. The job itself stays in the queue, on hold. */
 export const isDeclined = ({ status, note }: Print) => status === "done" && note === "Declined";

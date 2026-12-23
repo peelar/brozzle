@@ -28,6 +28,7 @@ import type {
 	MessageAnswer,
 	MessageReference,
 	Print,
+	DesignRef,
 	Slice,
 	StopRequest,
 } from "../../src/api.ts";
@@ -61,8 +62,11 @@ export const AppRoute = Route.union({
 	}),
 	Remix: Route.make("/remix", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int) } }),
 	Designs: Route.make("/designs"),
-	/** `chat` is the chat it was opened from, where talking about it goes back to. */
-	Design: Route.make("/designs/:id", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int), chat: Schema.optional(Schema.String) } }),
+	/** `chat` is the chat it was opened from, where talking about it goes back to. `plate` is the number of the plate that shows. */
+	Design: Route.make("/designs/:id", {
+		params: { id: Schema.String },
+		search: { v: Schema.optional(Schema.Int), plate: Schema.optional(Schema.Int), chat: Schema.optional(Schema.String) },
+	}),
 	/** Parameters in 3D. */
 	Adjust: Route.make("/designs/:id/adjust", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
 	/** How to put the bodies of a version together. */
@@ -71,11 +75,12 @@ export const AppRoute = Route.union({
 	Editor: Route.make("/designs/:id/editor", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
 	/** A design from a link, in the part after the #, or from a file. */
 	Open: Route.make("/open"),
-	/** `design` and `v` choose what to slice, `job` what to look at. */
+	/** `design`, `v` and `plate` choose what to slice, `job` what to look at. */
 	Slicing: Route.make("/slicing", {
 		search: {
 			design: Schema.optional(Schema.String),
 			v: Schema.optional(Schema.Int),
+			plate: Schema.optional(Schema.Int),
 			fit: Schema.optional(Schema.String),
 			job: Schema.optional(Schema.String),
 		},
@@ -111,6 +116,7 @@ export type QueueAction =
 			request: string;
 			design: string;
 			version: number;
+			plate?: number;
 			printer: number;
 			mode: SliceSettings["mode"];
 			filament: string;
@@ -132,8 +138,9 @@ export type ChatTool = { kind: "measure"; photo: boolean } | { kind: "markup"; d
 export type OwnSlice = {
 	fit?: string;
 	id: string;
-	design: { id: string; version: number };
-	name: string;
+	design: DesignRef;
+	/** What it slices, such as "Desk hook v2". */
+	title: string;
 	stl: string;
 	settings: SliceSettings;
 	status: "slicing" | "done" | "failed";
@@ -263,12 +270,12 @@ export const Message = UiSchema.TaggedEnum({
 	RequestedQueueAction: { action: wire<QueueAction>() },
 	SettledQueueAction: { error: Schema.NullOr(Schema.String) },
 	SelectedSliceDesign: { design: Schema.String },
+	SelectedSlicePlate: { design: Schema.String, version: Schema.Number, plate: Schema.Number },
 	ClickedSlice: {
 		fit: Schema.optional(Schema.String),
 		id: Schema.String,
-		design: Schema.String,
-		version: Schema.Number,
-		name: Schema.String,
+		design: wire<DesignRef>(),
+		title: Schema.String,
 		stl: Schema.String,
 	},
 	ProgressedSlice: { id: Schema.String, change: wire<Partial<OwnSlice>>() },

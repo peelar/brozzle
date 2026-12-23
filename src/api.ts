@@ -308,6 +308,9 @@ export type Project = {
 	notes?: ProjectNote[];
 };
 
+/** A saved version, or with `plate` the one plate of it with that number. */
+export type DesignRef = { id: string; version: number; plate?: number };
+
 /** `GET /api/designs`, newest first. */
 export type Design = {
 	fits?: FitTest[];
@@ -396,7 +399,20 @@ export type Credit = {
 	profile: { title: string; printer: string; settings: Record<string, string> } | null;
 };
 
+/** Where one plate of a design lies in it, seen from above: left, front, right and back in mm. */
+export type PlateArea = { number: number; name: string; area: [number, number, number, number] };
+
+/** One plate of a design that came from a file with several. It prints on its own. */
+export type Plate = PlateArea & {
+	size: DesignVersion["size"];
+	picture: string | null;
+	stl: string;
+	verification?: Verification;
+};
+
 export type DesignVersion = {
+	/** The plates it prints on, when there are several. The design itself then shows them side by side. */
+	plates?: Plate[];
 	/** Agent that saved this version, when recorded. */
 	author?: string;
 	credit?: Credit;
@@ -469,7 +485,7 @@ export type Slice = {
 	id: string;
 	chat: string;
 	file: string;
-	design: { id: string; version: number } | null;
+	design: DesignRef | null;
 	mode: Mode;
 	/** The printer profile it fits. The printer itself is chosen when it is queued. */
 	profile: string;
@@ -530,7 +546,7 @@ export type BoardItem = {
 	/** When it was queued, or when it ended. */
 	at: string;
 	/** Set when the file came from a design here. */
-	design: { id: string; version: number } | null;
+	design: DesignRef | null;
 	/** A print in the studio's history of its own printers. `picture` is then the camera's photo at its end, when there is one. */
 	record?: {
 		id: number;
@@ -599,8 +615,11 @@ export type SaveRequest = {
 	note: string;
 	/** SolidCraft's design JSON. */
 	source: object;
+	/** Default: those of the version before. */
+	plates?: PlateArea[];
 };
-export type SavedVersion = { design: string; version: number };
+/** `plate` is the number of one of its plates, when it has several. */
+export type SavedVersion = { design: string; version: number; plate?: number };
 
 /** Opens a design with the CAD program here, for a browser without one. Keep one of `source` and `file`. */
 export type RebuildRequest = { source?: object; file?: { name: string; base64: string }; parameters: Record<string, string> };

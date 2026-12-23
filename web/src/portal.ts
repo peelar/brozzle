@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
-import type { Print } from "../../src/api.ts";
+import type { PlateArea, Print } from "../../src/api.ts";
 import { cadWords, wordedCheck } from "../../src/design-name.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
 import { LiveCamera } from "./camera.ts";
@@ -94,11 +94,12 @@ const Open = Command.make("OpenPortal", {}, () =>
 const Share = Command.make("ReadShare", {}, () => attempt(async (signal) => Message.Shared({ item: await request<Shared>(signal, base) }), Message.Failed));
 const Save = Command.make("SaveSharedDesign", { args: { url: Schema.String } }, ({ url }) =>
 	attempt(async (signal) => {
-		const share = await request<{ name: string; kind: string; design: unknown }>(signal, url + "/source.json");
+		const share = await request<{ name: string; kind: string; design: unknown; plates?: PlateArea[] }>(signal, url + "/source.json");
 		const result = await request<{ design: string }>(signal, "/api/designs", {
 			name: share.name,
 			kind: share.kind,
 			source: share.design,
+			plates: share.plates,
 			design: null,
 			base: null,
 			note: "Shared copy",
@@ -216,7 +217,7 @@ function review(h: H, card: Review, busy: boolean) {
 	const facts = {
 		Printer: f.printer,
 		Filament: f.filament,
-		Plate: f.plate,
+		"Build plate": f.plate,
 		Layer: f.layer,
 		...(turned(f.rotation) && { Orientation: turned(f.rotation) }),
 		Time: f.minutes && f.minutes + " min",

@@ -101,6 +101,7 @@ Short and plain, like a good workshop colleague. Lead with the answer. Use a lis
 /** How a print goes. Without a printer the agent has no tools for it. */
 const PRINT = `# Print
 1. Get the model: a design made here (design_file gives its library file id), an attached file, or a file in the library.
+   A design with plates came from a file laid out over several. Each plate is a print of its own, with its own file id, estimate and approval card. If the user didn't say which, ask, with the plates by name as the replies to tap, or in words when there are more than four. When they want all of them, prepare one card for each, in order. Call plates by their names.
 2. Choose a mode and say which one in half a sentence:
    - prototype: checks that parts fit, surfaces meet and proportions work. Ugly is fine.
    - standard: Bambu's defaults. Right for one-offs, and when nothing points elsewhere.

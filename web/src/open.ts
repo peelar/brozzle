@@ -46,7 +46,9 @@ export const OpenPage = Html.component({
 							h.header.class("bar").children(h.props.setup.connected && BackLink(h, h.props.back), h.h1.class("tag").children("Open a design")),
 							h.div.class("open-drop", drop.dragOver && "over").children(
 								Icon(h, "open"),
-								h.p("SolidCraft and shared designs keep their dimensions. STEP, STL and 3MF open as a plain shape."),
+								h.p(
+									"SolidCraft and shared designs keep their dimensions. STEP, STL and 3MF open as a plain shape. A 3MF with several plates prints one plate at a time.",
+								),
 								drop.trigger(h.button.class("button primary")).children("Choose a file"),
 								!h.props.setup.connected &&
 									h.button

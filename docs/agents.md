@@ -59,6 +59,8 @@ The temporary candidate is consumed by the estimate and expires when the program
 
 Any key can import STEP (`.step`, `.stp`), STL, 3MF, SolidCraft (`.sc`, `.json`) and Brozzle share (`.brozzle.json`) files with the MCP tools `upload_url` and `import_design`. The client usually runs on another machine, so the file travels with the call. Brozzle checks it as the studio's Open page does: the extension must match the content, and every body must be a closed solid. Each import makes a new design, or the next version of the design you name, and returns its `design_id` and `version`.
 
+A 3MF project with several plates stays one design, and each plate prints on its own. `import_design`, `designs.save` and `designs.file` then return `plates`, each with its number, name, size and `library_file_id`, and `null` as the `library_file_id` of the whole.
+
 For each file on disk, ask `upload_url` for a single-use URL. It accepts one file up to 64 MB within 15 minutes, sent with the same key.
 
 ```sh

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Design } from "../../src/api.ts";
-import { cadWords, printSubject, subjectOf, wordedCheck } from "../../src/design-name.ts";
+import { cadWords, designOf, printSubject, subjectOf, wordedCheck } from "../../src/design-name.ts";
 
 const version = (number: number) => ({
 	number,
@@ -65,4 +65,15 @@ test("names from the CAD program read as words, and the text around them stays",
 	assert.equal(wordedCheck("topShell needs Ø3 at (4, 5) mm ±0.05 mm."), "Top shell needs Ø3 at (4, 5) mm ±0.05 mm.");
 	assert.equal(wordedCheck("SolidCraft could not complete this check."), "SolidCraft could not complete this check.");
 	assert.equal(wordedCheck("Peg (2)"), "Peg (2)");
+});
+
+test("a print of one plate shows that plate, never the whole design", () => {
+	const plates = [{ number: 2, name: "Lid", picture: "lid.png" }];
+	const plated = [{ ...designs[0], versions: [{ ...version(3), plates }, version(1)] }] as unknown as Design[];
+	const of = (plate: number, version = 3) => subjectOf("", { id: "desk-hook", version, plate }, plated);
+	assert.partialDeepStrictEqual(of(2), { name: "Desk hook v3 · Lid", picture: "lid.png", design: { plate: 2 } });
+	assert.partialDeepStrictEqual(of(4), { name: "Desk hook v3 · Plate 4", picture: null });
+	// On the board, only the file's name tells.
+	assert.deepEqual(designOf("desk-hook-v3-plate-2.gcode.3mf", plated), { id: "desk-hook", version: 3, plate: 2 });
+	assert.deepEqual(designOf("desk-hook-v1.gcode.3mf", plated), { id: "desk-hook", version: 1 });
 });

@@ -14,14 +14,13 @@ import { context, printerTools } from "./agent.ts";
 import { hasPrinter } from "./backend.ts";
 import { run } from "./cad.ts";
 import type { createChats } from "./chats.ts";
-import { DESIGNS, listDesigns, withCad } from "./designs.ts";
+import { addToLibrary, listDesigns, withCad } from "./designs.ts";
 import { copyDraft, getDraft, openDraft, restDraft } from "./draft.ts";
 import { CHAT_PROGRAM_MS, execute } from "./execute.ts";
 import type { AgentAccess } from "./gateway.ts";
 import { createUpload, importDesign, type ImportInput } from "./imports.ts";
 import { printerMethods } from "./lan-tools.ts";
 import { currentOf } from "./history.ts";
-import { addFile } from "./library.ts";
 import { programOutput, text, unpack, type Output, type Tool as Capability } from "./mcp.ts";
 import { Refused } from "./portable.ts";
 import { PLATES } from "./presets.ts";
@@ -68,7 +67,7 @@ const catalog: Tool[] = [
 	{
 		name: "import_design",
 		description:
-			"Save a STEP, STL, 3MF, SolidCraft (.sc, .json) or Brozzle share (.brozzle.json) file as a new design, or as the next version of an existing design. Checked as in the studio: every body must be a closed solid. Returns design_id and version for designs.file or a project pin (projects.save, with workspace access). Pass upload_id from upload_url, or content_base64 for a file up to 512 KB. To move a folder in, take one upload_url and import_design per file, one after the other, then pin the results.",
+			"Save a STEP, STL, 3MF, SolidCraft (.sc, .json) or Brozzle share (.brozzle.json) file as a new design, or as the next version of an existing design. Checked as in the studio: every body must be a closed solid. A 3MF project with several plates stays one design and its plates print one at a time. Returns design_id and version for designs.file or a project pin (projects.save, with workspace access). Pass upload_id from upload_url, or content_base64 for a file up to 512 KB. To move a folder in, take one upload_url and import_design per file, one after the other, then pin the results.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -178,11 +177,12 @@ const signatures: Record<string, string> = {
 	"cad.preview": "([{command,params}]) → temporary candidate for slicer.estimate",
 	"designs.open": "(design_id, version?) → by default the version the user is on",
 	"designs.save":
-		"(name, note, kind?, {new_design?,despite_newer?}?) → saves next version of open design, or with new_design a design of its own; returns library_file_id and URLs",
+		"(name, note, kind?, {new_design?,despite_newer?}?) → saves next version of open design, or with new_design a design of its own; returns library_file_id, or one in plates for each plate, and URLs",
 	"designs.go": "(design_id, 'back' | 'forward' | version) → puts the user on another version when they ask for it, and opens it. Every version stays",
 	"designs.versions": "(design_id)",
 	"designs.export": "(design_id, version?) → download URLs",
-	"designs.file": "(design_id, version?) → library_file_id, by default of the version the user is on",
+	"designs.file":
+		"(design_id, version?) → library_file_id, or plates: [{plate, name, size_mm, library_file_id}] for a design that prints on several, by default of the version the user is on",
 	"slicer.estimate": "(candidate, {printer,filament,mode,plate}) → local estimate, no library file",
 	"queue.status": "() → approval and print history",
 };
@@ -350,8 +350,7 @@ export async function serveMcp(
 			}
 			if (method === "designs.file" && offline) {
 				const { design, found } = await saved(a, b);
-				const file = addFile(`${design.id}-v${found.number}.stl`, await readFile(join(DESIGNS, found.stl.slice("api/designs/".length))));
-				return { library_file_id: file.id, version: found.number };
+				return { ...(await addToLibrary(design.id, found.number)), version: found.number };
 			}
 			let input: Record<string, unknown> = {};
 			if (a && typeof a === "object" && !Array.isArray(a)) input = { ...a };

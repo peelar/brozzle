@@ -2,7 +2,8 @@
 import { arr, bool, int, map, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
 import type { Context } from "@earendil-works/chord/context";
 import { defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import type { Slice } from "./api.ts";
+import type { DesignRef, Slice } from "./api.ts";
+import { refOf } from "./design-name.ts";
 import { designFile, savedSource, toStl, versionFile } from "./designs.ts";
 import type { Command, Tray } from "./lan.ts";
 import { filamentProblem, misfit, requestLanPrint } from "./lan-print.ts";
@@ -134,6 +135,9 @@ const sliceParameters = obj({
 const planFields = { ...sliceFields, printer_id: printerId, tray_id: int({ description: "Spool to check, from get_printer_status" }) };
 const plan = obj(planFields);
 
+/** The version a slice was made from, as its card and the agent read it. */
+export const sliceDesign = ({ id, version, plate }: DesignRef) => ({ design_id: id, version, ...(plate !== undefined && { plate }) });
+
 async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecutionApi, context: Context, target?: { printerId: number; trayId: number }) {
 	const { mode } = args;
 	const signal = context.abortSignal;
@@ -149,7 +153,7 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 		...("agentName" in tool ? { agent: String(tool.agentName) } : {}),
 		chat: String(tool.conversationId),
 		file: file.name,
-		design: source ? { id: source.design, version: source.version } : null,
+		design: source ? refOf(source) : null,
 		mode,
 		profile: printer,
 		filament: args.filament_presets[0]!,
@@ -167,7 +171,8 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 		const base = file.name.replace(/\.[^.]+$/, "");
 		const settings = settingsOf(args.settings);
 		const model = await toStl(data, pathOf(file));
-		const verification = source ? (await versionFile(source.design, source.version)).verification : undefined;
+		const version = source && (await versionFile(source.design, source.version));
+		const verification = (source?.plate === undefined ? version : version?.plates?.find(({ number }) => number === source.plate))?.verification;
 		const sliced = await runSlicer(
 			model,
 			base,
@@ -210,7 +215,7 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 		return {
 			library_file_id: id,
 			name,
-			design: source ? { design_id: source.design, version: source.version } : null,
+			design: source ? sliceDesign(refOf(source)) : null,
 			...estimate,
 			process_preset: process,
 			settings,

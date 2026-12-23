@@ -353,7 +353,19 @@ const designs = (): Design[] => [
 		id: "cable-box",
 		name: "Cable box",
 		kind: "one-off",
-		versions: [version(1, "Box, lid and knob.", 4, [130, 40, 20], [A, B], "cb")],
+		versions: [
+			{
+				...version(1, "Box, lid and knob.", 4, [130, 40, 20], [A, B], "cb"),
+				plates: ["Box", "Lid", "Knob"].map((name, index) => ({
+					number: index + 1,
+					name,
+					area: [index * 307.2, 0, index * 307.2 + 256, 256],
+					size: [60 - index * 10, 40, 20 - index * 5],
+					picture: index ? A : B,
+					stl: `api/designs/cb/1/plate-${index + 1}.stl`,
+				})),
+			},
+		],
 		instructions: [
 			{
 				id: "c".repeat(32),

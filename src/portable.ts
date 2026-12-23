@@ -1,12 +1,13 @@
 // A design as it may leave this studio or come into it: in a share link, a file, or a save from the browser.
-import type { AgentModel, Effort } from "./api.ts";
+import type { AgentModel, Effort, PlateArea } from "./api.ts";
+import { areasOf, checkPlates } from "./plates.ts";
 
 /** What people can pass on. `design` is SolidCraft's own JSON, so it stays editable. */
 /** A one-off is made once; an ongoing design is one the user keeps improving. Designs saved before the rename say "product". */
 export type DesignKind = "one-off" | "ongoing";
 export const designKind = (value: unknown): DesignKind => (value === "ongoing" || value === "product" ? "ongoing" : "one-off");
 
-export type Share = { brozzle: 1; name: string; kind: DesignKind; note: string; design: DesignSource };
+export type Share = { brozzle: 1; name: string; kind: DesignKind; note: string; design: DesignSource; plates?: PlateArea[] };
 export type DesignSource = { format: string; name?: string; params?: { name: string }[]; features: object[] } & Record<string, unknown>;
 
 /** From none to the most, as pi-ai orders them. */
@@ -93,12 +94,13 @@ export function portable(source: unknown): DesignSource {
 
 export const cleanText = (value: unknown, limit: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, limit) : "");
 
-export const makeShare = (name: string, kind: Share["kind"], note: string, design: unknown): Share => ({
+export const makeShare = (name: string, kind: Share["kind"], note: string, design: unknown, plates?: readonly PlateArea[]): Share => ({
 	brozzle: 1,
 	name,
 	kind,
 	note,
 	design: portable(design),
+	...(plates?.length && { plates: areasOf(plates) }),
 });
 
 /** Reads a shared file or link, or a bare SolidCraft design. Keeps only what it knows. */
@@ -113,11 +115,13 @@ export function readShare(text: string): Share {
 	const isShare = value?.brozzle !== undefined;
 	if (isShare && value.brozzle !== 1) throw new Refused("This design was shared by a newer Brozzle.");
 	const design = portable(isShare ? value.design : value);
+	const plates = isShare ? checkPlates(value.plates) : [];
 	return {
 		brozzle: 1,
 		name: cleanText(isShare ? value.name : design.name, 80) || "Shared design",
 		kind: designKind(value.kind),
 		note: cleanText(value.note, 200),
 		design,
+		...(plates.length && { plates }),
 	};
 }
