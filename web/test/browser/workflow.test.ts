@@ -708,9 +708,9 @@ for (const [label, viewport, mobile] of [
 
 			// A project's own page has what it needs under Buy, and a part that arrived stays there, ticked.
 			await page.goto(url + "/projects/lamp");
-			const bought = () => page.locator('.project-side .part-state[aria-pressed="true"]').count();
+			const bought = () => page.locator('.project-buy .part-state[aria-pressed="true"]').count();
 			await page.getByRole("heading", { name: "Buy" }).waitFor();
-			assert.deepEqual(await page.locator(".project-side .project-text strong").allInnerTexts(), [
+			assert.deepEqual(await page.locator(".project-buy .project-text strong").allInnerTexts(), [
 				"1 × ESP32-C3 board",
 				"1 × LED strip",
 				"12 × M3 heat-set inserts",
@@ -718,7 +718,7 @@ for (const [label, viewport, mobile] of [
 			]);
 			assert.equal(await bought(), 1);
 			await page.getByRole("button", { name: "Owned · ESP32-C3 board" }).click();
-			await page.waitForFunction(() => document.querySelectorAll('.project-side .part-state[aria-pressed="true"]').length === 2);
+			await page.waitForFunction(() => document.querySelectorAll('.project-buy .part-state[aria-pressed="true"]').length === 2);
 			assert.equal(await posts("projects"), 1);
 			assert.equal(
 				await copied(),
@@ -736,15 +736,15 @@ for (const [label, viewport, mobile] of [
 			await start("/projects/lamp");
 			// The first design shows live. One kept at a version says so, and a printed one says that.
 			await page.getByRole("img", { name: "Cable box" }).and(page.locator("[data-triangles]")).waitFor();
-			assert.deepEqual(await page.locator(".project-piece .job-link-text").allInnerTexts(), [
-				"Cable box\nv1 · 3 plates",
+			assert.deepEqual(await page.locator(".project-piece .project-line-text").allInnerTexts(), [
+				"Cable box\nShown above · v1 · 3 plates",
 				"Headphone hook\nKept at v2 · 62 × 40 × 44 mm",
 				"Cable clip\nv1 · 18 × 12 × 9 mm",
 			]);
 			// Only the clip was printed, and nobody said yet whether it worked.
 			assert.deepEqual(await page.locator(".project-piece").nth(2).locator(".sticker").allInnerTexts(), ["Printed"]);
 			assert.equal(await page.locator(".project-piece .sticker").count(), 1);
-			assert.equal(await page.getByRole("link", { name: /Put it together/ }).getAttribute("href"), "/designs/cable-box/instructions/" + "c".repeat(32));
+			assert.equal(await page.getByRole("link", { name: /Assembly instructions/ }).getAttribute("href"), "/designs/cable-box/instructions/" + "c".repeat(32));
 			const line = (name: string) => page.getByRole("button", { name, exact: true });
 			for (const name of ["Warnings (2)", "Notes (2)", "Chats (1)"]) assert.equal(await line(name).getAttribute("aria-expanded"), "false", name);
 			assert.equal(await page.getByText("The strip is 10 mm wide.").count(), 0);
@@ -778,7 +778,7 @@ for (const [label, viewport, mobile] of [
 			await line("Notes (1)").waitFor();
 
 			// A chat started here names the project in its header, and is one of the project's chats from its first message.
-			await page.getByRole("link", { name: "New chat" }).and(page.locator(".project-chat")).click();
+			await page.getByRole("link", { name: "Chat about this project" }).click();
 			await page.waitForURL(/\/projects\/lamp\/chat$/);
 			const home = page.locator(".chat .bar").getByRole("link", { name: "Desk lamp" });
 			await home.waitFor();

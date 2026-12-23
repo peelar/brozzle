@@ -361,7 +361,7 @@ for (const [label, viewport, mobile] of [
 			await went.getByText("The lid is tight.").waitFor();
 			// The project shows it on its way in, and from there the instructions end at the project.
 			await page.goto(url + "/projects/lamp");
-			const together = page.getByRole("link", { name: /Put it together/ });
+			const together = page.getByRole("link", { name: /Assembly instructions/ });
 			assert.equal(await together.locator(".sticker").innerText(), "Needs a change");
 			await together.click();
 			await page.getByRole("button", { name: "Start" }).waitFor();

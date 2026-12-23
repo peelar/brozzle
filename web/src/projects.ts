@@ -279,7 +279,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 												["part", "Part to buy", "plug"],
 												["design", "Design", "designs"],
 												["chat", "Chat", "chat"],
-												["note", "Note", "compose"],
+												["note", "Note", "edit"],
 											] as const
 										).map(([action, label, icon]) =>
 											Button(h, { onPress: Page.Open({ action, index: -1, project: "" }) })
@@ -314,7 +314,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 												.children(Icon(h, "share"), "Share"),
 										Button(h, { onPress: Page.Open({ action: "name", index: -1, project: "" }) })
 											.class("design-action")
-											.children(Icon(h, "compose"), "Edit"),
+											.children(Icon(h, "edit"), "Edit"),
 										Button(h, { onPress: Page.Open({ action: "delete", index: -1, project: "" }) })
 											.class("design-action danger")
 											.children(Icon(h, "trash"), "Delete"),
@@ -376,7 +376,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 						),
 					),
 				),
-				action("part", "Edit " + p.name, "compose", index, false, owner.id),
+				action("part", "Edit " + p.name, "edit", index, false, owner.id),
 			);
 	/** Every project's list, or the open project's, which has no project filter. */
 	const shoppingList = () => {
@@ -498,35 +498,31 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		};
 	});
 	const [shown] = pieces.filter((piece) => piece.saved);
-	const edit = (what: Edit["action"], label: string, index: number) => action(what, label, "compose", index);
-	const piece = ({ design, saved, version, follows, test, print, earlier }: (typeof pieces)[number], index: number, live: boolean) => {
+	const edit = (what: Edit["action"], label: string, index: number) => action(what, label, "edit", index);
+	const piece = ({ design, saved, version, follows, test, print, earlier }: (typeof pieces)[number], index: number, isShown: boolean) => {
 		const state = stateOf(print, earlier);
 		const name = design?.name ?? "Deleted design";
+		const about = !saved
+			? "No longer available"
+			: [
+					isShown && pieces.length > 1 && "Shown above",
+					`${follows ? "v" : "Kept at v"}${version}`,
+					saved.plates ? `${saved.plates.length} plates` : size(saved.size),
+				]
+					.filter(Boolean)
+					.join(" · ");
+		const words = h.span
+			.class("project-line-text")
+			.children(h.strong(name), h.span.class("meta").children(about), test && h.span.class("meta").children(fitLabel(test)));
 		return h.div
 			.key(String(index))
-			.class("project-piece")
+			.class("project-line project-piece")
 			.children(
 				design && saved
 					? h.a
-							.class("job-link")
 							.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }))
-							.children(
-								live ? Icon(h, "designs") : Picture(h, saved.pictures[0]),
-								h.span
-									.class("job-link-text")
-									.children(
-										h.strong(name),
-										h.span
-											.class("meta")
-											.children(`${follows ? "v" : "Kept at v"}${version} · ${saved.plates ? `${saved.plates.length} plates` : size(saved.size)}`),
-										test && h.span.class("meta").children(fitLabel(test)),
-									),
-								state && h.span.class("sticker").attr("data-state", state.state).children(state.text),
-								Icon(h, "next"),
-							)
-					: h.span
-							.class("job-link")
-							.children(Icon(h, "designs"), h.span.class("job-link-text").children(h.strong(name), h.span.class("meta").children("No longer available"))),
+							.children(words, state && h.span.class("sticker").attr("data-state", state.state).children(state.text))
+					: words,
 				edit("design", "Edit " + name + " in this project", index),
 			);
 	};
@@ -560,58 +556,45 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 	return main.children(
 		header,
 		status,
+		(isEmpty || project.brief) && h.p.class("project-brief").children(project.brief || "What you design, buy and decide in this project’s chats is kept here."),
 		h.div.class("project-build").children(
 			pieces.length > 0 &&
 				h.div.class("project-stage").children(
-					shown?.saved &&
-						h.div
-							.class("live-model")
-							.children(
-								ModelView(h, { stl: shown.saved.stl, plates: shown.saved.plates, view: shown.design!.id, label: shown.design!.name }, []),
-								piece(shown, pieces.indexOf(shown), true),
-							),
-					pieces.map((one, index) => one !== shown && piece(one, index, false)),
-				),
-			h.div.class("project-side").children(
-				h.a
-					.class("button primary project-chat")
-					.attr("href", AppRoute.ProjectChat.href({ params: { id } }))
-					.children(Icon(h, "compose"), "New chat"),
-				isEmpty
-					? h.p.class("project-brief").children("What you design, buy and decide in this project’s chats is kept here.")
-					: project.brief && h.p.class("project-brief").children(project.brief),
-				guide &&
-					h.a
-						.class("job-link")
-						.attr("href", instructionsLink(guide.design, guide.id))
-						.children(
-							Icon(h, "tool"),
-							h.span
-								.class("job-link-text")
-								.children(
-									h.strong("Put it together"),
+					shown?.saved && ModelView(h, { stl: shown.saved.stl, plates: shown.saved.plates, view: shown.design!.id, label: shown.design!.name }, []),
+					h.div.children(
+						shown && piece(shown, pieces.indexOf(shown), true),
+						pieces.map((one, index) => one !== shown && piece(one, index, false)),
+						guide &&
+							h.div.class("project-line project-guide").children(
+								h.a.attr("href", instructionsLink(guide.design, guide.id)).children(
+									Icon(h, "tool"),
 									h.span
-										.class("meta")
+										.class("project-line-text")
 										.children(
-											`Assembly · ${count(guide.steps.length, "step")}`,
-											!guide.current && ` · made for v${guide.version}`,
-											pieces.length > 1 && ` · ${guide.name}`,
+											h.strong("Assembly instructions"),
+											h.span
+												.class("meta")
+												.children(
+													count(guide.steps.length, "step"),
+													!guide.current && ` · made for v${guide.version}`,
+													pieces.length > 1 && ` · ${guide.name}`,
+												),
 										),
+									// Only the owner says whether it went together.
+									guide.result &&
+										h.span
+											.class("sticker")
+											.attr("data-state", guide.result.result === "worked" ? "completed" : "held")
+											.children(guide.result.result === "worked" ? "Built" : "Needs a change"),
 								),
-							// Only the owner says whether it went together.
-							guide.result &&
-								h.span
-									.class("sticker")
-									.attr("data-state", guide.result.result === "worked" ? "completed" : "held")
-									.children(guide.result.result === "worked" ? "Built" : "Needs a change"),
-							Icon(h, "next"),
-						),
-				parts.length > 0 &&
-					h.section.class("project-section").children(
-						section("Buy", parts.some((p) => !p.owned) && action("copy", "Copy list", "copy")),
-						parts.map((p, index) => row(project, p, index, false)),
+							),
 					),
-			),
+				),
+			parts.length > 0 &&
+				h.section.class("project-section project-buy").children(
+					section("Buy", parts.some((p) => !p.owned) && action("copy", "Copy list", "copy")),
+					parts.map((p, index) => row(project, p, index, false)),
+				),
 			h.div.class("project-more").children(
 				BuildWarnings(h, {
 					key: "warnings" + (against?.saved?.stl ?? "") + JSON.stringify(placed.map((p) => [p.id, p.name, p.reference])) + others.join(),
@@ -645,25 +628,29 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 										),
 									),
 						),
-				project.chats.length > 0 &&
-					h.section
-						.class("project-fold")
-						.children(
-							fold("chats", `Chats (${project.chats.length})`),
-							isOpen("chats") &&
-								h.ul
-									.class("project-chats")
-									.children(
-										project.chats.map((chat, i) =>
-											h.li
-												.key(chat)
-												.children(
-													h.a.attr("href", AppRoute.Chat.href({ params: { id: chat } })).children(chats.find((c) => c.id === chat)?.title ?? "Chat"),
-													action("chat", "Take chat " + (i + 1) + " out", "close", i),
-												),
+				h.section.class("project-fold").children(
+					h.div.class("project-chat-line").children(
+						project.chats.length > 0 && fold("chats", `Chats (${project.chats.length})`),
+						h.a
+							.class("text-button")
+							.attr("href", AppRoute.ProjectChat.href({ params: { id } }))
+							.children(Icon(h, "chat"), "Chat about this project"),
+					),
+					project.chats.length > 0 &&
+						isOpen("chats") &&
+						h.ul
+							.class("project-chats")
+							.children(
+								project.chats.map((chat, i) =>
+									h.li
+										.key(chat)
+										.children(
+											h.a.attr("href", AppRoute.Chat.href({ params: { id: chat } })).children(chats.find((c) => c.id === chat)?.title ?? "Chat"),
+											action("chat", "Take chat " + (i + 1) + " out", "close", i),
 										),
-									),
-						),
+								),
+							),
+				),
 			),
 		),
 	);

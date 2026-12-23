@@ -197,7 +197,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	const fact = "The display is 61 mm wide.";
 	reply = "Noted.";
 	calls.push(["note_project", { project: project.id, text: fact, source: "You said" }]);
-	await chat.getByRole("link", { name: "New chat" }).and(chat.locator(".project-chat")).click();
+	await chat.getByRole("link", { name: "Chat about this project" }).click();
 	await chat.locator(".chat .bar").getByRole("link", { name: "E-paper calendar" }).waitFor();
 	await chat.getByLabel("Message", { exact: true }).fill(fact);
 	await chat.getByRole("button", { name: "Send" }).click();
