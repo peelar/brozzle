@@ -88,6 +88,11 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 	// Printers measure height along Z.
 	camera.up.set(0, 0, 1);
 	const controls = new OrbitControls(camera, canvas);
+	if (canvas.closest("[data-inline]")) {
+		// The wheel scrolls the page. A pinch on a trackpad comes as a wheel with Ctrl held, and zooms.
+		canvas.addEventListener("wheel", ({ ctrlKey }) => (controls.enableZoom = ctrlKey), { capture: true, passive: true });
+		canvas.addEventListener("wheel", () => (controls.enableZoom = true), { passive: true });
+	}
 	const sun = new DirectionalLight(0xffffff, 2.2);
 	sun.position.set(-0.6, -1, 1.4);
 	camera.add(sun);
@@ -118,9 +123,15 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 	let isTurned = false;
 	/** What the camera was last moved for. */
 	let seen: Sphere | undefined;
-	controls.addEventListener("start", () => (isTurned = true));
+	// A finger that only scrolls past touches it without turning it.
+	let isHeld = false;
+	controls.addEventListener("start", () => (isHeld = true));
+	controls.addEventListener("end", () => (isHeld = false));
 	const draw = () => void (frame ||= requestAnimationFrame(() => ((frame = 0), renderer.render(scene, camera))));
-	controls.addEventListener("change", draw);
+	controls.addEventListener("change", () => {
+		isTurned ||= isHeld;
+		draw();
+	});
 
 	/** All that can be seen: the model and what it's checked against. */
 	const everything = (model = body.geometry.boundingSphere) => {

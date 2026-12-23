@@ -1,6 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import { projectLink } from "./project-editor.ts";
 import { Fit } from "./fit.ts";
+import { checksOf, designCard, designCards, WORDS, withoutPictures } from "./chat-design.ts";
 import { outcomeCard } from "./outcome.ts";
 import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
@@ -20,7 +21,6 @@ import { designOf, printSubject, subjectOf } from "../../src/design-name.ts";
 import { isDeclined, printName } from "./printing.ts";
 import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
-import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, CHIP, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import {
 	Blank,
@@ -357,8 +357,7 @@ const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["s
 
 const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: string | null, designs: readonly Design[]) => {
 	if (!result) return false;
-	if (result.saved) return savedLink(h, result.saved, chat);
-	if (result.isError || (name !== "save_version" && name !== "slice_model" && name !== "read_thread")) return false;
+	if (result.isError || (name !== "slice_model" && name !== "read_thread")) return false;
 	let made: Record<string, unknown>;
 	try {
 		made = JSON.parse(result.text) as Record<string, unknown>;
@@ -369,11 +368,6 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: str
 		const { thread_id: id, title } = made;
 		if (typeof id !== "string" || id === chat || typeof title !== "string") return false;
 		return jobLink(h, { icon: "chat", title, meta: "Read past chat", href: AppRoute.Chat.href({ params: { id } }) });
-	}
-	if (name === "save_version") {
-		const { design_id: design, version: v, size_mm: mm } = made;
-		if (typeof design !== "string" || typeof v !== "number" || !Array.isArray(mm)) return false;
-		return savedLink(h, { design, version: v, size: mm as number[] }, chat);
 	}
 	const { print_time_minutes: minutes, filament_grams: grams } = made;
 	if (typeof minutes !== "number" || typeof grams !== "number") return false;
@@ -386,24 +380,8 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: str
 	return jobLink(h, { icon: "slicing", title: subject.name, meta: `Sliced · ${cost}`, href, picture: subject.picture });
 };
 
-const working = (h: H, { chat, slices, openDesign, live }: StudioModel, designs: readonly Design[]) => {
-	const running = slices.filter((slice) => slice.chat === chat && slice.status === "slicing");
-	if (running.length > 0) return running.map((slice) => sliceProgress(h, slice, designs));
-	if (chat === null || !live.modeling || !openDesign?.bodies) return false;
-	const { name, parameters } = openDesign;
-	return h.div
-		.key(`live-${chat}`)
-		.class("live-model")
-		.children(
-			ModelView(h, { ...liveModel(chat, openDesign), isStill: true }, []),
-			jobLink(h, {
-				icon: "designs",
-				title: name || "New design",
-				meta: parameters.length ? `Live, ${parameters.length} ${parameters.length === 1 ? "dimension" : "dimensions"}` : "Live",
-				href: AppRoute.Draft.href({ params: { id: chat } }),
-			}),
-		);
-};
+const slicing = (h: H, { chat, slices }: StudioModel, designs: readonly Design[]) =>
+	slices.filter((slice) => slice.chat === chat && slice.status === "slicing").map((slice) => sliceProgress(h, slice, designs));
 const sliceProgress = (h: H, { id, file, design, stage, progress }: Slice, designs: readonly Design[]) => {
 	const { name, picture } = subjectOf(file, design, designs);
 	return h.a
@@ -440,27 +418,30 @@ function wakeUp(text: string): { at: string; note: string } | undefined {
 	}
 }
 
-const assistantParts = (h: H, chat: string | null, parts: readonly AssistantPart[], results: StudioModel["results"], designs: readonly Design[]) =>
+const NONE: ReadonlySet<string> = new Set();
+/** `taken` is what the cards of the designs show in place of these parts, see `DesignCards`. */
+const assistantParts = (
+	h: H,
+	chat: string | null,
+	parts: readonly AssistantPart[],
+	results: StudioModel["results"],
+	designs: readonly Design[],
+	taken = NONE,
+) =>
 	parts.map((part, index) => {
-		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
+		if (part.type === "text") {
+			const text = taken.has(WORDS) ? "" : withoutPictures(part.text, taken);
+			return text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, text));
+		}
+		if (taken.has(part.id)) return false;
 		const result = results[part.id];
 		const visual = result?.visual;
 		if (visual?.kind === "project") {
 			const { assembly } = visual;
-			const result =
-				assembly &&
-				[
-					"Assembly checks · v" + assembly.version,
-					assembly.review && assembly.review + " to review",
-					assembly.unknown && assembly.unknown + " incomplete",
-					!assembly.review && !assembly.unknown && "Passed",
-				]
-					.filter(Boolean)
-					.join(" · ");
 			return jobLink(h, {
 				icon: assembly ? "designs" : "open",
 				title: visual.name,
-				meta: result ?? "Project saved · Revision " + visual.revision,
+				meta: assembly ? `Assembly checks · ${checksOf(assembly)}` : `Project saved · Revision ${visual.revision}`,
 				href: projectLink(visual.id, assembly ? "assembly" : undefined, assembly?.pin),
 			}).key(part.id);
 		}
@@ -544,13 +525,24 @@ const userMessage = (h: H, text: string, files: readonly string[], urls: readonl
 			pictures(h, urls),
 		);
 
-const entryView = (h: H, entry: ChatEntry, chat: string | null, results: StudioModel["results"], designs: readonly Design[], print?: Print) => {
+const entryView = (
+	h: H,
+	entry: ChatEntry,
+	chat: string | null,
+	results: StudioModel["results"],
+	designs: readonly Design[],
+	print: Print | undefined,
+	taken: string,
+) => {
 	const row = h.li.key(entry.id).class(`entry ${entry.type}`);
 	switch (entry.type) {
 		case "user":
 			return row.children(userMessage(h, entry.text, entry.files, entry.pictures, entry.references));
 		case "assistant":
-			return row.children(assistantParts(h, chat, entry.parts, results, designs), entry.error && h.p.class("note-error").children(entry.error));
+			return row.children(
+				assistantParts(h, chat, entry.parts, results, designs, new Set(taken.split(" "))),
+				entry.error && h.p.class("note-error").children(entry.error),
+			);
 		case "event":
 			if (entry.job && print) {
 				const { name, picture } = printSubject(print, designs);
@@ -572,6 +564,23 @@ const entryView = (h: H, entry: ChatEntry, chat: string | null, results: StudioM
 		case "result":
 			return row.attr("hidden", "");
 	}
+};
+
+/** What the agent said while it corrected its design. The newest shows while the work goes on, and all of them on demand. */
+const remarksOf = (h: H, remarks: readonly string[], isLive: boolean) => {
+	const now = isLive ? remarks.at(-1) : undefined;
+	const earlier = now === undefined ? remarks : remarks.slice(0, -1);
+	return [
+		earlier.length > 0 &&
+			h.details
+				.key("remarks")
+				.class("remarks")
+				.children(
+					h.summary.class("text-button").children(`${earlier.length} ${earlier.length === 1 ? "note" : "notes"} on the way`),
+					earlier.map((text, index) => h.div.key(`${index}`).children(markdown(h, text))),
+				),
+		now !== undefined && h.div.key("now").children(markdown(h, now)),
+	];
 };
 
 const PRINT_STATUS = {
@@ -1057,10 +1066,14 @@ export const suggestedReplies = (model: StudioModel) => {
 	return [];
 };
 
+const NO_DESIGNS: readonly Design[] = [];
 const log = StudioDef.fragment((h, model: StudioModel) => {
 	const { draft, busy, failure, queued } = model.live;
 	const entries = model.entries ?? [];
-	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
+	const loaded = AsyncResult.getOrElse(h.queries.designs, () => null);
+	const designs = loaded ?? NO_DESIGNS;
+	const { openDesign } = model;
+	const { after, taken } = designCards(entries, model.live.modeling && openDesign?.bodies ? openDesign : null);
 	const lastAnswer = entries.findLastIndex(({ type }) => type === "assistant");
 	const answer = entries[lastAnswer];
 	const cards = openPrints(model);
@@ -1079,9 +1092,23 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					isBlank && welcome(h, model, designs),
 					h.ol.class("entries").children(
 						// h.lazy keys each row by its first argument. The chat id is the same for every row.
-						entries.map((entry) =>
-							h.lazy(entryView, entry, model.chat, model.results, designs, entry.type === "event" && entry.job ? model.prints[entry.job] : undefined),
-						),
+						entries.flatMap((entry) => [
+							h.lazy(
+								entryView,
+								entry,
+								model.chat,
+								model.results,
+								designs,
+								entry.type === "event" && entry.job ? model.prints[entry.job] : undefined,
+								[...(taken.get(entry.id) ?? [])].join(" "),
+							),
+							...(after.get(entry.id) ?? []).map((card) =>
+								h.li
+									.key(card.key)
+									.class("entry assistant")
+									.children(designCard(h, card, { chat: model.chat!, openDesign, isBusy: busy, designs: loaded }), remarksOf(h, card.remarks, card.isLive)),
+							),
+						]),
 					),
 					model.live.ask && model.chat && asked(h, model.chat, model.live.ask, designs),
 					busy &&
@@ -1098,7 +1125,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 										doing([...(answer?.type === "assistant" ? answer.parts : []), ...draft], model),
 									),
 							),
-					working(h, model, designs),
+					slicing(h, model, designs),
 					queued.map((message, index) =>
 						h.div
 							.key(`queued-${index}`)

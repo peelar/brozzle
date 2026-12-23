@@ -643,23 +643,102 @@ for (const [label, viewport, mobile] of [
 			await shot("designing");
 			await fake("design?chat=5&done");
 			await page.getByText("Designing…").waitFor({ state: "detached" });
-			await page.locator(".job-link").filter({ hasText: "Saved v3" }).waitFor();
-			assert.ok((await page.locator(".pictures img").last().getAttribute("src"))!.endsWith("/b"));
+			await page.locator(".job-link").filter({ hasText: "v3 · 62 × 40 × 48 mm" }).waitFor();
+			// The design itself stands there, and no picture of it beside it.
+			await page.locator(".chat-design canvas[data-triangles]").waitFor();
+			assert.equal(await page.locator(".entries .pictures img").count(), 0);
 			assert.equal(await page.getByText("design_id").count(), 0);
 			await page.waitForTimeout(300);
 			await shot("designed");
-			// The picture opens larger in the page, not in another window: the Mac app would send that to the browser.
-			const pages = page.context().pages().length;
-			await page
-				.locator(".call")
-				.filter({ has: page.locator(".job-link") })
-				.getByRole("button", { name: "Enlarge picture 1" })
-				.click();
-			await page.locator(".zoom").waitFor();
-			assert.ok((await page.locator(".zoom img").getAttribute("src"))!.endsWith("/b"));
-			assert.equal(page.context().pages().length, pages);
-			await page.keyboard.press("Escape");
-			await page.locator(".zoom").waitFor({ state: "detached" });
+		});
+
+		it("shows a picture of the design in the chat when 3D fails, and tries again", async () => {
+			await fake("reset");
+			await fake("requests?chat=5");
+			await page.route("**/api/designs/hh/3/model.stl", (route) => route.fulfill({ status: 404 }));
+			await page.goto(url + "/chats/5");
+			const hook = page.locator(".chat-design").last();
+			const retry = hook.getByRole("button", { name: "Retry 3D" });
+			await retry.waitFor();
+			await hook.locator(".chat-design-still img").evaluate((image: HTMLImageElement) => image.decode());
+			await page.waitForTimeout(300);
+			await shot("design-still");
+			await page.unroute("**/api/designs/hh/3/model.stl");
+			await retry.click();
+			await hook.locator("canvas[data-triangles]").waitFor();
+			assert.equal(await retry.count(), 0);
+		});
+
+		it("shows one design for each request, the newest in 3D, and lets the chat scroll past it", async () => {
+			await fake("reset");
+			await fake("requests?chat=5&times=12");
+			await page.goto(url + "/chats/5");
+			const cards = page.locator(".chat-design");
+			await page.locator(".chat-design canvas[data-triangles]").waitFor();
+			assert.equal(await cards.count(), 24);
+			assert.equal(await page.locator(".log canvas").count(), 1, "older designs need no 3D view");
+			const hook = cards.last();
+			await hook.getByText("v3 · 62 × 40 × 48 mm").waitFor();
+			await page.getByText("The hook slides over the desk").last().waitFor();
+			await page.evaluate(() => document.fonts.ready);
+			await page.waitForTimeout(400);
+			assert.equal(await page.getByText("I’ll widen it").last().isVisible(), false);
+			await shot("requests");
+			await page.locator(".remarks summary").last().click();
+			await page.getByText("I’ll widen it").last().waitFor();
+			await shot("requests-notes");
+			await page.locator(".remarks summary").last().click();
+
+			// The assembly and the project are in the frame of their design.
+			const box = cards.nth(22);
+			assert.equal(await box.getByRole("link", { name: /^Assembly 3 steps/ }).getAttribute("href"), "/designs/cable-box/instructions/" + "c".repeat(32));
+			await box.getByRole("link", { name: /^Project Desk lamp/ }).waitFor();
+
+			const canvas = hook.locator("canvas");
+			await canvas.scrollIntoViewIfNeeded();
+			await page.waitForTimeout(300);
+			const { x, y, width, height } = (await canvas.boundingBox())!;
+			const middle = { x: x + width / 2, y: y + height / 2 };
+			/** The middle of the view, wherever the chat stands. */
+			const pixels = async () => {
+				const now = (await canvas.boundingBox())!;
+				return (await page.screenshot({ clip: { x: now.x + 60, y: now.y + height / 2 - 60, width: width - 120, height: 120 } })).toString("base64");
+			};
+			const still = await pixels();
+			const before = await top();
+			if (mobile) {
+				const cdp = await page.context().newCDPSession(page);
+				const swipe = async (dx: number, dy: number) => {
+					const at = (step: number) => [{ x: middle.x + (dx * step) / 10, y: middle.y + (dy * step) / 10 }];
+					await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+					for (let step = 1; step <= 10; step++) {
+						await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(step) });
+						await page.waitForTimeout(16);
+					}
+					await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+					await page.waitForTimeout(400);
+				};
+				await swipe(120, 0);
+				assert.notEqual(await pixels(), still, "a sideways swipe turns the design");
+				assert.equal(await top(), before);
+				await swipe(0, 150);
+			} else {
+				await page.mouse.move(middle.x, middle.y);
+				await page.mouse.wheel(0, -150);
+				await page.waitForTimeout(400);
+				assert.equal(await pixels(), still, "the wheel doesn't zoom");
+				await page.mouse.wheel(0, 150);
+				await page.waitForTimeout(400);
+				await page.mouse.down();
+				await page.mouse.move(middle.x + 80, middle.y, { steps: 5 });
+				await page.mouse.up();
+				await page.waitForTimeout(200);
+				assert.notEqual(await pixels(), still, "dragging turns the design");
+				await page.mouse.wheel(0, -150);
+				await page.waitForTimeout(400);
+			}
+			assert.ok((await top()) < before - 80, "the chat scrolls past the design");
+			await page.locator(".latest").waitFor();
 		});
 
 		it("opens the studio's own links in the page and other sites' in a new tab", async () => {
@@ -1295,7 +1374,7 @@ for (const [label, viewport, mobile] of [
 		it("takes a marked up view back to the chat the design was opened from", async () => {
 			await start("/chats/7");
 			await box.fill("The lip again.");
-			await page.locator(".job-link").filter({ hasText: "Saved v3" }).click();
+			await page.locator(".job-link").filter({ hasText: "v3 · 62 × 40 × 48 mm" }).click();
 			await page.waitForURL(/\/designs\/headphone-hook\?v=3&chat=7$/);
 			// Another version still goes back to that chat.
 			await page.getByRole("button", { name: "Design version v3" }).click();
@@ -1324,10 +1403,10 @@ for (const [label, viewport, mobile] of [
 			if (mobile) await openMenu(page);
 			await page.locator(".chat-link:visible").filter({ hasText: "I want a hook" }).click();
 			await page.waitForURL(`${url}/chats/7`);
-			const saved = page.locator(".job-link").filter({ hasText: "Saved v3" });
+			const saved = page.locator(".job-link").filter({ hasText: "v3 · 62 × 40 × 48 mm" });
 			await saved.waitFor();
 			await box.fill("Make the lip thicker.");
-			const left = 150;
+			const left = 300;
 			await scrollTo(left);
 			assert.ok((await gap()) > 200);
 			const isBack = async () => {
