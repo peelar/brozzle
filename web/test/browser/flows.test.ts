@@ -502,15 +502,36 @@ for (const [label, viewport, mobile] of [
 			assert.ok((await gap()) < 4);
 		});
 
-		it("shows Latest when going back to a place in the chat, and not when the chat opens at its end", async () => {
+		it("shows Latest only for something new below a reader who scrolled up", async () => {
+			await start();
+			const latest = page.locator(".latest");
+			await scrollTo(100);
+			// Neither scrolling up nor a keyboard taking half the screen is news.
+			const size = page.viewportSize()!;
+			await page.setViewportSize({ width: size.width, height: size.height / 2 });
+			await page.waitForTimeout(300);
+			await page.setViewportSize(size);
+			await page.waitForTimeout(300);
+			assert.equal(await latest.count(), 0);
+			await fake("busy");
+			await latest.waitFor();
+			const { height } = (await latest.boundingBox())!;
+			assert.equal(height, 44);
+			await latest.click();
+			await latest.waitFor({ state: "detached" });
+			await page.waitForTimeout(300);
+			assert.ok((await gap()) < 4);
+			await scrollTo(100);
+			assert.equal(await latest.count(), 0);
+		});
+
+		it("keeps Latest when going back to a place in the chat, and drops it when the chat opens at its end", async () => {
 			await start();
 			await page.getByText("Not now").click();
 			await page.locator(".approval").getByText("Declined").waitFor();
-			await page.locator(".log").evaluate((log) => {
-				log.dispatchEvent(new Event("touchmove"));
-				log.scrollTop = 100;
-			});
+			await scrollTo(100);
 			const latest = page.getByRole("button", { name: "Latest", exact: true });
+			await fake("busy");
 			await latest.waitFor();
 			if (mobile) await openMenu(page);
 			await page.getByRole("link", { name: "Designs", exact: true }).click();
@@ -901,7 +922,6 @@ for (const [label, viewport, mobile] of [
 				await page.waitForTimeout(400);
 			}
 			assert.ok((await top()) < before - 80, "the chat scrolls past the design");
-			await page.locator(".latest").waitFor();
 		});
 
 		it("opens the studio's own links in the page and other sites' in a new tab", async () => {
@@ -1660,13 +1680,10 @@ for (const [label, viewport, mobile] of [
 			await card.getByText("62%").waitFor();
 			await card.getByText("Finished printing").waitFor();
 			await scrollTo((await top()) - 75);
-			await page.getByRole("button", { name: "Latest", exact: true }).waitFor();
-			await page.waitForTimeout(300);
 			const place = async () => ({ top: await top(), card: await card.boundingBox() });
 			const left = await place();
 			for (const leave of [() => arrow().click(), () => page.goBack()]) {
-				// At its start, as Latest may lie over its middle.
-				await card.getByRole("link", { name: /^Open print job/ }).click({ position: { x: 10, y: 10 } });
+				await card.getByRole("link", { name: /^Open print job/ }).click();
 				await page.waitForURL("**/prints/jobs/41");
 				await page.locator(".print-page").waitFor();
 				await leave();

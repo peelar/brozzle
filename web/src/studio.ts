@@ -223,6 +223,8 @@ const StudioModel = Schema.Struct({
 	drafts: Schema.Record(Schema.String, Draft),
 	voice: wire<Voice | null>(),
 	atBottom: Schema.Boolean,
+	/** Something new came in while the reader was away from the end, and they haven't been back. */
+	unread: Schema.Boolean,
 	/** What the open chat has open. Null until the first update, and when nothing was designed there. */
 	openDesign: Schema.NullOr(wire<OpenDesign>()),
 	/** A change of the open design is on its way. */

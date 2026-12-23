@@ -1637,8 +1637,9 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 					log(h, model),
 					model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
 					!model.atBottom &&
+						model.unread &&
 						Button(h, { onPress: Message.ClickedLatest() })
-							.class("button latest", isAsking && "primary")
+							.class("latest", isAsking && "primary")
 							.children(Icon(h, "down"), isAsking ? "A print needs your OK" : "Latest"),
 				),
 		])

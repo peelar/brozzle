@@ -3,6 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { Drawer, NavigationLinks, Toaster, ToasterRelay, ToastProvider } from "effect/ui/kit";
+import type { AssistantPart, ChatEntry } from "../../src/api.ts";
 import { PRINTER } from "../../src/presets.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { chatEntry } from "./chat-entry.ts";
@@ -105,7 +106,14 @@ const openChat = (chat: string | null) => ({
 	openDesign: null,
 	changing: false,
 	atBottom: true,
+	unread: false,
 });
+/** How many characters the agent has written, the answer being written included. */
+const written = (entries: readonly ChatEntry[], draft: readonly AssistantPart[]) =>
+	[...entries.flatMap((entry) => (entry.type === "assistant" ? entry.parts : [])), ...draft].reduce(
+		(length, part) => length + (part.type === "text" ? part.text.length : 0),
+		0,
+	);
 /** The chat a route shows. Undefined for the other views, which leave it open. */
 const chatOf = (route: typeof AppRoute.Type) => (route._tag === "Chat" || route._tag === "Draft" ? route.params.id : isNewChat(route) ? null : undefined);
 
@@ -329,19 +337,34 @@ const StudioNoDeps = StudioDef.make({
 			if (chat !== $.model.chat) return $.model;
 			if (update === null) return $.evolve({ missing: true });
 			const { entries, ...live } = update;
-			if (!$.model.fresh && !entries.length) return $.evolve({ live });
+			const { atBottom, entries: seen } = $.model;
+			// Nothing is news in the history a chat opens with. After a reconnect, what was missed is.
+			const unread =
+				$.model.unread ||
+				(!atBottom &&
+					seen !== null &&
+					((!!live.ask && live.ask.task !== $.model.live.ask?.task) ||
+						written($.model.fresh ? entries : [...seen, ...entries], live.draft) > written(seen, $.model.live.draft)));
+			if (!$.model.fresh && !entries.length) return $.evolve({ live, unread });
 			const before = $.model.fresh ? [] : ($.model.entries ?? []);
 			const results = entries.filter((entry): entry is Result => entry.type === "result");
 			const previous = $.model.fresh ? {} : $.model.results;
 			return $.evolve({
 				fresh: false,
 				live,
+				unread,
 				entries: [...before, ...entries],
 				results: results.length ? { ...previous, ...Object.fromEntries(results.map((result) => [result.callId, result])) } : previous,
 			});
 		},
 		ReceivedChats: ($, { chats }) => $.evolve({ chats }),
-		ReceivedPrints: ($, { prints }) => $.evolve({ prints }).run(ReloadPrints.make()),
+		ReceivedPrints: ($, { prints }) => {
+			const { chat, atBottom } = $.model;
+			const asked = awaiting($.model);
+			// A card that asks to print is news too.
+			const isNewCard = awaiting({ ...$.model, prints }).some((print) => print.chat === chat && !asked.some(({ job }) => job === print.job));
+			return $.evolve({ prints, unread: $.model.unread || (!atBottom && isNewCard) }).run(ReloadPrints.make());
+		},
 		ReceivedProjects: ($) => $.run(ReloadProjects.make()),
 		ReceivedDesigns: ($) => $.run(ReloadDesigns.make()),
 		ReceivedDraft: ($, { chat, draft }) => (chat === $.model.chat ? $.evolve({ openDesign: draft }) : $.model),
@@ -605,7 +628,7 @@ const StudioNoDeps = StudioDef.make({
 				}),
 			),
 
-		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom }),
+		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom, unread: !atBottom && $.model.unread }),
 		ClickedLatest: ($) => $.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
 		ToggledTools: ($, { open }) => $.evolve({ toolsMenu: open }),
 		ToggledAgentMenu: ($, { open }) => $.evolve({ agentMenu: open }),
