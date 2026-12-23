@@ -7,7 +7,7 @@ import { type DesignSource, portable } from "../../src/portable.ts";
 import { type Cad, cadFor, readVersion } from "./cad.ts";
 import { type Origin, SaveDialog } from "./save.ts";
 import { type Setup, wire } from "./studio.ts";
-import { BackLink, Way } from "./trail.ts";
+import { crumbs, PageHeader, Way } from "./trail.ts";
 import { Blank } from "./ui.ts";
 
 type SolidCraft = { request<T = unknown>(method: string, params?: object): Promise<T> };
@@ -90,18 +90,14 @@ export const Editor = Html.component({
 		const origin: Origin = { id: design.id, version, name: design.name, kind: design.kind, note: "" };
 		const problem = engine && cad ? error : "SolidCraft isn't installed here.";
 		return h.main.class("page editor").children(
-			h.header.class("bar").children(
-				BackLink(h, h.props.back),
-				h.h1.class("tag").children(design.name),
-				h.span.class("sticker").children(`v${version}`),
-				h.span.class("gap"),
+			PageHeader(h, { back: h.props.back, of: crumbs.design(design, version, setup.connected), title: "SolidCraft" }, [
 				cad &&
 					!problem &&
 					SaveDialog(h, {
 						props: { origin, current: current(cad), studio: setup.connected, disabled: !ready },
 						onEmit: { Saved: ({ saved }) => EditorMessage.Saved(saved) },
 					}),
-			),
+			]),
 			problem
 				? Blank(h, "alert", "Can't open it", problem)
 				: h.div

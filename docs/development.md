@@ -44,14 +44,16 @@ Every page of the app and the settings pages follows these rules. The button lev
 
 1. **One primary per screen** (*checked*). A screen is a page, or the dialog or menu open over it. Its primary is the one thing to do there, such as Connect a printer. Items in a list may each carry the same one, such as Start print on every print that waits. A page's add action (New design, New project, Add item) is a secondary in its header, its icon alone on a phone.
 2. **A group leads with its primary** (*checked*): then the secondaries, then text buttons. Steps are the exception: Back comes first and the step forward last, as a page turns.
-3. **A page opens with its header** (*checked*): first the way back, when the page sits under another; then the title, the page's one `h1`; then, at the right, what can be done to what the page shows.
+3. **A page opens with its header** (*checked*): first the way back, when the page sits under another; then the title, the page's one `h1`, with what the page belongs to above it; then, at the right, what can be done to what the page shows. `PageHeader` in `web/src/trail.ts` draws it. It stays while the page loads, and when something fails or is missing.
 4. **The back arrow returns to where the person came from** (*checked*): the chat, the print job or the list they opened the page in, at the place they left it. `BackLink` and `wayBack` in `web/src/trail.ts` step back through the tab's history, so the arrow, the browser's Back and a phone's back swipe agree. A design's arrow also passes the pages opened from it, such as Adjust. A page opened directly, such as from a shared link, goes to the page it belongs under. The arrow is named after where it goes (the chat's title, "All designs", the design's name), never just "Back".
-5. **Headings go down one level at a time** (*checked*): the sections and cards under the title are `h2`, what is in them `h3`. A dialog has its own title.
-6. **A dialog leads with its action and ends with Cancel**, a secondary. One that only shows something or offers choices closes with the ✕ in its corner.
-7. **A destructive action asks first**, in a dialog: the question, a red button that names the action, and Cancel. One that can be undone, such as archiving a chat, acts at once and offers Undo.
-8. **An empty state says what is missing and offers at most one way on** (*checked*), which may be the screen's primary. The header's way back isn't repeated there.
-9. **An icon alone has a name** (*checked*): `IconButton` and `IconLink` in `web/src/ui.ts` give it one. Every control is at least 44 × 44 px (*checked*).
-10. **A page is at most 1120 px wide**, centred; the editor takes the width it needs. Text and forms keep to about 800 px or less, so lines stay readable.
+5. **A breadcrumb says what a page belongs to**, on every page that sits under another: Designs › Cable box v1 above Assembly instructions. It is the same however the person got there, while the back arrow returns to where they came from. A page in the menu has none, and the page itself isn't in it. `crumbs` in `web/src/trail.ts` names the places.
+6. **A title is in the lettering or as its owner wrote it.** A kind of page (Designs, Print job, Adjust) is in the lettering, the `tag` class. The name of a design, a project or a chat stands in plain type, as do all headings below the title.
+7. **Headings go down one level at a time** (*checked*): the sections and cards under the title are `h2`, what is in them `h3`. A dialog has its own title.
+8. **A dialog leads with its action and ends with Cancel**, a secondary. One that only shows something or offers choices closes with the ✕ in its corner.
+9. **A destructive action asks first**, in a dialog: the question, a red button that names the action, and Cancel. One that can be undone, such as archiving a chat, acts at once and offers Undo.
+10. **An empty state says what is missing and offers at most one way on** (*checked*), which may be the screen's primary. The header's way back isn't repeated there.
+11. **An icon alone has a name** (*checked*): `IconButton` and `IconLink` in `web/src/ui.ts` give it one. Every control is at least 44 × 44 px (*checked*).
+12. **A page is at most 1120 px wide**, centred; the editor takes the width it needs. Text and forms keep to about 800 px or less, so lines stay readable.
 
 ## The Mac app
 

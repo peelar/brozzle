@@ -247,6 +247,38 @@ for (const [label, viewport, mobile] of [
 			}
 		});
 
+		it("says what a page belongs to, and leads there without losing the chat it was opened from", async () => {
+			const crumbs = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link");
+			const guide = `/designs/cable-box/instructions/${"c".repeat(32)}`;
+			for (const [path, title, places] of [
+				[guide, "Assembly instructions", ["Designs", "Cable box v1"]],
+				["/designs/cable-box/instructions/0", "Assembly instructions", ["Designs", "Cable box"]],
+				["/designs/headphone-hook/editor?v=2", "SolidCraft", ["Designs", "Headphone hook v2"]],
+				["/remix?design=drill-guide&v=1", "Scale or move a hole", ["Designs", "Drill guide v1"]],
+				["/chats/5/draft", "Open design", ["Drawer dividers for the workshop"]],
+			] as const) {
+				await start(path);
+				await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+				assert.deepEqual(await crumbs.allTextContents(), places, path);
+			}
+			// The design's page is the one that was left, and its arrow still leads to the chat.
+			await start("/chats/7");
+			await page.evaluate(() => {
+				const link = Object.assign(document.createElement("a"), { href: "/designs/cable-box?v=1&chat=7" });
+				document.querySelector("main")!.append(link);
+				link.click();
+			});
+			await page.getByRole("link", { name: /Cable box.*3 steps/ }).click();
+			await crumbs.filter({ hasText: "Cable box v1" }).click();
+			await page.waitForURL("**/designs/cable-box?v=1&chat=7");
+			await arrow().click();
+			await page.waitForURL("**/chats/7");
+			// Opened directly, the breadcrumb is a plain link.
+			await start(guide);
+			await crumbs.filter({ hasText: "Cable box v1" }).click();
+			await page.waitForURL("**/designs/cable-box?v=1");
+		});
+
 		it("streams an answer and stays at the end", async () => {
 			await start("/", "reset?empty=1");
 			await box.fill("How is it going?");

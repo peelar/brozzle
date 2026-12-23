@@ -2,7 +2,7 @@ import { AsyncResult } from "effect/reactivity";
 import { missingChat, withComposer } from "./chat.ts";
 import { liveModel, ModelView, Parameters, Problems } from "./model-view.ts";
 import { AppRoute, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { BackLink, wayBack } from "./trail.ts";
+import { crumbs, PageHeader, wayBack } from "./trail.ts";
 import { Blank, Icon, IconButton } from "./ui.ts";
 
 /** The last thing the agent said, so that a change can be asked for without leaving. */
@@ -19,21 +19,20 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 	return (
 		missingChat(h, model) ||
 		withComposer(h, model, [
-			h.header
-				.key("bar")
-				.class("bar")
-				.children(
-					BackLink(
-						h,
-						wayBack(
-							model,
-							AsyncResult.getOrElse(h.queries.designs, () => []),
-							AppRoute.Chat({ params: { id: chat! } }),
-						),
+			PageHeader(
+				h,
+				{
+					back: wayBack(
+						model,
+						AsyncResult.getOrElse(h.queries.designs, () => []),
+						AppRoute.Chat({ params: { id: chat! } }),
 					),
-					h.h1.class("tag").children(design?.name || "Open design"),
-					design?.base && h.span.class("sticker").children(`from v${design.base.version}`),
-				),
+					of: crumbs.chat(chat!, model.chats),
+					title: design?.name || "Open design",
+					name: !!design?.name,
+				},
+				[design?.base && h.span.class("sticker").children(`from v${design.base.version}`)],
+			),
 			design === null || design.bodies === 0
 				? h.div
 						.key("work")
