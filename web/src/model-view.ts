@@ -2,6 +2,7 @@ import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Draft, Parameter } from "../../src/api.ts";
+import { cadWords } from "../../src/design-name.ts";
 import { date, Icon, IconButton } from "./ui.ts";
 
 /** A picture of a model, from the same side every time, so that versions can be compared. Nothing without WebGL. */
@@ -236,7 +237,7 @@ const ParameterField = Html.component({
 		const { name, unit, value, comment, error } = parameter;
 		const [, number, own] = SIMPLE.exec(parameter.expression) ?? [];
 		const isSimple = number !== undefined;
-		const label = name.replaceAll("_", " ");
+		const label = cadWords(name);
 		const step = Math.abs(Number(number)) < 5 ? 0.2 : 1;
 		return h.form
 			.class("parameter")

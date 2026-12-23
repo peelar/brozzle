@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Design } from "../../src/api.ts";
-import { printSubject, subjectOf } from "../../src/design-name.ts";
+import { cadWords, printSubject, subjectOf, wordedCheck } from "../../src/design-name.ts";
 
 const version = (number: number) => ({
 	number,
@@ -48,4 +48,21 @@ test("a deleted design keeps a readable name, and isn't called deleted while the
 	const gone = { id: "phone_stand", version: 3 };
 	assert.partialDeepStrictEqual(subjectOf("phone-stand-v3.gcode.3mf", gone, designs), { name: "Phone stand v3", picture: null, isDeleted: true });
 	assert.equal(subjectOf("phone-stand-v3.gcode.3mf", gone, null).isDeleted, false);
+});
+
+test("names from the CAD program read as words, and the text around them stays", () => {
+	const names = {
+		cornerRad: "corner rad",
+		flowerD: "flower D",
+		plate_thickness: "plate thickness",
+		USBWidth: "USB width",
+		hole2X: "hole2 X",
+		Body12: "part 12",
+		Lid: "Lid",
+	};
+	for (const [name, words] of Object.entries(names)) assert.equal(cadWords(name), words);
+	assert.equal(wordedCheck("Body1 and Body2 overlap by 512 mm³."), "Part 1 and part 2 overlap by 512 mm³.");
+	assert.equal(wordedCheck("topShell needs Ø3 at (4, 5) mm ±0.05 mm."), "Top shell needs Ø3 at (4, 5) mm ±0.05 mm.");
+	assert.equal(wordedCheck("SolidCraft could not complete this check."), "SolidCraft could not complete this check.");
+	assert.equal(wordedCheck("Peg (2)"), "Peg (2)");
 });

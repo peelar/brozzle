@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Verification } from "../../src/api.ts";
+import { wordedCheck } from "../../src/design-name.ts";
 import { ModelView } from "./model-view.ts";
 import { wire } from "./studio.ts";
 
@@ -31,13 +32,13 @@ export const Checks = Html.component({
 					"Design checks",
 					h.span.class("meta").children(`v${version} · ${checks.filter((c) => c.status === "pass").length}/${checks.length} passed`),
 				),
-				checks.map(({ kind, detail, status, point, body, face }, index) =>
+				checks.map(({ kind, detail, status, point, body }, index) =>
 					h.div
 						.key(String(index))
 						.class("finding")
 						.children(
 							h.div.children(h.strong(titles[kind]), h.span.class("check-label", "check-" + status).children(labels[status])),
-							h.p(detail),
+							h.p(wordedCheck(detail)),
 							point &&
 								status !== "pass" &&
 								h.button
@@ -51,9 +52,7 @@ export const Checks = Html.component({
 									ModelView(h, { stl, point, view: stl, label: titles[kind] + " location" }, []),
 									h.p
 										.class("meta")
-										.children(
-											[body, face !== undefined && "Face " + face, point.map((n) => Number(n.toFixed(2))).join(", ") + " mm"].filter(Boolean).join(" · "),
-										),
+										.children([body && wordedCheck(body), point.map((n) => Number(n.toFixed(2))).join(", ") + " mm"].filter(Boolean).join(" · ")),
 								),
 						),
 				),

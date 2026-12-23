@@ -21,6 +21,19 @@ const inWords = (file: string) => {
 	return words ? words[0]!.toUpperCase() + words.slice(1) : file;
 };
 
+/** A name from the CAD program as words: "corner rad" for `cornerRad`, "USB width" for `USBWidth`, "part 2" for `Body2`. */
+export const cadWords = (name: string) =>
+	name
+		.replace(/^Body(?=\d+$)/, "part ")
+		.replaceAll("_", " ")
+		.replace(/([a-z\d])([A-Z])/g, "$1 $2")
+		.replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+		.replace(/(?<= )[A-Z](?=[a-z])/g, (letter) => letter.toLowerCase());
+
+/** The CAD names within a sentence of the design checks, as words. */
+export const wordedCheck = (detail: string) =>
+	detail.replace(/\b(?:Body\d+|[A-Za-z\d]+(?:_[A-Za-z\d]+)+|[a-z]+[A-Z]\w*)\b/g, cadWords).replace(/^[a-z]/, (letter) => letter.toUpperCase());
+
 /** What a slice or a print is of, as a person knows it. */
 export type Subject = {
 	name: string;
