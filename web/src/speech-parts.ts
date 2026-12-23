@@ -7,7 +7,7 @@ const MAX = 25 * RATE;
 /** A short part ends only at a pause between sentences, a long one also at a breath. */
 const PAUSE = 0.5 * RATE;
 const BREATH = 0.3 * RATE;
-/** Less speech than this is a click or a breath. The model turns those into words nobody said. */
+/** Speech in a row for less than this is a click or a breath. The model turns those into words nobody said. */
 const HEARD = 0.1 * RATE;
 
 /**
@@ -18,16 +18,19 @@ export function splitter() {
 	let frames: Float32Array[] = [];
 	let levels: number[] = [];
 	let floor = Infinity;
+	/** The longest stretch of speech in these frames, and the one going on. */
 	let heard = 0;
+	let spoken = 0;
 	let quiet = 0;
 	const take = (count: number) => {
 		const part = frames.slice(0, count);
 		frames = frames.slice(count);
 		levels = levels.slice(count);
-		const spoken = heard >= HEARD;
+		const isSpeech = heard >= HEARD;
 		heard = 0;
+		spoken = 0;
 		quiet = 0;
-		return spoken ? part : undefined;
+		return isSpeech ? part : undefined;
 	};
 	return {
 		/** The part that this frame completes, if any. */
@@ -40,7 +43,8 @@ export function splitter() {
 			const speech = level > Math.max(floor * 4, 0.0018);
 			frames.push(frame);
 			levels.push(level);
-			if (speech) heard++;
+			spoken = speech ? spoken + 1 : 0;
+			heard = Math.max(heard, spoken);
 			quiet = speech ? 0 : quiet + 1;
 			// Before the first words, keep half a second: they often start softly.
 			if (heard < HEARD && quiet > RATE) {

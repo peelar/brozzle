@@ -26,6 +26,13 @@ test("a recording is cut at its pauses, without losing or inventing speech", () 
 	// The model makes words of silence, so what has no speech isn't sent.
 	assert.equal(record([8, 0.1], [20, room]).length, 1);
 	assert.deepEqual(record([5, room]), []);
+	// A breath after the last word rises above the room in bits. A short word does so in one go.
+	const breath = [1, 2, 3, 4].flatMap((): [number, number][] => [
+		[0.06, 0.01],
+		[0.06, room],
+	]);
+	assert.equal(record([10, 0.1], [0.4, room], ...breath).length, 1);
+	assert.equal(record([10, 0.1], [0.4, room], [0.2, 0.05]).length, 2);
 	// A quiet voice after a loud one is still speech.
 	assert.equal(record([8, 0.3], [1, room], [3, 0.004]).length, 2);
 	// Speech from the first moment, and without any pause.
