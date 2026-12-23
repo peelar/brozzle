@@ -3119,8 +3119,17 @@ button.design-version[aria-expanded="true"] {
 	justify-content: center;
 	min-height: 160px;
 }
-[aria-busy="true"]:empty::after {
+/* Under a page's header it has the rest of the page. */
+main[aria-busy="true"]:has(> .bar:only-child) {
+	display: flex;
+	flex-direction: column;
+}
+main[aria-busy="true"] > .bar:only-child {
+	flex: none;
+}
+[aria-busy="true"]:is(:empty, :has(> .bar:only-child))::after {
 	content: "";
+	margin: auto;
 	width: 30px;
 	height: 27px;
 	border-bottom: 3px solid var(--ink);
