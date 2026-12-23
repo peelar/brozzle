@@ -108,16 +108,18 @@ describe("the print lifecycle", () => {
 		await printer.say({ gcode_state: "RUNNING", subtask_id: "4242", subtask_name: "brozzle-4242-bracket.gcode.3mf", gcode_start_time: "1700000500" });
 		await settle();
 		assert.deepEqual(
-			events.map(({ kind, print }) => [kind, print.jobId, print.fileId]),
-			[["started", job.id, file.id]],
+			events.map(({ kind, print }) => [kind, print.jobId, print.fileId, print.color]),
+			[["started", job.id, file.id, "#FF0000"]],
 		);
+		// Another spool in the same place doesn't change what this print was made of.
+		await printer.say({ ams: { ams: [{ id: "0", tray: [{ id: "0", tray_type: "PLA", tray_info_idx: "GFA00", tray_color: "0000FFFF" }] }] } });
 		await printer.say({ gcode_state: "FINISH" });
 		await settle();
 		assert.deepEqual(
-			events.map(({ kind, print }) => [kind, print.jobId]),
+			events.map(({ kind, print }) => [kind, print.jobId, print.color]),
 			[
-				["started", job.id],
-				["finished", job.id],
+				["started", job.id, "#FF0000"],
+				["finished", job.id, "#FF0000"],
 			],
 		);
 		assert.deepEqual(printer.starts, []);

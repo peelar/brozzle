@@ -47,6 +47,8 @@ export type Subject = {
 	picture: string | null;
 	/** It came from a design that isn't there any more. */
 	isDeleted: boolean;
+	/** Only a strip of the design, to test a fit. Showing the whole design for it would mislead. */
+	isStrip?: true;
 };
 
 /** `design` is the version the file was made from, when that is known. Without `designs`, they are still loading. */
@@ -54,7 +56,7 @@ export function subjectOf(file: string, design: DesignRef | null | undefined, de
 	const strip = STRIP.exec(file)?.[1];
 	if (strip) {
 		const whole = subjectOf(strip, design ?? designOf(strip, designs ?? []), designs);
-		return { ...whole, name: `Fit strip · ${whole.name}`, picture: null };
+		return { ...whole, name: `Fit strip · ${whole.name}`, picture: null, isStrip: true };
 	}
 	const saved = design && designs?.find(({ id }) => id === design.id);
 	const version = saved?.versions.find(({ number }) => number === design?.version);

@@ -51,6 +51,7 @@ export function historyItems(designs: Design[]): BoardItem[] {
 			minutes,
 			grams: record.state === "completed" ? (file?.facts?.grams ?? null) : null,
 			filament: file?.facts?.filamentType ?? null,
+			color: record.color,
 			progress: null,
 			picture: record.photo && `api/photos/${record.photo}`,
 			at: record.endedAt!,

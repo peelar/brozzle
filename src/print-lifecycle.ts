@@ -24,6 +24,8 @@ export type PrintRecord = {
 	jobId: number | null;
 	/** The sliced file in the library, when the print came from one. */
 	fileId: number | null;
+	/** `#RRGGBB` of the spool it started from. Null when nobody knows. */
+	color: string | null;
 	state: "printing" | Ending;
 	error: number;
 	/** Percent, where it stopped. */
@@ -66,6 +68,7 @@ function database(): DatabaseSync {
 		CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY AUTOINCREMENT, printerId INTEGER NOT NULL, printerName TEXT NOT NULL, print TEXT NOT NULL, name TEXT NOT NULL, jobId INTEGER, fileId INTEGER, state TEXT NOT NULL, error INTEGER NOT NULL DEFAULT 0, progress INTEGER, startedAt TEXT NOT NULL, endedAt TEXT, photo TEXT, result TEXT, note TEXT NOT NULL DEFAULT '');
 		CREATE INDEX IF NOT EXISTS open ON records (printerId) WHERE endedAt IS NULL;
 	`);
+	if (!db.prepare("SELECT 1 FROM pragma_table_info('records') WHERE name = 'color'").get()) db.exec("ALTER TABLE records ADD COLUMN color TEXT");
 	return (opened = db);
 }
 
@@ -87,12 +90,13 @@ const printOf = ({ job, startedAt }: Status) => JSON.stringify([job.id, job.name
 
 /**
  * The file of the studio a print is of, by the id it was sent with, also when it was started again on the printer, and
- * the studio's job it is while that job is on its way or printing.
+ * the studio's job it is while that job is on its way or printing, with the color of the spool that job was sent for.
  */
-function sourceOf({ job }: Status): Pick<PrintRecord, "jobId" | "fileId"> {
+function sourceOf({ job, trays }: Status): Pick<PrintRecord, "jobId" | "fileId" | "color"> {
 	const dispatch = /^brozzle-(\d+)-/.exec(job.name)?.[1] ?? job.id;
 	const found = /^\d+$/.test(dispatch) ? jobOf(dispatch) : undefined;
-	return { jobId: found && (found.state === "sending" || found.state === "printing") ? found.id : null, fileId: found?.fileId ?? null };
+	const own = found && (found.state === "sending" || found.state === "printing") ? found : undefined;
+	return { jobId: own?.id ?? null, fileId: found?.fileId ?? null, color: (own && trays.find(({ id }) => id === own.tray)?.color) ?? null };
 }
 
 const events = new EventEmitter().setMaxListeners(0);
@@ -106,9 +110,11 @@ const last = new Map<number, Status>();
 const begun = new Map<number, number>();
 
 function start(printer: Known, status: Status): PrintRecord {
-	const { jobId, fileId } = sourceOf(status);
+	const { jobId, fileId, color } = sourceOf(status);
 	const { lastInsertRowid } = database()
-		.prepare("INSERT INTO records (printerId, printerName, print, name, jobId, fileId, state, progress, startedAt) VALUES (?, ?, ?, ?, ?, ?, 'printing', ?, ?)")
+		.prepare(
+			"INSERT INTO records (printerId, printerName, print, name, jobId, fileId, color, state, progress, startedAt) VALUES (?, ?, ?, ?, ?, ?, ?, 'printing', ?, ?)",
+		)
 		.run(
 			printer.id,
 			printer.name,
@@ -116,6 +122,7 @@ function start(printer: Known, status: Status): PrintRecord {
 			status.job.name || "A print",
 			jobId,
 			fileId,
+			color,
 			status.progress,
 			new Date(status.startedAt ?? Date.now()).toISOString(),
 		);
@@ -153,10 +160,18 @@ function observe(printer: Known): void {
 	if (BUSY.has(status.state)) {
 		if (open && !isSame) {
 			if (Date.now() - (begun.get(open.id) ?? 0) < SETTLING) {
-				const { jobId, fileId } = sourceOf(status);
+				const { jobId, fileId, color } = sourceOf(status);
 				database()
-					.prepare("UPDATE records SET print = ?, name = ?, jobId = ?, fileId = ?, startedAt = ? WHERE id = ?")
-					.run(printOf(status), status.job.name || open.name, jobId, fileId, new Date(status.startedAt ?? Date.parse(open.startedAt)).toISOString(), open.id);
+					.prepare("UPDATE records SET print = ?, name = ?, jobId = ?, fileId = ?, color = ?, startedAt = ? WHERE id = ?")
+					.run(
+						printOf(status),
+						status.job.name || open.name,
+						jobId,
+						fileId,
+						color,
+						new Date(status.startedAt ?? Date.parse(open.startedAt)).toISOString(),
+						open.id,
+					);
 				open = getRecord(open.id)!;
 			} else {
 				// Its end went by unseen, while the studio wasn't listening.

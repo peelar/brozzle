@@ -34,6 +34,13 @@ function planned({ id, status }: Known, file?: LibraryFile): Partial<BoardItem> 
 	};
 }
 
+/** The spool's color: of the one a print started from, or of what is loaded now for a job that waits. */
+function colorOf({ id, state, printerId, tray }: Job): string | null {
+	if (state === "held") return ownPrinter(printerId)?.status?.trays.find((spool) => spool.id === tray)?.color ?? null;
+	const print = currentPrint(printerId);
+	return print?.jobId === id ? print.color : null;
+}
+
 /** A running print without a job of this studio, such as one started on the printer's screen: its record and the printer's status. */
 function outside(printer: Known, print: PrintRecord, designs: Design[]): BoardItem {
 	const { job, problem } = printer;
@@ -72,6 +79,7 @@ export function board(designs: Design[]): Board {
 			minutes: status?.minutesLeft ?? file?.facts?.minutes ?? null,
 			grams: file?.facts?.grams ?? null,
 			filament: file?.facts?.filamentType ?? null,
+			color: colorOf(job),
 			progress: status?.progress ?? null,
 			...(printer ? halted(printer) : {}),
 			...(printer ? planned(printer, file) : {}),

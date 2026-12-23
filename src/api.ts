@@ -577,6 +577,8 @@ export type BoardItem = {
 	minutes: number | null;
 	grams: number | null;
 	filament: string | null;
+	/** `#RRGGBB` of the spool, when the printer said it. */
+	color?: string | null;
 	progress: number | null;
 	/** Set while the printer has paused the print: by itself, with an error, or at a pause that was planned. */
 	halted?: "paused" | "error" | "planned";
