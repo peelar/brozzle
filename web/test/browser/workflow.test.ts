@@ -876,7 +876,7 @@ for (const [label, viewport, mobile] of [
 				assert.equal(await page.getByRole("link", { name: "Connect a printer" }).count(), 0);
 				assert.equal(await page.getByRole("button", { name: "Add to queue" }).count(), 0);
 				await page.locator(".bar").getByRole("link", { name: "Add item" }).click();
-				await page.locator(".bar").getByRole("link", { name: "Wall plate" }).click();
+				await page.locator(".bar").getByRole("link", { name: "Wall plate", exact: true }).click();
 				await page.getByRole("heading", { name: "Wall plate" }).waitFor();
 				await page.getByRole("button", { name: "Design actions" }).click();
 				await page.getByRole("button", { name: "Delete" }).click();
