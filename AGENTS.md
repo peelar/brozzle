@@ -14,7 +14,9 @@ The Mac app releases itself too: `.github/workflows/desktop.yml` publishes a pat
 
 ## Checks
 
-CI and the pre-commit hook only run `bun run check`. Run the checks that cover your change yourself before you push; CI won't catch the rest.
+CI and the pre-commit hook only run `bun run check`. Run the checks that cover your change yourself before you push; CI won't catch the rest. Keep CI this small: don't add slow or broad test jobs to it.
+
+Run the end-to-end tests before every push to `main`, unless the change can't affect them, such as docs only. Fix what your change breaks. If a test also fails on `origin/main` without your change, report it instead of passing over it.
 
 | Command | Where | Covers |
 |---|---|---|
@@ -22,6 +24,7 @@ CI and the pre-commit hook only run `bun run check`. Run the checks that cover y
 | `bun run test` | `site/` | The landing page and STL download without studio engines. Run `bun run test` in `infra/` to include the handoff to the browser studio |
 | `bun run test:browser` | `web/` | The built web app, phone and desktop. Tests of an engine are skipped until `bun run engines` or `bun run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
 | `bun run test` | root | Approving and starting prints, also across crashes, on simulated printers (`test/printer.ts`). Needs `solidcraft-cli`, `openssl` and `bun run engines -- slicer` |
+| `bun run --cwd web build && bun run test:e2e` | root | End to end: the real studio in a browser, with a scripted AI and simulated printers. They test the last web build, so build first. Needs `solidcraft-cli`, `openssl`, `espeak-ng`, `bun run engines` and Playwright's Chromium, which `.agents/setup` installs in an orb |
 
 Passing tests are not enough. Deliver irrefutable proof that what you built works: use it the way a person would, in a browser on a phone and a desktop width, and show screenshots of every state you changed and a video of every interaction. In an orb, `amp orb services ensure` serves the web app with a made-up studio (`simulator`) and a real one (`studio`).
 
