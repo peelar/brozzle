@@ -7,7 +7,7 @@ import { Bench } from "./bench.ts";
 import keyTag from "./key-tag.json" with { type: "json" };
 import { MODEL_FILES } from "./cad.ts";
 import { type Setup, wire } from "./studio.ts";
-import { BackLink, Way } from "./trail.ts";
+import { crumbs, PageHeader, Way } from "./trail.ts";
 import { Icon } from "./ui.ts";
 
 const OpenMessage = UiSchema.TaggedEnum({
@@ -43,7 +43,11 @@ export const OpenPage = Html.component({
 					onEmit: { Picked: ({ files: [file] }) => (file ? OpenMessage.Picked({ file }) : undefined), Rejected: () => OpenMessage.Rejected() },
 					view: (drop) =>
 						drop.root(h.main.class("page")).children(
-							h.header.class("bar").children(h.props.setup.connected && BackLink(h, h.props.back), h.h1.class("tag").children("Open a design")),
+							PageHeader(h, {
+								back: h.props.setup.connected ? h.props.back : undefined,
+								of: crumbs.design(undefined, undefined, h.props.setup.connected),
+								title: "Open a design",
+							}),
 							h.div.class("open-drop", drop.dragOver && "over").children(
 								Icon(h, "open"),
 								h.p(

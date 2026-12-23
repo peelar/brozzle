@@ -331,7 +331,7 @@ for (const [label, viewport, mobile] of [
 		it("adjusts a design, keeps the changes across tabs and saves a version", async () => {
 			await start("/designs/headphone-hook");
 			await page.getByRole("link", { name: "Adjust" }).click();
-			await heading("Headphone hook");
+			await heading("Adjust");
 			await model();
 			assert.ok(await page.getByRole("button", { name: "Save" }).isDisabled());
 			for (let n = 0; n < 3; n++) await page.getByRole("button", { name: "More span" }).click();

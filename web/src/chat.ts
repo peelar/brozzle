@@ -42,7 +42,7 @@ import {
 	weight,
 	Wordmark,
 } from "./ui.ts";
-import { BackLink, Crumbs, crumbs, here, wayBack } from "./trail.ts";
+import { Crumbs, crumbs, here, PageHeader, wayBack } from "./trail.ts";
 import { versionOf } from "./versions.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
@@ -776,21 +776,18 @@ const printJob = (h: H, job: string, print: Print, model: StudioModel, designs: 
 export const printJobView = StudioDef.fragment((h, model: StudioModel, job: string) => {
 	const print = model.prints[job];
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => null);
-	return h.main
-		.class("page")
-		.children(
-			h.header
-				.class("bar")
-				.children(
-					BackLink(h, wayBack(model, designs ?? [], print ? AppRoute.Chat({ params: { id: print.chat } }) : AppRoute.Prints())),
-					h.h1.class("tag").children("Print job"),
-				),
-			print
-				? printJob(h, job, print, model, designs, AsyncResult.isInitial(h.queries.designs))
-				: model.chats === null
-					? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print job" })
-					: Blank(h, "prints", "Print job unavailable", "This job is no longer available."),
-		);
+	return h.main.class("page").children(
+		PageHeader(h, {
+			back: wayBack(model, designs ?? [], print ? AppRoute.Chat({ params: { id: print.chat } }) : AppRoute.Prints()),
+			of: crumbs.printing(),
+			title: "Print job",
+		}),
+		print
+			? printJob(h, job, print, model, designs, AsyncResult.isInitial(h.queries.designs))
+			: model.chats === null
+				? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print job" })
+				: Blank(h, "prints", "Print job missing", "This print job is gone."),
+	);
 });
 
 /** Open prints of this chat, and those answered on this page until the next message. */

@@ -2,9 +2,6 @@
 .project-editor {
 	overflow-wrap: anywhere;
 }
-.projects .bar {
-	gap: 4px;
-}
 .project-index {
 	list-style: none;
 	padding: 0;
