@@ -163,6 +163,27 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await greeting.getAttribute("alt"), word);
 		});
 
+		it("gives a message that needs a second line the width of the box", async () => {
+			await start();
+			const layout = () =>
+				page.locator(".prompt").evaluate((prompt) => {
+					const [text, send] = [".grow", ".send"].map((part) => prompt.querySelector(part)!.getBoundingClientRect());
+					return { fills: text.width > prompt.clientWidth - 30, sendBelow: send.top >= text.bottom };
+				});
+			const oneRow = { fills: false, sendBelow: false };
+			const stacked = { fills: true, sendBelow: true };
+			await box.click();
+			await page.keyboard.type("A phone stand");
+			assert.deepEqual(await layout(), mobile ? stacked : oneRow);
+			await page.keyboard.type(" that holds it upright on my desk, with room underneath for the charging cable and a slot for a pen");
+			assert.deepEqual(await layout(), stacked);
+			await shot("long-message");
+			// The same field, so the cursor is still in it.
+			await page.keyboard.press("Control+A");
+			await page.keyboard.type("A phone stand");
+			assert.deepEqual(await layout(), mobile ? stacked : oneRow);
+		});
+
 		it("keeps the approval separate and opens work from the studio inbox without losing a new draft", async () => {
 			await fake("reset");
 			await fake("pauses?waiting");
