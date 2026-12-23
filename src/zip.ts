@@ -29,6 +29,19 @@ export function unzip({ name, method, compressed, size }: Entry, limit = Infinit
 	return method === 0 ? compressed : inflateRawSync(compressed, { maxOutputLength: Math.max(size, 1) });
 }
 
+/** Reads files by name from a ZIP archive, `limit` bytes at most in all. */
+export function zipReader(zip: Buffer, limit: number): (name: string) => Buffer {
+	const entries = zipEntries(zip);
+	let left = limit;
+	return (name) => {
+		const entry = entries.find((entry) => entry.name === name);
+		if (!entry) throw new Error(`${name} is missing`);
+		const data = unzip(entry, left);
+		left -= data.length;
+		return data;
+	};
+}
+
 /** The same compressed data as a gzip file, which saves compressing a large file again. */
 export function asGzip({ method, crc, compressed, size }: Entry): Buffer | undefined {
 	if (method !== 8) return undefined;

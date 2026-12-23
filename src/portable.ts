@@ -92,6 +92,52 @@ export function portable(source: unknown): DesignSource {
 	return withoutOrigin(Object.fromEntries(KEPT.flatMap((key) => (Object.hasOwn(design, key) ? [[key, design[key]]] : [])))) as DesignSource;
 }
 
+type Imported = { step_blob?: string; meshes?: ({ mesh_blob?: string } & object)[] };
+
+/**
+ * SolidCraft's own files keep what a design imported beside its JSON. This puts it back in, as in SolidCraft's JSON files,
+ * so the design is whole on its own. `read` gives a file of the archive.
+ */
+export async function withImports(source: unknown, read: (path: string) => Uint8Array | Promise<Uint8Array>): Promise<unknown> {
+	const design = source as DesignSource;
+	if (!Array.isArray(design?.features)) return source;
+	const features = await Promise.all(
+		design.features.map(async (feature) => {
+			const { step_blob: step, meshes, ...rest } = feature as Imported;
+			return {
+				...rest,
+				...(step && { step: new TextDecoder().decode(await read(step)) }),
+				...(meshes && {
+					meshes: await Promise.all(meshes.map(async ({ mesh_blob: path, ...mesh }) => (path ? { ...mesh, ...readMesh(await read(path)) } : mesh))),
+				}),
+			};
+		}),
+	);
+	return { ...design, features };
+}
+
+/** Its format is in SolidCraft's docs/design-container.md: a name, how many numbers of each kind follow, and the numbers. */
+function readMesh(data: Uint8Array) {
+	const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+	const format = new TextDecoder().decode(data.subarray(0, 8));
+	const isShaded = format === "SCMESH02";
+	if (!isShaded && format !== "SCMESH01") throw new Refused("This design was made by a newer SolidCraft.");
+	let at = isShaded ? 32 : 24;
+	const next = (count: number, size: number, read: (at: number) => number) => {
+		const start = at;
+		at += count * size;
+		if (at > data.length) throw new Refused("This file is damaged.");
+		return Array.from({ length: count }, (_, i) => read(start + i * size));
+	};
+	const count = (at: number) => Number(view.getBigUint64(at, true));
+	const decimal = (at: number) => view.getFloat64(at, true);
+	return {
+		positions: next(count(8), 8, decimal),
+		triangles: next(count(16), 4, (at) => view.getUint32(at, true)),
+		...(isShaded && { corner_normals: next(count(24), 8, decimal) }),
+	};
+}
+
 export const cleanText = (value: unknown, limit: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, limit) : "");
 
 export const makeShare = (name: string, kind: Share["kind"], note: string, design: unknown, plates?: readonly PlateArea[]): Share => ({

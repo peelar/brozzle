@@ -98,6 +98,23 @@ test("one owner's devices, revocable keys, sessions and shared copies", { timeou
 	assert.equal(shared.name, save.name);
 	assert.ok(shared.design.features.length);
 	assert.ok((await post("/api/designs", { ...save, source: shared.design }, b.cookie)).ok);
+
+	// What a design imported is in the shared file too, so a copy of it has the same shape.
+	for (const name of ["block.stl", "block.step"]) {
+		const base64 = readFileSync(new URL(`../web/verify/fixtures/${name}`, import.meta.url)).toString("base64");
+		const opened = await (await post("/api/cad", { file: { name, base64 }, parameters: {} }, a.cookie)).json();
+		const kept = await (await post("/api/designs", { ...save, source: opened.source, request: crypto.randomUUID() }, a.cookie)).json();
+		const link = (await (await post("/links", kept, a.cookie)).json()).id;
+		const { design } = await (await get(`/shared/${link}/source.json`)).json();
+		const copy = await post("/api/designs", { ...save, source: design, request: crypto.randomUUID() }, a.cookie);
+		assert.equal(copy.status, 200, await copy.clone().text());
+		const { design: id } = await copy.json();
+		const all = await (await get("/api/designs", a.cookie)).json();
+		const sizeOf = (design: string) => all.find((d: { id: string }) => d.id === design).versions[0].size;
+		assert.deepEqual(sizeOf(id), sizeOf(kept.design), name);
+		for (const design of [id, kept.design]) await post("/api/designs/delete", { design }, a.cookie);
+		await post("/links", { revoke: link }, a.cookie);
+	}
 	await post("/links", { revoke: id }, a.cookie);
 	assert.equal((await get("/shared/" + id)).status, 404);
 	// A design link follows the design: versions saved later show too, and nothing of other designs.

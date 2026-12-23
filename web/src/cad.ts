@@ -3,7 +3,7 @@
 import type { Design, Parameter, PlateArea, RebuildRequest, Rebuilt } from "../../src/api.ts";
 import { BED_FILE, PLATES_FILE, readPlates } from "../../src/plates.ts";
 import type { Setup } from "./studio.ts";
-import { type DesignSource, MAX_SOURCE, portable } from "../../src/portable.ts";
+import { type DesignSource, MAX_SOURCE, portable, withImports } from "../../src/portable.ts";
 
 export type Model = { source: DesignSource; stl: Uint8Array<ArrayBuffer>; parameters: Parameter[]; problems: string[] };
 export type ModelFile = { name: string; data: Uint8Array<ArrayBuffer> };
@@ -97,8 +97,9 @@ export const readVersion = async (design: Design, version: number) => readSource
 export async function platesOf({ name, data }: ModelFile): Promise<PlateArea[]> {
 	if (!/\.3mf$/i.test(name)) return [];
 	try {
-		const [settings, project] = await Promise.all([PLATES_FILE, BED_FILE].map((path) => unzipText(data, path)));
-		return readPlates(settings, project);
+		const [settings, project] = await Promise.all([PLATES_FILE, BED_FILE].map((path) => unzip(data, path)));
+		const text = (file?: Uint8Array) => file && new TextDecoder().decode(file);
+		return readPlates(text(settings), text(project));
 	} catch {
 		// The CAD program says what is wrong with a damaged file.
 		return [];
@@ -109,13 +110,16 @@ export async function platesOf({ name, data }: ModelFile): Promise<PlateArea[]> 
 export async function readSource({ name, data }: ModelFile): Promise<unknown> {
 	if (/\.json$/i.test(name) || data[0] === 0x7b) return JSON.parse(new TextDecoder().decode(data));
 	if (!/\.sc$/i.test(name)) return undefined;
-	const text = await unzipText(data, "document.json");
-	if (text === undefined) throw new Error("This file holds no design.");
-	return JSON.parse(text);
+	const read = async (path: string) => {
+		const file = await unzip(data, path);
+		if (!file) throw new Error("This file holds no design.");
+		return file;
+	};
+	return withImports(JSON.parse(new TextDecoder().decode(await read("document.json"))), read);
 }
 
-/** One file of a ZIP archive as text. */
-async function unzipText(data: Uint8Array<ArrayBuffer>, path: string): Promise<string | undefined> {
+/** One file of a ZIP archive. */
+async function unzip(data: Uint8Array<ArrayBuffer>, path: string): Promise<Uint8Array | undefined> {
 	const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
 	let end = data.length - 22;
 	while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
@@ -135,7 +139,7 @@ async function unzipText(data: Uint8Array<ArrayBuffer>, path: string): Promise<s
 			if (size > MAX_SOURCE) throw new Error("This design is larger than 16 MB.");
 			const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
 			const body = new Blob([data.subarray(start, start + packed)]).stream();
-			return new Response(method === 0 ? body : body.pipeThrough(new DecompressionStream("deflate-raw"))).text();
+			return new Uint8Array(await new Response(method === 0 ? body : body.pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 		}
 		at += 46 + nameLength + extra + comment;
 	}

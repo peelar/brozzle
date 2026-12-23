@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { db, ownerWorkspace } from "./accounts.ts";
 import type { Project } from "./api.ts";
 import { ask, directory } from "./gateway.ts";
-import { makeShare, MAX_SOURCE } from "./portable.ts";
-import { unzip, zipEntries } from "./zip.ts";
+import { makeShare, MAX_UPLOAD, withImports } from "./portable.ts";
+import { zipReader } from "./zip.ts";
 
 type Row = { id: string; workspace: string; design: string; version: number; title: string; kind: "version" | "design" | "project" };
 
@@ -118,7 +118,7 @@ export async function shares(
 		}
 		const name = row.kind === "version" ? String(row.title) : await designName(owner, design);
 		const saved = await versionOf(owner, design, version);
-		const share = makeShare(name, "one-off", "", await source(folder), saved.plates);
+		const share = makeShare(name, "one-off", "", await source(folder, !!file), saved.plates);
 		if (file) return json(res, share);
 		json(res, { kind: "version", name, version, ...extentOf(saved), parameters: share.design.params ?? [] });
 	} catch {
@@ -126,8 +126,9 @@ export async function shares(
 	}
 }
 
-async function source(folder: string) {
-	const document = zipEntries(await readFile(join(folder, "model.sc"))).find((e) => e.name === "document.json");
-	if (!document) throw new Error("Missing model");
-	return JSON.parse(unzip(document, MAX_SOURCE).toString());
+/** Only a file needs `whole`: what a design imported can be large. */
+async function source(folder: string, whole = false): Promise<unknown> {
+	const read = zipReader(await readFile(join(folder, "model.sc")), MAX_UPLOAD);
+	const design: unknown = JSON.parse(read("document.json").toString());
+	return whole ? withImports(design, read) : design;
 }
