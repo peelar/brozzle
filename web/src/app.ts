@@ -632,10 +632,10 @@ const StudioNoDeps = StudioDef.make({
 			});
 		},
 
-		ClickedDiscuss: ($, { text, files = [], chat = null, pickPhotos }) => {
+		ClickedDiscuss: ($, { text, files = [], chat = null, project, pickPhotos }) => {
 			if (pickPhotos)
 				return $.run(
-					HtmlFiles.pick(({ files }) => (files.length ? Message.ClickedDiscuss({ text, chat: chat ?? undefined, files }) : Component.noop), {
+					HtmlFiles.pick(({ files }) => (files.length ? Message.ClickedDiscuss({ text, chat: chat ?? undefined, project, files }) : Component.noop), {
 						accept: PHOTOS,
 						multiple: true,
 					}),
@@ -645,7 +645,13 @@ const StudioNoDeps = StudioDef.make({
 				withDraft($.model, chat, { ...CHANGED, text: [draft.text.trim(), text].filter(Boolean).join("\n\n"), files: [...draft.files, ...files] }),
 			);
 			if ($.model.route._tag === "Chat" && $.model.chat === chat) return next;
-			return next.run((chat === null ? Navigation.NewChat.push() : Navigation.Chat.push({ params: { id: chat } })).pipe(Command.asNoop));
+			const to =
+				chat !== null
+					? Navigation.Chat.push({ params: { id: chat } })
+					: project
+						? Navigation.ProjectChat.push({ params: { id: project } })
+						: Navigation.NewChat.push();
+			return next.run(to.pipe(Command.asNoop));
 		},
 		ClickedNewDesign: ($) =>
 			$.evolve(withDraft($.model, null, { ...CHANGED, text: draftOf($.model, null).text || "Design " })).run(Navigation.NewChat.push().pipe(Command.asNoop)),

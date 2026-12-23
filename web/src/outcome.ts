@@ -1,11 +1,22 @@
 import { Effect, Schema } from "effect";
-import { Command, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { BoardItem, Print, PrintOutcome } from "../../src/api.ts";
+import type { BoardItem, Instructions, Print, PrintOutcome } from "../../src/api.ts";
 import { Message, request, wire } from "./studio.ts";
 
 export const outcomeLabels = { worked: "Worked", change: "Needs a change", failed: "Print failed" };
 const hints = { worked: "What worked well?", change: "What would you change?", failed: "What went wrong?" };
+/** What the card asks about: a print, or putting the parts together, where `job` is the instructions. */
+const ABOUT = {
+	print: { name: "Print outcome", ask: "How did it turn out?", labels: outcomeLabels, hints, save: "Save outcome" },
+	assembly: {
+		name: "How it went together",
+		ask: "Did it go together?",
+		labels: { worked: "Went together", change: "Needs a change" },
+		hints: { ...hints, change: "What didn’t fit?" },
+		save: "Save",
+	},
+};
 const Outcome = wire<PrintOutcome | null>();
 const Action = UiSchema.TaggedEnum({
 	Pick: { result: wire<PrintOutcome["result"]>() },
@@ -17,13 +28,26 @@ const Action = UiSchema.TaggedEnum({
 	Discuss: { pickPhotos: Schema.optional(Schema.Boolean) },
 });
 const Events = UiSchema.TaggedEnum({ Discuss: { pickPhotos: Schema.optional(Schema.Boolean) }, Saved: {} });
-const Save = Command.make("RecordOutcome", { args: { job: Schema.String, previous: Outcome, outcome: Outcome } }, (body) =>
-	request("outcomes", body).pipe(Effect.match({ onSuccess: () => Action.Saved(), onFailure: (error) => Action.Failed({ error }) })),
+const Save = Command.make(
+	"RecordOutcome",
+	{ args: { job: Schema.String, previous: Outcome, outcome: Outcome, assembly: Schema.Boolean } },
+	({ assembly, ...body }) =>
+		(assembly
+			? request("instructions/result", { id: body.job, result: body.outcome?.result ?? null, note: body.outcome?.note ?? "" })
+			: request("outcomes", body)
+		).pipe(Effect.match({ onSuccess: () => Action.Saved(), onFailure: (error) => Action.Failed({ error }) })),
+);
+/** Inside a list that scrolls by itself, as the steps of instructions do on a desktop, the form would open out of sight. */
+const Reveal = Mount.make("RevealOutcome", {}, (actions: HTMLElement) =>
+	Effect.sync(() => {
+		(actions.parentElement ?? actions).scrollIntoView({ block: "nearest" });
+		return Component.noop;
+	}),
 );
 
 const Card = Html.component({
 	name: "PrintOutcome",
-	props: Schema.Struct({ job: Schema.String, saved: Outcome, troubleshoot: Schema.Boolean }),
+	props: Schema.Struct({ job: Schema.String, saved: Outcome, troubleshoot: Schema.Boolean, assembly: Schema.optional(Schema.Boolean) }),
 	model: Schema.Struct({ draft: Outcome, previous: Outcome, busy: Schema.Boolean, error: Schema.String }),
 	message: Action,
 	events: Events,
@@ -37,12 +61,16 @@ const Card = Html.component({
 		Close: ($) => $.evolve({ draft: null, previous: null, busy: false, error: "" }),
 		Saved: ($) => $.evolve({ draft: null, previous: null, busy: false, error: "" }).emit(Events.Saved()),
 		Save: ($, { outcome }) =>
-			$.model.busy ? $.model : $.evolve({ busy: true, error: "" }).run(Save.make({ job: $.props.job, previous: $.model.previous, outcome })),
+			$.model.busy
+				? $.model
+				: $.evolve({ busy: true, error: "" }).run(Save.make({ job: $.props.job, previous: $.model.previous, outcome, assembly: !!$.props.assembly })),
 		Failed: ($, { error }) => $.evolve({ busy: false, error }),
 		Discuss: ($, { pickPhotos }) => $.emit(Events.Discuss({ pickPhotos })),
 	},
 	view: (h, { draft, previous, busy, error }) => {
-		const { saved, troubleshoot } = h.props;
+		const { saved, troubleshoot, assembly } = h.props;
+		const about = ABOUT[assembly ? "assembly" : "print"];
+		const labels: Partial<Record<PrintOutcome["result"], string>> = about.labels;
 		const help =
 			troubleshoot &&
 			!draft &&
@@ -53,11 +81,11 @@ const Card = Html.component({
 					.on("click", Action.Discuss({ pickPhotos: true }))
 					.children("With photo"),
 			);
-		const card = h.div.class("outcome").attr("role", "group").attr("aria-label", "Print outcome");
+		const card = h.div.class("outcome").attr("role", "group").attr("aria-label", about.name);
 		if (saved && !draft)
 			return card.children(
 				h.div.class("outcome-summary").children(
-					h.strong.attr("data-result", saved.result).children(outcomeLabels[saved.result]),
+					h.strong.attr("data-result", saved.result).children(labels[saved.result] ?? ""),
 					!troubleshoot && h.button.class("text-button").on("click", Action.Discuss({})).children("Discuss"),
 					h.button
 						.class("text-button")
@@ -68,33 +96,33 @@ const Card = Html.component({
 				help,
 			);
 		return card.children(
-			h.strong("How did it turn out?"),
+			h.strong(about.ask),
 			h.div.class("outcome-options").children(
-				(Object.keys(outcomeLabels) as (keyof typeof outcomeLabels)[]).map((result) =>
+				(Object.keys(about.labels) as PrintOutcome["result"][]).map((result) =>
 					h.button
 						.key(result)
 						.class("button")
 						.disabled(busy)
 						.attr("aria-pressed", draft?.result === result ? "true" : "false")
 						.on("click", Action.Pick({ result }))
-						.children(outcomeLabels[result]),
+						.children(labels[result] ?? ""),
 				),
 			),
 			help,
 			draft && [
 				h.textarea
-					.attrs({ rows: "2", maxlength: "500", "aria-label": "Outcome note", placeholder: hints[draft.result] + " (optional)" })
+					.attrs({ rows: "2", maxlength: "500", "aria-label": "Outcome note", placeholder: about.hints[draft.result] + " (optional)" })
 					.value(draft.note)
 					.disabled(busy)
 					.on("input", ({ value }) => Action.Typed({ note: value })),
-				h.p.class("meta").children("Brozzle can recall this across chats when memories are on."),
+				!assembly && h.p.class("meta").children("Brozzle can recall this across chats when memories are on."),
 				error && h.p.class("note-error").attr("role", "alert").children(error),
-				h.div.class("actions").children(
+				(assembly ? h.div.onMount(Reveal()) : h.div).class("actions").children(
 					h.button
 						.class("button primary")
 						.disabled(busy)
 						.on("click", Action.Save({ outcome: draft }))
-						.children(busy ? "Saving…" : "Save outcome"),
+						.children(busy ? "Saving…" : about.save),
 					h.button.class("text-button").disabled(busy).on("click", Action.Close()).children("Cancel"),
 					previous &&
 						h.button
@@ -144,5 +172,17 @@ export function recordOutcomeCard(h: Html.H<typeof Message.Type>, item: BoardIte
 			// Done reads it from the board, which doesn't hear of the change by itself.
 			Saved: () => Message.ClickedReload(),
 		},
+	});
+}
+
+/** Asked after the last step of assembly instructions. `discuss` takes what was said to a chat. */
+export function assemblyCard<M>(h: Html.H<M>, guide: Instructions, discuss: (text: string) => M) {
+	const saved = guide.result ? { result: guide.result.result, note: guide.result.note } : null;
+	const text = `About putting ${guide.title} v${guide.version} together: ${saved ? `${ABOUT.assembly.labels[saved.result]}. ${saved.note}` : ""}`;
+	return Card(h, {
+		key: guide.id,
+		props: { job: guide.id, saved, troubleshoot: false, assembly: true },
+		// The instructions come back by themselves.
+		onEmit: { Discuss: () => discuss(text), Saved: () => undefined },
 	});
 }

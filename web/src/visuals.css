@@ -298,6 +298,44 @@
 .assembly-guide-chip.placed {
 	background: var(--wall-dark);
 }
+/* A bought part or a tool: named, not printed. */
+.assembly-guide-chip.bought {
+	background: var(--paper);
+	border-style: dashed;
+}
+/* What it takes, a line each: a mark, the name, and how it stands. */
+.assembly-needs {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.assembly-needs li {
+	display: grid;
+	grid-template-columns: 28px 1fr auto;
+	column-gap: 10px;
+	align-items: center;
+	min-height: 44px;
+	border-top: 1px solid var(--wall-dark);
+}
+.assembly-needs li:first-child {
+	border-top: 0;
+}
+.assembly-needs li > .icon {
+	width: 22px;
+	height: 22px;
+	justify-self: center;
+	color: var(--dust);
+}
+.assembly-needs .part-state {
+	margin: 0 -8px;
+}
+.assembly-needs .meta {
+	font-size: 13px;
+}
+.assembly-needs .assembly-guide-parts {
+	grid-column: 2 / -1;
+	padding-bottom: 10px;
+}
 .assembly-guide-side {
 	display: inline-flex;
 	align-items: center;
@@ -317,6 +355,23 @@
 .assembly-guide-step:first-child .assembly-guide-number:empty,
 .assembly-guide-step:last-child .assembly-guide-number:empty {
 	visibility: hidden;
+}
+
+/* On a phone the cover and the end have no number, so they use the page's whole width. */
+@media (max-width: 899px) {
+	.assembly-guide-step:is(:first-child, :last-child),
+	.assembly-guide-step:is(:first-child, :last-child) .assembly-guide-head {
+		column-gap: 0;
+	}
+	.assembly-guide-step:is(:first-child, :last-child) {
+		grid-template-columns: 0 1fr;
+	}
+	.assembly-guide-step:is(:first-child, :last-child) .assembly-guide-head {
+		grid-template-columns: 0 1fr auto;
+	}
+	.assembly-guide-step:is(:first-child, :last-child) .assembly-guide-number {
+		overflow: hidden;
+	}
 }
 
 .assembly-guide-nav {

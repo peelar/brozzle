@@ -363,20 +363,30 @@ export type FitTest = FitRequest & {
 /** The side a part comes from as it is put on: top is +Z, right +X and back +Y. */
 export type Side = "top" | "bottom" | "left" | "right" | "front" | "back";
 
-/** How to put the bodies of a saved version together. The agent chooses order, sides and words; CAD gives the shapes. */
+/**
+ * How to put a saved version together. The agent chooses the order, the sides, the words and what a step needs that
+ * isn't printed; CAD gives the shapes.
+ */
 export type Instructions = {
 	id: string;
 	design: string;
 	version: number;
 	title: string;
 	createdAt: string;
-	/** Each body where it sits when assembled: `api/instructions/<id>/<index>.stl`. */
-	parts: { name: string }[];
+	/** What it takes besides the printed parts: bought parts and tools, in the order the steps first use them. */
+	needs?: { name: string; quantity: number; tool?: true }[];
+	/**
+	 * Each part where it sits when assembled: `api/instructions/<id>/<index>.stl`. A printed body, or with `need`, an
+	 * index into `needs`, a bought part as the box the agent gave it.
+	 */
+	parts: { name: string; need?: number }[];
 	steps: {
 		title: string;
 		text: string;
 		/** Indexes into `parts`. */
 		parts: number[];
+		/** What the step takes of `needs`. */
+		uses?: { need: number; count: number }[];
 		/** Left out for parts that are set down where they are. */
 		from?: Side;
 		/** How far away the parts start, in mm, so that they begin clear of what is placed. */
@@ -384,6 +394,10 @@ export type Instructions = {
 		/** Something CAD found on the way in, in a sentence. */
 		warning?: string;
 	}[];
+	/** Whether it went together, as the person said after the last step. */
+	result?: { result: "worked" | "change"; note: string; at: string };
+	/** A version saved later that these couldn't be made for again, and why. */
+	stale?: { version: number; reason: string };
 };
 
 /** Where a design made by someone else comes from, kept with each of its versions. */

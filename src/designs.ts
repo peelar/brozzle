@@ -42,6 +42,13 @@ export function onDesignsChanged(listener: () => void): () => void {
 	return () => changed.delete(listener);
 }
 
+const saved = new Set<(design: string, version: number) => void>();
+/** Hears of every new version once it is safe on the disk. The listener runs inside `oneAtATime`, so it must not wait for it. */
+export function onVersionSaved(listener: (design: string, version: number) => void): () => void {
+	saved.add(listener);
+	return () => saved.delete(listener);
+}
+
 export async function readJson<T>(path: string): Promise<T> {
 	return JSON.parse(await readFile(path, "utf8")) as T;
 }
@@ -261,6 +268,7 @@ export async function writeVersion(
 		(error): InLibrary => (console.error("The STL is not in the library yet:", error), { library_file_id: null }),
 	);
 	for (const listener of changed) listener();
+	for (const listener of saved) listener(id, number);
 	return { design: id, version: number, size, library, verification };
 }
 

@@ -2448,6 +2448,10 @@ button.design-version[aria-expanded="true"] {
 	padding: 6px 4px;
 	font-size: 14px;
 }
+/* Two answers share the row, so that neither breaks inside a word. */
+.outcome-options:not(:has(> :nth-child(3))) {
+	grid-template-columns: 1fr 1fr;
+}
 .outcome-options [aria-pressed="true"] {
 	background: var(--accent);
 }
@@ -3765,6 +3769,10 @@ a.job-link:hover {
 }
 .job-link .progress {
 	grid-column: 1 / -1;
+}
+/* A sticker sits before the arrow. */
+.job-link:has(> .sticker) {
+	grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 .page > .job-link {
 	margin-bottom: 20px;

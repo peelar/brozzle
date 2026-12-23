@@ -558,24 +558,27 @@ const DesignPage = Html.component({
 							.attrs({ href: version.source, download: "", "aria-label": "Download source" })
 							.children(Icon(h, "code"), "Source"),
 					),
-					design.instructions
-						?.filter((guide) => guide.version === version.number)
-						.map((guide) =>
-							h.a
-								.key(guide.id)
-								.class("job-link")
-								.attr("href", instructionsLink(design.id, guide.id))
-								.children(
-									Icon(h, "designs"),
-									h.span
-										.class("job-link-text")
-										.children(
-											h.strong(guide.title),
-											h.span.class("meta").children(`Assembly instructions · ${guide.steps.length} ${guide.steps.length === 1 ? "step" : "steps"}`),
-										),
-									Icon(h, "next"),
-								),
-						),
+					guidesOf(design, version.number).map((guide) =>
+						h.a
+							.key(guide.id)
+							.class("job-link")
+							.attr("href", instructionsLink(design.id, guide.id))
+							.children(
+								Icon(h, "designs"),
+								h.span
+									.class("job-link-text")
+									.children(
+										h.strong(guide.title),
+										h.span
+											.class("meta")
+											.children(
+												`Assembly instructions · ${guide.steps.length} ${guide.steps.length === 1 ? "step" : "steps"}`,
+												guide.version !== version.number && ` · made for v${guide.version}`,
+											),
+									),
+								Icon(h, "next"),
+							),
+					),
 					design.fits
 						?.filter((f) => f.version === version.number || f.result?.version === version.number)
 						.map((test) => Fit(h, { key: test.id, props: { test, current: versionOf(design).number } })),
@@ -584,6 +587,16 @@ const DesignPage = Html.component({
 		);
 	},
 });
+
+/**
+ * The instructions of a version: those made for it, or else the newest made for a version before it, which a design keeps
+ * until its new shapes get their own.
+ */
+const guidesOf = (design: Design, version: number) => {
+	const guides = design.instructions ?? [];
+	const own = guides.filter((guide) => guide.version === version);
+	return own.length ? own : guides.filter((guide) => guide.version < version).slice(0, 1);
+};
 
 const outside = <M>(h: Html.H<M>, href: string, text: string) => h.a.attrs({ href, target: "_blank", rel: "noopener noreferrer" }).children(text);
 /** Someone else's model says whose it is, under which license, and whether their print profile came along. */

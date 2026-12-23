@@ -373,14 +373,32 @@ const designs = (): Design[] => [
 				version: 1,
 				title: "Cable box",
 				createdAt: at(4),
-				parts: [{ name: "Box" }, { name: "Lid" }, { name: "Knob" }],
+				// The board is a part of the Desk lamp project, which the box is a piece of. The screws are in no project.
+				needs: [
+					{ name: "ESP32-C3 board", quantity: 1 },
+					{ name: "M3 screw", quantity: 2 },
+					{ name: "Screwdriver", quantity: 1, tool: true },
+				],
+				parts: [{ name: "Box" }, { name: "ESP32-C3 board", need: 0 }, { name: "Lid" }, { name: "Knob" }],
 				steps: [
 					{ title: "Set down the box", text: "Open side up, the cable slot facing you.", parts: [0] },
-					{ title: "Put on the lid", text: "Lip down. Press until it clicks on both long sides.", parts: [1], from: "top", distance: 20 },
+					{
+						title: "Screw in the board",
+						text: "Port towards the slot. Two screws hold it.",
+						parts: [1],
+						uses: [
+							{ need: 0, count: 1 },
+							{ need: 1, count: 2 },
+							{ need: 2, count: 1 },
+						],
+						from: "top",
+						distance: 30,
+					},
+					{ title: "Put on the lid", text: "Lip down. Press until it clicks on both long sides.", parts: [2], from: "top", distance: 20 },
 					{
 						title: "Push in the knob",
 						text: "Square peg into the square hole in the middle of the lid.",
-						parts: [2],
+						parts: [3],
 						from: "top",
 						distance: 15,
 						warning: "Knob runs into Lid on the way in from the top, 4 mm out. Check the side and the order.",
@@ -1224,8 +1242,9 @@ const server = createServer(async (request, response) => {
 		const open = s.chats.find(({ id, open }) => pathname === `/api/draft/${id}/${open?.revision}/model.stl`)?.open;
 		return open ? binary("model.stl", box([width(open.parameters), 20, 4])) : json(404, { error: "Not found" });
 	}
-	const part = /^\/api\/instructions\/c{32}\/([0-2])\.stl$/.exec(pathname)?.[1];
-	if (part) return binary("part.stl", [box([60, 40, 20]), box([60, 40, 3], [0, 0, 20]), box([10, 10, 6], [25, 15, 23])][Number(part)]!);
+	const part = /^\/api\/instructions\/c{32}\/([0-3])\.stl$/.exec(pathname)?.[1];
+	if (part)
+		return binary("part.stl", [box([60, 40, 20]), box([22, 12, 4], [19, 14, 2]), box([60, 40, 3], [0, 0, 20]), box([10, 10, 6], [25, 15, 23])][Number(part)]!);
 	if (pathname.startsWith("/api/gcode/")) return binary("headphone-hook_v3.gcode", layers());
 	if (/^\/api\/designs\/.*\.stl$/.test(pathname)) return binary("model.stl", box([30, 20, 4]));
 	if (/^\/api\/designs\/.*\.json$/.test(pathname))
@@ -1461,6 +1480,13 @@ const server = createServer(async (request, response) => {
 			s.prints[data.job]!.finished!.outcome = data.outcome ?? undefined;
 			prints();
 			return json(200, {});
+		}
+		if (name === "instructions/result") {
+			const guide = s.designs.flatMap((design) => design.instructions ?? []).find(({ id }) => id === data.id)!;
+			if (data.result) guide.result = { result: data.result, note: data.note, at: new Date().toISOString() };
+			else delete guide.result;
+			clients.forEach((client) => emit(client, "designs", null));
+			return json(200, guide);
 		}
 		if (name === "project-offer") {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;

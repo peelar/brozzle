@@ -53,7 +53,7 @@ const RULED = [
 	"/designs/headphone-hook/adjust",
 	"/designs/headphone-hook/editor?v=3",
 	"/designs/cable-box/instructions/cccccccccccccccccccccccccccccccc?step=2",
-	"/designs/cable-box/instructions/cccccccccccccccccccccccccccccccc?step=4",
+	"/designs/cable-box/instructions/cccccccccccccccccccccccccccccccc?step=5",
 	"/designs/cable-box/instructions/0",
 	"/designs/gone",
 	"/remix",
@@ -221,37 +221,95 @@ for (const [label, viewport, mobile] of [
 
 		it("walks through assembly instructions with the parts moving in", async () => {
 			await start("/designs/cable-box");
-			await page.getByRole("link", { name: /Cable box.*3 steps/ }).click();
+			await page.getByRole("link", { name: /Cable box.*4 steps/ }).click();
 			const canvas = page.locator(".assembly-guide canvas");
 			const current = page.locator(".assembly-guide-step[aria-current]");
-			await canvas.and(page.locator("[data-step='3']")).waitFor();
-			assert.match((await current.textContent()) ?? "", /3 parts · 3 steps/);
+			await canvas.and(page.locator("[data-step='4']")).waitFor();
+			// The cover says what it takes: the printed parts and how they stand, then what is bought, and the tools.
+			const needs = current.locator(".assembly-needs li");
+			assert.deepEqual(await needs.locator("strong").allInnerTexts(), ["3 printed parts", "ESP32-C3 board", "2 × M3 screw", "Screwdriver"]);
+			assert.deepEqual(await needs.first().locator(".meta, .assembly-guide-chip").allInnerTexts(), ["Not printed", "Box", "Lid", "Knob"]);
+			// Only a part of the project the design is in can be ticked, and the tick is the project's.
+			assert.equal(await needs.getByRole("button").count(), 1);
+			const board = needs.getByRole("button", { name: "Owned · ESP32-C3 board" });
+			assert.equal(await board.getAttribute("aria-pressed"), "false");
+			await needs.nth(1).getByText("To buy").waitFor();
 			await shot("instructions");
+			await board.click();
+			await needs.getByRole("button", { name: "Owned · ESP32-C3 board", pressed: true }).waitFor();
+			assert.equal(await needs.nth(1).getByText("To buy").count(), 0);
+			const lamp = (await (await fetch(url + "/api/projects")).json()).find(({ id }: { id: string }) => id === "lamp");
+			assert.deepEqual(
+				lamp.parts.map(({ name, owned }: { name: string; owned: boolean }) => [name, owned]),
+				[
+					["ESP32-C3 board", true],
+					["LED strip", false],
+					["M3 heat-set inserts", false],
+					["USB-C cable", true],
+				],
+			);
 			await page.getByRole("button", { name: "Start" }).click();
 			await canvas.and(page.locator("[data-step='0']")).waitFor();
 			assert.match(page.url(), /[?&]step=1/);
+			// A bought part comes in as its box, and the step names what it takes besides.
+			await page.getByRole("button", { name: "Next" }).click();
+			await current.getByText("Port towards the slot. Two screws hold it.").waitFor();
+			assert.deepEqual(await current.locator(".assembly-guide-chip, .assembly-guide-side").allInnerTexts(), [
+				"ESP32-C3 board",
+				"2 × M3 screw",
+				"Screwdriver",
+				"from the top",
+			]);
+			await canvas.and(page.locator("[data-moved='1']")).waitFor();
+			await shot("instructions-bought");
 			await page.getByRole("button", { name: "Next" }).click();
 			await current.getByText("Lip down. Press until it clicks on both long sides.").waitFor();
-			await canvas.and(page.locator("[data-moved='1']")).waitFor();
+			assert.deepEqual(await current.locator(".assembly-guide-chip").allInnerTexts(), ["Lid"]);
+			await canvas.and(page.locator("[data-moved='2']")).waitFor();
 			await shot("instructions-step");
 			await page.keyboard.press("End");
 			await current.getByText(/Knob runs into Lid/).waitFor();
 			await page.locator(".assembly-guide-sticker", { hasText: "Check fit" }).waitFor();
-			await canvas.and(page.locator("[data-moved='2']")).waitFor();
+			await canvas.and(page.locator("[data-moved='3']")).waitFor();
 			await page.waitForTimeout(300);
 			await shot("instructions-warning");
 			await page.getByRole("button", { name: "Finish" }).click();
 			await page.locator(".assembly-guide-sticker", { hasText: "Built" }).waitFor();
 			await page.getByRole("link", { name: "Back to the design" }).waitFor();
+			// The end asks whether it went together, and keeps the answer with the instructions.
+			const went = current.getByRole("group", { name: "How it went together" });
+			assert.deepEqual(await went.getByRole("button").allInnerTexts(), ["Went together", "Needs a change"]);
 			await page.waitForTimeout(300);
 			await shot("instructions-end");
-			await page.goto(url + "/designs/cable-box/instructions/" + "c".repeat(32) + "?step=2");
+			await went.getByRole("button", { name: "Needs a change" }).click();
+			await went.getByLabel("Outcome note").fill("The lid is tight.");
+			await went.getByRole("button", { name: "Save", exact: true }).click();
+			await went.getByText("The lid is tight.").waitFor();
+			assert.equal(await went.locator("strong").innerText(), "Needs a change");
+			await shot("instructions-result");
+			await page.reload();
+			await went.getByText("The lid is tight.").waitFor();
+			// The project shows it on its way in, and from there the instructions end at the project.
+			await page.goto(url + "/projects/lamp");
+			const together = page.getByRole("link", { name: /Put it together/ });
+			assert.equal(await together.locator(".sticker").innerText(), "Needs a change");
+			await together.click();
+			await page.keyboard.press("End");
+			await page.getByRole("button", { name: "Finish" }).click();
+			await page.getByRole("link", { name: "Back to the project" }).click();
+			await page.waitForURL("**/projects/lamp");
+			// Saying so in a chat starts one in the project.
+			await page.goBack();
+			await went.getByRole("button", { name: "Discuss" }).click();
+			await page.waitForURL("**/projects/lamp/chat");
+			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "About putting Cable box v1 together: Needs a change. The lid is tight.");
+			await page.goto(url + "/designs/cable-box/instructions/" + "c".repeat(32) + "?step=3");
 			await current.getByRole("heading", { name: "Put on the lid" }).waitFor();
 			if (mobile) {
 				// A swipe on the caption strip chooses the step it stops on.
-				await page.locator(".assembly-guide-steps").evaluate((list) => list.scrollTo({ left: (list.children[3] as HTMLElement).offsetLeft }));
+				await page.locator(".assembly-guide-steps").evaluate((list) => list.scrollTo({ left: (list.children[4] as HTMLElement).offsetLeft }));
 				await current.getByRole("heading", { name: "Push in the knob" }).waitFor();
-				assert.match(page.url(), /[?&]step=3/);
+				assert.match(page.url(), /[?&]step=4/);
 			}
 		});
 
@@ -276,7 +334,7 @@ for (const [label, viewport, mobile] of [
 				document.querySelector("main")!.append(link);
 				link.click();
 			});
-			await page.getByRole("link", { name: /Cable box.*3 steps/ }).click();
+			await page.getByRole("link", { name: /Cable box.*4 steps/ }).click();
 			await crumbs.filter({ hasText: "Cable box v1" }).click();
 			await page.waitForURL("**/designs/cable-box?v=1&chat=7");
 			await arrow().click();
@@ -699,7 +757,7 @@ for (const [label, viewport, mobile] of [
 
 			// The assembly and the project are in the frame of their design.
 			const box = cards.nth(22);
-			assert.equal(await box.getByRole("link", { name: /^Assembly 3 steps/ }).getAttribute("href"), "/designs/cable-box/instructions/" + "c".repeat(32));
+			assert.equal(await box.getByRole("link", { name: /^Assembly 4 steps/ }).getAttribute("href"), "/designs/cable-box/instructions/" + "c".repeat(32));
 			await box.getByRole("link", { name: /^Project Desk lamp/ }).waitFor();
 
 			const canvas = hook.locator("canvas");
