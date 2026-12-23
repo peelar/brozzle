@@ -356,7 +356,16 @@ export const instructionsView = StudioDef.fragment((h, model: StudioModel, desig
 					back: fromProject ? { href: back.href, label: "Back to the project" } : { href: AppRoute.print(parent), label: "Back to the design" },
 					project,
 					printed:
-						print?.state === "printing" ? "Printing" : print?.state === "completed" ? "Printed" : earlier ? `v${earlier.version} printed` : "Not printed",
+						// One plate says nothing about the others.
+						print?.state === "printing" || print?.state === "completed"
+							? print.plate === undefined
+								? print.state === "printing"
+									? "Printing"
+									: "Printed"
+								: `Plate ${print.plate}: ${print.state === "printing" ? "printing" : "printed"}`
+							: earlier
+								? `v${earlier.version}${earlier.plate === undefined ? "" : ` plate ${earlier.plate}`} printed`
+								: "Not printed",
 					on: on === guide!.version ? undefined : on,
 					untested: test && !test.result ? fitName(test) : undefined,
 				},
