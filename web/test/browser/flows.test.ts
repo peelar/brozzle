@@ -170,6 +170,46 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await greeting.getAttribute("alt"), word);
 		});
 
+		it("offers the speech model once, and downloads it while the person goes elsewhere", async () => {
+			// The test browser has no graphics device that can run it. This studio never answers, so a reload cuts the download off.
+			await page.addInitScript(() =>
+				Object.defineProperty(navigator, "gpu", { value: { requestAdapter: async () => ({ features: new Set(["shader-f16"]) }) }, configurable: true }),
+			);
+			await page.route("**/api/dictation/model/*", () => {});
+			const offer = page.getByRole("region", { name: "Faster dictation" });
+			const button = (name: string) => page.getByRole("button", { name, exact: true });
+			// A print waits for an answer here.
+			await start();
+			assert.equal(await offer.isVisible(), false);
+			await start("/?workspace");
+			await offer.getByRole("button", { name: "No thanks" }).waitFor();
+			await shot("speech-offer");
+			await box.fill("A hook");
+			await offer.waitFor({ state: "hidden" });
+			await box.fill("");
+			await offer.getByRole("button", { name: "No thanks" }).click();
+			await offer.waitFor({ state: "hidden" });
+			await page.reload();
+			await box.waitFor();
+			await page.waitForTimeout(500);
+			assert.equal(await offer.isVisible(), false);
+
+			await page.goto(url + "/devices?workspace");
+			await button("Download speech model").click();
+			await page.getByText("Downloading… 0%").waitFor();
+			// The app's own link, as a reload would start over.
+			if (mobile) await openMenu(page);
+			await page.getByRole("link", { name: "New chat" }).first().click();
+			await offer.getByText("Downloading the speech model… 0%").waitFor();
+			await shot("speech-downloading");
+			await page.reload();
+			await offer.getByText("Downloading the speech model… 0%").waitFor();
+			await offer.getByRole("button", { name: "Stop" }).click();
+			await offer.waitFor({ state: "hidden" });
+			await page.goto(url + "/devices?workspace");
+			await button("Download speech model").waitFor();
+		});
+
 		it("gives a message that needs a second line the width of the box", async () => {
 			await start();
 			const layout = () =>
