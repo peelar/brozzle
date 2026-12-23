@@ -210,6 +210,7 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 		return {
 			library_file_id: id,
 			name,
+			design: source ? { design_id: source.design, version: source.version } : null,
 			...estimate,
 			process_preset: process,
 			settings,

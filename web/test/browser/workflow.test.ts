@@ -194,7 +194,7 @@ for (const [label, viewport, mobile] of [
 			await shot("job-draft");
 
 			await page.locator(".draft-words").click();
-			const cutting = page.getByRole("link", { name: /Slicing cable-hook_v1/ });
+			const cutting = page.getByRole("link", { name: /Cable hook v1\s*Slicing/ });
 			await cutting.waitFor();
 			assert.deepEqual(await shown(".badge"), [], "slicing must not show printing progress");
 			await cutting.click();
@@ -211,7 +211,7 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".job-link", { hasText: "Saved v1" }).waitFor();
 			await page.locator(".job-link", { hasText: "24 min, 6.2 g" }).waitFor();
 			assert.equal(await box.inputValue(), "and make it blue");
-			await page.getByRole("region", { name: "Print cable-hook_v1.gcode.3mf" }).getByRole("button", { name: "Plate is clear, print it" }).waitFor();
+			await page.getByRole("region", { name: "Print Cable hook v1" }).getByRole("button", { name: "Plate is clear, print it" }).waitFor();
 			assert.equal(await cards().count(), 1);
 			await shot("job-approval");
 			// Looking around started nothing, stopped nothing and approved nothing.
@@ -219,12 +219,13 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await posts("stop"), 0);
 			assert.equal(await posts("decisions"), 0);
 			await page.locator(".job-link", { hasText: "24 min, 6.2 g" }).click();
-			await page.locator(".slice-detail", { hasText: "cable-hook_v1" }).waitFor();
+			await page.locator(".slice-detail", { hasText: "Cable hook v1" }).waitFor();
 			await page.goBack();
-			const approval = page.getByRole("region", { name: "Print cable-hook_v1.gcode.3mf" });
+			const approval = page.getByRole("region", { name: "Print Cable hook v1" });
 			await approval.click({ position: { x: 20, y: 100 } });
 			await page.waitForURL("**/prints/jobs/42");
-			await approval.getByRole("heading", { name: "cable-hook_v1.gcode.3mf" }).waitFor();
+			await approval.getByRole("heading", { name: "Cable hook v1" }).waitFor();
+			assert.equal(await approval.getByRole("link", { name: "Open design: Cable hook v1" }).getAttribute("href"), "/designs/cable-hook?v=1");
 			await page.getByText("Layer 11 of 20").waitFor();
 			const gcode = page.getByRole("link", { name: "G-code", exact: true });
 			assert.equal(await gcode.getAttribute("href"), "api/gcode/91");
@@ -273,7 +274,7 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL("**/chats/7");
 			assert.equal(await page.locator(".log .job-link", { hasText: "Slicing" }).count(), 0);
 			assert.equal(await cards().count(), 1);
-			await page.getByRole("region", { name: "Print headphone-hook_v3_PLA.gcode.3mf" }).getByRole("button", { name: "Not now" }).click();
+			await page.getByRole("region", { name: "Print Headphone hook v3" }).getByRole("button", { name: "Not now" }).click();
 			await cards().getByText("Declined").waitFor();
 
 			// Reopening the event stream refreshes designs. Finish that request before leaving the document.
@@ -282,7 +283,7 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".notice", { hasText: "A print needs your OK" }).click();
 			await page.waitForURL(chat);
 			await firstRefresh;
-			await page.getByRole("region", { name: "Print cable-hook_v1.gcode.3mf" }).getByRole("button", { name: "Plate is clear, print it" }).waitFor();
+			await page.getByRole("region", { name: "Print Cable hook v1" }).getByRole("button", { name: "Plate is clear, print it" }).waitFor();
 			assert.equal(await cards().count(), 1);
 			assert.equal(await box.inputValue(), "");
 			assert.equal(await posts("decisions"), 1);

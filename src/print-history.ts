@@ -3,7 +3,8 @@
 // picture at the end, the owner's outcome, and how Done shows them. It sends a printer nothing.
 import type { BoardItem, Design, PrintOutcome } from "./api.ts";
 import { takePhoto } from "./camera.ts";
-import { designOf, Stale } from "./designs.ts";
+import { designOf } from "./design-name.ts";
+import { Stale } from "./designs.ts";
 import { getFile, slicedOf } from "./library.ts";
 import { Refused } from "./portable.ts";
 import { endedRecords, getRecord, noteOutcome, notePhoto, onPrintEvent, type PrintRecord } from "./print-lifecycle.ts";

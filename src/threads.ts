@@ -52,7 +52,7 @@ async function passage(
 	}
 	if (entry.kind === "studio.event") {
 		const { text, job } = entry.data as { text: string; job?: string };
-		const print = job && prints[job]?.chat === String(entry.conversationId) ? printRecord(job, prints[job]) : undefined;
+		const print = job && prints[job]?.finished && prints[job].chat === String(entry.conversationId) ? printRecord(job, prints[job]) : undefined;
 		return { ...base, role: "studio", text, print };
 	}
 	if (entry.kind === "pi.reset") return { ...base, role: "studio", text: "New topic" };

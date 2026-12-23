@@ -1,4 +1,5 @@
-import type { View } from "effect/ui";
+import { Effect } from "effect";
+import { Mount, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { PrintCode } from "../../src/api.ts";
@@ -206,6 +207,24 @@ export const Failed = <M>(h: Html.H<M>, text: string, onRetry: M) =>
 /** A design or print without a picture keeps its place. */
 export const Picture = <M>(h: Html.H<M>, src: string | null | undefined) =>
 	src ? h.img.class("picture").attrs({ src, alt: "", loading: "lazy" }) : h.div.class("picture missing").children(Icon(h, "designs"));
+
+const HideBroken = Mount.make("HideBroken", {}, (image: HTMLImageElement) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const hide = () => image.toggleAttribute("data-broken", true);
+			image.addEventListener("error", hide);
+			return hide;
+		}),
+		(hide) => Effect.sync(() => image.removeEventListener("error", hide)),
+	).pipe(Effect.andThen(Effect.never)),
+);
+
+/** What a slice or a print is of, next to its name. Its icon shows where there is no picture, or none that loads. */
+export const DesignPicture = <M>(h: Html.H<M>, src: string | null, icon: IconName = "designs") =>
+	h.span
+		.class("design-picture")
+		.attr("aria-hidden", "true")
+		.children(Icon(h, icon), src !== null && h.img.key(src).attrs({ src, alt: "" }).onMount(HideBroken({})));
 
 export const duration = (minutes: number) => {
 	const hours = Math.floor(minutes / 60);

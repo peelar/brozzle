@@ -2,7 +2,15 @@ import { relative, resolve } from "node:path";
 import { isBuiltin } from "node:module";
 
 const projectPath = (file) => relative(process.cwd(), file).replaceAll("\\", "/");
-const shared = new Set(["src/assembly.ts", "src/capabilities.ts", "src/fit-geometry.ts", "src/portable.ts", "src/presets.ts", "src/project.ts"]);
+const shared = new Set([
+	"src/assembly.ts",
+	"src/capabilities.ts",
+	"src/design-name.ts",
+	"src/fit-geometry.ts",
+	"src/portable.ts",
+	"src/presets.ts",
+	"src/project.ts",
+]);
 
 function boundaries(context) {
 	const file = projectPath(context.filename);

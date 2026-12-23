@@ -34,7 +34,7 @@ const base = "/shared/" + id;
  * site's pages, so a share link opened fresh has none. Their addresses are hidden by the studio's no-referrer policy, so Back goes back in history.
  */
 const cameFromStudio = "navigation" in globalThis && (navigation.currentEntry?.index ?? 0) > 0;
-type Review = Print & { picture?: string };
+type Review = Print & { name: string; picture: string | null };
 type Shared = { name: string } & (
 	| { kind: "version"; version: number; size: number[]; parameters: { name: string; expression?: string; value: string | number; model?: boolean }[] }
 	| { kind: "design"; design: string; versions: { number: number; size: number[] }[] }
@@ -217,6 +217,7 @@ function review(h: H, card: Review, busy: boolean) {
 		...(turned(f.rotation) && { Orientation: turned(f.rotation) }),
 		Time: f.minutes && f.minutes + " min",
 		Material: f.grams && f.grams + " g",
+		File: f.file,
 		...(f.pauses?.length && {
 			Pauses: f.pauses
 				.map(({ layer, minutes, reason }) => plannedPause(layer, card.status === "awaiting_approval" ? Date.now() + minutes * 60_000 : null, reason))
@@ -225,8 +226,8 @@ function review(h: H, card: Review, busy: boolean) {
 	};
 	return h.section.children(
 		h.small("PRINT REQUEST · " + (card.agent || "Studio")),
-		h.h1(f.file),
 		card.picture && h.img.class("preview").attrs({ alt: "Design preview", src: "/" + card.picture }),
+		h.h1(card.name),
 		Object.entries(facts).map(([name, value]) => h.div.class("row").children(h.strong(name), String(value ?? "Unknown"))),
 		h.p.children(card.note, card.progress == null ? "" : ` ${card.progress}%`),
 		card.status === "awaiting_approval"

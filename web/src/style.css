@@ -1290,6 +1290,54 @@ code {
 	transform: translateY(1px) scale(0.97);
 }
 
+/* What a slice or a print is of. Its icon lies under the picture, for a design without one. */
+.design-picture {
+	position: relative;
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 72px;
+	aspect-ratio: 4 / 3;
+	overflow: hidden;
+	border-radius: 5px;
+	background: var(--wall-dark);
+	color: var(--dust);
+}
+.design-picture img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.design-picture img[data-broken] {
+	visibility: hidden;
+}
+.design-lead {
+	position: relative;
+	display: block;
+	/* Its picture is 4 to 3, and leaves room for the name on a low screen. */
+	max-width: calc(46dvh * 4 / 3);
+	text-decoration: none;
+}
+.design-lead .design-picture {
+	width: 100%;
+	border: 2px solid var(--ink);
+	border-radius: var(--radius);
+}
+.design-lead > span.button {
+	position: absolute;
+	right: 10px;
+	bottom: 10px;
+	min-height: 36px;
+	padding: 0 10px;
+	font-size: 14px;
+}
+.entry.event .design-picture,
+.approval-compact .design-picture {
+	width: 56px;
+}
+
 /* Print approval */
 .approval {
 	position: relative;
@@ -1398,6 +1446,12 @@ code {
 	padding: 12px 0;
 	border-block: 2px solid var(--ink);
 }
+.print-job .approval-source {
+	grid-column: 1 / -1;
+}
+.print-job .approval header {
+	margin-top: 14px;
+}
 .print-job .approval dt {
 	color: #545147;
 	font-size: 11px;
@@ -1419,19 +1473,35 @@ code {
 .approval-pending .approval-job-link {
 	font-size: 20px;
 }
-.approval-pending .approval-file {
-	margin-top: 0;
-	color: var(--dust);
-	font-size: 14px;
-	font-weight: 400;
+.approval-linked a.approval-design {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding-block: 8px 12px;
+	border-bottom: 1px solid #1c1c1926;
+	background: var(--paper);
+	text-decoration: none;
+}
+.approval-design > span:last-child {
+	display: grid;
+	min-width: 0;
+}
+.approval-design .design-picture {
+	width: 116px;
+}
+.approval-design strong {
+	font-size: 18px;
+	line-height: 1.25;
+	overflow-wrap: anywhere;
 }
 .approval-details {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 16px;
 	margin: 14px 0 16px;
-	padding-top: 14px;
-	border-top: 1px solid #1c1c1926;
 }
 .approval-details .live-camera {
 	flex: 1 1 280px;
@@ -1525,10 +1595,15 @@ code {
 	line-height: 1.3;
 	overflow-wrap: anywhere;
 }
+.approval-compact h2 {
+	flex: 1;
+	min-width: 0;
+}
 .approval-compact .approval-job-link .icon {
 	flex-shrink: 0;
 }
 .approval-compact .approval-foot {
+	margin-top: 8px;
 	min-height: 0;
 }
 
@@ -2350,8 +2425,9 @@ button.design-version[aria-expanded="true"] {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
+/* It starts under the design's picture, so that its buttons fit a phone in one row. */
 .print-feedback .outcome {
-	margin-top: 8px;
+	margin: 8px 0 0 -64px;
 }
 .entry.event:has(.print-feedback) {
 	align-items: start;
@@ -3760,7 +3836,8 @@ a.job-link:hover {
 .layers-plate {
 	display: grid;
 	place-items: center;
-	height: 42dvh;
+	/* A flat part in a tall box leaves its top empty, which looks broken. */
+	height: min(42dvh, 66vw);
 	min-height: 240px;
 	border: 2px solid var(--ink);
 	border-radius: var(--radius);

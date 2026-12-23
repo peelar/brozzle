@@ -456,7 +456,7 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await card.locator(".preflight").count(), 0);
 			// Once answered, the card in the chat is compact. The job's page keeps the facts.
 			assert.equal(await card.locator("dl, .warning").count(), 0);
-			await card.getByRole("link", { name: "Open print job: headphone-hook_v3_PLA.gcode.3mf" }).waitFor();
+			await card.getByRole("link", { name: "Open print job: Headphone hook v3" }).waitFor();
 			const before = await height();
 			await page.getByText("Sending to the printer").waitFor();
 			await page.locator(".approval").getByText("62%").waitFor();
@@ -476,6 +476,48 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await height(), finished);
 			assert.equal(await card.locator("dl, .warning").count(), 0);
 			assert.equal((await log()).filter((line) => line === "POST /api/decisions").length, 1);
+		});
+
+		it("shows which design a slice and a print are of, also once it is declined or its design is gone", async () => {
+			await start();
+			const loaded = (picture: Locator) => picture.evaluate((image: HTMLImageElement) => image.decode().then(() => image.checkVisibility()));
+			const sliced = page.locator(".job-link", { hasText: "Sliced · 2 h 14 min, 38 g" });
+			await sliced.getByText("Headphone hook v3").waitFor();
+			assert.ok(await loaded(sliced.locator("img")));
+			const card = page.locator(".approval");
+			assert.ok(await loaded(card.locator(".approval-design img")));
+			// The chat opens at the buttons, which are far below the top of the card on a phone.
+			const [name, approve] = [card.getByText("Headphone hook v3"), card.locator(".primary")];
+			await approve.scrollIntoViewIfNeeded();
+			for (const part of [name, approve]) {
+				const [box, log] = [(await part.boundingBox())!, (await page.locator(".log").boundingBox())!];
+				assert.ok(box.y >= log.y && box.y + box.height <= log.y + log.height, "the design shows next to the buttons");
+			}
+			await page.getByText("Not now").click();
+			await card.getByText("Declined").waitFor();
+			await page.locator(".entry.event", { hasText: "It stays in the queue" }).getByRole("link", { name: "Headphone hook v3" }).click();
+			await page.waitForURL("**/prints/jobs/41");
+			const design = page.getByRole("link", { name: "Open design: Headphone hook v3" });
+			assert.ok(await loaded(design.locator("img")));
+			assert.ok((await design.boundingBox())!.y < (await card.getByText("2 h 14 min").boundingBox())!.y);
+			await design.click();
+			await page.waitForURL("**/designs/headphone-hook?v=3");
+			await arrow().click();
+			await page.waitForURL("**/prints/jobs/41");
+
+			// A picture that doesn't load leaves its icon, and a deleted design leaves the name its file has.
+			await page.route("**/api/pictures/**", (route) => route.fulfill({ status: 404 }));
+			await page.goto(`${url}/chats/7`);
+			await sliced.locator("img[data-broken]").waitFor({ state: "attached" });
+			assert.ok(await sliced.locator(".design-picture .icon").isVisible());
+			await page.unroute("**/api/pictures/**");
+			await page.route("**/api/designs", (route) => route.fulfill({ json: [] }));
+			await page.goto(`${url}/prints/jobs/41`);
+			await card.getByText("Its design was deleted.").waitFor();
+			await card.getByRole("heading", { name: "Headphone hook v3" }).waitFor();
+			assert.equal(await design.count(), 0);
+			await page.getByText("Layer 11 of 20").waitFor();
+			await page.unroute("**/api/designs");
 		});
 
 		it("shows the plate live while it asks, and stops asking the camera once it is gone", async () => {
@@ -1517,7 +1559,7 @@ for (const [label, viewport, mobile] of [
 			await note.fill("Reduce the gap by 1 mm");
 			await card.getByText("Save outcome").click();
 			await card.getByText("Discuss").click();
-			assert.match(await box.inputValue(), /Cable clip.*Needs a change.*Reduce the gap by 1 mm/);
+			assert.match(await box.inputValue(), /cable-clip v1.*Needs a change.*Reduce the gap by 1 mm/);
 			await card.getByText("Edit").click();
 			await card.getByText("Forget").click();
 			await card.getByText("How did it turn out?").waitFor();
@@ -1536,7 +1578,7 @@ for (const [label, viewport, mobile] of [
 			await chooser.setFiles({ name: "corner.jpg", mimeType: "image/jpeg", buffer: Buffer.from(await (await fetch(`${url}/api/pictures/a`)).arrayBuffer()) });
 			await page.waitForURL(`${url}/chats/7`);
 			await page.getByText("corner.jpg").waitFor();
-			assert.match(await box.inputValue(), /troubleshoot print job 40: Cable clip on P1S.*One corner lifted/);
+			assert.match(await box.inputValue(), /troubleshoot print job 40: cable-clip v1 on P1S.*One corner lifted/);
 			await box.fill("It started on layer three.");
 			await card.getByText("Troubleshoot").click();
 			assert.match(await box.inputValue(), /^It started on layer three\.\n\nHelp me troubleshoot print job 40/);
@@ -1548,7 +1590,7 @@ for (const [label, viewport, mobile] of [
 			const at = String.raw`\(about \d\d:\d\d(?: [AP]M)?\)`;
 			await start();
 			await fake("pauses");
-			const card = page.getByRole("region", { name: /^Print headphone-hook/ });
+			const card = page.getByRole("region", { name: /^Print Headphone hook/ });
 			await card.getByText(new RegExp(`^Pauses at layer 42 ${at}: Load the white filament$`)).waitFor();
 			// Nobody said what the second one is for.
 			await card.getByText(new RegExp(`^Pauses at layer 70 ${at}$`)).waitFor();

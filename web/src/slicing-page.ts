@@ -1,7 +1,9 @@
 import { AsyncResult } from "effect/reactivity";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { Design, DirectPrinter, Mode, Slice, Sliced } from "../../src/api.ts";
+import { subjectOf, type Subject } from "../../src/design-name.ts";
 import { printerStatus } from "./printing.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { Compare } from "./compare.ts";
@@ -11,7 +13,7 @@ import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { BackLink, wayBack } from "./trail.ts";
-import { Blank, duration, Icon, Preflight, weight } from "./ui.ts";
+import { Blank, DesignPicture, duration, Icon, Preflight, weight } from "./ui.ts";
 import { newId } from "./insecure.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -27,7 +29,9 @@ type Job = {
 	fit?: string;
 	direct?: Slice["direct"];
 	id: string;
-	title: string;
+	/** Its name when the design it is of doesn't give it one. */
+	title?: string;
+	agent?: string;
 	design: { id: string; version: number } | null;
 	mode: Mode;
 	profile: string;
@@ -64,7 +68,7 @@ const jobs = ({ slices, ownSlices }: StudioModel): Job[] => [
 	})),
 	...slices.map(({ error, libraryFileId, ...slice }): Job => ({
 		...slice,
-		title: slice.direct ? slice.direct.title : slice.agent ? `${slice.file} · ${slice.agent}` : slice.file,
+		...(slice.direct && { title: slice.direct.title }),
 		gcode: libraryFileId === null ? null : `api/gcode/${libraryFileId}`,
 		// This flow never requests a timelapse.
 		warnings: slice.warnings ?? [...new Set(slice.direct?.warnings)].filter((w) => w !== "not_support_traditional_timelapse"),
@@ -205,8 +209,22 @@ const form = (
 		);
 };
 
-const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioModel, targets: readonly DirectPrinter[]) => {
+/** The design comes first: how it looks, then what it is called. The picture opens it. */
+export const designLead = <C extends View.Children<typeof Message.Type> = []>(h: H, { name, design, picture, isDeleted }: Subject, beside?: C) => [
+	design &&
+		picture !== null &&
+		h.a
+			.class("design-lead")
+			.attrs({ href: AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } }), "aria-label": `Open design: ${name}` })
+			.children(DesignPicture(h, picture), h.span.class("button").attr("aria-hidden", "true").children(Icon(h, "designs"), "Open in 3D")),
+	h.header.children(h.h2(name), beside),
+	isDeleted && h.p.class("meta").children("Its design was deleted."),
+];
+
+const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioModel, targets: readonly DirectPrinter[], designs: readonly Design[] | null) => {
 	const { direct, design } = job;
+	const subject = subjectOf(job.file, design, designs);
+	const name = subject.design && !job.fit ? subject.name : (job.title ?? subject.name);
 	const needsSetup = printerCapabilities(model.connection?.step).setup;
 	const attention = printerStatus(model.connection) === "attention";
 	const printer = targets.find((p) => p.id === direct?.printer);
@@ -218,16 +236,9 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioMode
 		design && !isLocal(design.id) && AppRoute.Slicing.href({ search: { design: design.id, v: design.version, ...(job.fit && { fit: job.fit }) } });
 	return h.section
 		.class("slice-detail")
-		.attrs({ "aria-label": job.title, "data-status": job.status })
+		.attrs({ "aria-label": name, "data-status": job.status })
 		.children(
-			h.header.children(
-				h.h2.children(
-					job.design
-						? h.a.attr("href", AppRoute.Design.href({ params: { id: job.design.id }, search: { v: job.design.version } })).children(job.title)
-						: job.title,
-				),
-				h.p.class("meta").children(direct && h.span(direct.name), h.span(modeName(job.mode)), h.span(direct?.material ?? job.filament), h.span(job.profile)),
-			),
+			designLead(h, { ...subject, name, ...(job.fit && { picture: null }) }),
 			job.status === "slicing" &&
 				Progress(h, {
 					key: job.id,
@@ -248,6 +259,15 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioMode
 			job.minutes !== null &&
 				job.grams !== null &&
 				h.dl.class("figures").children(h.div(h.dt("Time"), h.dd(duration(job.minutes))), h.div(h.dt("Weight"), h.dd(weight(job.grams)))),
+			h.p
+				.class("meta")
+				.children(
+					direct && h.span(direct.name),
+					h.span(modeName(job.mode)),
+					h.span(direct?.material ?? job.filament),
+					h.span(job.profile),
+					job.agent && h.span(`By ${job.agent}`),
+				),
 			Preflight(h, job.warnings),
 			job.gcode && Layers(h, { key: job.gcode, props: { gcode: job.gcode } }),
 			job.gcode &&
@@ -347,33 +367,38 @@ export const slicingView = StudioDef.fragment(
 			: design
 				? AppRoute.Design({ params: { id: design.id }, search: { v: design.version } })
 				: AppRoute.Open();
-		return h.main
-			.class("page slicing")
-			.children(
-				h.header.class("bar").children(BackLink(h, wayBack(model, designs, parent)), h.h1.class("tag").children(search.job ? "Print job" : "Add item")),
-				model.queueError && shown?.status !== "failed" && h.p.class("problem").attr("role", "alert").children(model.queueError),
-				shown
-					? detail(h, shown, setup, model, targets)
-					: search.job && model.queueAction?.kind === "prepare"
-						? h.p.attr("role", "status").children("Preparing print…")
-						: search.job
-							? Blank(h, "slicing", "Preview unavailable", "Open the saved design to prepare another preview.", [
-									h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
-								])
-							: loading
-								? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" })
-								: selected
-									? form(h, designs, selected, search.v, model, targets, checking, setup.engines.slicer, search.fit)
-									: !designs.length
-										? Blank(h, "slicing", "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
-												h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
-											])
-										: Blank(
-												h,
-												"slicing",
-												"No previews yet",
-												setup.connected ? "Check that the studio has a slicer and a supported printer connected." : "This page has no slicer.",
-											),
-			);
+		return h.main.class("page slicing").children(
+			h.header.class("bar").children(BackLink(h, wayBack(model, designs, parent)), h.h1.class("tag").children(search.job ? "Print job" : "Add item")),
+			model.queueError && shown?.status !== "failed" && h.p.class("problem").attr("role", "alert").children(model.queueError),
+			shown
+				? detail(
+						h,
+						shown,
+						setup,
+						model,
+						targets,
+						AsyncResult.getOrElse(h.queries.designs, () => null),
+					)
+				: search.job && model.queueAction?.kind === "prepare"
+					? h.p.attr("role", "status").children("Preparing print…")
+					: search.job
+						? Blank(h, "slicing", "Preview unavailable", "Open the saved design to prepare another preview.", [
+								h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
+							])
+						: loading
+							? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" })
+							: selected
+								? form(h, designs, selected, search.v, model, targets, checking, setup.engines.slicer, search.fit)
+								: !designs.length
+									? Blank(h, "slicing", "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
+											h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
+										])
+									: Blank(
+											h,
+											"slicing",
+											"No previews yet",
+											setup.connected ? "Check that the studio has a slicer and a supported printer connected." : "This page has no slicer.",
+										),
+		);
 	},
 );

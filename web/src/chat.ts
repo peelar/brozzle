@@ -15,8 +15,9 @@ import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboa
 import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, MessageReference, Project, Print, Slice } from "../../src/api.ts";
 import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
+import { designOf, printSubject, subjectOf } from "../../src/design-name.ts";
 import { printName } from "./printing.ts";
-import { printPreview } from "./slicing-page.ts";
+import { designLead, printPreview } from "./slicing-page.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, CHIP, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -24,6 +25,7 @@ import {
 	Blank,
 	clock,
 	date,
+	DesignPicture,
 	duration,
 	FileName,
 	Icon,
@@ -293,11 +295,16 @@ const doing = (parts: readonly AssistantPart[], { results, live }: StudioModel) 
 	return `${(running && TOOLS[running.name]?.doing) ?? (live.modeling ? "Designing" : "Working")}…`;
 };
 
-const jobLink = (h: H, { icon, title, meta, href }: { icon: IconName; title: string; meta: string; href: string }) =>
+/** `picture` is of the design it is about, and stands in the icon's place. */
+const jobLink = (h: H, { icon, title, meta, href, picture }: { icon: IconName; title: string; meta: string; href: string; picture?: string | null }) =>
 	h.a
 		.class("job-link")
 		.attr("href", href)
-		.children(Icon(h, icon), h.span.class("job-link-text").children(h.strong(title), h.span.class("meta").children(meta)), Icon(h, "next"));
+		.children(
+			picture === undefined ? Icon(h, icon) : DesignPicture(h, picture, icon),
+			h.span.class("job-link-text").children(h.strong(title), h.span.class("meta").children(meta)),
+			Icon(h, "next"),
+		);
 
 /** The design page sends talk about it back to `chat`. */
 const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["saved"]>, chat: string | null) =>
@@ -308,7 +315,7 @@ const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["s
 		href: AppRoute.Design.href({ params: { id: design }, search: { v, ...(chat !== null && { chat }) } }),
 	});
 
-const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: string | null) => {
+const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: string | null, designs: readonly Design[]) => {
 	if (!result) return false;
 	if (result.saved) return savedLink(h, result.saved, chat);
 	if (result.isError || (name !== "save_version" && name !== "slice_model" && name !== "read_thread")) return false;
@@ -330,12 +337,18 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: str
 	}
 	const { print_time_minutes: minutes, filament_grams: grams } = made;
 	if (typeof minutes !== "number" || typeof grams !== "number") return false;
-	return jobLink(h, { icon: "slicing", title: "Sliced", meta: `${duration(minutes)}, ${weight(grams)}`, href: AppRoute.Slicing.href({ search: { job: id } }) });
+	const cost = `${duration(minutes)}, ${weight(grams)}`;
+	const href = AppRoute.Slicing.href({ search: { job: id } });
+	if (typeof made.name !== "string") return jobLink(h, { icon: "slicing", title: "Sliced", meta: cost, href });
+	// Results from before they said which design it was are told by the file's name.
+	const from = made.design as { design_id: string; version: number } | null | undefined;
+	const subject = subjectOf(made.name, from === undefined ? designOf(made.name, designs) : from && { id: from.design_id, version: from.version }, designs);
+	return jobLink(h, { icon: "slicing", title: subject.name, meta: `Sliced · ${cost}`, href, picture: subject.picture });
 };
 
-const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
+const working = (h: H, { chat, slices, openDesign, live }: StudioModel, designs: readonly Design[]) => {
 	const running = slices.filter((slice) => slice.chat === chat && slice.status === "slicing");
-	if (running.length > 0) return running.map((slice) => sliceProgress(h, slice));
+	if (running.length > 0) return running.map((slice) => sliceProgress(h, slice, designs));
 	if (chat === null || !live.modeling || !openDesign?.bodies) return false;
 	const { name, parameters } = openDesign;
 	return h.div
@@ -351,29 +364,31 @@ const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
 			}),
 		);
 };
-const sliceProgress = (h: H, { id, file, stage, progress }: Slice) =>
-	h.a
+const sliceProgress = (h: H, { id, file, design, stage, progress }: Slice, designs: readonly Design[]) => {
+	const { name, picture } = subjectOf(file, design, designs);
+	return h.a
 		.key(id)
 		.class("job-link")
 		.attr("href", AppRoute.Slicing.href({ search: { job: id } }))
 		.children(
-			Icon(h, "slicing"),
+			DesignPicture(h, picture, "slicing"),
 			h.span
 				.class("job-link-text")
 				.children(
-					h.strong(`Slicing ${file}`),
-					h.span.class("meta").children([stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(", ") || "Starting"),
+					h.strong(name),
+					h.span.class("meta").children(["Slicing", stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(" · ")),
 				),
 			Progress(h, {
 				key: id,
 				props: { value: progress, valueText: stage ?? "Starting" },
 				view: (bar) =>
 					bar
-						.root(h.div.class("progress").attr("aria-label", `Slicing ${file}`))
+						.root(h.div.class("progress").attr("aria-label", `Slicing ${name}`))
 						.children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill")))),
 			}),
 			Icon(h, "next"),
 		);
+};
 
 /** When the agent set itself to come back, and what for, from what `sleep` answered. */
 function wakeUp(text: string): { at: string; note: string } | undefined {
@@ -465,7 +480,7 @@ const assistantParts = (h: H, chat: string | null, parts: readonly AssistantPart
 				.children(result.text.startsWith("The user skipped measurements.") ? "Measurements skipped" : result.text);
 		}
 		const stopped = result && failure(part, result);
-		const made = outcome(h, part, result, chat);
+		const made = outcome(h, part, result, chat, designs);
 		const shown = result && pictures(h, result.pictures);
 		return (
 			(stopped || made || shown) &&
@@ -497,17 +512,19 @@ const entryView = (h: H, entry: ChatEntry, chat: string | null, results: StudioM
 		case "assistant":
 			return row.children(assistantParts(h, chat, entry.parts, results, designs), entry.error && h.p.class("note-error").children(entry.error));
 		case "event":
-			if (entry.job && print?.finished)
+			if (entry.job && print) {
+				const { name, picture } = printSubject(print, designs);
 				return row.children(
-					Icon(h, "prints"),
+					DesignPicture(h, picture, "prints"),
 					h.div.class("print-feedback").children(
 						h.a
 							.class("text-button")
 							.attr("href", AppRoute.PrintJob.href({ params: { id: entry.job } }))
-							.children(`${print.facts.file} · ${print.note}`),
-						outcomeCard(h, entry.job, print, print.chat),
+							.children(print.finished ? `${name} · ${print.note}` : name),
+						print.finished ? outcomeCard(h, entry.job, print, print.chat) : h.p(entry.text),
 					),
 				);
+			}
 			return row.children(Icon(h, entry.wake ? "clock" : "prints"), h.span(entry.text));
 		case "topic":
 			return row.children(h.span("New topic"));
@@ -525,9 +542,15 @@ const PRINT_STATUS = {
 	done: "Closed",
 } as const;
 
-/** In a chat, a job shows all its facts only while it asks. Once answered, it is compact and links to its page, which has them. */
-const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJobPage = false) => {
+/**
+ * The design it would print comes first. In a chat, a job shows all its facts only while it asks. Once answered, it is
+ * compact and links to its page, which has them.
+ */
+const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[] | null, isAnswered: boolean, onJobPage = false) => {
 	const { facts, status, note, code, progress } = print;
+	const subject = printSubject(print, designs);
+	const { name, picture } = subject;
+	const href = AppRoute.PrintJob.href({ params: { id: job } });
 	const isAsking = status === "awaiting_approval";
 	const isCompact = !isAsking && !onJobPage;
 	const pendingInChat = isAsking && !onJobPage;
@@ -535,22 +558,49 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJo
 	const time = facts.minutes === null ? "Unknown" : duration(facts.minutes);
 	const grams = facts.grams === null ? "Unknown" : weight(facts.grams);
 	const orientation = turned(facts.rotation);
+	const sticker = h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]);
+	const foot = h.div.class("approval-foot").children(
+		isAsking
+			? [
+					Button(h, { onPress: Message.ClickedDecision({ job, allow: true }), props: { disabled: isAnswered } })
+						.class("button primary")
+						.children("Plate is clear, print it"),
+					Button(h, { onPress: Message.ClickedDecision({ job, allow: false }), props: { disabled: isAnswered } })
+						.class("button")
+						.children("Not now"),
+				]
+			: Progress(h, {
+					key: job,
+					props: { value: status === "printing" ? progress : status === "done" ? null : 0, valueText: note },
+					view: (bar) =>
+						status === "done"
+							? h.p(PrintNote(h, note, code), code && h.span(" ", h.a.attr("href", AppRoute.Printer.href()).children("Test control in Settings")))
+							: bar
+									.root(h.div.class("progress").attr("aria-label", "Print progress"))
+									.children(
+										h.p(h.span(note), status === "printing" && progress !== null && h.strong(`${Math.round(progress)}%`)),
+										bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill"))),
+									),
+				}),
+	);
 	return h.section
 		.key(job)
 		.class("approval", !onJobPage && "approval-linked", isCompact && "approval-compact", pendingInChat && "approval-pending")
-		.attrs({ "aria-label": `Print ${facts.file}`, "data-status": status })
+		.attrs({ "aria-label": `Print ${name}`, "data-status": status })
 		.children(
-			h.header(
-				onJobPage
-					? h.h2(FileName(h, facts.file))
-					: h.h2(
+			onJobPage
+				? designLead(h, subject, [sticker])
+				: h.header(
+						isCompact && DesignPicture(h, picture, "prints"),
+						h.h2(
 							h.a
 								.class("approval-job-link")
-								.attrs({ href: AppRoute.PrintJob.href({ params: { id: job } }), "aria-label": `Open print job: ${facts.file}` })
-								.children(isAsking ? "Print this?" : FileName(h, facts.file), Icon(h, "next")),
+								.attrs({ href, "aria-label": `Open print job: ${name}` })
+								.children(isAsking ? "Print this?" : name, Icon(h, "next")),
 						),
-				!pendingInChat && h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]),
-			),
+						isCompact && sticker,
+					),
+			!isAsking && foot,
 			onJobPage &&
 				h.dl(
 					fact("Time", time),
@@ -560,25 +610,40 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJo
 					fact("Filament", facts.filament),
 					fact("Build plate", facts.plate),
 					orientation && fact("Orientation", orientation),
+					h.div.class("approval-source").children(h.dt("File"), h.dd(FileName(h, facts.file))),
 				),
 			onJobPage && isAsking && print.camera && LiveCamera(h, print.camera, facts.printer, "The plate now, live"),
-			pendingInChat && h.p.class("approval-file").children(FileName(h, facts.file)),
 			pendingInChat &&
-				h.div
-					.class("approval-details")
-					.children(
-						h.div
-							.class("approval-facts")
-							.children(
-								h.dl.class("approval-estimates").children(fact("Time", time), fact("Weight", grams), fact("Printer", facts.printer)),
-								h.dl(fact("Filament", facts.filament)),
-								h.details.children(
-									h.summary.class("text-button").children("Print settings"),
-									h.dl(fact("Layer height", facts.layer), fact("Build plate", facts.plate), orientation && fact("Orientation", orientation)),
+				h.div.children(
+					// It stays in sight while the rest of the card scrolls, since the chat opens at the buttons.
+					h.a
+						.class("approval-design")
+						.attrs({ href, tabindex: "-1" })
+						.children(
+							DesignPicture(h, picture, "prints"),
+							h.span.children(h.strong(name), subject.isDeleted && h.span.class("meta").children("Its design was deleted.")),
+						),
+					h.div
+						.class("approval-details")
+						.children(
+							h.div
+								.class("approval-facts")
+								.children(
+									h.dl.class("approval-estimates").children(fact("Time", time), fact("Weight", grams), fact("Printer", facts.printer)),
+									h.dl(fact("Filament", facts.filament)),
+									h.details.children(
+										h.summary.class("text-button").children("Print settings"),
+										h.dl(
+											fact("Layer height", facts.layer),
+											fact("Build plate", facts.plate),
+											orientation && fact("Orientation", orientation),
+											h.div(h.dt("File"), h.dd(FileName(h, facts.file))),
+										),
+									),
 								),
-							),
-						print.camera && LiveCamera(h, print.camera, facts.printer, "Build plate · Live"),
-					),
+							print.camera && LiveCamera(h, print.camera, facts.printer, "Build plate · Live"),
+						),
+				),
 			isAsking && Preflight(h, print.warnings),
 			// Before the approval the print would start now, so the clock time counts from now.
 			!isCompact &&
@@ -588,50 +653,23 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJo
 			!isCompact &&
 				facts.ignoresFilamentCheck &&
 				h.p.class("warning").children(Icon(h, "alert"), "Filament check is off. This starts even if the spool is wrong or runs out."),
-			h.div.class("approval-foot").children(
-				isAsking
-					? [
-							Button(h, { onPress: Message.ClickedDecision({ job, allow: true }), props: { disabled: isAnswered } })
-								.class("button primary")
-								.children("Plate is clear, print it"),
-							Button(h, { onPress: Message.ClickedDecision({ job, allow: false }), props: { disabled: isAnswered } })
-								.class("button")
-								.children("Not now"),
-						]
-					: Progress(h, {
-							key: job,
-							props: { value: status === "printing" ? progress : status === "done" ? null : 0, valueText: note },
-							view: (bar) =>
-								status === "done"
-									? h.p(PrintNote(h, note, code), code && h.span(" ", h.a.attr("href", AppRoute.Printer.href()).children("Test control in Settings")))
-									: bar
-											.root(h.div.class("progress").attr("aria-label", "Print progress"))
-											.children(
-												h.p(h.span(note), status === "printing" && progress !== null && h.strong(`${Math.round(progress)}%`)),
-												bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill"))),
-											),
-						}),
-			),
+			isAsking && foot,
 		);
 };
 
 export const printJobView = StudioDef.fragment((h, model: StudioModel, job: string) => {
 	const print = model.prints[job];
+	const designs = AsyncResult.getOrElse(h.queries.designs, () => null);
 	return h.main.class("page print-job").children(
-		h.header.class("bar").children(
-			BackLink(
-				h,
-				wayBack(
-					model,
-					AsyncResult.getOrElse(h.queries.designs, () => []),
-					print ? AppRoute.Chat({ params: { id: print.chat } }) : AppRoute.Prints(),
-				),
+		h.header
+			.class("bar")
+			.children(
+				BackLink(h, wayBack(model, designs ?? [], print ? AppRoute.Chat({ params: { id: print.chat } }) : AppRoute.Prints())),
+				h.h1.class("tag").children("Print job"),
 			),
-			h.h1.class("tag").children("Print job"),
-		),
 		print
 			? [
-					approvalCard(h, job, print, model.decided.includes(job), true),
+					approvalCard(h, job, print, designs, model.decided.includes(job), true),
 					printPreview(h, model, print.local?.fileId, print.facts.file, {
 						...(print.local?.mode && { mode: print.local.mode }),
 						filament: print.facts.filament,
@@ -1055,7 +1093,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 										doing([...(answer?.type === "assistant" ? answer.parts : []), ...draft], model),
 									),
 							),
-					working(h, model),
+					working(h, model, designs),
 					queued.map((message, index) =>
 						h.div
 							.key(`queued-${index}`)
@@ -1063,7 +1101,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 							.children(userMessage(h, message.text, message.files, [], message.references), h.span.class("queued-note").children(Icon(h, "clock"), "Next up")),
 					),
 					failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
-					cards.map(([job, print]) => approvalCard(h, job, print, model.decided.includes(job))),
+					cards.map(([job, print]) => approvalCard(h, job, print, designs, model.decided.includes(job))),
 					suggestions.length > 0 &&
 						h.div.attrs({ role: "group", "aria-label": "Next steps" }).children(
 							h.p.class("meta").children("Next steps"),

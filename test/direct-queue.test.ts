@@ -87,7 +87,8 @@ it("a saved version makes one held job across retries, only on the chosen printe
 	const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 	await t.test("a fit strip is a distinct, held print tied to its source version", { skip: !hasCad }, async () => {
 		const { createFit } = await import("../src/fit.ts");
-		const { designOf, listDesigns } = await import("../src/designs.ts");
+		const { designOf } = await import("../src/design-name.ts");
+		const { listDesigns } = await import("../src/designs.ts");
 		const test = await createFit({ design: "block", version: 1, parameter: "opening", widths: [12.2, 12.6, 13], height: 8, wall: 2.4 });
 		const settings = { ...input, request: crypto.randomUUID(), fit: test.id };
 		await assert.rejects(preparePrint(connection, { ...settings, request: input.request }), /new preview/);

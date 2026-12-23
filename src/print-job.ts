@@ -70,8 +70,7 @@ export async function finish<Input, State>(
 		Object.assign(print, { status: "done", note, ...(code && { code }) });
 		if (state === "completed" || state === "failed") print.finished = { state, at: new Date(runtime.now()).toISOString() };
 		if (!(await tx.doc(ChatsDoc)).chats[String(runtime.conversationId)]?.external) {
-			const shown = code ? { text: "Check the printer." } : print.finished ? { job } : {};
-			await conversation.admit(tx, event(message, `print-${job}-end`, shown));
+			await conversation.admit(tx, event(message, `print-${job}-end`, { job, ...(code && { text: "Check the printer." }) }));
 		}
 		return { status: "terminal", outcome: { status: "completed", result: null } };
 	}, context);

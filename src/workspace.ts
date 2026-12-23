@@ -37,7 +37,8 @@ import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { board } from "./board.ts";
 import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
-import { createQueue, deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
+import { printSubject } from "./design-name.ts";
+import { createQueue, deleteDesign, DESIGNS, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, type SaveDetails, takeNews, UPLOADS } from "./draft.ts";
 import { liveStill, readPhoto } from "./camera.ts";
 import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
@@ -155,6 +156,14 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 		};
 	}
 	return undefined;
+}
+
+/** Cards from before they said what was sliced find it among the recent slicings. */
+function namedSlice(id: string, text: string): string {
+	const made = JSON.parse(text) as { name?: string };
+	const slice = made.name ? undefined : getSlices().find((other) => other.id === id);
+	if (!slice) return text;
+	return JSON.stringify({ ...made, name: slice.file, design: slice.design && { design_id: slice.design.id, version: slice.design.version } });
 }
 
 type Live = {
@@ -341,11 +350,11 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 						type: "assistant",
 						parts: cards.map(({ id, name }) => ({ type: "call", id, name, args: {} })),
 					},
-					...cards.map(({ id, text, visual }): ChatEntry => ({
+					...cards.map(({ id, name, text, visual }): ChatEntry => ({
 						id: `${shown.id}-${id}`,
 						type: "result",
 						callId: id,
-						text,
+						text: name === "slice_model" ? namedSlice(id, text) : text,
 						...(visual && { visual }),
 						isError: false,
 						pictures: [],
@@ -644,11 +653,9 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		const { prints } = (await harness.snapshot(PrintsDoc, context))!;
 		const card = Object.values(prints).find((p) => p.review === printId);
 		if (!card) return json(response, 404, { error: "No such print" });
-		const designs = await listDesigns();
-		const item = designOf(card.facts.file, designs);
-		const picture = designs.find((d) => d.id === item?.id)?.versions.find((v) => v.number === item?.version)?.pictures[0];
+		const { name, picture } = printSubject(card, await listDesigns());
 		const review = (await harness.snapshot(MemoriesDoc, context))?.enabled ? forReview(card, prints) : card;
-		return json(response, 200, { ...review, picture });
+		return json(response, 200, { ...review, name, picture });
 	}
 	if (pathname === "/api/agent-drafts") {
 		const { chats } = (await harness.snapshot(ChatsDoc, context))!;

@@ -1,5 +1,5 @@
 import type { Board, BoardItem, Design, Printer } from "./api.ts";
-import { designOf } from "./designs.ts";
+import { designOf } from "./design-name.ts";
 import { getFile, type Job, type LibraryFile, listJobs, listPauses, slicedOf } from "./library.ts";
 import { minutesTo, plannedPause, printOf, waitingNote } from "./pauses.ts";
 import { historyItems } from "./print-history.ts";

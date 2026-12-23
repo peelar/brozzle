@@ -205,7 +205,7 @@ const id = () => `e${n++}`;
 const A = "api/pictures/a",
 	B = "api/pictures/b";
 const facts = {
-	file: "headphone-hook_v3_PLA.gcode.3mf",
+	file: "headphone-hook-v3.gcode.3mf",
 	printer: "P1S",
 	minutes: 134,
 	grams: 38.4,
@@ -285,6 +285,7 @@ const history = (): ChatEntry[] => [
 		text: JSON.stringify({
 			library_file_id: 82,
 			name: facts.file,
+			design: { design_id: "headphone-hook", version: 3 },
 			print_time_minutes: 134,
 			filament_grams: 38.4,
 			process_preset: "0.20mm Standard @BBL X1C",
@@ -483,7 +484,7 @@ const board = (): Board => ({
 const sliced = (change: Partial<Slice> = {}): Slice => ({
 	id: "c3",
 	chat: "7",
-	file: "headphone-hook_v3.stl",
+	file: "headphone-hook-v3.stl",
 	design: { id: "headphone-hook", version: 3 },
 	mode: "standard",
 	profile: "Bambu Lab P1S 0.4 nozzle",
@@ -594,7 +595,10 @@ function reset(empty = false) {
 		board: empty ? { planned: [], printing: [], done: [] } : board(),
 		slices: empty
 			? []
-			: [sliced(), sliced({ id: "clip", file: "cable-clip.stl", design: { id: "cable-clip", version: 1 }, libraryFileId: 1_000_019, minutes: 12, grams: 2.1 })],
+			: [
+					sliced(),
+					sliced({ id: "clip", file: "cable-clip-v1.stl", design: { id: "cable-clip", version: 1 }, libraryFileId: 1_000_019, minutes: 12, grams: 2.1 }),
+				],
 		projects: empty ? [] : projects(),
 		account: defaultAccount(true, false),
 		agents: planModels(),
@@ -606,8 +610,8 @@ function reset(empty = false) {
 					40: {
 						chat: "7",
 						queueItemId: 19,
-						local: { fileId: 1_000_019, nozzle: "0.4", material: "PLA" },
-						facts: { ...facts, file: "Cable clip", minutes: 12, grams: 2.1 },
+						local: { fileId: 1_000_019, nozzle: "0.4", material: "PLA", source: { design: "cable-clip", version: 1 } },
+						facts: { ...facts, file: "cable-clip-v1.gcode.3mf", minutes: 12, grams: 2.1 },
 						status: "done",
 						note: "Finished printing",
 						progress: null,
@@ -616,7 +620,7 @@ function reset(empty = false) {
 					41: {
 						chat: "7",
 						queueItemId: 21,
-						local: { fileId: 82, nozzle: "0.4", material: "PLA" },
+						local: { fileId: 82, nozzle: "0.4", material: "PLA", source: { design: "headphone-hook", version: 3 } },
 						facts,
 						status: "awaiting_approval",
 						camera: "api/printers/1/camera.jpg",
@@ -804,7 +808,7 @@ function job(chat: Talk) {
 			sliced({
 				id: cut.id,
 				chat: chat.id,
-				file: "cable-hook_v1.stl",
+				file: "cable-hook-v1.stl",
 				design: { id: "cable-hook", version: 1 },
 				status: "slicing",
 				progress: null,
@@ -820,12 +824,18 @@ function job(chat: Talk) {
 	[20, 45, 70, 90].forEach((progress, i) => soon(3000 + i * 900, () => slice({ stage: "Generating infill", progress })));
 	const complete = () => {
 		slice({ status: "done", progress: 100, minutes: 24, grams: 6.2, libraryFileId: 91 });
-		finish(cut, { library_file_id: 91, print_time_minutes: 24, filament_grams: 6.2 });
+		finish(cut, {
+			library_file_id: 91,
+			name: "cable-hook-v1.gcode.3mf",
+			design: { design_id: "cable-hook", version: 1 },
+			print_time_minutes: 24,
+			filament_grams: 6.2,
+		});
 		s.prints[42] = {
 			chat: chat.id,
 			queueItemId: 22,
-			local: { fileId: 91, nozzle: "0.4", material: "PLA" },
-			facts: { ...facts, file: "cable-hook_v1.gcode.3mf", minutes: 24, grams: 6.2 },
+			local: { fileId: 91, nozzle: "0.4", material: "PLA", source: { design: "cable-hook", version: 1 } },
+			facts: { ...facts, file: "cable-hook-v1.gcode.3mf", minutes: 24, grams: 6.2 },
 			status: "awaiting_approval",
 			note: "Waiting for your approval",
 			progress: null,
@@ -849,7 +859,7 @@ const set = (job: string, change: Partial<Print>) => {
 function decide(job: string, allow: boolean) {
 	const end = (note: string, text: string, code?: PrintCode) => {
 		set(job, { status: "done", note, ...(code && { code }) });
-		s.chats.find(({ id }) => id === s.prints[job]!.chat)!.entries.push({ id: id(), type: "event", text });
+		s.chats.find(({ id }) => id === s.prints[job]!.chat)!.entries.push({ id: id(), type: "event", text, job });
 		all();
 	};
 	if (!allow) return later(300, () => end("Declined", "You turned down headphone-hook. It stays in the queue."));
