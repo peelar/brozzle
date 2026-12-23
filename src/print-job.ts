@@ -61,6 +61,8 @@ export async function finish<Input, State>(
 	context: Context,
 	state?: "completed" | "failed" | "cancelled" | "unknown",
 	code?: PrintCode,
+	/** What the person sees of `message`, next to the design's name. */
+	shown: string | undefined = code && "Check the printer.",
 ): Promise<void> {
 	const conversation = (await runtime.conversation(runtime.conversationId, context))!;
 	await runtime.commit(async (tx) => {
@@ -70,7 +72,7 @@ export async function finish<Input, State>(
 		Object.assign(print, { status: "done", note, ...(code && { code }) });
 		if (state === "completed" || state === "failed") print.finished = { state, at: new Date(runtime.now()).toISOString() };
 		if (!(await tx.doc(ChatsDoc)).chats[String(runtime.conversationId)]?.external) {
-			await conversation.admit(tx, event(message, `print-${job}-end`, { job, ...(code && { text: "Check the printer." }) }));
+			await conversation.admit(tx, event(message, `print-${job}-end`, { job, ...(shown && { text: shown }) }));
 		}
 		return { status: "terminal", outcome: { status: "completed", result: null } };
 	}, context);

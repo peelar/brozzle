@@ -16,7 +16,7 @@ import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry
 import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
 import { designOf, printSubject, subjectOf } from "../../src/design-name.ts";
-import { printName } from "./printing.ts";
+import { isDeclined, printName } from "./printing.ts";
 import { designLead, printPreview } from "./slicing-page.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
@@ -550,6 +550,7 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 	const { facts, status, note, code, progress } = print;
 	const subject = printSubject(print, designs);
 	const { name, picture } = subject;
+	const declined = isDeclined(print);
 	const href = AppRoute.PrintJob.href({ params: { id: job } });
 	const isAsking = status === "awaiting_approval";
 	const isCompact = !isAsking && !onJobPage;
@@ -558,7 +559,10 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 	const time = facts.minutes === null ? "Unknown" : duration(facts.minutes);
 	const grams = facts.grams === null ? "Unknown" : weight(facts.grams);
 	const orientation = turned(facts.rotation);
-	const sticker = h.span.class("sticker").attr("role", "status").children(PRINT_STATUS[status]);
+	const sticker = h.span
+		.class("sticker")
+		.attr("role", "status")
+		.children(declined ? "Declined" : PRINT_STATUS[status]);
 	const foot = h.div.class("approval-foot").children(
 		isAsking
 			? [
@@ -574,7 +578,10 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 					props: { value: status === "printing" ? progress : status === "done" ? null : 0, valueText: note },
 					view: (bar) =>
 						status === "done"
-							? h.p(PrintNote(h, note, code), code && h.span(" ", h.a.attr("href", AppRoute.Printer.href()).children("Test control in Settings")))
+							? h.p(
+									declined ? "Nothing was printed. It stayed in the queue." : PrintNote(h, note, code),
+									code && h.span(" ", h.a.attr("href", AppRoute.Printer.href()).children("Test control in Settings")),
+								)
 							: bar
 									.root(h.div.class("progress").attr("aria-label", "Print progress"))
 									.children(
@@ -647,10 +654,12 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 			isAsking && Preflight(h, print.warnings),
 			// Before the approval the print would start now, so the clock time counts from now.
 			!isCompact &&
+				!declined &&
 				facts.pauses?.map(({ layer, minutes, reason }) =>
 					h.p.class("approval-pause").children(Icon(h, "pause"), plannedPause(layer, isAsking ? Date.now() + minutes * 60_000 : null, reason)),
 				),
 			!isCompact &&
+				!declined &&
 				facts.ignoresFilamentCheck &&
 				h.p.class("warning").children(Icon(h, "alert"), "Filament check is off. This starts even if the spool is wrong or runs out."),
 			isAsking && foot,

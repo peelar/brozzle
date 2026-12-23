@@ -862,7 +862,7 @@ function decide(job: string, allow: boolean) {
 		s.chats.find(({ id }) => id === s.prints[job]!.chat)!.entries.push({ id: id(), type: "event", text, job });
 		all();
 	};
-	if (!allow) return later(300, () => end("Declined", "You turned down headphone-hook. It stays in the queue."));
+	if (!allow) return later(300, () => end("Declined", "You said not now, so nothing was printed. It stays in the queue until you approve it."));
 	if (s.startProblem) {
 		const code = s.startProblem;
 		const note = code === "start-unconfirmed" ? "Not clear whether it started" : "Turn on LAN Only Mode, then Developer Mode";

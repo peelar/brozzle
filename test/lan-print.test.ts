@@ -141,6 +141,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.equal((await ask<unknown[]>("chats")).length, 1);
 		await ask("decide", { job, allow: false });
 		await status(item, "done");
+		assert.match((await ask<string[]>("events")).join(), /nothing was printed\. It stays in the queue until you approve it/);
 		assert.equal((await use("delete_queue_item", { queue_item_id: item })).isError, false);
 		assert.match((await review()).error!, /no queue item/i);
 		assert.equal(printer.files.size, 0);

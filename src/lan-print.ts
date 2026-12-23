@@ -75,7 +75,15 @@ export const LanPrint = defineTask<Input, State, null>({
 			const { jobId, name, dispatch, ignoresFilamentCheck } = task.input;
 			const decision = await runtime.readSignal(Decision, DECISION_KEY, context);
 			if (decision?.kind !== "value" || decision.value.allow !== true) {
-				return finish(runtime, "Declined", `The user declined to print ${name} (queue item ${jobId}). It is still queued and will not start.`, context);
+				return finish(
+					runtime,
+					"Declined",
+					`The user declined to print ${name} (queue item ${jobId}), so nothing was printed. The job stays in the queue, on hold, and starts only if the user approves it later.`,
+					context,
+					undefined,
+					undefined,
+					"You said not now, so nothing was printed. It stays in the queue until you approve it.",
+				);
 			}
 			const watch = (sentAt: number, reply?: StartReply) =>
 				runtime.commit(() => ({ status: "running", checkpoint: { phase: "watch", sentAt, reply, pauses: 0, paused: false, seen: false } }), context);

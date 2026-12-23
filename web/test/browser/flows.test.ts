@@ -495,11 +495,13 @@ for (const [label, viewport, mobile] of [
 			}
 			await page.getByText("Not now").click();
 			await card.getByText("Declined").waitFor();
-			await page.locator(".entry.event", { hasText: "It stays in the queue" }).getByRole("link", { name: "Headphone hook v3" }).click();
+			await card.getByText("It stayed in the queue").waitFor();
+			await page.locator(".entry.event", { hasText: "It stays in the queue until you approve it" }).getByRole("link", { name: "Headphone hook v3" }).click();
 			await page.waitForURL("**/prints/jobs/41");
 			const design = page.getByRole("link", { name: "Open design: Headphone hook v3" });
 			assert.ok(await loaded(design.locator("img")));
 			assert.ok((await design.boundingBox())!.y < (await card.getByText("2 h 14 min").boundingBox())!.y);
+			assert.equal(await card.getByText("Filament check is off").count(), 0);
 			await design.click();
 			await page.waitForURL("**/designs/headphone-hook?v=3");
 			await arrow().click();
