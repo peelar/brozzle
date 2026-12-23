@@ -1317,7 +1317,8 @@ for (const [label, viewport, mobile] of [
 			await collapsed(2);
 			await page.getByRole("link", { name: "All designs" }).click();
 			await page.getByText("Headphone hook", { exact: true }).click();
-			await collapsed(3);
+			// The version picked last is the one the design shows from then on.
+			await collapsed(2);
 		});
 
 		/** Marks up the design's view and takes it to the chat, with the button that says where it goes. */
@@ -1409,9 +1410,9 @@ for (const [label, viewport, mobile] of [
 			const left = 300;
 			await scrollTo(left);
 			assert.ok((await gap()) > 200);
-			const isBack = async () => {
+			const isBack = async (card = saved) => {
 				await page.waitForURL(`${url}/chats/7`);
-				await saved.waitFor();
+				await card.waitFor();
 				await page.waitForTimeout(300);
 				assert.equal(await top(), left);
 				assert.equal(await box.inputValue(), "Make the lip thicker.");
@@ -1443,7 +1444,7 @@ for (const [label, viewport, mobile] of [
 			await page.reload();
 			await page.getByRole("button", { name: "Design version v2" }).waitFor();
 			await arrow().click();
-			await isBack();
+			await isBack(page.locator(".job-link").filter({ hasText: "v2 · " }));
 		});
 
 		it("goes back from every other page to where it was opened", async () => {

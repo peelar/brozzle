@@ -8,7 +8,7 @@ import { board } from "../src/board.ts";
 import { ChatsDoc, listChats, NAMING } from "../src/chats.ts";
 import { listDesigns } from "../src/designs.ts";
 import type { Draft } from "../src/api.ts";
-import { changeDraft, draftStep, getDraft, onDraftChanged } from "../src/draft.ts";
+import { changeDraft, draftStep, getDraft, goTo, onDraftChanged, takeNews } from "../src/draft.ts";
 import { queueReprint } from "../src/direct-queue.ts";
 import { requestQueueReview } from "../src/external.ts";
 import { addFile } from "../src/library.ts";
@@ -34,7 +34,7 @@ function agent(messages: Messages) {
 	const said = JSON.stringify(content);
 	const [first] = (Array.isArray(content) ? content : []) as { text?: string }[];
 	const results = messages.slice(asked + 1).filter(({ role }) => role === "toolResult");
-	if (/design /.test(said)) return design(said, results.filter(({ isError }) => !isError).length);
+	if (/\bdesign /.test(said)) return design(said, results.filter(({ isError }) => !isError).length);
 	if (results.length) return fauxAssistantMessage("Done.");
 	const [, tool, args] = /^use (\w+) (.*)$/s.exec((typeof content === "string" ? content : first?.text) ?? "") ?? [];
 	if (tool) return call(tool, JSON.parse(args!));
@@ -239,6 +239,9 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 				() => null,
 				(error: Error) => error.message,
 			),
+		/** Back and forward on a design's page or card. */
+		go: () => goTo(args).catch((error: Error) => error.message),
+		news: async () => (await takeNews(String(chat.id))) ?? null,
 		/** Asks the camera of a printer for `count` pictures at once, and says how big each was. */
 		photos: async () => (await Promise.all(Array.from({ length: args.count }, () => photo(args.printer)))).map((frame) => frame.length),
 		/** Turns notifications on for a browser, as Settings does, or with `session` alone off for all of its sign-in. */

@@ -30,6 +30,7 @@ import type {
 } from "../../../src/api.ts";
 import { modelRecommendation } from "../../../src/model-recommendations.ts";
 import { EFFORTS } from "../../../src/portable.ts";
+import { goneTo } from "../../../src/history.ts";
 import { serveWeb } from "../../../src/web.ts";
 import { analyse } from "../../../src/remix-geometry.ts";
 
@@ -330,13 +331,14 @@ const designs = (): Design[] => [
 		versions: [
 			{
 				...version(3, "Thicker lip and rounded edges where the headband sits.", 0.1, [62, 40, 48], [B, A, B, A, B], "hh"),
+				chat: "7",
 				verification: hookChecks,
 				parameters: [
 					{ name: "deskGap", value: 25.3 },
 					{ name: "lip", value: 4 },
 				],
 			},
-			{ ...version(2, "Wider opening for the 25 mm desk, 0.3 mm clearance.", 0.5, [62, 40, 44], [A, B], "hh"), verification: hookChecks },
+			{ ...version(2, "Wider opening for the 25 mm desk, 0.3 mm clearance.", 0.5, [62, 40, 44], [A, B], "hh"), chat: "7", verification: hookChecks },
 			version(1, "First shape.", 1, [60, 38, 40], [B], "hh"),
 		],
 	},
@@ -1296,19 +1298,30 @@ const server = createServer(async (request, response) => {
 			const rows = params.map(({ name, expr }) => parameter(name, expr));
 			return later(120, () => json(200, { source: { ...design, params }, stl: box([width(rows), 20, 4]).toString("base64"), parameters: rows, problems: [] }));
 		}
+		if (name === "designs/go") {
+			const { design, to } = data as { design: string; to: number };
+			s.designs = s.designs.map((other) => (other.id === design ? { ...other, ...goneTo(other, to) } : other));
+			clients.forEach((client) => emit(client, "designs", null));
+		}
 		if (name === "designs/delete") {
 			s.designs = s.designs.filter(({ id }) => id !== data.design);
 			clients.forEach((client) => emit(client, "designs", null));
 		}
 		if (name === "designs") {
-			const { design, name: title, kind, note, source, base, anyway } = data as SaveRequest;
+			const { design, name: title, kind, note, source, base, newest: seen = base, anyway } = data as SaveRequest;
 			const known = s.designs.find(({ id }) => id === design);
 			const newest = known?.versions[0]!.number ?? 0;
-			if (known && newest !== base && !anyway) return json(409, { error: `v${newest} was saved since you opened v${base}.` });
+			if (known && newest !== seen && !anyway) return json(409, { error: `v${newest} was saved since you opened v${base}.` });
 			const slug = known?.id ?? title.toLowerCase().replaceAll(" ", "-");
-			const next = version(newest + 1, note, 0, [30, 20, 4], [A], slug);
+			const next = {
+				...version(newest + 1, note, 0, [30, 20, 4], [A], slug),
+				...(base && { from: base, chat: known?.versions.find(({ number }) => number === base)?.chat ?? null }),
+			};
 			saved.set(`/${next.source}`, source);
-			s.designs = [{ id: slug, name: title, kind, versions: [next, ...(known?.versions ?? [])] }, ...s.designs.filter((other) => other !== known)];
+			s.designs = [
+				{ id: slug, name: title, kind, current: newest + 1, tip: newest + 1, versions: [next, ...(known?.versions ?? [])] },
+				...s.designs.filter((other) => other !== known),
+			];
 			clients.forEach((client) => emit(client, "designs", null));
 			return json(200, { design: slug, version: newest + 1 });
 		}
@@ -1319,7 +1332,7 @@ const server = createServer(async (request, response) => {
 			openDesign(
 				chat,
 				"step" in data
-					? { undo: open.undo + (data.step === "undo" ? -1 : 1), redo: open.redo + (data.step === "undo" ? 1 : -1) }
+					? { undo: open.undo + (data.step === "back" ? -1 : 1), redo: open.redo + (data.step === "back" ? 1 : -1) }
 					: { undo: open.undo + 1, redo: 0, parameters: open.parameters.map(({ name, expression }) => parameter(name, data.parameters[name] ?? expression)) },
 			);
 		}

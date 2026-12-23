@@ -20,6 +20,7 @@ import { CHAT_PROGRAM_MS, execute } from "./execute.ts";
 import type { AgentAccess } from "./gateway.ts";
 import { createUpload, importDesign, type ImportInput } from "./imports.ts";
 import { printerMethods } from "./lan-tools.ts";
+import { currentOf } from "./history.ts";
 import { addFile } from "./library.ts";
 import { programOutput, text, unpack, type Output, type Tool as Capability } from "./mcp.ts";
 import { Refused } from "./portable.ts";
@@ -108,6 +109,7 @@ const native: Record<string, string> = {
 	"cad.find": "find_commands",
 	"designs.open": "open_design",
 	"designs.save": "save_version",
+	"designs.go": "go_to_version",
 	"designs.list": "list_designs",
 	"designs.file": "design_file",
 	"slicer.presets": "find_presets",
@@ -174,11 +176,13 @@ const signatures: Record<string, string> = {
 	"cad.reference": "(skill, file?)",
 	"cad.find": "(query)",
 	"cad.preview": "([{command,params}]) → temporary candidate for slicer.estimate",
-	"designs.open": "(design_id, version?)",
-	"designs.save": "(name, note, kind?) → saves next version of open design, returns library_file_id and URLs",
+	"designs.open": "(design_id, version?) → by default the version the user is on",
+	"designs.save":
+		"(name, note, kind?, {new_design?,despite_newer?}?) → saves next version of open design, or with new_design a design of its own; returns library_file_id and URLs",
+	"designs.go": "(design_id, 'back' | 'forward' | version) → puts the user on another version when they ask for it, and opens it. Every version stays",
 	"designs.versions": "(design_id)",
 	"designs.export": "(design_id, version?) → download URLs",
-	"designs.file": "(design_id, version?) → library_file_id",
+	"designs.file": "(design_id, version?) → library_file_id, by default of the version the user is on",
 	"slicer.estimate": "(candidate, {printer,filament,mode,plate}) → local estimate, no library file",
 	"queue.status": "() → approval and print history",
 };
@@ -241,7 +245,7 @@ export async function requestQueueReview(input: unknown, chats: ReturnType<typeo
 
 async function saved(id: unknown, version?: unknown) {
 	const design = (await listDesigns()).find((item) => item.id === id);
-	const found = design?.versions.find((item) => version === undefined || item.number === version);
+	const found = design?.versions.find((item) => item.number === (version ?? currentOf(design)));
 	if (!found || !design) throw new Error("No such design version");
 	return { design, found };
 }
@@ -299,17 +303,17 @@ export async function serveMcp(
 		let opened = false;
 		const dispatch = async (method: string, args: unknown[], signal: AbortSignal): Promise<unknown> => {
 			signal.throwIfAborted();
-			if (!opened && (method.startsWith("cad.") || ["designs.open", "designs.save"].includes(method))) {
+			if (!opened && (method.startsWith("cad.") || ["designs.open", "designs.save", "designs.go"].includes(method))) {
 				await openDraft(String(owner.id), owner.id);
 				opened = true;
 			}
-			const [a, b, c] = args;
+			const [a, b, c, d] = args;
 			if (method === "queue.status")
 				return Object.entries((await harness.snapshot(PrintsDoc, context))!.prints)
 					.slice(-30)
 					.reverse()
 					.map(([job, { finished: _private, local: _setup, ...p }]) => ({ job, ...p }));
-			if (method === "designs.versions") return (await saved(a)).design.versions;
+			if (method === "designs.versions") return (await saved(a)).design.versions.map(({ chat: _chat, ...version }) => version);
 			if (method === "designs.export") {
 				const { found } = await saved(a, b);
 				return { stl: origin + "/" + found.stl, source: origin + "/" + found.source };
@@ -380,9 +384,19 @@ export async function serveMcp(
 				case "designs.file":
 					input = { design_id: a, ...(b !== undefined ? { version: b } : {}) };
 					break;
+				case "designs.go":
+					input = { design_id: a, ...(typeof b === "number" ? { version: b } : { step: b }) };
+					break;
 				case "designs.save": {
 					const base = getDraft(String(owner.id))?.base;
-					input = { name: a, note: b, kind: c ?? (base ? (await saved(base.id)).design.kind : "one-off"), ...(base ? { design_id: base.id } : {}) };
+					const { new_design: isNew, despite_newer } = (d ?? {}) as { new_design?: boolean; despite_newer?: boolean };
+					input = {
+						name: a,
+						note: b,
+						kind: c ?? (base ? (await saved(base.id)).design.kind : "one-off"),
+						...(base && !isNew ? { design_id: base.id } : {}),
+						...(despite_newer && { despite_newer }),
+					};
 					break;
 				}
 			}

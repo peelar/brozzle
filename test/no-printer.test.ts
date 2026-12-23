@@ -112,8 +112,8 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 		assert.match(await first(`events?chat=${chat}`, /event: chats\n/), /event: draft\ndata: null\n/);
 		assert.doesNotMatch(await first("events", /event: chats\n/), /event: (draft|chat)\n/);
 		assert.equal((await fetch(`${URL_}/api/draft/${chat}/1/model.stl`)).status, 404);
-		assert.equal((await post("draft", { chat, revision: 1, step: "undo" })).status, 400);
-		assert.equal((await post("draft", { chat: "999", revision: 1, step: "undo" })).status, 400);
+		assert.equal((await post("draft", { chat, revision: 1, step: "back" })).status, 400);
+		assert.equal((await post("draft", { chat: "999", revision: 1, step: "back" })).status, 400);
 	});
 
 	it("archives a chat without losing it, and brings it back when it is written in", async () => {

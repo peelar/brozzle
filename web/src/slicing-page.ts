@@ -13,6 +13,7 @@ import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { BackLink, wayBack } from "./trail.ts";
 import { Blank, duration, Icon, Warnings, weight } from "./ui.ts";
+import { versionOf } from "./versions.ts";
 import { newId } from "./insecure.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -94,7 +95,7 @@ const form = (
 	const printer = PROFILES[profile]!;
 	const materials = FILAMENT_NAMES.filter((name) => printer.filaments[name]);
 	const filament = materials.includes(settings.filament) ? settings.filament : materials[0]!;
-	const version = design.versions.find(({ number }) => number === v) ?? design.versions[0]!;
+	const version = versionOf(design, v);
 	const strip = design.fits?.find((f) => f.id === fit && f.version === version.number);
 	if (fit !== undefined && !strip) return Blank(h, "fit", "Fit test unavailable", "Open the saved design to choose a strip.");
 	const name = strip ? `Fit strip · ${design.name}` : design.name;
@@ -114,7 +115,7 @@ const form = (
 									h.option
 										.key(other.id)
 										.attrs({ value: other.id, selected: other === design ? "" : undefined })
-										.children(`${other.name} v${other === design ? version.number : other.versions[0]!.number}`),
+										.children(`${other.name} v${other === design ? version.number : versionOf(other).number}`),
 								),
 							),
 					),

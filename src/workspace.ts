@@ -25,6 +25,7 @@ import type {
 	Ask,
 	NotificationSettings,
 	DraftRequest,
+	GoRequest,
 	Effort,
 	Events,
 	Health,
@@ -39,7 +40,7 @@ import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { answerFit, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { printSubject } from "./design-name.ts";
 import { createQueue, deleteDesign, DESIGNS, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
-import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, type SaveDetails, takeNews, UPLOADS } from "./draft.ts";
+import { changeDraft, draftFile, draftStep, getDraft, goTo, onDraftChanged, type SaveDetails, takeNews, UPLOADS } from "./draft.ts";
 import { liveStill, readPhoto } from "./camera.ts";
 import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
 import { zoneOf } from "./clock.ts";
@@ -771,6 +772,11 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return changeOpenDesign((await body.json()) as DraftRequest);
 		case "/api/designs":
 			return saveFromBrowser((await body.json()) as SaveRequest);
+		case "/api/designs/go": {
+			const { design, to } = ((await body.json().catch(() => null)) ?? {}) as Partial<GoRequest>;
+			if (typeof design !== "string" || !(to === "back" || to === "forward" || Number.isSafeInteger(to))) throw new BadRequest("Choose a version");
+			return goTo({ design, to: to! });
+		}
 		case "/api/designs/delete": {
 			const { design } = (await body.json().catch(() => null)) ?? {};
 			const pinned = (await harness.snapshot(ProjectsDoc, context))!.projects.filter((project) => project.designs.some((pin) => pin.design === design));

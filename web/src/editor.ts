@@ -72,22 +72,22 @@ const current = (cad: Cad) => async () => {
 export const Editor = Html.component({
 	name: "Editor",
 	props: Schema.Struct({ design: wire<Design>(), version: Schema.Number, setup: wire<Setup>(), back: Way }),
-	model: Schema.Struct({ ready: Schema.Boolean, error: Schema.NullOr(Schema.String) }),
+	model: Schema.Struct({ ready: Schema.Boolean, error: Schema.NullOr(Schema.String), newest: Schema.Number }),
 	message: EditorMessage,
 	events: EditorEvents,
 	restore: false,
 }).make({
-	init: () => ({ ready: false, error: null }),
+	init: ({ props }) => ({ ready: false, error: null, newest: props.design.versions[0]!.number }),
 	update: {
 		Ready: ($) => $.evolve({ ready: true }),
 		Failed: ($, { reason }) => $.evolve({ error: reason }),
 		Saved: ($, saved) => $.run(Forget.make({ key: keyOf($.props.design.id, $.props.version) }).pipe(Command.asNoop)).emit(EditorEvents.Saved(saved)),
 	},
-	view: (h, { ready, error }) => {
+	view: (h, { ready, error, newest }) => {
 		const { design, version, setup } = h.props;
 		const cad = cadFor(setup);
 		const engine = setup.engines.solidcraft;
-		const origin: Origin = { id: design.id, version, name: design.name, kind: design.kind, note: "" };
+		const origin: Origin = { id: design.id, version, newest, name: design.name, kind: design.kind, note: "" };
 		const problem = engine && cad ? error : "SolidCraft isn't installed here.";
 		return h.main.class("page editor").children(
 			PageHeader(h, { back: h.props.back, of: crumbs.design(design, version, setup.connected), title: "SolidCraft" }, [

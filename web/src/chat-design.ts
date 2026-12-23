@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { ChatEntry, Design, Draft, Visual } from "../../src/api.ts";
+import type { ChatEntry, Design, Draft, GoRequest, Visual } from "../../src/api.ts";
 import { subjectOf } from "../../src/design-name.ts";
 import { ReloadPreview } from "./designs.ts";
 import { instructionsLink } from "./instructions.ts";
@@ -11,6 +11,7 @@ import { liveModel, ModelView, PreviewFailure } from "./model-view.ts";
 import { projectLink } from "./project-editor.ts";
 import { AppRoute, type Result } from "./studio.ts";
 import { DesignPicture, Icon, size } from "./ui.ts";
+import { VersionSteps, versionOf } from "./versions.ts";
 
 type Saved = NonNullable<Result["saved"]>;
 type Guide = Extract<Visual, { kind: "instructions" }>;
@@ -216,10 +217,21 @@ const DesignView = Html.component({
 /** `openDesign` is what the chat has open, and `designs` is null until they are loaded. */
 export const designCard = <M>(
 	h: Html.H<M>,
-	{ saved, picture, isLive, isOpen, guides, projects }: DesignCard,
-	{ chat, openDesign, isBusy, designs }: { chat: string; openDesign: Draft | null; isBusy: boolean; designs: readonly Design[] | null },
+	{ saved: made, picture, isLive, isOpen, guides, projects }: DesignCard,
+	{
+		chat,
+		openDesign,
+		isBusy,
+		designs,
+		onGo,
+	}: { chat: string; openDesign: Draft | null; isBusy: boolean; designs: readonly Design[] | null; onGo: (request: GoRequest) => M },
 ) => {
 	const live = isLive ? openDesign : null;
+	// The newest card shows the version the design is on, once the list has the one its request saved.
+	const listed =
+		isOpen && !live && made ? designs?.find(({ id, versions }) => id === made.design && versions.some(({ number }) => number === made.version)) : undefined;
+	const on = listed && versionOf(listed);
+	const saved = on ? { design: made!.design, version: on.number, size: on.size } : made;
 	const subject = saved && subjectOf(`${saved.design}-v${saved.version}`, { id: saved.design, version: saved.version }, designs);
 	const base = openDesign?.base;
 	// The list of designs follows a save a moment later. Until then the open design is the same shape.
@@ -247,15 +259,18 @@ export const designCard = <M>(
 		.attrs({ "aria-label": name, "data-live": live ? "" : undefined, "data-open": isLarge ? "" : undefined })
 		.children(
 			isLarge &&
-				DesignView(h, {
-					key: "view",
-					props: {
-						stl: model?.stl ?? (version ? version.stl : null),
-						...(live && model && { steps: model.steps }),
-						label: `${name} in 3D`,
-						still: live ? `api/draft/${chat}/${live.revision}/preview.png` : still,
-					},
-				}),
+				h.div.class("chat-design-stage").children(
+					DesignView(h, {
+						key: "view",
+						props: {
+							stl: model?.stl ?? (version ? version.stl : null),
+							...(live && model && { steps: model.steps }),
+							label: `${name} in 3D`,
+							still: live ? `api/draft/${chat}/${live.revision}/preview.png` : still,
+						},
+					}),
+					listed && on && VersionSteps(h, listed, on.number, { disabled: isBusy, onGo: (number) => onGo({ design: listed.id, to: number }) }),
+				),
 			isDeleted
 				? h.div.class("job-link").children(DesignPicture(h, still), words)
 				: h.a
