@@ -336,7 +336,7 @@ it("streams a desktop task to the web and shows the same held job and print hist
 	const path = new URL(app.url()).pathname;
 	await web.locator(`.chat-link[href="${path}"]`).click();
 	await web.locator(".entry.user").getByText("Design a cable hook and print it", { exact: true }).waitFor();
-	const held = (page: Page) => page.getByRole("region", { name: "Print cable-hook_v1.gcode.3mf" });
+	const held = (page: Page) => page.getByRole("region", { name: "Print Cable hook v1" });
 	await Promise.all([held(app).waitFor(), held(web).waitFor()]);
 
 	for (const page of [app, web]) {
