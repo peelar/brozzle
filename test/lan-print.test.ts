@@ -50,7 +50,10 @@ describe("a print on the studio's own printer needs one approval and starts once
 		return JSON.parse(text).queue_item_id;
 	}
 	const card = async (item: number) => {
-		const prints = await ask<Record<string, { queueItemId: number; status: string; note: string; camera?: string; facts: Record<string, unknown> }>>("prints");
+		const prints =
+			await ask<Record<string, { queueItemId: number; status: string; note: string; code?: string; camera?: string; facts: Record<string, unknown> }>>(
+				"prints",
+			);
 		const [job, print] = Object.entries(prints).findLast(([, { queueItemId }]) => queueItemId === item) ?? [];
 		return { job: job!, ...print! };
 	};
@@ -419,6 +422,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 		await approve(item);
 		await status(item, "done", 20);
 		assert.equal((await card(item)).note, "Not clear whether it started");
+		assert.equal((await card(item)).code, "start-unconfirmed");
 		assert.equal(await state(item), "nobody knows how it ended");
 		assert.match((await ask<string[]>("events")).join(), /Check the printer/);
 		const events = (await ask<string[]>("heard")).join();
@@ -459,6 +463,13 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.equal(await state(item), HELD);
 		assert.match((await ask<string[]>("heard")).join(), /LAN Only Mode.*Developer Mode/);
 		assert.match((await card(item)).note, /LAN Only Mode.*Developer Mode/);
+		assert.equal((await card(item)).code, "control-blocked");
+		// A print from before there were codes gets its own when the studio starts.
+		await ask("age", {});
+		assert.equal((await card(item)).code, undefined);
+		await kill();
+		await open();
+		assert.equal((await card(item)).code, "control-blocked");
 		printer.mode = "prints";
 		await approve(item);
 		await status(item, "printing");

@@ -41,7 +41,7 @@ import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProje
 import { hasSlicer } from "./profiles.ts";
 import { cancelSleep, notifyUser, Sleep, sleep } from "./sleep.ts";
 import { readThread, searchThreads } from "./threads.ts";
-import { upgrade } from "./upgrade.ts";
+import { codePrints, upgrade } from "./upgrade.ts";
 import { setWebSearchCheck, webSearch } from "./web-search.ts";
 
 const PROMPT = `You are Brozzle, the studio of one person who designs and 3D-prints things on their Bambu Lab printers.
@@ -280,6 +280,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 		await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc), tx.doc(MemoriesDoc), tx.doc(ProjectsDoc)]);
 	}, context);
 	await upgrade(harness);
+	await codePrints(harness);
 	await nameOldChats(harness);
 
 	const findModel = (list: AgentModel[], pick: AgentPick | undefined) => {

@@ -1,22 +1,22 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import { ENABLE_CONTROL, START_UNCONFIRMED } from "../../src/capabilities.ts";
+import type { PrintCode } from "../../src/api.ts";
 
 export const DeveloperMode = <M>(h: Html.H<M>) =>
 	h.a
 		.attrs({ href: "https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode", target: "_blank", rel: "noopener noreferrer" })
 		.children("Developer Mode");
 
-export const PrintNote = <M>(h: Html.H<M>, note: string) => {
-	switch (note) {
-		case START_UNCONFIRMED:
+export const PrintNote = <M>(h: Html.H<M>, note: string, code: PrintCode | undefined) => {
+	switch (code) {
+		case "start-unconfirmed":
 			return h.span(
 				"Start unconfirmed. Check the printer screen and plate before requeuing. If it didn’t start, check LAN Only Mode and ",
 				DeveloperMode(h),
 				".",
 			);
-		case ENABLE_CONTROL:
+		case "control-blocked":
 			return h.span(
 				"The printer refused the start. In its network settings, turn on LAN Only Mode, then ",
 				DeveloperMode(h),

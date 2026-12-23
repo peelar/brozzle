@@ -89,7 +89,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 					print?.local?.mode && h.span(print.local.mode),
 					!older && isEnded(item) && h.span(date(item.at)),
 				),
-				item.note && h.p.class("item-note").children(PrintNote(h, item.note)),
+				item.note && h.p.class("item-note").children(PrintNote(h, item.note, item.code)),
 				item.halted === "planned" &&
 					item.printerId !== undefined &&
 					Button(h, {
@@ -409,7 +409,7 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 						? h.img.class("record-photo").attrs({ src: item.picture, alt: `The camera of ${item.printer ?? "the printer"} at the end of the print` })
 						: Picture(h, item.picture ?? version?.pictures[0]),
 					h.h2.class("record-title").children(printName(item, designs)),
-					item.note && h.p.class("item-note").children(PrintNote(h, item.note)),
+					item.note && h.p.class("item-note").children(PrintNote(h, item.note, item.code)),
 					h.dl.class("record-facts").children(facts.filter(([, value]) => value).map(([term, value]) => h.div.key(term).children(h.dt(term), h.dd(value)))),
 					item.state === "printing" &&
 						Progress(h, {

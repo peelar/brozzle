@@ -23,13 +23,13 @@ import type {
 	FitTest,
 	Parameter,
 	Print,
+	PrintCode,
 	Progress,
 	Project,
 	RebuildRequest,
 	SaveRequest,
 	Slice,
 } from "../../../src/api.ts";
-import { ENABLE_CONTROL, START_UNCONFIRMED } from "../../../src/capabilities.ts";
 import { modelRecommendation } from "../../../src/model-recommendations.ts";
 import { EFFORTS } from "../../../src/portable.ts";
 import { serveWeb } from "../../../src/web.ts";
@@ -49,7 +49,7 @@ type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 	timers: NodeJS.Timeout[];
 };
 type State = {
-	startProblem?: string;
+	startProblem?: PrintCode;
 	holdSlice?: boolean;
 	finishSlice?: () => void;
 	chats: Talk[];
@@ -855,19 +855,20 @@ const set = (job: string, change: Partial<Print>) => {
 	prints();
 };
 function decide(job: string, allow: boolean) {
-	const end = (note: string, text: string) => {
-		set(job, { status: "done", note });
+	const end = (note: string, text: string, code?: PrintCode) => {
+		set(job, { status: "done", note, ...(code && { code }) });
 		s.chats.find(({ id }) => id === s.prints[job]!.chat)!.entries.push({ id: id(), type: "event", text });
 		all();
 	};
 	if (!allow) return later(300, () => end("Declined", "You turned down headphone-hook. It stays in the queue."));
 	if (s.startProblem) {
-		const note = s.startProblem;
-		if (note === START_UNCONFIRMED) {
+		const code = s.startProblem;
+		const note = code === "start-unconfirmed" ? "Not clear whether it started" : "Turn on LAN Only Mode, then Developer Mode";
+		if (code === "start-unconfirmed") {
 			const item = s.board.planned.shift()!;
-			s.board.done.unshift({ ...item, state: "unknown", note });
-		} else s.board.planned[0]!.note = note;
-		return later(300, () => end(note, "Check the printer."));
+			s.board.done.unshift({ ...item, state: "unknown", note, code });
+		} else Object.assign(s.board.planned[0]!, { note, code });
+		return later(300, () => end(note, "Check the printer.", code));
 	}
 	later(300, () => set(job, { status: "starting", note: "Starting" }));
 	later(1500, () => set(job, { status: "waiting", note: "Sending to the printer" }));
@@ -997,8 +998,8 @@ const server = createServer(async (request, response) => {
 		case "/fake/reset":
 			reset(searchParams.has("empty"));
 			s.holdSlice = searchParams.has("hold-slice");
-			if (searchParams.has("unconfirmed")) s.startProblem = START_UNCONFIRMED;
-			if (searchParams.has("refused")) s.startProblem = ENABLE_CONTROL;
+			if (searchParams.has("unconfirmed")) s.startProblem = "start-unconfirmed";
+			if (searchParams.has("refused")) s.startProblem = "control-blocked";
 			if (s.startProblem) {
 				s.prints[41]!.facts = { ...facts, ignoresFilamentCheck: false };
 				s.chats[0]!.entries = [

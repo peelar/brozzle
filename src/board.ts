@@ -68,6 +68,7 @@ export function board(designs: Design[]): Board {
 			printer: job.printerName,
 			state: job.state === "sending" ? "printing" : job.state,
 			note: job.state === "sending" ? "Waiting for the printer to start" : job.note,
+			...(job.code && { code: job.code }),
 			minutes: status?.minutesLeft ?? file?.facts?.minutes ?? null,
 			grams: file?.facts?.grams ?? null,
 			filament: file?.facts?.filamentType ?? null,

@@ -232,6 +232,9 @@ export type AssistantPart = { type: "text"; text: string } | { type: "call"; id:
 
 export type PrintOutcome = { result: "worked" | "change" | "failed"; note: string };
 
+/** An outcome the page explains in its own words, with what to do next. Its note says it to everyone else. */
+export type PrintCode = "control-blocked" | "start-unconfirmed";
+
 export type Print = {
 	warnings?: string[];
 	review?: string;
@@ -261,6 +264,7 @@ export type Print = {
 	/** The live camera of the printer it goes to, to look at the plate before approving, when the studio reads it. */
 	camera?: string;
 	note: string;
+	code?: PrintCode;
 	/** Percent. */
 	progress: number | null;
 };
@@ -491,6 +495,7 @@ export type BoardItem = {
 	state: "held" | "queued" | "printing" | "completed" | "failed" | "cancelled" | "skipped" | "unknown";
 	/** Why it waits or failed. */
 	note: string | null;
+	code?: PrintCode;
 	minutes: number | null;
 	grams: number | null;
 	filament: string | null;

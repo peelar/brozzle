@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
@@ -266,6 +267,10 @@ describe("the studio's own printers", () => {
 		setJob(ended, "1", "unknown", "Not clear whether it started");
 		claimJob(printing, "2");
 		setJob(printing, "2", "printing");
+		// The library as it was before jobs had codes.
+		const old = new DatabaseSync(join(data, "library.sqlite"));
+		old.exec("ALTER TABLE jobs DROP COLUMN code");
+		old.close();
 		// Its slicing left the recent list long ago.
 		writeFileSync(join(data, "slices.json"), "[]");
 		const model = addFile("cube.stl", Buffer.from("solid"));
@@ -292,8 +297,8 @@ describe("the studio's own printers", () => {
 			[[`queue-${printing}`, "Garage", 7, 40]],
 		);
 		assert.deepEqual(
-			board.done.filter(({ record }) => !record).map(({ id, state, note, grams }) => [id, state, note, grams]),
-			[[`queue-${ended}`, "unknown", "Not clear whether it started", 3]],
+			board.done.filter(({ record }) => !record).map(({ id, state, note, code, grams }) => [id, state, note, code, grams]),
+			[[`queue-${ended}`, "unknown", "Not clear whether it started", "start-unconfirmed", 3]],
 		);
 		await printer.say({ gcode_state: "IDLE", subtask_name: "" });
 		assert.equal(await (await fetch(`${STUDIO}/api/gcode/${file.id}`)).text(), "G28");

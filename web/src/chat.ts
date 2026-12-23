@@ -1,4 +1,3 @@
-import { ENABLE_CONTROL, START_UNCONFIRMED } from "../../src/capabilities.ts";
 import { AsyncResult } from "effect/reactivity";
 import { projectLink } from "./project-editor.ts";
 import { Fit, NewFit } from "./fit.ts";
@@ -551,7 +550,7 @@ const PRINT_STATUS = {
 
 /** In a chat, a job shows all its facts only while it asks. Once answered, it is compact and links to its page, which has them. */
 const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJobPage = false) => {
-	const { facts, status, note, progress } = print;
+	const { facts, status, note, code, progress } = print;
 	const isAsking = status === "awaiting_approval";
 	const isCompact = !isAsking && !onJobPage;
 	const fact = (label: string, value: string) => h.div(h.dt(label), h.dd(value));
@@ -607,11 +606,7 @@ const approvalCard = (h: H, job: string, print: Print, isAnswered: boolean, onJo
 							props: { value: status === "printing" ? progress : status === "done" ? null : 0, valueText: note },
 							view: (bar) =>
 								status === "done"
-									? h.p(
-											PrintNote(h, note),
-											(note === START_UNCONFIRMED || note === ENABLE_CONTROL) &&
-												h.span(" ", h.a.attr("href", AppRoute.Printer.href()).children("Test control in Settings")),
-										)
+									? h.p(PrintNote(h, note, code), code && h.span(" ", h.a.attr("href", AppRoute.Printer.href()).children("Test control in Settings")))
 									: bar
 											.root(h.div.class("progress").attr("aria-label", "Print progress"))
 											.children(

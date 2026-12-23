@@ -4,7 +4,6 @@ import { isIPv4 } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Connection, Printer } from "./api.ts";
-import { ENABLE_CONTROL } from "./capabilities.ts";
 import { DATA_DIR } from "./auth.ts";
 import { type Address, type Answer, type Command, type ControlResult, PrinterLink, readSerial, type StartCommand, type Status, type Trouble } from "./lan.ts";
 
@@ -88,6 +87,7 @@ const PROBLEMS: Record<Trouble, string> = {
 	"access-code": "It refuses the access code. The code changes when someone renews it on the printer.",
 	"wrong-printer": "Another device answers at its address. Connect it again with its new address.",
 };
+export const ENABLE_CONTROL = "Turn on LAN Only Mode, then Developer Mode";
 const CLOSED = `The printer is blocking local commands. ${ENABLE_CONTROL} in its network settings.`;
 const NO_CARD = "It has no memory card, which it needs for prints.";
 const STOPPED = "It paused the print with an error. See its screen.";

@@ -137,6 +137,9 @@ export function readStatus(report: Report): Status {
 	};
 }
 
+/** Whether the printer turned a command down because it takes none from the local network. */
+export const isControlRefused = ({ reason }: { reason: string }) => /mqtt.*verif|^verify failed$/i.test(reason);
+
 export type Trouble = "offline" | "access-code" | "wrong-printer";
 export type Answer = { ok: true } | { ok: false; reason: string; code?: number };
 export function readAnswer({ print, system }: Report, command: string, id: string): Answer | undefined {
@@ -364,7 +367,7 @@ export class PrinterLink {
 			if (message.print?.command === "push_status" && verificationFailed(message.print)) return "blocked";
 			const answer = readAnswer(message, print.command, id);
 			if (answer?.ok) return "accepted";
-			if (answer && /mqtt.*verif|^verify failed$/i.test(answer.reason)) return "blocked";
+			if (answer && isControlRefused(answer)) return "blocked";
 			// Some firmware answers without a verdict and reports the authorization failure separately.
 			return undefined;
 		}, ANSWER_MS);

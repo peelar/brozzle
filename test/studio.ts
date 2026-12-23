@@ -171,15 +171,16 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		chat: async () => String(chat.id),
 		archive: () => chats.archive(chat, true),
 		chats: async () => listChats((await harness.snapshot(ChatsDoc, context))!.chats, (await harness.watchTaskGraph(context)).value),
-		/** Makes the chats as they were before the studio kept track of which have a name, with `titles` for some. */
+		/** Makes the chats and prints as they were before the studio kept track of which have a name, with `titles` for some, and codes. */
 		age: () =>
 			harness.commit(async (tx) => {
 				const doc = await tx.doc(ChatsDoc);
 				delete doc.namedOld;
 				for (const [id, chat] of Object.entries(doc.chats)) {
 					delete chat.naming;
-					chat.title = args.titles[id] ?? chat.title;
+					chat.title = args.titles?.[id] ?? chat.title;
 				}
+				for (const print of Object.values((await tx.doc(PrintsDoc)).prints)) delete print.code;
 			}, context),
 		prompts: async () => prompts,
 		designedWith: async () => designedWith,

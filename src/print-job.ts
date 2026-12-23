@@ -2,8 +2,7 @@
 import { bool, num, obj } from "@earendil-works/pi-schema";
 import { type Context } from "@earendil-works/chord/context";
 import { defineDoc, defineSignal, defineTask, type SubmissionDraft, type TaskRuntime, type Tx } from "@earendil-works/pi-durable";
-import type { Print } from "./api.ts";
-import { ENABLE_CONTROL, START_UNCONFIRMED } from "./capabilities.ts";
+import type { Print, PrintCode } from "./api.ts";
 import { ChatsDoc } from "./chats.ts";
 import { Refused } from "./portable.ts";
 
@@ -61,16 +60,17 @@ export async function finish<Input, State>(
 	message: string,
 	context: Context,
 	state?: "completed" | "failed" | "cancelled" | "unknown",
+	code?: PrintCode,
 ): Promise<void> {
 	const conversation = (await runtime.conversation(runtime.conversationId, context))!;
 	await runtime.commit(async (tx) => {
 		const doc = await tx.doc(PrintsDoc);
 		const job = String(runtime.taskId);
 		const print = doc.prints[job]!;
-		Object.assign(print, { status: "done", note });
+		Object.assign(print, { status: "done", note, ...(code && { code }) });
 		if (state === "completed" || state === "failed") print.finished = { state, at: new Date(runtime.now()).toISOString() };
 		if (!(await tx.doc(ChatsDoc)).chats[String(runtime.conversationId)]?.external) {
-			const shown = note === START_UNCONFIRMED || note === ENABLE_CONTROL ? { text: "Check the printer." } : print.finished ? { job } : {};
+			const shown = code ? { text: "Check the printer." } : print.finished ? { job } : {};
 			await conversation.admit(tx, event(message, `print-${job}-end`, shown));
 		}
 		return { status: "terminal", outcome: { status: "completed", result: null } };

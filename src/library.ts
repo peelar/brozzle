@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Mode, SavedVersion, Sliced } from "./api.ts";
+import type { Mode, PrintCode, SavedVersion, Sliced } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import type { PrintFacts } from "./slicer.ts";
 import { unzip, zipEntries } from "./zip.ts";
@@ -41,12 +41,19 @@ export type Job = {
 	trayName: string;
 	state: JobState;
 	note: string | null;
+	code: PrintCode | null;
 	/** The approval it was sent for. */
 	dispatch: string | null;
 	createdAt: string;
 	sentAt: string | null;
 	endedAt: string | null;
 };
+
+/** The notes that stood for these codes before there were any. */
+export const CODES_BY_NOTE = new Map<string, PrintCode>([
+	["Turn on LAN Only Mode, then Developer Mode", "control-blocked"],
+	["Not clear whether it started", "start-unconfirmed"],
+]);
 
 let opened: DatabaseSync | undefined;
 function database(): DatabaseSync {
@@ -64,6 +71,11 @@ function database(): DatabaseSync {
 		INSERT INTO sqlite_sequence (name, seq) SELECT name, ${FIRST} FROM (SELECT 'files' AS name UNION SELECT 'jobs') WHERE name NOT IN (SELECT name FROM sqlite_sequence);
 	`);
 	if (!db.prepare("SELECT 1 FROM pragma_table_info('pauses') WHERE name = 'reason'").get()) db.exec("ALTER TABLE pauses ADD COLUMN reason TEXT");
+	if (!db.prepare("SELECT 1 FROM pragma_table_info('jobs') WHERE name = 'code'").get()) {
+		db.exec("BEGIN IMMEDIATE; ALTER TABLE jobs ADD COLUMN code TEXT");
+		for (const [note, code] of CODES_BY_NOTE) db.prepare("UPDATE jobs SET code = ? WHERE note = ?").run(code, note);
+		db.exec("COMMIT");
+	}
 	return (opened = db);
 }
 
@@ -145,21 +157,27 @@ const SETTLING = 10 * 60_000;
 export const claimJob = (id: number, dispatch: string) =>
 	database()
 		.prepare(
-			`UPDATE jobs SET state = 'sending', dispatch = ?, sentAt = ?, note = NULL WHERE id = ? AND state = 'held' AND dispatch IS NOT ?
+			`UPDATE jobs SET state = 'sending', dispatch = ?, sentAt = ?, note = NULL, code = NULL WHERE id = ? AND state = 'held' AND dispatch IS NOT ?
 			 AND NOT EXISTS (SELECT 1 FROM jobs AS other WHERE other.printerId = jobs.printerId AND other.state = 'sending' AND other.sentAt > ?)`,
 		)
 		.run(dispatch, now(), id, dispatch, new Date(Date.now() - SETTLING).toISOString()).changes === 1;
 
 /** Keep the refused dispatch until a new approval claims the job. The task may replay before it records the refusal. */
-export const releaseJob = (id: number, dispatch: string, note: string) =>
+export const releaseJob = (id: number, dispatch: string, note: string, code: PrintCode | null = null) =>
 	void database()
-		.prepare("UPDATE jobs SET state = 'held', sentAt = NULL, note = ? WHERE id = ? AND dispatch = ? AND state = 'sending'")
-		.run(note, id, dispatch);
+		.prepare("UPDATE jobs SET state = 'held', sentAt = NULL, note = ?, code = ? WHERE id = ? AND dispatch = ? AND state = 'sending'")
+		.run(note, code, id, dispatch);
 
-export function setJob(id: number, dispatch: string, state: Exclude<JobState, "held" | "sending">, note: string | null = null): void {
+export function setJob(
+	id: number,
+	dispatch: string,
+	state: Exclude<JobState, "held" | "sending">,
+	note: string | null = null,
+	code: PrintCode | null = null,
+): void {
 	database()
-		.prepare("UPDATE jobs SET state = ?, note = ?, endedAt = ? WHERE id = ? AND dispatch = ? AND state IN ('sending', 'printing')")
-		.run(state, note, state === "printing" ? null : now(), id, dispatch);
+		.prepare("UPDATE jobs SET state = ?, note = ?, code = ?, endedAt = ? WHERE id = ? AND dispatch = ? AND state IN ('sending', 'printing')")
+		.run(state, note, code, state === "printing" ? null : now(), id, dispatch);
 }
 
 /**
