@@ -8,7 +8,7 @@ For how a studio, its devices and the public site fit together (pairing, remote 
 
 No pull requests. Commit straight to `main` and push it; one commit per logical change. Never force-push `main`.
 
-Every push to `main` is a release. Cloudflare deploys the site and browser studio together. Changes to Docker inputs also publish `ghcr.io/peelar/brozzle:main` and go live on running installs within minutes. Keep the input list in `.github/workflows/image.yml` in sync with `Dockerfile`. Watch CI after the push. If it fails, fix it or revert at once.
+Every push to `main` is a release. Cloudflare deploys the site and browser studio together. Changes to Docker inputs also publish `ghcr.io/peelar/brozzle:main`, which a running install gets when its owner [updates it](docs/server.md). Keep the input list in `.github/workflows/image.yml` in sync with `Dockerfile`. Watch CI after the push. If it fails, fix it or revert at once.
 
 The Mac app releases itself too: `.github/workflows/desktop.yml` publishes a patch version with the commit titles as notes, and installed apps replace themselves within an hour. For a minor or major version, raise it in `desktop/package.json` and write its notes in `desktop/release-notes.md` in the same commit.
 
