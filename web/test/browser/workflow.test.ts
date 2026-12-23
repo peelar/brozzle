@@ -409,6 +409,37 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await small(), []);
 		});
 
+		it("shows a version picked from the menu, and uses it only when told to", async () => {
+			await start("/designs/headphone-hook");
+			await model();
+			const use = page.getByRole("button", { name: "Use this version" });
+			const pick = async (from: number, to: number) => {
+				await page.getByRole("button", { name: `Design version v${from}` }).click();
+				await page
+					.getByRole("list", { name: "Versions" })
+					.getByRole("button", { name: `v${to}` })
+					.click();
+				await page.getByRole("button", { name: `Design version v${to}` }).waitFor();
+			};
+			const listed = async (version: number) => {
+				await page.goto(`${url}/designs`);
+				await page.locator(".gallery li", { hasText: "Headphone hook" }).getByText(`v${version}`).waitFor();
+			};
+			assert.equal(await use.count(), 0);
+			await pick(3, 2);
+			await use.waitFor();
+			await shot("design-preview");
+			await pick(2, 3);
+			await use.waitFor({ state: "detached" });
+			await pick(3, 2);
+			await listed(3);
+
+			await page.goto(`${url}/designs/headphone-hook?v=2`);
+			await use.click();
+			await use.waitFor({ state: "detached" });
+			await listed(2);
+		});
+
 		it("goes back and forward on the design in the chat, and its page leads to the chat", async () => {
 			await start("/chats/7");
 			const card = page.locator(".chat-design[data-open]");

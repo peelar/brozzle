@@ -29,7 +29,10 @@ const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 const Menu = Schema.Literals(["versions", "actions"]);
 const destinations = wire<readonly DirectPrinter[]>();
 const PageMessage = UiSchema.TaggedEnum({
+	/** Picked in the menu, only to look at. */
 	SelectedVersion: { number: Schema.Number },
+	/** Gone to, so the design is on it. */
+	WentToVersion: { number: Schema.Number },
 	/** Null is the model in 3D. */
 	SelectedPicture: { index: Schema.NullOr(Schema.Number) },
 	PreviewFailed: { failure: PreviewFailure },
@@ -56,7 +59,7 @@ const PageEvents = UiSchema.TaggedEnum({
 	Target: { printer: Schema.Number },
 	Discussed: { text: Schema.String, files: Schema.Array(Schema.instanceOf(File)) },
 	Deleted: {},
-	/** Back, forward or picked. */
+	/** Back, forward or "Use this version". */
 	Went: { version: Schema.Number },
 });
 
@@ -99,6 +102,8 @@ const FindDestinations = Command.make("FindDestinations", { args: { version: Sch
 		Effect.map((targets) => PageMessage.Destinations({ version, targets })),
 	),
 );
+
+const showVersion = (id: string, v: number) => Router.patchSearch(AppRoute, AppRoute.Design({ params: { id }, search: {} }), { v }).pipe(Command.asNoop);
 
 const DesignPage = Html.component({
 	name: "DesignPage",
@@ -155,10 +160,8 @@ const DesignPage = Html.component({
 		sharing: false,
 	}),
 	update: {
-		SelectedVersion: ($, { number }) =>
-			$.evolve({ menu: null })
-				.run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop))
-				.emit(PageEvents.Went({ version: number })),
+		SelectedVersion: ($, { number }) => $.evolve({ menu: null }).run(showVersion($.props.design.id, number)),
+		WentToVersion: ($, { number }) => $.run(showVersion($.props.design.id, number)).emit(PageEvents.Went({ version: number })),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
 		PreviewFailed: ($, { failure }) => $.evolve({ previewFailure: failure }),
 		StillUnavailable: ($, { src }) => $.evolve({ missingStill: src, zoomed: false }),
@@ -452,7 +455,11 @@ const DesignPage = Html.component({
 												),
 										}),
 							fallback && !unavailable && retryButton(),
-							VersionSteps(h, design, version.number, { onGo: (number) => PageMessage.SelectedVersion({ number }) }),
+							VersionSteps(h, design, version.number, { onGo: (number) => PageMessage.WentToVersion({ number }) }),
+							version.number !== currentOf(design) &&
+								Button(h, { onPress: PageMessage.WentToVersion({ number: version.number }) })
+									.class("button use-version")
+									.children("Use this version"),
 							!unavailable &&
 								IconButton(h, {
 									icon: "markup",
