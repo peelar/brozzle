@@ -230,7 +230,7 @@ export const ChatMarkUp = Html.component({
 							onEmit: { Done: ({ file }) => ChatMarkMessage.Drew({ file }), Closed: () => ChatMarkMessage.Closed() },
 						})
 					: [
-							ModelView(h, { stl: version.stl, view: `markup-${design.id}`, label: `${design.name} v${version.number} in 3D` }, []),
+							ModelView(h, { stl: version.stl, plates: version.plates, view: `markup-${design.id}`, label: `${design.name} v${version.number} in 3D` }, []),
 							h.p.class("meta").children("Turn it to the side you mean, then draw on it."),
 							h.div.class("actions").children(
 								Button(h, { onPress: ChatMarkMessage.ClickedDraw(), props: { disabled: taking || sending } })

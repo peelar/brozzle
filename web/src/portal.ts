@@ -40,11 +40,11 @@ const sizeText = ({ expr, unit = "" }: { expr: string; unit?: string }) =>
 	/^\s*-?[\d.]+\s*$/.test(expr) ? `${expr.trim()} ${unit}`.trim() : wordedCheck(expr);
 type Review = Print & { name: string; picture: string | null };
 type Shared = { name: string } & (
-	| { kind: "version"; version: number; size: number[]; parameters: { name: string; expr: string; unit?: string; model?: boolean }[] }
-	| { kind: "design"; design: string; versions: { number: number; size: number[] }[] }
+	| { kind: "version"; version: number; size: number[]; plates?: number; parameters: { name: string; expr: string; unit?: string; model?: boolean }[] }
+	| { kind: "design"; design: string; versions: { number: number; size: number[]; plates?: number }[] }
 	| {
 			kind: "project";
-			designs: { design: string; name: string; version: number; size: number[] }[];
+			designs: { design: string; name: string; version: number; size: number[]; plates?: number }[];
 			parts: { name: string; variant?: string; url?: string; quantity: number }[];
 	  }
 );
@@ -175,20 +175,20 @@ function shared(h: H, item: Shared, signedIn: boolean, busy: boolean) {
 					.attr("href", "/login?next=" + path)
 					.children("Sign in to save a copy"),
 		);
-	const preview = (url: string, size: number[]) => [
+	const preview = (url: string, { size, plates }: { size: number[]; plates?: number }) => [
 		h.img.class("preview").attrs({ alt: "Model preview", loading: url === base ? undefined : "lazy", src: url + "/iso.png" }),
-		h.p(size.join(" × ") + " mm"),
+		h.p(plates ? `${plates} plates` : size.join(" × ") + " mm"),
 	];
-	const card = (url: string, title: string, size: number[]) => h.section.key(url).children(h.h2(title), preview(url, size), files(url));
+	const card = (url: string, title: string, of: { size: number[]; plates?: number }) => h.section.key(url).children(h.h2(title), preview(url, of), files(url));
 	if (item.kind === "design")
 		return [
 			h.section.children(h.small(`SHARED DESIGN · ${item.versions.length} ${item.versions.length === 1 ? "VERSION" : "VERSIONS"}`), h.h1(item.name)),
-			...item.versions.map((v) => card(`${base}/${item.design}/${v.number}`, "v" + v.number, v.size)),
+			...item.versions.map((v) => card(`${base}/${item.design}/${v.number}`, "v" + v.number, v)),
 		];
 	if (item.kind === "project")
 		return [
 			h.section.children(h.small("SHARED PROJECT"), h.h1(item.name)),
-			...item.designs.map((d) => card(`${base}/${d.design}/${d.version}`, `${d.name} · v${d.version}`, d.size)),
+			...item.designs.map((d) => card(`${base}/${d.design}/${d.version}`, `${d.name} · v${d.version}`, d)),
 			h.section.children(
 				h.h2("Parts"),
 				item.parts.length
@@ -206,7 +206,7 @@ function shared(h: H, item: Shared, signedIn: boolean, busy: boolean) {
 	return h.section.children(
 		h.small("SHARED DESIGN · V" + item.version),
 		h.h1(item.name),
-		preview(base, item.size),
+		preview(base, item),
 		item.parameters.filter((p) => !p.model).map((p) => h.div.class("row").children(h.span.class("parameter-name").children(cadWords(p.name)), sizeText(p))),
 		files(base),
 	);

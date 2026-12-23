@@ -62,6 +62,57 @@ export function readPlates(settings: string | undefined, project: string | undef
 	return plates.map((plate) => (isShared(plate.name) ? { ...plate, name: `${plate.name} (plate ${plate.number})` } : plate));
 }
 
+/** Left, front, right and back in mm, seen from above. */
+type Area = readonly [number, number, number, number];
+const plateAt = (areas: readonly Area[], x: number, y: number) =>
+	areas.findIndex(([left, front, right, back]) => x >= left && x < right && y >= front && y < back);
+const around = (boxes: readonly Area[]): Area => [
+	Math.min(...boxes.map(([left]) => left)),
+	Math.min(...boxes.map(([, front]) => front)),
+	Math.max(...boxes.map(([, , right]) => right)),
+	Math.max(...boxes.map(([, , , back]) => back)),
+];
+
+/** Between two plates shown together, as a share of the longest side, and at least this many mm. */
+const SPACE = 0.08;
+const LEAST_SPACE = 4;
+
+/**
+ * How far to move each part so that the plates lie close together, for showing the whole design: on their beds they are
+ * a third of a metre apart, and small parts would be specks. What lies on one plate keeps its places there. The plates
+ * stay in their order, in as many rows as take the least room, around the origin.
+ */
+export function movesTogether(areas: readonly Area[], parts: readonly Area[]): [number, number][] {
+	const plates = parts.map(([left, front, right, back]) => plateAt(areas, (left + right) / 2, (front + back) / 2));
+	// What lies beside every plate comes last, as one more.
+	const shown = [...new Set(plates)].sort((a, b) => (a < 0 ? Infinity : a) - (b < 0 ? Infinity : b));
+	if (shown.length < 2) return parts.map(() => [0, 0]);
+	const boxes = shown.map((plate) => around(parts.filter((_, i) => plates[i] === plate)));
+	const sizes = boxes.map(([left, front, right, back]) => [right - left, back - front] as const);
+	const space = Math.max(LEAST_SPACE, SPACE * Math.max(...sizes.flat()));
+	const sum = (sides: number[]) => sides.reduce((all, side) => all + side + space, -space);
+	const layouts = shown.map((_, last) => {
+		const rows: number[][] = [];
+		for (let at = 0; at < shown.length; at += last + 1) rows.push(shown.map((_, i) => i).slice(at, at + last + 1));
+		const widths = rows.map((row) => sum(row.map((i) => sizes[i]![0])));
+		const depths = rows.map((row) => Math.max(...row.map((i) => sizes[i]![1])));
+		return { rows, widths, depths, across: Math.hypot(Math.max(...widths), sum(depths)) };
+	});
+	const { rows, widths, depths } = layouts.reduce((best, layout) => (layout.across < best.across ? layout : best));
+	const moves: [number, number][] = [];
+	let back = sum(depths) / 2;
+	for (const [n, row] of rows.entries()) {
+		let left = -widths[n]! / 2;
+		for (const i of row) {
+			const [width, depth] = sizes[i]!;
+			moves[i] = [left - boxes[i]![0], back - (depths[n]! + depth) / 2 - boxes[i]![1]];
+			left += width + space;
+		}
+		back -= depths[n]! + space;
+	}
+	return plates.map((plate) => moves[shown.indexOf(plate)]!);
+}
+
 /** Where the plates lie, without the parts on them. */
 export const areasOf = (plates: readonly PlateArea[] = []): PlateArea[] => plates.map(({ number, name, area }) => ({ number, name, area }));
 
@@ -76,6 +127,17 @@ export function checkPlates(value: unknown): PlateArea[] {
 	return new Set(plates.map(({ number }) => number)).size === value.length ? plates : [];
 }
 
+/** The plate each triangle lies on, -1 beside them all. Nothing when a part spans two plates. */
+function platesUnder(corners: Float32Array, areas: readonly Area[]): Int32Array | undefined {
+	const plates = new Int32Array(corners.length / 9);
+	for (let at = 0; at < corners.length; at += 9) {
+		const plate = plateAt(areas, corners[at]!, corners[at + 1]!);
+		if (plateAt(areas, corners[at + 3]!, corners[at + 4]!) !== plate || plateAt(areas, corners[at + 6]!, corners[at + 7]!) !== plate) return undefined;
+		plates[at / 9] = plate;
+	}
+	return plates;
+}
+
 /**
  * The mesh of each plate, from the binary STL of the whole design. What lies beside the plates is on none, as in Bambu
  * Studio. Gives nothing when a part spans two plates or fewer than two have parts: the design then prints as one.
@@ -83,16 +145,13 @@ export function checkPlates(value: unknown): PlateArea[] {
 export function splitPlates(stl: Uint8Array, plates: readonly PlateArea[]): (PlateArea & Pick<Plate, "size"> & { mesh: Uint8Array<ArrayBuffer> })[] {
 	if (plates.length < 2) return [];
 	const corners = stlCorners(stl);
-	const plateAt = (at: number) => {
-		const [x, y] = [corners[at]!, corners[at + 1]!];
-		return plates.findIndex(({ area: [left, front, right, back] }) => x >= left && x < right && y >= front && y < back);
-	};
+	const under = platesUnder(
+		corners,
+		plates.map(({ area }) => area),
+	);
+	if (!under) return [];
 	const triangles = plates.map((): number[] => []);
-	for (let at = 0; at < corners.length; at += 9) {
-		const plate = plateAt(at);
-		if (plateAt(at + 3) !== plate || plateAt(at + 6) !== plate) return [];
-		triangles[plate]?.push(at / 9);
-	}
+	under.forEach((plate, triangle) => triangles[plate]?.push(triangle));
 	const filled = plates.flatMap((plate, index) => {
 		const own = triangles[index]!;
 		if (!own.length) return [];
@@ -113,4 +172,44 @@ export function splitPlates(stl: Uint8Array, plates: readonly PlateArea[]): (Pla
 		return [{ ...plate, mesh, size: high.map((side, axis) => Number((side - low[axis]!).toFixed(1))) as Plate["size"] }];
 	});
 	return filled.length < 2 ? [] : filled;
+}
+
+/** The mesh of a whole design with its plates close together, to look at, and where a point of the design is in it. */
+export function together(stl: Uint8Array, areas: readonly Area[]): { stl: Uint8Array; moved: (point: readonly number[]) => readonly number[] } {
+	const apart = { stl, moved: (point: readonly number[]) => point };
+	if (areas.length < 2) return apart;
+	const corners = stlCorners(stl);
+	const under = platesUnder(corners, areas);
+	if (!under) return apart;
+	const boxes = new Map<number, [number, number, number, number]>();
+	under.forEach((plate, triangle) => {
+		const box = boxes.get(plate) ?? [Infinity, Infinity, -Infinity, -Infinity];
+		boxes.set(plate, box);
+		for (let at = triangle * 9; at < triangle * 9 + 9; at += 3) {
+			box[0] = Math.min(box[0], corners[at]!);
+			box[1] = Math.min(box[1], corners[at + 1]!);
+			box[2] = Math.max(box[2], corners[at]!);
+			box[3] = Math.max(box[3], corners[at + 1]!);
+		}
+	});
+	const found = [...boxes.keys()];
+	const list = movesTogether(areas, [...boxes.values()]);
+	const moves = new Map(found.map((plate, i) => [plate, list[i]!]));
+	const close = stl.slice();
+	const view = new DataView(close.buffer);
+	under.forEach((plate, triangle) => {
+		const [x, y] = moves.get(plate)!;
+		for (let corner = 0; corner < 3; corner++) {
+			const at = 84 + triangle * 50 + 12 + corner * 12;
+			view.setFloat32(at, corners[triangle * 9 + corner * 3]! + x, true);
+			view.setFloat32(at + 4, corners[triangle * 9 + corner * 3 + 1]! + y, true);
+		}
+	});
+	return {
+		stl: close,
+		moved: ([x = 0, y = 0, z = 0]) => {
+			const [dx, dy] = moves.get(plateAt(areas, x, y)) ?? [0, 0];
+			return [x + dx, y + dy, z];
+		},
+	};
 }

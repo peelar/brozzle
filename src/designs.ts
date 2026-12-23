@@ -19,13 +19,13 @@ import type {
 	Verification,
 } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
-import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
+import { command, inspect, measureBodies, measurePrintable, openCad, run } from "./cad.ts";
 import { fileNameOf } from "./design-name.ts";
 import { fitParameter } from "./fit-geometry.ts";
 import { backFrom, currentOf, forwardFrom, goneTo } from "./history.ts";
 import { addFile } from "./library.ts";
 import { text } from "./mcp.ts";
-import { BED_FILE, checkPlates, PLATES_FILE, readPlates, splitPlates } from "./plates.ts";
+import { BED_FILE, checkPlates, movesTogether, PLATES_FILE, readPlates, splitPlates } from "./plates.ts";
 import { cleanText, designKind, portable, Refused } from "./portable.ts";
 import { hasOwnPrinters } from "./printers.ts";
 import { verify } from "./verification.ts";
@@ -61,6 +61,8 @@ type VersionFile = Pick<
 	/** The browser's save it came from, so that a retry isn't a second version. */
 	request?: string;
 	plates?: Omit<Plate, "picture" | "stl">[];
+	/** Its pictures show the plates close together. `retakePictures` does the ones from before that. */
+	isTogether?: true;
 	/** Written atomically with the geometry, so a retry can recover a committed fit result. */
 	fit?: { id: string; result: NonNullable<FitTest["result"]> };
 };
@@ -101,7 +103,7 @@ export async function listDesigns(): Promise<Design[]> {
 		const versions = await Promise.all(
 			(await versionNumbers(id)).map(async (number) => {
 				const url = `api/designs/${id}/v${number}`;
-				const { request: _request, fit: _fit, plates, ...version } = await versionFile(id, number);
+				const { request: _request, fit: _fit, plates, isTogether, ...version } = await versionFile(id, number);
 				// An id saved here before named a file in Bambuddy's library, which the studio no longer uses.
 				version.libraryFileId = null;
 				return {
@@ -109,7 +111,8 @@ export async function listDesigns(): Promise<Design[]> {
 					...(plates && {
 						plates: plates.map((plate) => ({ ...plate, picture: `${url}/plate-${plate.number}.png`, stl: `${url}/plate-${plate.number}.stl` })),
 					}),
-					pictures: VIEWS.map((view) => `${url}/${view}.png`),
+					// Browsers keep a picture for good, so one that was taken again needs an address of its own.
+					pictures: VIEWS.map((view) => `${url}/${view}.png${isTogether ? "?together" : ""}`),
 					stl: `${url}/model.stl`,
 					source: `${url}/model.sc`,
 				};
@@ -234,11 +237,9 @@ export async function writeVersion(
 	try {
 		await run(client, "save", { path: join(folder, "model.sc") });
 		await run(client, "export", { path: join(folder, "model.stl") });
-		for (const view of VIEWS) {
-			await run(client, "screenshot", { view, source: "model", grid: false, width: 1200, height: 900, path: join(folder, `${view}.png`) });
-		}
 		verification = await verify(client, bodies, extents, targets);
 		const printed = await writePlates(folder, plates ?? []);
+		if (!printed.length) await takePictures(client, folder);
 		const version: VersionFile = {
 			number,
 			...(from !== undefined && { from }),
@@ -248,7 +249,7 @@ export async function writeVersion(
 			...(credit && { credit }),
 			createdAt: new Date().toISOString(),
 			size,
-			...(printed.length && { plates: printed }),
+			...(printed.length && { plates: printed, isTogether: true as const }),
 			libraryFileId: null,
 			verification,
 			parameters,
@@ -311,7 +312,49 @@ export async function findChats(chatsOf: () => Promise<ReadonlyMap<string, strin
 	for (const listener of changed) listener();
 }
 
-/** Cuts each plate out of the version in `folder`, with a picture and geometry checks of its own. */
+/** `axes` stand at the origin, which is in the middle of plates that were brought together. */
+async function takePictures(client: Client, folder: string, axes = true) {
+	for (const view of VIEWS)
+		await run(client, "screenshot", { view, source: "model", grid: false, axes, width: 1200, height: 900, path: join(folder, `${view}.png`) });
+}
+
+/** Moves the bodies of the open design so that its plates lie close together, to look at. Never save it after that. */
+export async function bringTogether(client: Client, plates: readonly PlateArea[]): Promise<void> {
+	const bodies = await measureBodies(client);
+	const moves = movesTogether(
+		plates.map(({ area }) => area),
+		bodies.map(({ bbox: { min, max } }) => [min[0]!, min[1]!, max[0]!, max[1]!]),
+	);
+	const groups = new Map<string, string[]>();
+	for (const [i, { name }] of bodies.entries()) groups.set(moves[i]!.join(), [...(groups.get(moves[i]!.join()) ?? []), name]);
+	for (const [move, names] of groups) await command(client, "solid.move", { bodies: names, translate: [...move.split(",").map(Number), 0] });
+}
+
+/** Takes the pictures of versions with several plates again that still show them far apart. */
+export async function retakePictures(): Promise<void> {
+	for (const { id, versions } of await listDesigns())
+		for (const { number, plates } of versions) {
+			if (!plates || (await versionFile(id, number)).isTogether) continue;
+			await oneAtATime(async () => {
+				const kept = folderOf(id, number);
+				const version = await versionFile(id, number).catch(() => undefined);
+				// Deleted meanwhile.
+				if (!version) return;
+				await withCad(async (client, folder) => {
+					await run(client, "open", { path: join(kept, "model.sc") });
+					await bringTogether(client, plates);
+					await takePictures(client, folder, false);
+					for (const view of VIEWS) await rename(join(folder, `${view}.png`), join(kept, `${view}.png`));
+				});
+				const path = join(kept, "version.json");
+				await writeFile(`${path}.tmp`, JSON.stringify({ ...version, isTogether: true }));
+				await rename(`${path}.tmp`, path);
+			});
+			for (const listener of changed) listener();
+		}
+}
+
+/** Cuts each plate out of the version in `folder`, with a picture and geometry checks of its own, and takes the pictures of the whole. */
 async function writePlates(folder: string, areas: readonly PlateArea[]): Promise<NonNullable<VersionFile["plates"]>> {
 	const split = areas.length ? splitPlates(await readFile(join(folder, "model.stl")), areas) : [];
 	if (!split.length) return [];
@@ -324,6 +367,9 @@ async function writePlates(folder: string, areas: readonly PlateArea[]): Promise
 			await run(client, "screenshot", { view: "iso", source: "model", grid: false, width: 1200, height: 900, path: path("png") });
 			plates.push({ ...plate, verification: await verify(client, 1, plate.size) });
 		}
+		await run(client, "open", { path: join(folder, "model.sc") });
+		await bringTogether(client, split);
+		await takePictures(client, folder, false);
 		return plates;
 	});
 }

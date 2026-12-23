@@ -90,3 +90,20 @@ it("refuses bodies and versions that aren't saved", { skip: !hasCad }, async () 
 	await assert.rejects(makeScene(request({ version: 2 })), Refused);
 	await assert.rejects(makeScene(request({ bought: [{ ...card([20, 15, 2]), labels: ["A", "B"] }] })), /1 places and 2 labels/);
 });
+
+it("brings plates that lie far apart together, each with the bought parts on it", { skip: !hasCad }, async () => {
+	await oneAtATime(() =>
+		withCad(async (client) => {
+			await command(client, "solid.box", { corner: [0, 0, 0], length: 40, width: 30, height: 20, body_name: "Case", operation: "new" });
+			await command(client, "solid.box", { corner: [307, 0, 0], length: 40, width: 30, height: 2, body_name: "Lid", operation: "new" });
+			const plates = [0, 307].map((x, i) => ({ number: i + 1, name: `Plate ${i + 1}`, area: [x - 25, -25, x + 281, 281] as [number, number, number, number] }));
+			await writeVersion(client, { design: null, name: "Pair", kind: "ongoing", note: "Case and lid", plates });
+		}),
+	);
+	const { scene } = await makeScene({ ...request({ bought: [card([327, 15, 2])] }), design: "pair" });
+	const [box, lid] = [boxOf((await scenePart(scene.id, 0))!), boxOf((await scenePart(scene.id, 1))!)];
+	// 4 mm apart, one behind the other.
+	assert.deepEqual([box[0]![1]! - lid[1]![1]!, box[0]![0]], [4, lid[0]![0]]);
+	assert.deepEqual(scene.bought[0]!.at, [[lid[0]![0]! + 20, lid[0]![1]! + 15, 2]]);
+	assert.deepEqual(scene.warnings, []);
+});

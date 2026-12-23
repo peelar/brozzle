@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { ChatEntry, Design, Draft, GoRequest, Scene, Visual } from "../../src/api.ts";
+import type { ChatEntry, Design, Draft, GoRequest, PlateArea, Scene, Visual } from "../../src/api.ts";
 import { subjectOf } from "../../src/design-name.ts";
 import { ReloadPreview } from "./designs.ts";
 import { instructionsLink } from "./instructions.ts";
@@ -199,6 +199,7 @@ const DesignView = Html.component({
 	props: Schema.Struct({
 		stl: Schema.NullOr(Schema.String),
 		steps: Schema.optional(Schema.Array(Schema.String)),
+		plates: Schema.optional(wire<readonly PlateArea[]>()),
 		label: Schema.String,
 		still: Schema.NullOr(Schema.String),
 		scene: Schema.optional(wire<Scene>()),
@@ -223,7 +224,7 @@ const DesignView = Html.component({
 			$.model.failure?.reason === "viewer" ? $.evolve({ reloading: true }).run(ReloadPreview.make()) : $.evolve({ failure: null, fresh: stl }),
 	},
 	view: (h, { failure, fresh, reloading, inUse: chosen }) => {
-		const { stl, steps, label, still, scene } = h.props;
+		const { stl, steps, plates, label, still, scene } = h.props;
 		const inUse = !!scene && (chosen ?? h.props.inUse);
 		const isShown = stl === null || !failure || (failure.stl !== null && failure.stl !== stl);
 		return h.div.attr("data-scene", scene ? "" : undefined).children(
@@ -239,6 +240,7 @@ const DesignView = Html.component({
 								isInline: true,
 								fresh: fresh === stl,
 								...(steps && { steps }),
+								plates,
 								onFailed: (failure) => ViewMessage.Failed({ failure }),
 							},
 							[],
@@ -320,6 +322,7 @@ export const designCard = <M>(
 						props: {
 							stl: model?.stl ?? (version ? version.stl : null),
 							...(live && model && { steps: model.steps }),
+							plates: model ? model.plates : version?.plates,
 							label: `${name} in 3D`,
 							still: live ? `api/draft/${chat}/${live.revision}/preview.png` : still,
 							...(scene && { scene }),

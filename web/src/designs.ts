@@ -442,6 +442,7 @@ const DesignPage = Html.component({
 												h,
 												{
 													stl: part.stl,
+													plates: plate ? undefined : version.plates,
 													view: plate ? `${design.id}/plate-${plate.number}` : design.id,
 													label: `${title} in 3D`,
 													fresh: model.fresh === part.stl,
@@ -597,7 +598,12 @@ const DesignPage = Html.component({
 					design.fits
 						?.filter((f) => f.version === version.number || f.result?.version === version.number)
 						.map((test) => Fit(h, { key: test.id, props: { test, current: versionOf(design).number } })),
-					part.verification ? Checks(h, { key: part.stl, props: { report: part.verification, stl: part.stl, version: version.number } }) : false,
+					part.verification
+						? Checks(h, {
+								key: part.stl,
+								props: { report: part.verification, stl: part.stl, plates: plate ? undefined : version.plates, version: version.number },
+							})
+						: false,
 				),
 		);
 	},

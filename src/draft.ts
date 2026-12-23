@@ -15,6 +15,7 @@ import type { Draft, DraftRequest, GoRequest, PlateArea, SavedVersion } from "./
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, openCad, run } from "./cad.ts";
 import {
+	bringTogether,
 	createQueue,
 	currentVersion,
 	DESIGNS,
@@ -27,12 +28,14 @@ import {
 	readJson,
 	versionFile,
 	versionNumbers,
+	withCad,
 	writeVersion,
 } from "./designs.ts";
 import { fitParameter } from "./fit-geometry.ts";
 import { backFrom, forwardFrom } from "./history.ts";
 import { growth } from "./growth.ts";
 import { callMcp, mcpTools, type Output, text, type Tool } from "./mcp.ts";
+import { areasOf } from "./plates.ts";
 import { Refused } from "./portable.ts";
 import { adoptDesign } from "./projects.ts";
 
@@ -234,6 +237,7 @@ async function keep(
 			base: base === undefined ? draft.base : base,
 			...(unsaved !== undefined && { unsaved }),
 			...shape,
+			...(session.notes.plates?.length && { plates: areasOf(session.notes.plates) }),
 			// The CAD program names a design it opens after its file here, which is the owner's.
 			name: name ?? (shape.name === String(session.owner) ? draft.name : shape.name),
 			redo: step ? draft.redo - step : isSame && base === undefined ? draft.redo : 0,
@@ -253,7 +257,17 @@ export async function draftFile(chat: string, revision: number, name: string): P
 	if (!session || !isCurrent() || session.notes.draft.bodies === 0) return undefined;
 	const path = join(FOLDER, `${randomUUID()}-${name}`);
 	try {
-		if (name === "preview.png") await run(await cad(session), "screenshot", { view: "iso", source: "model", grid: false, width: 640, height: 480, path });
+		const { plates } = session.notes.draft;
+		if (name === "preview.png" && plates)
+			await withCad(async (client, folder) => {
+				const copy = join(folder, "model.sc");
+				await copyFile(fileOf(session.owner), copy);
+				await run(client, "open", { path: copy });
+				await bringTogether(client, plates);
+				await run(client, "screenshot", { view: "iso", source: "model", grid: false, axes: false, width: 640, height: 480, path: join(folder, name) });
+				await copyFile(join(folder, name), path);
+			});
+		else if (name === "preview.png") await run(await cad(session), "screenshot", { view: "iso", source: "model", grid: false, width: 640, height: 480, path });
 		else await run(await cad(session), "export", { path });
 		return isCurrent() ? await readFile(path) : undefined;
 	} finally {
@@ -529,7 +543,7 @@ const newDesign = defineTool({
 const openDesign = defineTool({
 	name: "open_design",
 	description:
-		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The parts of a 3MF with several plates lie plate by plate, side by side: leave them there, since save_version splits the plates by where they lie. Unsaved changes of the design open now are kept as a version. A saved change to an older version becomes a new version, and the later ones stay. To put the user on another version, use go_to_version.",
+		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The parts of a 3MF with several plates lie plate by plate, side by side: leave them there, since save_version splits the plates by where they lie. The user sees the plates closer together than they are. Unsaved changes of the design open now are kept as a version. A saved change to an older version becomes a new version, and the later ones stay. To put the user on another version, use go_to_version.",
 	parameters: obj({
 		attachment: opt(str({ description: "Path of an attached file, instead of design_id" })),
 		design_id: opt(str()),

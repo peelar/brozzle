@@ -7,12 +7,13 @@ import { join, resolve } from "node:path";
 import { defineTool } from "@earendil-works/pi-durable";
 import { arr, compile, num, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Scene } from "./api.ts";
+import type { PlateArea, Scene } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { command, measureBodies, measurePrintable, run } from "./cad.ts";
-import { oneAtATime, readJson, withCad } from "./designs.ts";
+import { oneAtATime, readJson, versionFile, withCad } from "./designs.ts";
 import { nearest, overlaps, place, placement, savedVersion, target } from "./instructions.ts";
 import type { Output } from "./mcp.ts";
+import { movesTogether } from "./plates.ts";
 import { cleanText, Refused } from "./portable.ts";
 
 const folder = resolve(DATA_DIR, "scenes");
@@ -124,6 +125,29 @@ async function add(client: Client, bought: Bought[]): Promise<Map<string, string
 	return names;
 }
 
+/** Brings the plates of a design with several close together, each with the bought parts that are on it, and says where those are then. */
+async function closeUp(client: Client, bought: Bought[], plates: readonly PlateArea[] = []): Promise<Bought[]> {
+	if (!plates.length) return bought;
+	const bodies = await measureBodies(client);
+	const places = bought.flatMap(({ size, at }) => at.map((place) => ({ size, place })));
+	const moves = movesTogether(
+		plates.map(({ area }) => area),
+		[
+			...bodies.map(({ bbox: { min, max } }) => [min[0]!, min[1]!, max[0]!, max[1]!] as const),
+			...places.map(({ size: [length = 0, width = 0], place: [x = 0, y = 0] }) => [x - length / 2, y - width / 2, x + length / 2, y + width / 2] as const),
+		],
+	);
+	for (const [i, { name }] of bodies.entries()) await command(client, "solid.move", { bodies: [name], translate: [...moves[i]!, 0] });
+	let next = bodies.length;
+	return bought.map((part) => ({
+		...part,
+		at: part.at.map(([x = 0, y = 0, z = 0]) => {
+			const [dx, dy] = moves[next++]!;
+			return [x + dx, y + dy, z];
+		}),
+	}));
+}
+
 /** What doesn't sit right, in sentences. The person sees those that stay. */
 async function check(client: Client, printed: string[], names: Map<string, string>): Promise<string[]> {
 	const bought = [...names.keys()];
@@ -147,7 +171,8 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 		const issue = schema.errors(input)[0]!;
 		throw new Refused(`Invalid field ${issue.path || "scene"} (${issue.message}).`);
 	}
-	const { design, version, filament, bodies = [], bought, setting, stands = [0, 0, 0] } = input;
+	const { design, version, filament, bodies = [], setting, stands = [0, 0, 0] } = input;
+	let { bought } = input;
 	if (bought.reduce((sum, { at }) => sum + at.length, 0) > MOST) throw new Refused(`Show at most ${MOST} bought parts.`);
 	for (const { name, labels, at } of bought) {
 		if (labels && labels.length !== at.length) throw new Refused(`${name} has ${at.length} places and ${labels.length} labels. Give one for each.`);
@@ -171,6 +196,7 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 				if (unknown) throw new Refused(`There is no body ${unknown.body}. The bodies are ${printed.join(", ")}.`);
 				const own = new Map(bodies.map((entry) => [entry.body, entry]));
 				for (const entry of bodies) await place(client, entry.body, entry);
+				bought = await closeUp(client, bought, (await versionFile(design, version)).plates);
 				for (const [index, body] of printed.entries()) {
 					const path = join(scratch, "part.stl");
 					await command(client, "file.export", { path, bodies: [body] });
@@ -218,7 +244,7 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 export const showInUse = defineTool({
 	name: "show_in_use",
 	description:
-		"Show the person a realistic picture of a saved version in use: its real bodies in their filament color, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says that it is an illustration. The picture you get back is a plain check of colors and places: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates.",
+		"Show the person a realistic picture of a saved version in use: its real bodies in their filament color, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says that it is an illustration. The picture you get back is a plain check of colors and places: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates. The plates of a design with several are brought close together by themselves, with what you put on them.",
 	parameters,
 	replay: "safe",
 	executionMode: "sequential",

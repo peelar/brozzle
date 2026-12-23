@@ -737,7 +737,7 @@ for (const [label, viewport, mobile] of [
 			// The first design shows live. One kept at a version says so, and a printed one says that.
 			await page.getByRole("img", { name: "Cable box" }).and(page.locator("[data-triangles]")).waitFor();
 			assert.deepEqual(await page.locator(".project-piece .job-link-text").allInnerTexts(), [
-				"Cable box\nv1 · 130 × 40 × 20 mm",
+				"Cable box\nv1 · 3 plates",
 				"Headphone hook\nKept at v2 · 62 × 40 × 44 mm",
 				"Cable clip\nv1 · 18 × 12 × 9 mm",
 			]);

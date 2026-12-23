@@ -511,7 +511,9 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 									.class("job-link-text")
 									.children(
 										h.strong(name),
-										h.span.class("meta").children(`${follows ? "v" : "Kept at v"}${version} · ${size(saved.size)}`),
+										h.span
+											.class("meta")
+											.children(`${follows ? "v" : "Kept at v"}${version} · ${saved.plates ? `${saved.plates.length} plates` : size(saved.size)}`),
 										test && h.span.class("meta").children(fitLabel(test)),
 									),
 								state && h.span.class("sticker").attr("data-state", state.state).children(state.text),
@@ -560,7 +562,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 						h.div
 							.class("live-model")
 							.children(
-								ModelView(h, { stl: shown.saved.stl, view: shown.design!.id, label: shown.design!.name }, []),
+								ModelView(h, { stl: shown.saved.stl, plates: shown.saved.plates, view: shown.design!.id, label: shown.design!.name }, []),
 								piece(shown, pieces.indexOf(shown), true),
 							),
 					pieces.map((one, index) => one !== shown && piece(one, index, false)),

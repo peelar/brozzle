@@ -244,7 +244,7 @@ export const Bench = Html.component({
 				? Blank(h, "alert", "Can't open it", error)
 				: h.div.class("bench-work").children(
 						// An empty view while the design is built, so that the 3D view starts meanwhile.
-						ModelView(h, { stl: shown?.url ?? "", view: design?.design.id ?? "new", label: origin?.name ?? "The model", busy }, [
+						ModelView(h, { stl: shown?.url ?? "", view: design?.design.id ?? "new", label: origin?.name ?? "The model", busy, plates: origin?.plates }, [
 							IconButton(h, { icon: "undo", label: "Undo", disabled: steps.at === 0, onPress: BenchMessage.Moved({ by: -1 }) }),
 							IconButton(h, { icon: "redo", label: "Redo", disabled: steps.at === steps.list.length - 1, onPress: BenchMessage.Moved({ by: 1 }) }),
 						]),

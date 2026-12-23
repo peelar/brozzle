@@ -457,7 +457,7 @@ export type Plate = PlateArea & {
 };
 
 export type DesignVersion = {
-	/** The plates it prints on, when there are several. The design itself then shows them side by side. */
+	/** The plates it prints on, when there are several. The mesh has them as far apart as in the file; the pictures and 3D views show them close together. */
 	plates?: Plate[];
 	/** Agent that saved this version, when recorded. */
 	author?: string;
@@ -506,6 +506,8 @@ export type Draft = {
 	/** Whether it differs from `base`. Left out in drafts from before this was kept. */
 	unsaved?: boolean;
 	bodies: number;
+	/** Where the plates of a design with several lie in it. */
+	plates?: PlateArea[];
 	parameters: Parameter[];
 	undo: number;
 	/** Steps the person went back through, which forward does again. */

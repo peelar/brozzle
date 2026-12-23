@@ -17,6 +17,9 @@ const designName = async (owner: string, design: string): Promise<string> =>
 const versionOf = async (owner: string, design: string, version: number) =>
 	JSON.parse(await readFile(join(directory(owner), "designs", design, "v" + version, "version.json"), "utf8"));
 
+/** Plates lie far apart in the design, so its size over all of them says nothing. */
+const extentOf = ({ size, plates }: { size: number[]; plates?: unknown[] }) => ({ size, ...(plates && { plates: plates.length }) });
+
 /**
  * A link shows one version, as links made before whole designs could be shared did, a whole design with every version it gets, or a project.
  * Version notes, chats, and what a project's parts cost or whether they're owned stay private.
@@ -84,7 +87,7 @@ export async function shares(
 				const numbers = (await readdir(join(directory(owner), "designs", row.design)))
 					.flatMap((name) => (/^v\d+$/.test(name) ? [Number(name.slice(1))] : []))
 					.sort((a, b) => b - a);
-				const versions = await Promise.all(numbers.map(async (n) => ({ number: n, size: (await versionOf(owner, row.design, n)).size })));
+				const versions = await Promise.all(numbers.map(async (n) => ({ number: n, ...extentOf(await versionOf(owner, row.design, n)) })));
 				return json(res, { kind: "design", design: row.design, name: await designName(owner, row.design), versions });
 			}
 			const project = await projectOf(row, origin);
@@ -94,7 +97,7 @@ export async function shares(
 					design,
 					version,
 					name: await designName(owner, design),
-					size: (await versionOf(owner, design, version)).size,
+					...extentOf(await versionOf(owner, design, version)),
 				})),
 			);
 			const parts = project.parts.map(({ name, variant, quantity, url }) => ({ name, variant, quantity, url: url.startsWith("https://") ? url : "" }));
@@ -117,7 +120,7 @@ export async function shares(
 		const saved = await versionOf(owner, design, version);
 		const share = makeShare(name, "one-off", "", await source(folder), saved.plates);
 		if (file) return json(res, share);
-		json(res, { kind: "version", name, version, size: saved.size, parameters: share.design.params ?? [] });
+		json(res, { kind: "version", name, version, ...extentOf(saved), parameters: share.design.params ?? [] });
 	} catch {
 		missing();
 	}

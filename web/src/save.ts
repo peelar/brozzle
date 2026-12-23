@@ -3,7 +3,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button, Dialog, ToggleGroup } from "effect/ui/kit";
 import type { Design, PlateArea, SavedVersion, SaveRequest } from "../../src/api.ts";
-import { areasOf, splitPlates } from "../../src/plates.ts";
+import { areasOf, splitPlates, together } from "../../src/plates.ts";
 import { type DesignSource, makeShare, portable } from "../../src/portable.ts";
 import type { Model } from "./cad.ts";
 import { pictureOf } from "./model-view.ts";
@@ -74,7 +74,11 @@ async function save({ current, origin, place, name, note, request, anyway }: Job
 	const plates = [];
 	// One at a time: each picture takes a 3D view of its own.
 	for (const { mesh, ...plate } of splitPlates(stl, origin.plates ?? [])) plates.push({ ...plate, stl: mesh, picture: await bytesOf(await pictureOf(mesh)) });
-	return saveLocal({ ...target, source, stl, size: sizeOf(stl), picture: await bytesOf(await pictureOf(stl)), ...(plates.length && { plates }) });
+	const whole = together(
+		stl,
+		plates.map(({ area }) => area),
+	);
+	return saveLocal({ ...target, source, stl, size: sizeOf(stl), picture: await bytesOf(await pictureOf(whole.stl)), ...(plates.length && { plates }) });
 }
 
 const Save = Command.make("Save", { args: { job: wire<Job>() } }, ({ job }) =>

@@ -1,8 +1,9 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { Draft, Parameter } from "../../src/api.ts";
+import type { Draft, Parameter, PlateArea } from "../../src/api.ts";
 import { cadWords } from "../../src/design-name.ts";
+import { areasOf, together } from "../../src/plates.ts";
 import { date, Icon, IconButton } from "./ui.ts";
 
 /** A picture of a model, from the same side every time, so that versions can be compared. Nothing without WebGL. */
@@ -54,7 +55,7 @@ const load = async (url: string, signal: AbortSignal, fresh = false) => {
 	return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
 };
 
-/** `view` names the model: the camera stays while it is the same. An empty `stl` shows nothing yet. `steps` are the shapes on the way to `stl`, which is the last of them. */
+/** `view` names the model: the camera stays while it is the same. An empty `stl` shows nothing yet. `steps` are the shapes on the way to `stl`, which is the last of them. `plates` lie close together. */
 const ShowModel = Mount.makeStream(
 	"ShowModel",
 	{
@@ -64,6 +65,7 @@ const ShowModel = Mount.makeStream(
 			fresh: Schema.Boolean,
 			steps: Schema.optional(Schema.Array(Schema.String)),
 			point: Schema.optional(Schema.Array(Schema.Number)),
+			plates: Schema.optional(Schema.Any as Schema.Codec<readonly PlateArea[]>),
 		},
 	},
 	(canvas: HTMLCanvasElement, _, changes) =>
@@ -109,7 +111,12 @@ const ShowModel = Mount.makeStream(
 					),
 					Stream.buffer({ capacity: "unbounded" }),
 				);
-				yield* Stream.runForEach(arriving, ({ stl, view, point, steps, fresh }) => {
+				yield* Stream.runForEach(arriving, ({ stl, view, point, steps, fresh, plates = [] }) => {
+					const close = (shape: Uint8Array) =>
+						together(
+							shape,
+							plates.map(({ area }) => area),
+						);
 					let reason: PreviewFailure["reason"] = "download";
 					return Effect.tryPromise(async (signal) => {
 						waiting--;
@@ -121,23 +128,30 @@ const ShowModel = Mount.makeStream(
 						if (steps?.length && !isPlayed && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
 							const shapes = (await Promise.all(steps.map((url) => load(url, signal)))).filter((shape) => shape !== undefined);
 							reason = "parse";
-							if (await grow(shapes, isNew, signal)) {
+							if (
+								await grow(
+									shapes.map((shape) => close(shape).stl),
+									isNew,
+									signal,
+								)
+							) {
 								delete canvas.dataset.failed;
 								last = view;
 								return;
 							}
 							reason = "download";
 						}
-						const model = await load(stl, signal, fresh);
+						const loaded = await load(stl, signal, fresh);
 						// The design changed again before this one loaded, and the next one is on its way.
-						if (!model && (waiting > 0 || steps)) return;
-						if (!model) {
+						if (!loaded && (waiting > 0 || steps)) return;
+						if (!loaded) {
 							fail(stl, "download");
 							return;
 						}
 						reason = "parse";
+						const { stl: model, moved } = close(loaded);
 						if (steps && !isNew) viewer.makeRoom(model, false);
-						viewer.show(model, isNew, point);
+						viewer.show(model, isNew, point && moved(point));
 						delete canvas.dataset.failed;
 						last = view;
 					}).pipe(Effect.catch(() => Effect.sync(() => fail(stl, reason))));
@@ -155,6 +169,7 @@ export const ModelView = <M, C extends View.Children<M>>(
 		busy = false,
 		point,
 		steps,
+		plates,
 		isInline = false,
 		fresh = false,
 		onFailed,
@@ -166,6 +181,8 @@ export const ModelView = <M, C extends View.Children<M>>(
 		busy?: boolean;
 		/** Set for a design that is being made, also when it is empty: the camera then makes room as it grows. */
 		steps?: readonly string[];
+		/** The plates of a whole design with several, which are then shown close together. */
+		plates?: readonly PlateArea[] | undefined;
 		/** Among text that scrolls: a swipe up or down, and the wheel, scroll the page past it. */
 		isInline?: boolean;
 		fresh?: boolean;
@@ -181,7 +198,7 @@ export const ModelView = <M, C extends View.Children<M>>(
 				h.canvas
 					.attrs({ role: "img", "aria-label": label, tabindex: "0" })
 					.onMount(
-						ShowModel({ stl, view, fresh, ...(point && { point }), ...(steps && { steps }) }).pipe(
+						ShowModel({ stl, view, fresh, ...(point && { point }), ...(steps && { steps }), ...(plates && { plates: areasOf(plates) }) }).pipe(
 							Mount.map((failure) => (onFailed ? onFailed(failure) : Component.noop)),
 						),
 					),
@@ -190,9 +207,15 @@ export const ModelView = <M, C extends View.Children<M>>(
 			h.div.class("model-tools").children(tools),
 		);
 
-export const liveModel = (chat: string, { revision, steps = 0, base, name }: Draft) => {
+export const liveModel = (chat: string, { revision, steps = 0, base, name, plates }: Draft) => {
 	const url = (file: string) => `api/draft/${chat}/${revision}/${file}`;
-	return { stl: url("model.stl"), steps: Array.from({ length: steps }, (_, i) => url(`step-${i + 1}.stl`)), view: `${chat}/${base?.id ?? name}`, label: name };
+	return {
+		stl: url("model.stl"),
+		steps: Array.from({ length: steps }, (_, i) => url(`step-${i + 1}.stl`)),
+		view: `${chat}/${base?.id ?? name}`,
+		label: name,
+		plates,
+	};
 };
 
 const FieldMessage = UiSchema.TaggedEnum({ Typed: { text: Schema.String }, Left: {}, Submitted: {}, Stepped: { by: Schema.Number }, Replaced: {} });

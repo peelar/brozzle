@@ -14,7 +14,7 @@ import { type AgentDefaults, ChatsDoc, createChats, listChats, NameChat, nameOld
 import { claudeChat, createClaudeProvider } from "./claude.ts";
 import { type FallbackNotice, type FallbackTarget, withFallback } from "./fallback.ts";
 import { fitEffort } from "./portable.ts";
-import { findChats, listDesignsTool } from "./designs.ts";
+import { findChats, listDesignsTool, retakePictures } from "./designs.ts";
 import { following, loadDrafts } from "./draft.ts";
 import { fitImages, keepPictures } from "./images.ts";
 import { MemoriesDoc, preferences, rememberPreference } from "./memories.ts";
@@ -384,6 +384,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	};
 	await loadDrafts();
 	void findChats(() => savedInChats(harness)).catch((error) => console.error("Couldn't look up the chats of the saved versions:", error));
+	void retakePictures().catch((error) => console.error("Couldn't take the pictures of designs with several plates again:", error));
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	await endChoices(harness);
