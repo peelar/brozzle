@@ -94,8 +94,7 @@ const FollowStep = Mount.makeStream("FollowStep", { args: Position }, (list: HTM
 				(entries) => {
 					if (wide.matches) return;
 					for (const entry of entries) {
-						if (entry.intersectionRatio < 0.6 || (scrolling && scrolling !== entry.target)) continue;
-						scrolling = undefined;
+						if (entry.intersectionRatio < 0.6 || scrolling) continue;
 						Queue.offerUnsafe(queue, rows.indexOf(entry.target));
 					}
 				},
@@ -108,9 +107,13 @@ const FollowStep = Mount.makeStream("FollowStep", { args: Position }, (list: HTM
 			list.addEventListener(
 				"scrollend",
 				() => {
-					scrolling = undefined;
 					if (wide.matches) return;
 					const distance = (row: Element) => Math.abs((row as HTMLElement).offsetLeft - list.scrollLeft);
+					// The end of a button's scroll is no swipe. That of the one before can come after the next has begun.
+					if (scrolling) {
+						if (distance(scrolling) <= 2) scrolling = undefined;
+						return;
+					}
 					const nearest = rows.reduce((best, row) => (distance(row) < distance(best) ? row : best));
 					Queue.offerUnsafe(queue, rows.indexOf(nearest));
 				},

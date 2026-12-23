@@ -296,7 +296,8 @@ for (const [label, viewport, mobile] of [
 			// A bought part comes in as its box, and the step names what it takes besides.
 			await page.getByRole("button", { name: "Next" }).click();
 			await current.getByText("Port towards the slot. Two screws hold it.").waitFor();
-			assert.deepEqual(await current.locator(".assembly-guide-chip, .assembly-guide-side").allInnerTexts(), [
+			// Not `allInnerTexts()`: WebKit has none while the step still unfolds.
+			assert.deepEqual(await current.locator(".assembly-guide-chip, .assembly-guide-side").allTextContents(), [
 				"ESP32-C3 board",
 				"2 × M3 screw",
 				"Screwdriver",
@@ -306,7 +307,7 @@ for (const [label, viewport, mobile] of [
 			await shot("instructions-bought");
 			await page.getByRole("button", { name: "Next" }).click();
 			await current.getByText("Lip down. Press until it clicks on both long sides.").waitFor();
-			assert.deepEqual(await current.locator(".assembly-guide-chip").allInnerTexts(), ["Lid"]);
+			assert.deepEqual(await current.locator(".assembly-guide-chip").allTextContents(), ["Lid"]);
 			await canvas.and(page.locator("[data-moved='2']")).waitFor();
 			await shot("instructions-step");
 			await page.keyboard.press("End");
@@ -320,7 +321,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("link", { name: "Back to the design" }).waitFor();
 			// The end asks whether it went together, and keeps the answer with the instructions.
 			const went = current.getByRole("group", { name: "How it went together" });
-			assert.deepEqual(await went.getByRole("button").allInnerTexts(), ["Went together", "Needs a change"]);
+			assert.deepEqual(await went.getByRole("button").allTextContents(), ["Went together", "Needs a change"]);
 			await page.waitForTimeout(300);
 			await shot("instructions-end");
 			await went.getByRole("button", { name: "Needs a change" }).click();
@@ -336,6 +337,7 @@ for (const [label, viewport, mobile] of [
 			const together = page.getByRole("link", { name: /Put it together/ });
 			assert.equal(await together.locator(".sticker").innerText(), "Needs a change");
 			await together.click();
+			await page.getByRole("button", { name: "Start" }).waitFor();
 			await page.keyboard.press("End");
 			await page.getByRole("button", { name: "Finish" }).click();
 			await page.getByRole("link", { name: "Back to the project" }).click();
