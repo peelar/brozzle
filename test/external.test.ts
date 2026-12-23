@@ -276,6 +276,7 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 		"projects.list",
 		"projects.save",
 		"projects.check",
+		"projects.savePart",
 		"designs.checks",
 		"designs.showInUse",
 		"fits.propose",

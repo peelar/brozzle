@@ -24,7 +24,7 @@ import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { crumbs, PageHeader, Way, wayBack } from "./trail.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
-import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, size, Warnings } from "./ui.ts";
+import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, resizedNote, size, Warnings } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 
@@ -499,7 +499,11 @@ const DesignPage = Html.component({
 									onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: part.pictures[0] ?? null }),
 								}).class("stage-markup"),
 						),
-				inUse && !model.marking && [h.p.key("facts").class("meta scene-facts").children(sceneFacts(inUse)), Warnings(h, inUse.warnings)],
+				inUse &&
+					!model.marking && [
+						h.p.key("facts").class("meta scene-facts").children(sceneFacts(inUse)),
+						Warnings(h, [...(inUse.resized ? [resizedNote(inUse.resized, "picture")] : []), ...inUse.warnings]),
+					],
 				h.div.class("thumbs").children(
 					h.button
 						.key("3d")

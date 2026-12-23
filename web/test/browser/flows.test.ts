@@ -85,6 +85,7 @@ const RULED = [
 	"/projects/lamp|Project actions",
 	"/projects/lamp|Project actions|Delete",
 	"/projects/lamp|Edit ESP32-C3 board",
+	"/projects/plant|Sizes of Raspberry Pi Pico W",
 	"/projects/lamp|Add",
 	"/projects/lamp|Add|Note",
 	"/projects/lamp|Add|Design",
@@ -2028,6 +2029,56 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("notes.txt").waitFor();
 			await page.dispatchEvent(".log", "drop", { dataTransfer: await dataTransfer("unsupported.bin") });
 			await page.getByText("Attach STL").waitFor();
+		});
+
+		it("keeps what the person measured on a part, and asks again for what can't be right", async () => {
+			await start("/projects/plant");
+			const open = page.getByRole("button", { name: "Sizes of Raspberry Pi Pico W" });
+			assert.equal(await open.textContent(), "51 × 21 × 3.9 mm");
+			await open.click();
+			const dialog = page.getByRole("dialog", { name: "Raspberry Pi Pico W" });
+			await dialog.getByRole("img", { name: /from above, 51 × 21 × 3.9 mm/ }).waitFor();
+			// The port would end up above the board's top.
+			await dialog.getByLabel("USB above the underside, measured in mm").fill("7");
+			await dialog.getByRole("button", { name: "Save sizes" }).click();
+			await dialog.getByRole("alert").filter({ hasText: "The middle of USB must lie on the left of the part." }).waitFor();
+			await dialog.getByLabel("USB above the underside, measured in mm").fill("");
+			await dialog.getByLabel("Height, measured in mm", { exact: true }).fill("4.2");
+			await dialog.getByRole("button", { name: "Save sizes" }).click();
+			await page.getByText("1 of 20 measured").waitFor();
+			await page.getByRole("button", { name: "Edit Raspberry Pi Pico W" }).click();
+			// The rest of the part is edited beside it, and takes nothing away.
+			await page.getByLabel("Exact variant").fill("With headers");
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+			await page.getByText("With headers").waitFor();
+			await page.getByText("1 of 20 measured").waitFor();
+		});
+
+		it("places several of a part, each turned its own way, and checks every one of them", async () => {
+			await start("/projects/lamp");
+			const edit = page.getByRole("button", { name: "Edit ESP32-C3 board" });
+			await edit.click();
+			await page.getByLabel("Quantity").fill("3");
+			await page.getByRole("button", { name: "Place another" }).click();
+			const second = page.getByRole("group", { name: "Place 2" });
+			// Far from the box, on its side.
+			await second.getByLabel("X", { exact: true }).fill("200");
+			await second.getByLabel("Y", { exact: true }).fill("0");
+			await second.getByLabel("Facing up").selectOption({ label: "Its right side" });
+			await second.getByLabel("Turned").selectOption({ label: "90° left" });
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+			await page.getByRole("button", { name: /^Warnings/ }).click();
+			await page.getByText("No. 1: Runs into the print.").waitFor();
+			await page.getByText("No. 2: Enough room.").waitFor();
+			await page.getByText("2 of 3 placed. The others aren’t checked.").waitFor();
+			// Both go by one name beside the model.
+			assert.equal(await page.locator(".reference-legend button", { hasText: "ESP32-C3 board" }).count(), 1);
+			await edit.click();
+			assert.equal(await second.getByLabel("Facing up").inputValue(), "right");
+			assert.equal(await second.getByLabel("Turned").inputValue(), "90");
+			await page.getByRole("button", { name: "Remove place 1" }).click();
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+			await page.getByText("1 of 3 placed. The others aren’t checked.").waitFor();
 		});
 
 		// The page rules in docs/development.md, on every page and the menus and dialogs that open on them.

@@ -11,7 +11,7 @@ import { liveModel, ModelView, PreviewFailure } from "./model-view.ts";
 import { projectLink } from "./project-editor.ts";
 import { sceneFacts, SceneView } from "./scene.ts";
 import { AppRoute, type Result, wire } from "./studio.ts";
-import { DesignPicture, Icon, IconButton, size, Warnings } from "./ui.ts";
+import { DesignPicture, Icon, IconButton, size, Warnings, resizedNote } from "./ui.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
 
 type Saved = NonNullable<Result["saved"]>;
@@ -147,7 +147,7 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null): 
 				begun = undefined;
 				if (call) take(at, entry.callId);
 			}
-			if (call && (entry.visual?.kind === "instructions" || entry.visual?.kind === "project"))
+			if (call && (entry.visual?.kind === "instructions" || (entry.visual?.kind === "project" && !entry.visual.part)))
 				visuals.push({ index: at, call: entry.callId, visual: entry.visual });
 			if (call && entry.visual?.kind === "scene") {
 				const { visual } = entry;
@@ -346,7 +346,13 @@ export const designCard = <M>(
 								: AppRoute.Design.href({ params: { id: saved!.design }, search: { v: saved!.version, chat } }),
 						)
 						.children(isLarge ? Icon(h, "designs") : DesignPicture(h, still), words, Icon(h, "next")),
-			scene && h.div.class("chat-design-scene").children(h.p.class("meta").children(sceneFacts(scene)), Warnings(h, scene.warnings)),
+			scene &&
+				h.div
+					.class("chat-design-scene")
+					.children(
+						h.p.class("meta").children(sceneFacts(scene)),
+						Warnings(h, [...(scene.resized ? [resizedNote(scene.resized, "picture")] : []), ...scene.warnings]),
+					),
 			pictured &&
 				extra(
 					"in-use",
@@ -368,7 +374,7 @@ export const designCard = <M>(
 				extra(
 					`${id}-${assembly ? "checks" : "saved"}`,
 					projectLink(id, assembly ? "assembly" : undefined, assembly?.pin),
-					assembly ? "Assembly checks" : "Project",
+					assembly ? "Fit check" : "Project",
 					assembly ? checksOf(assembly) : name,
 				),
 			),

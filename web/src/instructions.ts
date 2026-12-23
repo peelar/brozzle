@@ -10,7 +10,7 @@ import { fitName } from "./fit.ts";
 import { assemblyCard } from "./outcome.ts";
 import { AppRoute, Message, post, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { crumbs, PageHeader, wayBack } from "./trail.ts";
-import { Blank, Failed, Icon, IconButton } from "./ui.ts";
+import { Blank, Failed, Icon, IconButton, resizedNote } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
 export const instructionsLink = (design: string, id: string) => AppRoute.Instructions.href({ params: { id: design, guide: id } });
@@ -298,6 +298,7 @@ const Player = Html.component({
 								),
 							untested && h.p.class("warning").children(Icon(h, "alert"), h.span(`Nobody has tried how the ${untested} fits yet. Try one first.`)),
 							on !== undefined && h.p.class("meta").children(`Made for v${guide.version}. The main version is v${on}.`),
+							guide.resized && h.p.class("warning").children(Icon(h, "alert"), h.span(resizedNote(guide.resized, "instructions"))),
 							error && h.p.class("note-error").attr("role", "alert").children(error),
 						]),
 						steps.map(({ title, text, parts: indexes, uses = [], from, warning }, i) =>

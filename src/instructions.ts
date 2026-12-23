@@ -1,7 +1,7 @@
 // Assembly instructions for a saved version. The agent chooses where each body goes, the order, the words, and what a
 // step needs that isn't printed. CAD moves the real bodies there, refuses overlaps and parts that float, tries each way
-// in, and exports every body where it sits, so the page only ever shows the saved shapes. A bought part is shown as the
-// box the agent gave it. The agent's choices are kept, so that a newer version gets the same instructions by itself.
+// in, and exports every body where it sits, so the page only ever shows the saved shapes. A bought part is shown as a
+// box, of the size its project knows or else the one the agent gave it. The agent's choices are kept, so that a newer version gets the same instructions by itself.
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -10,6 +10,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { arr, bool, compile, int, num, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
 import type { Instructions, Side } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
+import { boughtFor, lying, resizedIn } from "./bought.ts";
 import { analysis, command, measureBodies, run } from "./cad.ts";
 import { DESIGNS, oneAtATime, onVersionSaved, readJson, versionNumbers, withCad } from "./designs.ts";
 import { text } from "./mcp.ts";
@@ -90,7 +91,8 @@ const parameters = obj({
 									size: arr(num({ minimum: 0.1, maximum: 2000 }), {
 										minItems: 3,
 										maxItems: 3,
-										description: "The X, Y and Z size of its box as it sits, in mm.",
+										description:
+											"The X, Y and Z size of its box as it sits, in mm. A part whose size the project knows is drawn at that size, turned the way this comes closest to.",
 									}),
 								}),
 								{
@@ -277,7 +279,8 @@ export async function listInstructions(): Promise<Instructions[]> {
 		return [];
 	});
 	const all = await Promise.all(files.filter((name) => name.endsWith(".json")).map((name) => find(name.slice(0, -5))));
-	return all.filter((item) => item !== undefined).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+	const guides = all.filter((item) => item !== undefined).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+	return Promise.all(guides.map(async (guide) => ({ ...guide, ...resizedIn(await boughtFor(guide.design, 80), guide.parts) })));
 }
 
 export async function instructionPart(id: string, index: number): Promise<Buffer> {
@@ -316,13 +319,25 @@ export async function makeInstructions(input: unknown, taskId?: string): Promise
 		const issue = schema.errors(input)[0]!;
 		throw new Refused(`Invalid instructions field ${issue.path || "instructions"} (${issue.message}).`);
 	}
-	const request = input;
+	const known = await boughtFor(input.design, 80);
+	const request: Request = {
+		...input,
+		steps: input.steps.map((step) => ({
+			...step,
+			...(step.uses && {
+				uses: step.uses.map((use) => {
+					const reference = known(use.name);
+					return reference && use.boxes ? { ...use, boxes: use.boxes.map((box) => ({ ...box, size: lying(reference, box.size) })) } : use;
+				}),
+			}),
+		})),
+	};
 	const empty = request.steps.findIndex((step) => !step.parts.length && !step.uses?.length);
 	if (empty >= 0) throw new Refused(`Step ${empty + 1} puts nothing on. Give it a body, or what it uses.`);
 	const source = await savedVersion(request.design, request.version);
-	// Tool ids are local to a workspace, so the request goes into the id too.
+	// Tool ids are local to a workspace, so what was asked goes into the id too.
 	const id = createHash("sha256")
-		.update(JSON.stringify([taskId ?? randomUUID(), request]))
+		.update(JSON.stringify([taskId ?? randomUUID(), input]))
 		.digest("hex")
 		.slice(0, 32);
 	return oneAtATime(async () => {
@@ -430,7 +445,14 @@ export async function makeInstructions(input: unknown, taskId?: string): Promise
 					await command(client, "file.export", { path, bodies: [body] });
 					stls.push(await readFile(path));
 				}
-				return { steps: result, stls, parts: pieces.map(({ name, need }) => ({ name, ...(need !== undefined && { need }) })) };
+				return {
+					steps: result,
+					stls,
+					parts: pieces.map(({ name, need, box }) => ({
+						name,
+						...(need !== undefined && { need, size: box.max.map((value, i) => round(value - box.min[i]!)) }),
+					})),
+				};
 			});
 			for (const [index, stl] of stls.entries()) await writeFile(join(work, `${index}.stl`), stl);
 			await writeFile(join(work, REQUEST), JSON.stringify(request));

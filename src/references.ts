@@ -14,17 +14,32 @@ const convert = createQueue();
 const dimensions = ["width", "depth", "height"] as const;
 type Imported = Pick<Reference, (typeof dimensions)[number]> & { mesh: string };
 
+/** A board drawn standing on its long edge, as many files have it, laid flat. Anything less flat stays as it was drawn. */
+function layFlat(corners: Float32Array, size: number[]) {
+	const thin = size.indexOf(Math.min(...size));
+	if (thin === 2 || size.some((mm, axis) => axis !== thin && mm < 3 * size[thin]!)) return;
+	for (let i = 0; i < corners.length; i += 3) {
+		const [x, y, z] = [corners[i]!, corners[i + 1]!, corners[i + 2]!];
+		corners.set(thin ? [x, -z, y] : [y, z, x], i);
+	}
+}
+
 // Discard the STEP origin and all file metadata. The part position in the project is its minimum XYZ corner.
 function normalize(stl: Buffer): Imported {
 	const corners = stlCorners(stl);
-	const low = [Infinity, Infinity, Infinity];
-	const high = [-Infinity, -Infinity, -Infinity];
-	for (let i = 0; i < corners.length; i++) {
-		const axis = i % 3;
-		low[axis] = Math.min(low[axis], corners[i]);
-		high[axis] = Math.max(high[axis], corners[i]);
-	}
-	const [width, depth, height] = high.map((value, i) => Number((value - low[i]).toFixed(4)));
+	const extent = () => {
+		const low = [Infinity, Infinity, Infinity];
+		const high = [-Infinity, -Infinity, -Infinity];
+		for (let i = 0; i < corners.length; i++) {
+			const axis = i % 3;
+			low[axis] = Math.min(low[axis], corners[i]);
+			high[axis] = Math.max(high[axis], corners[i]);
+		}
+		return { low, size: high.map((value, i) => Number((value - low[i]).toFixed(4))) };
+	};
+	layFlat(corners, extent().size);
+	const { low, size } = extent();
+	const [width, depth, height] = size;
 	if (![width, depth, height].every((mm) => mm > 0 && mm <= 10000)) throw new Error("Invalid reference dimensions");
 	stl.fill(0, 0, 80);
 	for (let i = 0; i < corners.length; i += 9) {

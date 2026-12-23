@@ -593,7 +593,28 @@ const projects = (): Project[] => [
 		parts: [
 			part("sensor", "Soil moisture sensor", 2, "https://botland.com.pl/czujniki/1234.html"),
 			part("cell", "18650 cell", 1, ""),
-			part("pico", "Raspberry Pi Pico W", 1, "https://amzn.eu/d/abc", { links: ["https://botland.com.pl/raspberry-pi/5678.html"] }),
+			part("pico", "Raspberry Pi Pico W", 1, "https://amzn.eu/d/abc", {
+				links: ["https://botland.com.pl/raspberry-pi/5678.html"],
+				source: "https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf",
+				// Known, and in no design yet. Nobody has said how thick it is.
+				reference: {
+					x: 0,
+					y: 0,
+					z: 0,
+					unplaced: true,
+					width: 51,
+					depth: 21,
+					height: 3.9,
+					holes: [
+						{ x: 2, y: 4.8, diameter: 2.1 },
+						{ x: 2, y: 16.2, diameter: 2.1 },
+						{ x: 49, y: 4.8, diameter: 2.1 },
+						{ x: 49, y: 16.2, diameter: 2.1 },
+					],
+					ports: [{ name: "USB", face: "left", across: 10.5, up: 2.4, width: 8, height: 3, out: 1.3 }],
+					checked: ["Width", "Depth", "USB sticks out"].map((size) => ({ size, by: "maker" as const })),
+				},
+			}),
 		],
 	},
 	{ id: "drawers", revision: 1, name: "Drawer dividers", chats: [], designs: [], parts: [part("felt", "Felt pads", 8, "", { owned: true })] },

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { PurchasedPart, Reference } from "../../src/api.ts";
-import { accessBox, checkAssembly } from "../../src/assembly.ts";
+import { accessBox, checkAssembly, drawn } from "../../src/assembly.ts";
 import { pack, stlCorners, type Presets } from "../../src/project.ts";
 
 // A real 30 × 20 × 10 mm SolidCraft block, from the origin.
@@ -53,6 +53,18 @@ test("insertion uses the model axes and flags a wall encountered only along the 
 	);
 });
 
+test("a wall in front of a port is found on the port's own side and only at its height", () => {
+	const port = { name: "USB-C", face: "left" as const, across: 3, up: 1, width: 4, height: 1, out: 1 };
+	// Beside the block's right wall, at x 30. The port looks into it from 5 mm away, then from 12 mm, where the plug has room.
+	const ofPort = (change: Partial<Reference>, ports = [port]) => checks({ y: 5, z: 4, ports, ...change }).map((c) => c.status);
+	assert.deepEqual(ofPort({ x: 35 }), ["pass", "warning"]);
+	assert.deepEqual(ofPort({ x: 42 }), ["pass", "pass"]);
+	assert.deepEqual(ofPort({ x: 35 }, [{ ...port, face: "right" as never }]), ["pass", "pass"]);
+	// Its middle 7 mm up leaves the top of the block, at 10, below the opening.
+	assert.deepEqual(ofPort({ x: 35, height: 9 }, [{ ...port, up: 7 }]), ["pass", "pass"]);
+	assert.deepEqual(ofPort({ x: 35, unplaced: true }), []);
+});
+
 test("a second component can block insertion without intersecting the print or the seated component", () => {
 	const plug = part("plug", box({ access: { face: "front", distance: 4 } }));
 	const cable = part("cable", box({ y: 1, depth: 2 }));
@@ -84,6 +96,78 @@ function solid(...boxes: Reference[]) {
 	}
 	return mesh;
 }
+
+test("a turned part takes up the room, and needs it, on the sides its own faces point to", () => {
+	// 12 × 6 × 2 mm. The socket on its right side sits 1 mm from its front and flush with its underside.
+	const port = { name: "USB-C", face: "right" as const, across: 1, up: 0.5, width: 2, height: 1, out: 0 };
+	const flat = box({ width: 12, depth: 6, height: 2, ports: [port] });
+	const at = (change: Pick<Reference, "up" | "spin">) => {
+		const { solids, ports } = drawn(flat, { x: 100, y: 200, z: 300, ...change });
+		const placed = ({ x, y, z }: Reference) => [x - 100, y - 200, z - 300];
+		return [placed(solids[0]!), placed(ports[0]!.shape)];
+	};
+	const corner = [0, 0, 0];
+	assert.deepEqual(at({}), [corner, [12, 0, 0]]);
+	// Its right side now looks back, and its front to the right.
+	assert.deepEqual(at({ spin: 90 }), [corner, [4, 12, 0]]);
+	assert.deepEqual(at({ spin: 180 }), [corner, [-10, 4, 0]]);
+	assert.deepEqual(at({ spin: 270 }), [corner, [0, -10, 0]]);
+	assert.deepEqual(at({ up: "bottom" }), [corner, [12, 4, 1]]);
+	// The socket is by its front, so it is at the top when that points up, and at the bottom when its back does.
+	assert.deepEqual(at({ up: "front" }), [corner, [12, 0, 4]]);
+	assert.deepEqual(at({ up: "back" }), [corner, [12, 1, 0]]);
+	assert.deepEqual(at({ up: "right" }), [corner, [1, 0, 12]]);
+	assert.deepEqual(at({ up: "left" }), [corner, [0, 0, -10]]);
+	assert.deepEqual(at({ up: "front", spin: 90 }), [corner, [1, 12, 4]]);
+});
+
+test("a board standing on its edge is checked standing, with its mounting holes to the side", () => {
+	// Between two walls 3 mm apart. A board 2 mm thick only goes in on its edge.
+	const slot = solid(box({ x: 0, y: 0, z: 0, width: 20, depth: 2, height: 10 }), box({ x: 0, y: 5, z: 0, width: 20, depth: 2, height: 10 }));
+	const board = { x: 2, y: 2.5, z: 0, width: 12, depth: 8, height: 2 };
+	assert.equal(checks(board, slot)[0].status, "warning");
+	assert.equal(checks({ ...board, up: "back" }, slot)[0].status, "pass");
+	assert.equal(checks({ ...board, up: "back", spin: 90 }, slot)[0].status, "warning");
+	// Lying flat its hole would go down. Now it goes to the front, or to the back, and the walls there have no opening.
+	assert.equal(checks({ ...board, up: "front", y: 12, holes: [{ x: 4, y: 4, diameter: 2 }] }, slot)[1].status, "warning");
+	assert.equal(checks({ ...board, up: "back", y: -5, holes: [{ x: 4, y: 4, diameter: 2 }] }, slot)[1].status, "warning");
+	assert.equal(checks({ ...board, up: "front", y: -5, holes: [{ x: 4, y: 4, diameter: 2 }] }, slot)[1].status, "unknown");
+});
+
+// A 30 × 20 mm plate from z 10 to 13, with a 14 mm square opening from x 8 to 22 and y 3 to 17.
+const plate = solid(
+	box({ x: 0, y: 0, z: 10, width: 8, depth: 20, height: 3 }),
+	box({ x: 22, y: 0, z: 10, width: 8, depth: 20, height: 3 }),
+	box({ x: 8, y: 0, z: 10, width: 14, depth: 3, height: 3 }),
+	box({ x: 8, y: 17, z: 10, width: 14, depth: 3, height: 3 }),
+);
+const whole = { x: 7.2, y: 2.2, z: 4.7, width: 15.6, depth: 15.6, height: 15 };
+const key = { ...whole, below: { width: 13.95, depth: 13.95, height: 8.3 } };
+
+test("a switch may sit with its rim on the plate, and not beside its hole or sunk into it", () => {
+	assert.equal(checks(whole, plate)[0].status, "warning");
+	assert.equal(checks(key, plate)[0].status, "pass");
+	assert.equal(checks({ ...key, x: 7.3 }, plate)[0].status, "warning");
+	assert.equal(checks({ ...key, z: 4.6 }, plate)[0].status, "warning");
+	assert.equal(checks({ ...key, below: { ...key.below, width: 14.1 } }, plate)[0].status, "warning");
+});
+
+test("each of several alike is checked at its own place, and those without one are named", () => {
+	const keys = (quantity: number, ...also: Reference["also"] & object) =>
+		checkAssembly(plate, [{ ...part("key", box({ ...key, also })), quantity }]).map(({ status, detail }) => [status, detail]);
+	const free = { x: 50, y: 0, z: 0 };
+	assert.deepEqual(keys(2, free), [["pass", "All 2: Enough room."]]);
+	assert.deepEqual(keys(3, { x: 0, y: -14, z: 0 }, free), [
+		["pass", "No. 1 and 3: Enough room."],
+		["warning", "No. 2: Runs into the print."],
+	]);
+	assert.deepEqual(keys(4, free, { ...free, x: 60 }), [
+		["pass", "No. 1: Enough room."],
+		["warning", "No. 2: Runs into key 3."],
+		["warning", "No. 3: Runs into key 2."],
+		["unknown", "3 of 4 placed. The others aren’t checked."],
+	]);
+});
 
 test("vertical bores distinguish clear, obstructed off-centre and unconfirmed paths", () => {
 	const floor = { x: 0, y: 0, z: 0, width: 10, depth: 10 };

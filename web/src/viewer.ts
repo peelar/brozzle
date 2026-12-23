@@ -9,6 +9,7 @@ import {
 	GridHelper,
 	LineBasicMaterial,
 	LineSegments,
+	Matrix4,
 	Mesh,
 	MeshStandardMaterial,
 	MeshBasicMaterial,
@@ -23,6 +24,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Reference } from "../../src/api.ts";
+import { turnOf } from "../../src/assembly.ts";
 import { stlCorners } from "../../src/project.ts";
 import { edgeLines } from "./edges.ts";
 
@@ -54,7 +56,11 @@ function referenceBox({ width, depth, height, holes }: Reference) {
 
 function referenceMesh({ shape, color, access }: Overlay, stl?: Uint8Array) {
 	const geometry = stl ? stlGeometry(stl) : referenceBox(shape);
-	const min = geometry.boundingBox?.min ?? new Vector3();
+	// Each row says which of the part's axes the design's X, Y or Z is.
+	const [x, y, z] = turnOf(shape).map(([axis, sign]) => [0, 1, 2].map((k) => (k === axis ? sign : 0))) as [number[], number[], number[]];
+	geometry.applyMatrix4(new Matrix4().set(x[0]!, x[1]!, x[2]!, 0, y[0]!, y[1]!, y[2]!, 0, z[0]!, z[1]!, z[2]!, 0, 0, 0, 0, 1));
+	geometry.computeBoundingBox();
+	const { min } = geometry.boundingBox!;
 	geometry.translate(shape.x - min.x, shape.y - min.y, shape.z - min.z);
 	const mesh = new Mesh(
 		geometry,

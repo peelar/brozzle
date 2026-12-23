@@ -2,22 +2,38 @@ import { Effect, Queue, Schema, Stream } from "effect";
 import { Command, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { PurchasedPart } from "../../src/api.ts";
-import { accessBox, type checkAssembly } from "../../src/assembly.ts";
+import { type checkAssembly, drawn, placesOf } from "../../src/assembly.ts";
 import { loadReferences } from "./reference-import.ts";
 import { wire } from "./studio.ts";
 import { Icon } from "./ui.ts";
 
 type Report = ReturnType<typeof checkAssembly>;
 const palette = ["#32b599", "#608de3", "#f38c46", "#b487dd", "#8cb82a"];
+/** What the viewer draws. The shapes of a part at all its places go by one name, and are shown and hidden together. */
 const layers = (parts: PurchasedPart[]) =>
-	parts.flatMap(({ name, reference: shape }, index) => {
-		if (!shape) return [];
-		const path = accessBox(shape);
-		return [
-			{ shape, color: palette[index % palette.length]!, name, access: false },
-			...(path ? [{ shape: path, color: "#e34783", name: name + " access", access: true }] : []),
-		];
-	});
+	parts.flatMap(({ name, reference }, index) =>
+		reference
+			? placesOf(reference).flatMap((place) => {
+					const { solids, access, ports } = drawn(reference, place);
+					return [
+						...solids.map((shape) => ({ shape, color: palette[index % palette.length]!, name, access: false })),
+						...(access ? [{ shape: access, color: "#e34783", name: name + " · space to unplug", access: true }] : []),
+						...ports.map((port) => ({ shape: port.shape, color: "#e34783", name: port.name, access: true })),
+					];
+				})
+			: [],
+	);
+/** The legend: the print, then each name once, with the viewer's layers that go by it. */
+function legend(overlays: ReturnType<typeof layers>) {
+	const entries = new Map([["print", { name: "Print", color: "var(--accent)", indexes: [0] }]]);
+	for (const [i, { name, color }] of overlays.entries()) {
+		const key = color + name;
+		const entry = entries.get(key) ?? { name, color, indexes: [] };
+		entry.indexes.push(i + 1);
+		entries.set(key, entry);
+	}
+	return [...entries.values()];
+}
 
 const Message = UiSchema.TaggedEnum({
 	Loaded: { bytes: wire<Uint8Array>() },
@@ -25,7 +41,7 @@ const Message = UiSchema.TaggedEnum({
 	Checked: { report: wire<Report>() },
 	Preview: { missing: Schema.NullOr(Schema.Array(Schema.String)) },
 	Reset: {},
-	Toggle: { index: Schema.Number },
+	Toggle: { indexes: Schema.Array(Schema.Number) },
 });
 const Load = Command.make("LoadAssembly", { args: { stl: Schema.String } }, ({ stl }) =>
 	Effect.tryPromise(async (signal) => {
@@ -78,10 +94,7 @@ const ShowAssembly = Mount.makeStream(
 					(viewer) => Effect.sync(() => viewer.close()),
 				);
 				yield* Effect.try(() => viewer.show(bytes, true));
-				Queue.offerUnsafe(
-					queue,
-					models.filter((layer) => !files.has(layer.shape.mesh!)).map((layer) => layer.name),
-				);
+				Queue.offerUnsafe(queue, [...new Set(models.filter((layer) => !files.has(layer.shape.mesh!)).map((layer) => layer.name))]);
 				let last = 0;
 				let previous: readonly number[] = [];
 				yield* Stream.runForEach(changes, ({ hidden, reset }) =>
@@ -119,9 +132,9 @@ const Assembly = Html.component({
 		Checked: ($, { report }) => $.evolve({ report }),
 		Preview: ($, { missing }) => $.evolve({ preview: missing !== null, missing: missing ?? [] }),
 		Reset: ($) => $.evolve({ reset: $.model.reset + 1 }),
-		Toggle: ($, { index }) => {
+		Toggle: ($, { indexes }) => {
 			const { hidden } = $.model;
-			return $.evolve({ hidden: hidden.includes(index) ? hidden.filter((i) => i !== index) : [...hidden, index] });
+			return $.evolve({ hidden: hidden.includes(indexes[0]!) ? hidden.filter((i) => !indexes.includes(i)) : [...hidden, ...indexes] });
 		},
 	},
 	view: (h, { bytes, report, failed, preview, missing, hidden, reset }) => {
@@ -153,31 +166,31 @@ const Assembly = Html.component({
 							),
 							h.div.class("reference-legend").children(
 								preview &&
-									[{ name: "Print", color: "var(--accent)" }, ...overlays].map(({ name, color }, index) =>
+									legend(overlays).map(({ name, color, indexes }, index) =>
 										h.button
 											.key(String(index))
 											.style({ "--swatch": color })
-											.attrs({ type: "button", "aria-pressed": hidden.includes(index) ? "false" : "true" })
-											.on("click", () => Message.Toggle({ index }))
+											.attrs({ type: "button", "aria-pressed": hidden.includes(indexes[0]!) ? "false" : "true" })
+											.on("click", () => Message.Toggle({ indexes }))
 											.children(name),
 									),
 							),
-							imports > 0 && h.p.class("meta").children("STEP checks use bounding boxes and the holes you entered."),
-							missing.length > 0 && h.p.class("note-error").children("Showing boxes for unavailable STEP files. " + missing.join(", ")),
+							imports > 0 && h.p.class("meta").children("Parts from a STEP file are checked as plain boxes with the holes you entered."),
+							missing.length > 0 && h.p.class("note-error").children(`Shown as a box, because the STEP file couldn’t be loaded: ${missing.join(", ")}.`),
 						),
 				),
-				h.p.class("meta").children("Reference only · One placement per part. Excluded from prints."),
+				h.p.class("meta").children("Bought parts are never printed."),
 			),
 			h.div.children(
-				h.h3("Assembly checks"),
+				h.h3("Results"),
 				h.div
 					.class("project-report")
 					.attr("role", "status")
 					.children(
 						failed
-							? "Assembly checks incomplete. Reload to try again."
+							? "Couldn’t finish the fit check. Reload to try again."
 							: !report
-								? "Checking the saved mesh…"
+								? "Checking the fit…"
 								: report.map(({ part, status, detail }, i) =>
 										h.div
 											.key(String(i))

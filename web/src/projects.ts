@@ -11,6 +11,7 @@ import { instructionsLink } from "./instructions.ts";
 import { LinksDialog } from "./links.ts";
 import { copy } from "./insecure.ts";
 import { ModelView } from "./model-view.ts";
+import { measured, outerSize } from "./part-drawing.ts";
 import { type Context, type Edit, fitLabel, ProjectEditor, projectLink } from "./project-editor.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, Navigation, post, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -188,7 +189,11 @@ const ProjectsDef = Html.component({
 });
 const Projects = ProjectsDef.make({
 	init: ({ props }) => ({
-		edit: null,
+		// A link to a part's sizes, such as the chat's, opens them.
+		edit:
+			props.view === "sizes" && props.context.project.parts.some((part) => part.id === props.pin && part.reference)
+				? { action: "sizes" as const, index: props.context.project.parts.findIndex((part) => part.id === props.pin), context: props.context }
+				: null,
 		status: "",
 		menu: false,
 		adding: false,
@@ -361,6 +366,12 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 					h.strong(p.quantity + " × " + p.name),
 					(p.variant || many || p.cost) && h.p.class("meta").children([p.variant, many && owner.name, p.cost && p.cost + " each"].filter(Boolean).join(" · ")),
 					h.div.class("part-links").children(
+						p.reference &&
+							h.button
+								.class("text-button part-size")
+								.attrs({ type: "button", "aria-label": `Sizes of ${p.name}` })
+								.on("click", () => Page.Open({ action: "sizes", index, project: owner.id }))
+								.children(outerSize(p.reference), measured(p.reference) && h.span.class("meta").children(measured(p.reference))),
 						[p.url, ...(p.links ?? [])].filter(Boolean).map((url, i) =>
 							h.a
 								.key(String(i))
@@ -534,7 +545,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 			return one && design ? [{ ...one, name: design.name, current: one.version === version }] : [];
 		})
 		.sort((a, b) => +b.current - +a.current)[0];
-	const placed = parts.filter((p) => p.reference);
+	const placed = parts.filter((p) => p.reference && !p.reference.unplaced);
 	const against = (pin && (pieces.find((v) => v.pin === pin) ?? pieces.find((v) => v.saved && pin.startsWith(v.id + ".v")))) || shown;
 	const others = pieces.flatMap(({ design, saved, version, follows }) =>
 		!design || !saved

@@ -139,7 +139,7 @@ it("lists what isn't printed, shows a bought part as its box and refuses a box f
 		{ name: "M3 screw", quantity: 6 },
 		{ name: "Screwdriver", quantity: 1, tool: true },
 	]);
-	assert.deepEqual(made.parts, [{ name: "Tray" }, { name: "Controller", need: 0 }, { name: "Lid" }]);
+	assert.deepEqual(made.parts, [{ name: "Tray" }, { name: "Controller", need: 0, size: [20, 10, 5] }, { name: "Lid" }]);
 	assert.deepEqual(
 		made.steps.map((step) => [step.parts, step.uses]),
 		[

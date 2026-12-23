@@ -754,7 +754,7 @@ for (const [label, viewport, mobile] of [
 			// Warnings: the version that is kept behind, and the bought part that has no room in the print.
 			await line("Warnings (2)").click();
 			await page.getByText("Headphone hook is kept at v2. The main version is v3.").waitFor();
-			await page.getByText("Component intersects the print.").waitFor();
+			await page.getByText("Runs into the print.").waitFor();
 			await page.getByRole("img", { name: "Assembly" }).waitFor();
 			await line("Warnings (2)").click();
 			assert.equal(await page.getByRole("img", { name: "Assembly" }).count(), 0);

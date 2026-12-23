@@ -2,14 +2,17 @@ import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import type { Chat, Design, FitTest, Project } from "../../src/api.ts";
+import { edited, sizeProblem, sizesOf, withSizes } from "../../src/part-sizes.ts";
 import { fitName } from "./fit.ts";
 import { newId } from "./insecure.ts";
+import { PartDrawing, vouchedBy } from "./part-drawing.ts";
 import { readReference, ReferenceEditor, referenceError } from "./reference.ts";
 import { AppRoute, post, wire } from "./studio.ts";
+import { Icon } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
 export type Context = { projects: readonly Project[]; project: Project; designs: readonly Design[]; chats: readonly Chat[] };
-export type Edit = { context: Context; action: "name" | "delete" | "part" | "design" | "chat" | "note"; index: number };
+export type Edit = { context: Context; action: "name" | "delete" | "part" | "sizes" | "design" | "chat" | "note"; index: number };
 export const projectLink = (id: string, view?: string, pin?: string) =>
 	AppRoute.Project.href({ params: { id }, search: { ...(view && { view }), ...(pin !== undefined && { pin }) } });
 
@@ -139,10 +142,21 @@ export const ProjectEditor = Html.component({
 					requirement: fields.requirement.trim(),
 					...(!choice.follows && fields.fit && { fit: fields.fit }),
 				};
-			} else if (action === "part") {
-				const reference = readReference(fields);
-				const error = reference && referenceError(reference);
+			} else if (action === "sizes") {
+				const part = draft.parts[index]!;
+				const typed = sizesOf(part.reference!).flatMap(({ name }, i) =>
+					fields[`size${i}`] ? [{ name, value: Number(fields[`size${i}`]), by: "you" as const }] : [],
+				);
+				if (!typed.length) return $.emit(Events.Closed({ destination: null }));
+				part.reference = withSizes(part.reference!, typed);
+				const error = sizeProblem(part.reference);
 				if (error) return $.evolve({ error }).run(HtmlCommand.ScrollIntoView.make({ ref: Problem }).pipe(Command.asNoop));
+			} else if (action === "part") {
+				const before = draft.parts[index]?.reference ?? ($.model.template ? library(context)[Number($.model.template)]?.item.reference : undefined);
+				const typed = readReference(fields, before);
+				const error = typed && referenceError(typed);
+				if (error) return $.evolve({ error }).run(HtmlCommand.ScrollIntoView.make({ ref: Problem }).pipe(Command.asNoop));
+				const reference = typed && edited(before, typed);
 				const [url = "", ...links] = Array.from({ length: $.model.links + 1 }, (_, i) => fields[`url${i}`].trim()).filter(Boolean);
 				const cost = fields.cost.trim();
 				draft.parts[index >= 0 ? index : draft.parts.length] = {
@@ -170,6 +184,7 @@ export const ProjectEditor = Html.component({
 		const title = {
 			name: project.id ? "Edit project" : "New project",
 			delete: "Delete project?",
+			sizes: project.parts[index]?.name ?? "Sizes",
 			part: editing ? "Edit part" : "Add part",
 			design: editing ? "Edit design" : "Add design",
 			chat: editing ? "Take the chat out?" : "Add chat",
@@ -183,7 +198,9 @@ export const ProjectEditor = Html.component({
 					? "Create project"
 					: action === "chat" && editing
 						? "Take out"
-						: "Save";
+						: action === "sizes"
+							? "Save sizes"
+							: "Save";
 		const options = action === "design" ? versions(h.props.edit) : [];
 		const available = action === "chat" ? chats.filter((c) => !project.chats.includes(c.id)) : [];
 		const empty = !removing && ((action === "design" && !options.length) || (action === "chat" && !editing && !available.length));
@@ -221,6 +238,41 @@ export const ProjectEditor = Html.component({
 					: empty
 						? h.p("Every chat is in this project already.")
 						: h.label.children("Chat", h.select.attr("name", "chat").children(available.map((c) => option(c.id, c.title))));
+			if (action === "sizes") {
+				const { reference, source, name } = project.parts[index]!;
+				return [
+					PartDrawing(h, reference!, name),
+					h.p.class("meta").children("Measure yours where it has to fit. A design saved before keeps its shape until you ask for a new version."),
+					h.div.class("part-sizes").children(
+						sizesOf(reference!).map(({ name, value, by }, i) =>
+							h.label.key(name).children(
+								h.span.children(h.strong(name), h.span.class("meta").children(vouchedBy(by))),
+								h.span.class("part-size-value").children(`${value} mm`, by === "you" && Icon(h, "check")),
+								h.input.attrs({
+									type: "number",
+									name: `size${i}`,
+									// Where something sits, or how far it stands out, may be nothing. A length can't.
+									min: /( [XY]|side|underside|out)$/.test(name) ? "0" : "0.01",
+									max: "10000",
+									step: "any",
+									inputmode: "decimal",
+									placeholder: "Measure",
+									"aria-label": `${name}, measured in mm`,
+								}),
+							),
+						),
+					),
+					source &&
+						h.p
+							.class("meta part-source")
+							.children(
+								"Source: ",
+								/^https:\/\/\S+$/.test(source)
+									? h.a.attrs({ href: source, target: "_blank", rel: "external noopener noreferrer" }).children(new URL(source).hostname)
+									: source,
+							),
+				];
+			}
 			if (action === "design") {
 				const choice = options[version];
 				if (!choice) return h.p("Save a new version in the studio to add it here.");
@@ -288,7 +340,7 @@ export const ProjectEditor = Html.component({
 							),
 					),
 				h.label.class("short-field").children("Estimated unit cost", input("cost", part?.cost, 60).attr("placeholder", "e.g. 2.50 EUR")),
-				h.label.class("short-field").children("Dimension source", input("source", part?.source, 500).attr("placeholder", "Datasheet, calipers…")),
+				h.label.class("short-field").children("Where the sizes come from", input("source", part?.source, 500).attr("placeholder", "Datasheet, calipers…")),
 				...Array.from({ length: links + 1 }, (_, i) => {
 					const link = input(`url${i}`, i ? part?.links?.[i - 1] : part?.url, 2048).attrs({ type: "url", placeholder: "https://…" });
 					return h.label.key(`url${i}`).children(i ? `Supplier link ${i + 1}` : "Supplier link", i === links ? link.ref(LastLink) : link);
@@ -312,7 +364,7 @@ export const ProjectEditor = Html.component({
 				h.form
 					.on("submit", ({ fields }) => Message.Submit({ fields }))
 					.children(
-						h.h2.class("tag").children(title),
+						h.h2.class(action !== "sizes" && "tag").children(title),
 						h.div
 							.key(`fields-${template}`)
 							.class("project-fields", action === "part" && "part-fields")

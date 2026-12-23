@@ -162,6 +162,10 @@ export const Icon = <M>(h: Html.H<M>, name: IconName) => {
 		);
 };
 
+/** What was made shows a bought part at a size that was measured or corrected since. */
+export const resizedNote = (names: readonly string[], what: "instructions" | "picture") =>
+	`${names.join(", ")} ${names.length === 1 ? "has" : "have"} another size in the project now. Ask for ${what === "picture" ? "a new picture" : "new instructions"}.`;
+
 export const IconButton = <M>(h: Html.H<M>, { icon, label, onPress, disabled }: { icon: IconName; label: string; onPress?: M; disabled?: boolean }) =>
 	Button(h, { onPress, props: { disabled } }).class("icon-button").attrs({ "aria-label": label, title: label }).children(Icon(h, icon));
 

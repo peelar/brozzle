@@ -10,7 +10,7 @@ import type { Print, Project } from "../src/api.ts";
 import { printsOf, standing } from "../src/pieces.ts";
 import { stlCorners } from "../src/project.ts";
 import { access, signInOwner } from "./access.ts";
-import { createStudio } from "./driver.ts";
+import { createStudio, until } from "./driver.ts";
 
 const part = {
 	id: "board",
@@ -73,6 +73,13 @@ test("project links are checked and concurrent edits never overwrite one another
 	const info = await (await upload("block.step", fixture)).json();
 	assert.deepEqual([info.width, info.depth, info.height], [30, 20, 10]);
 	assert.deepEqual(await (await upload("board.STP", fixture)).json(), info);
+	// A board drawn standing on its long edge lies flat, as its sizes and the drawing of it from above expect.
+	const edge = join(data, "edge.step");
+	const box = [{ command: "solid.box", params: { corner: [5, 5, 5], length: 22, width: 4, height: 18 } }];
+	await writeFile(join(data, "edge.json"), JSON.stringify(box));
+	assert.equal(spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["run", join(data, "edge.json"), "--out", edge, "--quiet"]).status, 0);
+	const flat = await (await upload("edge.step", new Blob([await readFile(edge)]))).json();
+	assert.deepEqual([flat.width, flat.depth, flat.height], [22, 18, 4]);
 	const mesh = (cookie: string) => fetch(origin + "/api/projects/reference/" + info.mesh + ".stl", { headers: { cookie } });
 	const bytes = new Uint8Array(await (await mesh(a.cookie)).arrayBuffer());
 	assert.equal(createHash("sha256").update(bytes).digest("hex"), info.mesh);
@@ -201,6 +208,114 @@ test("a project's chat starts from the project, and what it saves and learns sta
 	assert.equal((await use("save_project", { ...(await read(id)), brief: "" })).isError, false);
 	const cleared = await read(id);
 	assert.deepEqual([cleared.brief, cleared.notes], [undefined, undefined]);
+});
+
+test("a bought part has one size, from its project, wherever it shows, and what the person measured wins", { timeout: 90000, skip: !hasCad }, async (t) => {
+	const { ask, open, kill, data } = createStudio();
+	t.after(async () => {
+		await kill();
+		await rm(data, { recursive: true, force: true });
+	});
+	await open({});
+	const use = async (tool: string, args: object) => {
+		const { isError, text } = await ask<{ isError: boolean; text: string }>("use", { tool, args });
+		assert.equal(isError, false, text);
+		return JSON.parse(text);
+	};
+	const refused = async (tool: string, args: object) => {
+		const { isError, text } = await ask<{ isError: boolean; text: string }>("use", { tool, args });
+		assert.equal(isError, true, text);
+		return text;
+	};
+	const chat = await ask<string>("chat");
+	await ask("say", { text: "design box 20" });
+	const designs = [{ design: "box", version: 0, follows: true, requirement: "Carries the board" }];
+	const { id } = await use("save_project", { ...project, parts: [], chats: [chat], designs });
+	const read = async (): Promise<Project> => (await use("list_projects", { id })).project;
+
+	const port = { name: "USB-C", face: "left", across: 8.9, up: 2.6, width: 9, height: 3.2, out: 1.5 };
+	const sizes = { width: 21, depth: 17.8, height: 4.5, ports: [port] };
+	assert.match(
+		await refused("save_part", { project: id, name: "XIAO", ...sizes, assumed: ["Thickness"] }),
+		/The sizes are Width, Depth, Height, USB-C along the side/,
+	);
+	assert.match(await refused("save_part", { project: id, name: "XIAO", ...sizes, step: "/etc/hosts" }), /attached/);
+	const made = await use("save_part", { project: id, name: "XIAO", ...sizes, assumed: ["Height"] });
+	assert.equal(made.not_placed, true);
+	const by = async () => (await read()).parts[0]!.reference!.checked;
+	assert.ok(!(await by())!.some(({ size }) => size === "Height"));
+
+	// The agent's own numbers for the box give way to the project's, turned as asked.
+	const step = (size: number[]) => ({ title: "Board", text: "", parts: [], uses: [{ name: "xiao", boxes: [{ at: [0, 0, 5], size }] }] });
+	const { bodies } = await use("design_bodies", { design: "box", version: 1 });
+	const base = { title: "Box", text: "", parts: bodies.map(({ name }: { name: string }) => ({ body: name })) };
+	await use("make_instructions", { design: "box", version: 1, title: "Box", steps: [base, step([18, 20, 4])] });
+	const guides = async () => {
+		const folder = join(data, "instructions");
+		return Promise.all(
+			(await readdir(folder)).filter((name) => name.endsWith(".json")).map(async (name) => JSON.parse(await readFile(join(folder, name), "utf8"))),
+		);
+	};
+	assert.deepEqual((await guides())[0].parts[1], { name: "xiao", need: 0, size: [17.8, 21, 4.5] });
+
+	const bought = { name: "XIAO", shape: "box", size: [18, 20, 4], color: "#222222", at: [[10, 10, 5]] };
+	const scene = JSON.parse(
+		(
+			await ask<{ text: string }>("use", { tool: "show_in_use", args: { design: "box", version: 1, filament: "#336699", setting: "table", bought: [bought] } })
+		).text.trim(),
+	);
+	assert.deepEqual(JSON.parse(await readFile(join(data, "scenes", scene.id, "scene.json"), "utf8")).bought[0].size, [17.8, 21, 4.5]);
+
+	const part = { project: id, id: made.part };
+	const form = { title: "Your board", part, fields: [{ object: "XIAO", label: "Full height", size: "Height" }] };
+	const answer = await ask<string>("measure", { form, values: [5.1], photo: [false] });
+	assert.match(answer, /XIAO full height 5.1 mm\nremake_instructions: box v1\nremake_pictures: box v1/);
+	assert.equal((await read()).parts[0]!.reference!.height, 5.1);
+	assert.deepEqual(
+		(await by())!.find(({ size }) => size === "Height"),
+		{ size: "Height", by: "you" },
+	);
+
+	// Neither tool of the agent takes it back, and a project it saves as it read it keeps everything.
+	assert.match(await refused("save_part", { project: id, part: made.part, height: 4.5 }), /The user measured XIAO: Height 5.1 mm/);
+	const before = await read();
+	const [board] = before.parts;
+	assert.match(await refused("save_project", { ...before, parts: [{ ...board, reference: { ...board!.reference, height: 4.5 } }] }), /The user measured/);
+	await use("save_project", before);
+	assert.deepEqual((await read()).parts, before.parts);
+
+	// A newer version gets its instructions again by itself, with the size measured since.
+	await use("save_version", { design_id: "box", name: "Box", kind: "one-off", note: "Again." });
+	const again = await until("the instructions are made again", async () => (await guides()).find(({ version }) => version === 2));
+	assert.deepEqual(again.parts[1].size, [17.8, 21, 5.1]);
+
+	// Another build starts from the same part, with who vouches for each size.
+	const other = await use("save_project", { ...project, name: "Second", parts: [], chats: [chat] });
+	const copied = await use("save_part", { project: other.id, copy: { project: id, part: made.part } });
+	assert.deepEqual(
+		copied.sizes.find(({ name }: { name: string }) => name === "Height"),
+		{ name: "Height", value: 5.1, by: "you" },
+	);
+	// Two can't be placed while the project has one.
+	const twice = [
+		{ x: 0, y: 0, z: 5 },
+		{ x: 40, y: 0, z: 5, spin: 180 },
+	];
+	assert.match(await refused("save_part", { project: id, part: made.part, at: twice }), /XIAO is placed 2 times, and the project has 1/);
+	assert.equal((await use("save_part", { project: id, part: made.part, quantity: 3, at: twice })).placed, "2 of 3");
+	assert.deepEqual((await read()).parts[0]!.reference!.also, [twice[1]]);
+	await use("save_part", { project: id, part: made.part, quantity: 1, at: twice.slice(0, 1) });
+	// Placed, it is checked with the room its port needs.
+	await use("save_part", { project: id, part: made.part, at: [{ x: 0, y: 0, z: 5 }] });
+	const { revision } = await read();
+	const { checks } = await use("check_assembly", { id, revision, design: "box", version: 2 });
+	assert.deepEqual(
+		checks.map(({ status, detail }: { status: string; detail: string }) => [status, detail]),
+		[
+			["pass", "Enough room."],
+			["pass", "The space in front of USB-C is free."],
+		],
+	);
 });
 
 test("a piece's standing comes from the prints a person approved, and only the owner's word says it worked", () => {

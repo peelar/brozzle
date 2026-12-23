@@ -449,3 +449,91 @@
 .project-fields > .text-button {
 	justify-self: start;
 }
+.part-size {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 10px;
+	min-height: 44px;
+	font-size: 14px;
+	text-align: left;
+}
+.part-drawing {
+	width: 100%;
+	max-height: 230px;
+}
+.part-drawing .part-outline {
+	fill: var(--accent);
+	stroke: var(--ink);
+	stroke-width: 1;
+}
+.part-drawing .part-hole {
+	fill: var(--wall);
+	stroke: var(--ink);
+	stroke-width: 0.8;
+}
+.part-drawing .part-port {
+	fill: var(--ink);
+}
+.part-drawing .part-below,
+.part-drawing .part-port[data-below] {
+	fill: none;
+	stroke: var(--ink);
+	stroke-dasharray: 2 1.5;
+	stroke-width: 0.8;
+}
+.part-drawing .part-measure {
+	fill: none;
+	stroke: var(--ink);
+	stroke-width: 0.6;
+}
+.part-drawing text {
+	fill: var(--dust);
+	font-size: 7px;
+	font-weight: 600;
+}
+.part-drawing text[data-measured] {
+	fill: var(--ink);
+	font-weight: 800;
+}
+.part-sizes label {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto 104px;
+	align-items: center;
+	gap: 12px;
+	padding-block: 8px;
+	border-bottom: 1px solid var(--wall-dark);
+}
+.part-sizes label > span:first-child {
+	display: grid;
+}
+.part-sizes .meta {
+	font-size: 13px;
+}
+.part-size-value {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-weight: 650;
+	white-space: nowrap;
+}
+.part-size-value .icon {
+	width: 18px;
+	height: 18px;
+}
+.part-sizes input {
+	font: inherit;
+	font-size: 16px;
+	width: 100%;
+	min-width: 0;
+	min-height: 44px;
+	padding: 8px;
+	border: 1.5px solid var(--ink);
+	border-radius: 6px;
+	background: var(--paper);
+}
+.part-source a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+}

@@ -4,6 +4,9 @@ import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Ask } from "./api.ts";
 import { listDesigns } from "./designs.ts";
 import { text } from "./mcp.ts";
+import { sizesOf } from "./part-sizes.ts";
+import { measurePart, outdated, partToMeasure } from "./parts.ts";
+import { Refused } from "./portable.ts";
 import { ProjectsDoc } from "./projects.ts";
 
 export const Measurements = defineSignal({
@@ -43,17 +46,19 @@ const target = {
 export const askDimensions = defineTool({
 	name: "ask_dimensions",
 	description:
-		"Pause for one optional form that asks for sizes of the things a part must fit, such as a drawer, a display or a shelf. Each field names its object. All in mm. Give suggested only for a typical size the user can confirm. Set photo when the user has the object at hand but no ruler: the form opens on measuring it from a photo with a paper square of known size.",
+		"Pause for one optional form that asks for sizes of the things a part must fit, such as a drawer, a display or a shelf. Each field names its object. All in mm. Give suggested only for a typical size the user can confirm. Set photo when the user has the object at hand but no ruler: the form opens on measuring it from a photo with a paper square of known size. To measure a bought part of a project, set part, and size on each field: the answers are kept with the part as the user's own, and returned.",
 	parameters: obj({
 		title: str({ minLength: 1, maxLength: 80, description: "What to measure, e.g. Your drawer" }),
 		fields: arr(
 			obj({
 				object: str({ minLength: 1, maxLength: 40, description: "The thing measured, e.g. Drawer" }),
 				label: str({ minLength: 1, maxLength: 60, description: "The size, e.g. Inside width" }),
-				suggested: opt(num({ minimum: 0.01, maximum: 100000 })),
+				suggested: opt(num({ minimum: 0.01, maximum: 100000, description: "Ignored with part, whose saved size shows as a hint" })),
+				size: opt(str({ maxLength: 80, description: "With part: the name of the size as save_part returned it, e.g. Height or USB-C sticks out" })),
 			}),
 			{ minItems: 1, maxItems: 8 },
 		),
+		part: opt(obj({ project: str({ maxLength: 36 }), id: str({ maxLength: 80 }) })),
 		photo: opt(bool()),
 	}),
 	replay: "safe",
@@ -61,7 +66,23 @@ export const askDimensions = defineTool({
 	execute: async (args, tool, context) => {
 		const answer = await tool.readSignal(Measurements, "fit", context);
 		if (answer?.kind !== "value") {
-			await tool.details({ ...args, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "ask_dimensions" }>, "tool">, context);
+			let { fields } = args;
+			if (args.part) {
+				try {
+					const { projects } = (await tool.snapshot(ProjectsDoc, context))!;
+					const reference = partToMeasure(
+						projects,
+						args.part,
+						fields.map(({ size }) => size),
+					);
+					const known = new Map(sizesOf(reference).map((size) => [size.name, size.value]));
+					fields = fields.map((field) => ({ ...field, suggested: known.get(field.size!)! }));
+				} catch (error) {
+					if (error instanceof Refused) return text(error.message, true);
+					throw error;
+				}
+			}
+			await tool.details({ ...args, fields, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "ask_dimensions" }>, "tool">, context);
 			return { kind: "sleep", signals: [Measurements.key("fit")] };
 		}
 		if (answer.value.skip) return text("The user skipped measurements. Use editable estimates.");
@@ -70,7 +91,21 @@ export const askDimensions = defineTool({
 			({ object, label }, i) =>
 				`${object ? `${object} ${label.toLowerCase()}` : label} ${answer.value.values[i]} mm${answer.value.photoEstimates?.[i] ? " (photo estimate)" : ""}`,
 		);
-		return text(sizes.join(" · "));
+		const { part } = args;
+		if (!part) return text(sizes.join(" · "));
+		const kept = args.fields.map(({ size }, i) => ({
+			name: size!,
+			value: answer.value.values[i]!,
+			by: answer.value.photoEstimates?.[i] ? ("photo" as const) : ("you" as const),
+		}));
+		try {
+			const { project, name } = await tool.commit((tx) => measurePart(tx, part, kept), context);
+			const old = Object.entries(await outdated(project, name)).map(([what, of]) => `${what}: ${of.join(", ")}`);
+			return text([sizes.join(" · "), ...old].join("\n"));
+		} catch (error) {
+			if (error instanceof Refused) return text(`${sizes.join(" · ")}\n${error.message}`, true);
+			throw error;
+		}
 	},
 });
 

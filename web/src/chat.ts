@@ -294,6 +294,7 @@ const TOOLS: Record<string, { doing: string; stopped: string }> = {
 	make_instructions: { doing: "Making instructions", stopped: "The instructions stopped before they were finished." },
 	show_in_use: { doing: "Setting the scene", stopped: "The picture stopped before it was finished." },
 	check_assembly: { doing: "Checking the fit", stopped: "The fit check stopped before it finished." },
+	save_part: { doing: "Saving the part’s sizes", stopped: "The part wasn’t saved." },
 	note_project: { doing: "Noting it in the project", stopped: "The note wasn’t kept." },
 	inspect_mesh: { doing: "Inspecting the model", stopped: "Inspecting the model stopped before it finished." },
 	preview_remix: { doing: "Changing the model", stopped: "Changing the model stopped before it finished." },
@@ -456,6 +457,10 @@ const assistantParts = (
 		if (visual?.kind === "project") {
 			const { assembly } = visual;
 			// The chat's header names its project, so a save says so in a line.
+			if (visual.part) {
+				const { id, name } = visual.part;
+				return jobLink(h, { icon: "plug", title: name, meta: `Sizes · ${visual.name}`, href: projectLink(visual.id, "sizes", id) }).key(part.id);
+			}
 			if (!assembly)
 				return (
 					h.p
@@ -467,7 +472,7 @@ const assistantParts = (
 			return jobLink(h, {
 				icon: "designs",
 				title: visual.name,
-				meta: `Assembly checks · ${checksOf(assembly)}`,
+				meta: `Fit check · ${checksOf(assembly)}`,
 				href: projectLink(visual.id, "assembly", assembly.pin),
 			}).key(part.id);
 		}

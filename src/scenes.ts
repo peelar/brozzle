@@ -9,6 +9,7 @@ import { arr, compile, num, obj, oneOf, opt, type Static, str } from "@earendil-
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { PlateArea, Scene } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
+import { boughtFor, lying, resizedIn } from "./bought.ts";
 import { command, measureBodies, measurePrintable, run } from "./cad.ts";
 import { oneAtATime, readJson, versionFile, withCad } from "./designs.ts";
 import { nearest, overlaps, place, placement, savedVersion, target } from "./instructions.ts";
@@ -45,7 +46,10 @@ const parameters = obj({
 		obj({
 			name: str({ pattern: "\\S", maxLength: 60, description: "One of them, e.g. Keycap" }),
 			shape: oneOf(["box", "cylinder", "keycap"], { description: "A keycap is a box that narrows to the top" }),
-			size: mm("Real outer size along X, Y and Z in mm. A cylinder stands along Z", 0.1),
+			size: mm(
+				"Real outer size along X, Y and Z in mm, before `turn`. A cylinder stands along Z. A part whose size the project knows is drawn at that size",
+				0.1,
+			),
 			radius: opt(num({ minimum: 0, maximum: 100, description: "Of a box's edges, in mm" })),
 			color,
 			finish: opt(oneOf(["plastic", "paper", "metal"])),
@@ -72,7 +76,8 @@ export async function listScenes(): Promise<Scene[]> {
 		return [];
 	});
 	const all = await Promise.all(names.filter(isId).map((id) => readJson<Scene>(join(folder, id, "scene.json"))));
-	return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+	const scenes = all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+	return Promise.all(scenes.map(async (scene) => ({ ...scene, ...resizedIn(await boughtFor(scene.design, 60), scene.bought) })));
 }
 
 export async function scenePart(id: string, index: number): Promise<Buffer | undefined> {
@@ -178,7 +183,11 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 		throw new Refused(`Invalid field ${issue.path || "scene"} (${issue.message}).`);
 	}
 	const { design, version, filament, bodies = [], setting, stands = [0, 0, 0] } = input;
-	let { bought } = input;
+	const known = await boughtFor(design, 60);
+	let bought: Bought[] = input.bought.map((part) => {
+		const reference = known(part.name);
+		return reference ? { ...part, size: lying(reference, part.size) } : part;
+	});
 	if (bought.reduce((sum, { at }) => sum + at.length, 0) > MOST) throw new Refused(`Show at most ${MOST} bought parts.`);
 	for (const { name, labels, at } of bought) {
 		if (labels && labels.length !== at.length) throw new Refused(`${name} has ${at.length} places and ${labels.length} labels. Give one for each.`);

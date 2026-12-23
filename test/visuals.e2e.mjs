@@ -182,7 +182,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 		},
 	});
 	assert.ok(response.ok());
-	const link = chat.getByRole("link", { name: /E-paper calendar Assembly checks/ });
+	const link = chat.getByRole("link", { name: /E-paper calendar Fit check/ });
 	await chat.getByText(reply, { exact: true }).waitFor();
 	await chat.reload();
 	await link.waitFor();
@@ -220,7 +220,7 @@ async function verifyProject(desktop, phone, origin, proof) {
 	const before = await mesh();
 	const click = (name, page = desktop) => page.getByRole("button", { name, exact: true }).click();
 	const field = (name) =>
-		["Design", "Fit test", "Access face", "Status"].includes(name)
+		["Design", "Fit test", "Side to keep free", "Status"].includes(name)
 			? desktop.getByRole("combobox", { name, exact: true })
 			: desktop.getByRole("dialog").getByLabel(name, { exact: true });
 	const save = async () => {
@@ -261,8 +261,8 @@ async function verifyProject(desktop, phone, origin, proof) {
 		await field("Part name").fill(name);
 		await field("Exact variant").fill(variant);
 		if (sizes) {
-			await field("Dimension source").fill("Calipers");
-			await field("Place in assembly").check();
+			await field("Where the sizes come from").fill("Calipers");
+			await field("Place in the design").check();
 			for (const [i, label] of ["Width", "Depth", "Height", "X", "Y", "Z"].entries()) await field(label).fill(String(sizes[i]));
 		}
 	};
@@ -275,7 +275,7 @@ async function verifyProject(desktop, phone, origin, proof) {
 	await save();
 	await phone.getByText("1 × Display board").waitFor();
 	await add("USB-C plug", "Straight · 1 m", [10, 14, 6, 29, -6, 6]);
-	await field("Access face").selectOption("front");
+	await field("Side to keep free").selectOption("front");
 	await field("Distance").fill("18");
 	await save();
 	await phone.getByText("1 × USB-C plug").waitFor();
@@ -322,12 +322,12 @@ async function verifyProject(desktop, phone, origin, proof) {
 	await click("Cancel");
 	await click("Edit Display board");
 	await desktop.locator('input[aria-label="STEP file"]').setInputFiles(fileURLToPath(new URL("../web/verify/fixtures/board.step", import.meta.url)));
-	await desktop.getByText(/STEP attached/).waitFor();
+	await desktop.getByText(/STEP file attached/).waitFor();
 	await field("Part name").fill("Controller");
-	await field("Dimension source").fill("STEP model");
+	await field("Where the sizes come from").fill("STEP model");
 	assert.equal(await field("Width").inputValue(), "50");
 	assert.equal(await field("Depth").inputValue(), "28");
-	await desktop.getByText(/STEP attached/).evaluate((e) => e.scrollIntoView({ block: "center" }));
+	await desktop.getByText(/STEP file attached/).evaluate((e) => e.scrollIntoView({ block: "center" }));
 	await proof(desktop, "step-form");
 	await save();
 	await phone.locator(".project-scene canvas[data-imports='1']").waitFor();

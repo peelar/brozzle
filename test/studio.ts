@@ -1,9 +1,11 @@
 // The studio with a scripted model, driven by messages from its parent process, so that a test can kill it.
 import { readFileSync } from "node:fs";
+import { LiveDoc } from "@earendil-works/pi-durable";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai/utils/transcript";
 import { createModels } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { checkConnection, context, openStudio } from "../src/agent.ts";
+import { Measurements } from "../src/asks.ts";
 import { board } from "../src/board.ts";
 import { ChatsDoc, listChats, NAMING } from "../src/chats.ts";
 import { listDesigns } from "../src/designs.ts";
@@ -225,6 +227,21 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			const result = (await read()).find(({ model }) => model?.[0]?.role === "toolResult")?.model?.[0] as { content: { text?: string }[]; isError: boolean };
 			const pictures = result.content.filter((part) => "data" in part);
 			return { text: result.content.map(({ text }) => text ?? "").join("\n"), isError: result.isError, ...(pictures.length && { pictures }) };
+		},
+		/** Answers the measuring form the agent shows with these arguments. */
+		measure: async () => {
+			await say(`use ask_dimensions ${JSON.stringify(args.form)}`);
+			let task: string | undefined;
+			while (
+				!(task ??= (await harness.snapshot(LiveDoc, chat.id, context))?.tools
+					?.map(({ details }) => (details as { task?: string } | undefined)?.task)
+					.find(Boolean))
+			)
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			await harness.signal(task as never, Measurements, "fit", { skip: false, values: args.values, photoEstimates: args.photo }, context);
+			await chat.waitForIdle(context);
+			const result = (await read()).find(({ model }) => model?.[0]?.role === "toolResult")?.model?.[0] as { content: { text?: string }[] };
+			return result.content.map(({ text }) => text ?? "").join("\n");
 		},
 		/** What the Printing page shows, and its buttons for a planned pause. */
 		cancelPause: () => (async () => cancelScheduledPause(args))().catch((error: Error) => ({ error: error.message })),

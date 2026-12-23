@@ -162,7 +162,9 @@ export type DimensionRequest = {
 	task: string;
 	title: string;
 	/** Sizes of the things the part must fit, each named after its object. */
-	fields: { object: string; label: string; suggested?: number }[];
+	fields: { object: string; label: string; suggested?: number; size?: string }[];
+	/** The bought part of a project that is measured. It keeps the answers. */
+	part?: { project: string; id: string };
 	/** Opens on measuring from a photo. */
 	photo?: boolean;
 };
@@ -192,7 +194,15 @@ export type ChatUpdate = {
 };
 
 export type Visual =
-	| { kind: "project"; id: string; revision: number; name: string; assembly?: { pin: string; version: number; review: number; unknown: number } }
+	| {
+			kind: "project";
+			id: string;
+			revision: number;
+			name: string;
+			/** The bought part whose sizes were saved. */
+			part?: { id: string; name: string };
+			assembly?: { pin: string; version: number; review: number; unknown: number };
+	  }
 	| { kind: "checks"; design: string; version: number }
 	| { kind: "fit"; design: string; version: number; id: string }
 	| { kind: "instructions"; design: string; version: number; id: string }
@@ -259,18 +269,54 @@ export type Print = {
 	progress: number | null;
 };
 
-/** Axis-aligned reference in model coordinates, in mm. Hole centres are local to its lower XY corner. */
-export type Reference = {
-	/** SHA-256 of the workspace’s normalized reference STL. */
-	mesh?: string;
+/** Who vouches for a size: the person, his photo, or the maker's page, datasheet or 3D file. */
+export type SizeSource = "you" | "photo" | "maker";
+
+export type Face = "left" | "right" | "front" | "back" | "top" | "bottom";
+
+/** A connector or button at the side of a bought part. In mm. */
+export type Port = {
+	name: string;
+	face: Face;
+	/** Its centre from the part's lower corner: along X, or along Y on the left and right. */
+	across: number;
+	/** Its centre above the underside. On the top and bottom, along Y. */
+	up: number;
+	width: number;
+	height: number;
+	/** How far it stands out over the outline. */
+	out: number;
+};
+
+/** Where a bought part sits in the design: the lowest X, Y and Z it takes up there, in mm, once it is turned. */
+export type Place = {
 	x: number;
 	y: number;
 	z: number;
+	/** The face of the part that points up. Its top, unless given. */
+	up?: Face;
+	/** Then turned by this many degrees, counterclockwise seen from above. */
+	spin?: 90 | 180 | 270;
+};
+
+/** A bought part with its sizes as it lies flat, in mm, and where it sits. Hole centres are from its lower XY corner. */
+export type Reference = Place & {
+	/** Where the others of the same part sit. */
+	also?: Place[];
+	/** The narrower part under its rim, in the middle, that goes through a hole in the print: a key switch, a round button. */
+	below?: { width: number; depth: number; height: number };
+	/** Its size is known and its place in the design isn't yet. X, Y and Z then say nothing. */
+	unplaced?: boolean;
+	ports?: Port[];
+	/** The sizes someone vouches for, by the names `sizesOf` gives them. The others are assumed. */
+	checked?: { size: string; by: SizeSource }[];
+	/** SHA-256 of the workspace’s normalized reference STL. */
+	mesh?: string;
 	width: number;
 	depth: number;
 	height: number;
 	holes: { x: number; y: number; diameter: number }[];
-	access?: { face: "left" | "right" | "front" | "back" | "top" | "bottom"; distance: number };
+	access?: { face: Face; distance: number };
 };
 
 export type PurchasedPart = {
@@ -380,9 +426,11 @@ export type Instructions = {
 	needs?: { name: string; quantity: number; tool?: true }[];
 	/**
 	 * Each part where it sits when assembled: `api/instructions/<id>/<index>.stl`. A printed body, or with `need`, an
-	 * index into `needs`, a bought part as the box the agent gave it.
+	 * index into `needs`, a bought part as a box of `size`.
 	 */
-	parts: { name: string; need?: number }[];
+	parts: { name: string; need?: number; size?: number[] }[];
+	/** Bought parts whose size in the project changed since, by name. */
+	resized?: string[];
 	steps: {
 		title: string;
 		text: string;
@@ -430,6 +478,8 @@ export type Scene = {
 	}[];
 	/** What CAD found wrong with where the bought parts sit, in sentences. */
 	warnings: string[];
+	/** Bought parts whose size in the project changed since, by name. */
+	resized?: string[];
 };
 
 /** Where a design made by someone else comes from, kept with each of its versions. */

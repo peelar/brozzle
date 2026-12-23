@@ -1,7 +1,8 @@
 import { Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import type { Reference } from "../../src/api.ts";
+import type { Place, Reference } from "../../src/api.ts";
+import { placesOf } from "../../src/assembly.ts";
 import { ImportStep, type Imported } from "./reference-import.ts";
 import { wire } from "./studio.ts";
 
@@ -17,10 +18,34 @@ const faces = [
 	["bottom", "Bottom (−Z)"],
 ] as const;
 
-/** The surrounding part form submits only enabled reference fields. */
-export function readReference(fields: Html.SubmitPayload["fields"]): Reference | undefined {
-	if (!fields.placed) return;
-	const { width, depth, height, x, y, z, mesh, distance } = fields;
+const NOWHERE: Reference = { x: 0, y: 0, z: 0, width: 0, depth: 0, height: 0, holes: [] };
+const SIDES = [
+	["top", "Its top"],
+	["bottom", "Its underside"],
+	["front", "Its front"],
+	["back", "Its back"],
+	["left", "Its left side"],
+	["right", "Its right side"],
+] as const;
+
+/** The surrounding part form submits only enabled reference fields. A part taken out of the assembly keeps its sizes. */
+export function readReference(fields: Html.SubmitPayload["fields"], before?: Reference): Reference | undefined {
+	if (!fields.placed) {
+		if (!before) return;
+		const { up: _up, spin: _spin, also: _also, ...sizes } = before;
+		return { ...sizes, x: 0, y: 0, z: 0, unplaced: true };
+	}
+	const { width, depth, height, mesh, distance } = fields;
+	const [first, ...also] = Array.from({ length: Number(fields.places) }, (_, i): Place => {
+		const [up, spin] = [fields[`up${i}`], Number(fields[`spin${i}`])];
+		return {
+			x: Number(fields[`x${i}`]),
+			y: Number(fields[`y${i}`]),
+			z: Number(fields[`z${i}`]),
+			...(up && up !== "top" && { up: up as NonNullable<Place["up"]> }),
+			...(spin && { spin: spin as NonNullable<Place["spin"]> }),
+		};
+	});
 	const face = faces.find(([id]) => id === fields.face)?.[0];
 	const holes = Array.from({ length: Number(fields.holes) }, (_, i) => ({
 		x: Number(fields[`hx${i}`]),
@@ -31,11 +56,12 @@ export function readReference(fields: Html.SubmitPayload["fields"]): Reference |
 		width: +width,
 		depth: +depth,
 		height: +height,
-		x: +x,
-		y: +y,
-		z: +z,
+		...first!,
+		...(also.length && { also }),
+		...(before?.below && { below: before.below }),
 		holes,
 		...(mesh && { mesh }),
+		...(before?.ports && { ports: before.ports }),
 		...(face && { access: { face, distance: +distance } }),
 	};
 }
@@ -53,7 +79,11 @@ const FileInput = Html.ref("StepFile", "input");
 const Width = Html.ref("PartWidth", "input");
 const Add = Html.ref("AddHole", "button");
 const LastHole = Html.ref("LastHole", "input");
+const AddPlace = Html.ref("AddPlace", "button");
+const LastPlace = Html.ref("LastPlace", "input");
 const Message = UiSchema.TaggedEnum({
+	AddPlace: {},
+	RemovePlace: { id: Schema.Number },
 	Enabled: { enabled: Schema.Boolean },
 	Face: { face: Schema.String },
 	AddHole: {},
@@ -71,6 +101,8 @@ export const ReferenceEditor = Html.component({
 	model: Schema.Struct({
 		enabled: Schema.Boolean,
 		face: Schema.String,
+		places: Schema.Array(Schema.Number),
+		nextPlace: Schema.Number,
 		holes: Schema.Array(Schema.Number),
 		next: Schema.Number,
 		mesh: Schema.String,
@@ -83,8 +115,10 @@ export const ReferenceEditor = Html.component({
 	restore: false,
 }).make({
 	init: ({ props: { initial } }) => ({
-		enabled: !!initial,
+		enabled: !!initial && !initial.unplaced,
 		face: initial?.access?.face ?? "",
+		places: placesOf(initial?.unplaced ? NOWHERE : (initial ?? NOWHERE)).map((_, i) => i),
+		nextPlace: Math.max(1, placesOf(initial ?? NOWHERE).length),
 		holes: initial?.holes.map((_, i) => i) ?? [],
 		next: initial?.holes.length ?? 0,
 		mesh: initial?.mesh ?? "",
@@ -100,6 +134,12 @@ export const ReferenceEditor = Html.component({
 						.emit(Events.Uploading({ busy: false }))
 				: $.evolve({ enabled }),
 		Face: ($, { face }) => $.evolve({ face }),
+		AddPlace: ($) =>
+			$.evolve({ places: [...$.model.places, $.model.nextPlace], nextPlace: $.model.nextPlace + 1 }).run(
+				HtmlCommand.Focus.make({ ref: LastPlace }).pipe(Command.asNoop),
+			),
+		RemovePlace: ($, { id }) =>
+			$.evolve({ places: $.model.places.filter((n) => n !== id) }).run(HtmlCommand.Focus.make({ ref: AddPlace }).pipe(Command.asNoop)),
 		AddHole: ($) =>
 			$.evolve({ holes: [...$.model.holes, $.model.next], next: $.model.next + 1 }).run(HtmlCommand.Focus.make({ ref: LastHole }).pipe(Command.asNoop)),
 		RemoveHole: ($, { id }) => $.evolve({ holes: $.model.holes.filter((n) => n !== id) }).run(HtmlCommand.Focus.make({ ref: Add }).pipe(Command.asNoop)),
@@ -114,9 +154,10 @@ export const ReferenceEditor = Html.component({
 			$.evolve({ busy: false, error, ...(model && { imported: model, mesh: model.mesh }) }).emit(Events.Uploading({ busy: false })),
 		Detach: ($) => $.evolve({ mesh: "", error: "" }).run(HtmlCommand.Focus.make({ ref: Width }).pipe(Command.asNoop)),
 	},
-	view: (h, { enabled, face, holes, mesh, imported, busy, error }) => {
+	view: (h, { enabled, face, places, holes, mesh, imported, busy, error }) => {
 		const { initial } = h.props;
 		const sizes = imported ?? initial;
+		const known = placesOf(initial ?? NOWHERE);
 		const dimension = (name: string, value?: number, position = false) =>
 			h.input.attrs({
 				type: "number",
@@ -135,7 +176,7 @@ export const ReferenceEditor = Html.component({
 					.attrs({ type: "checkbox", name: "placed" })
 					.checked(enabled)
 					.on("change", ({ checked }) => Message.Enabled({ enabled: checked })),
-				"Place in assembly",
+				"Place in the design",
 			),
 			h.fieldset
 				.class("reference-fields")
@@ -168,7 +209,7 @@ export const ReferenceEditor = Html.component({
 					h.p
 						.class("meta")
 						.attr("role", "status")
-						.children(mesh && "STEP attached. Checks use its bounding box and the holes you enter."),
+						.children(mesh && "STEP file attached. The part is checked as a plain box with the holes you enter."),
 					h.p.class("note-error").attr("role", "alert").children(error),
 					h.div
 						.key("size-" + mesh)
@@ -178,10 +219,66 @@ export const ReferenceEditor = Html.component({
 							h.label.children("Depth", size("depth")),
 							h.label.children("Height", size("height")),
 						),
-					h.p.class("meta").children("Position the front left bottom corner in the design’s coordinates (mm)."),
-					h.div
-						.class("reference-row")
-						.children((["x", "y", "z"] as const).map((axis) => h.label.key(axis).children(axis.toUpperCase(), dimension(axis, initial?.[axis] ?? 0, true)))),
+					h.input.attrs({ type: "hidden", name: "places", value: String(places.length) }),
+					h.div.class("reference-header").children(
+						"Position (mm)",
+						h.button
+							.ref(AddPlace)
+							.class("text-button")
+							.attr("type", "button")
+							.disabled(places.length >= 200)
+							.on("click", () => Message.AddPlace())
+							.children("Place another"),
+					),
+					h.p.class("meta").children("Where its front left bottom corner sits in the design, once it is turned."),
+					h.div.class("reference-places").children(
+						places.map((id, i) => {
+							const at = known[id];
+							const x = dimension(`x${i}`, at?.x ?? (id ? undefined : 0), true);
+							const select = (label: string, name: string, chosen: string, options: readonly (readonly [string, string])[]) =>
+								h.label.children(
+									label,
+									h.select.attr("name", name).children(
+										options.map(([value, text]) =>
+											h.option
+												.key(value)
+												.attrs({ value, selected: value === chosen ? "" : undefined })
+												.children(text),
+										),
+									),
+								);
+							return h.div
+								.key(String(id))
+								.class("reference-place")
+								.attrs({ role: "group", "aria-label": `Place ${i + 1}` })
+								.children(
+									// The check names them the same way.
+									places.length > 1 && h.strong(`No. ${i + 1}`),
+									h.div
+										.class("reference-row")
+										.children(
+											h.label.children("X", i && i === places.length - 1 ? x.ref(LastPlace) : x),
+											h.label.children("Y", dimension(`y${i}`, at?.y ?? (id ? undefined : 0), true)),
+											h.label.children("Z", dimension(`z${i}`, at?.z ?? known.at(-1)?.z ?? 0, true)),
+										),
+									h.div.class("reference-row").children(
+										select("Facing up", `up${i}`, at?.up ?? "top", SIDES),
+										select("Turned", `spin${i}`, String(at?.spin ?? 0), [
+											["0", "Not turned"],
+											["90", "90° left"],
+											["180", "180°"],
+											["270", "90° right"],
+										]),
+										places.length > 1 &&
+											h.button
+												.class("icon-button")
+												.attrs({ type: "button", "aria-label": `Remove place ${i + 1}` })
+												.on("click", () => Message.RemovePlace({ id }))
+												.children("×"),
+									),
+								);
+						}),
+					),
 					h.div.class("reference-header").children(
 						"Mounting holes",
 						h.button
@@ -215,7 +312,7 @@ export const ReferenceEditor = Html.component({
 					h.strong("Space to unplug (mm)"),
 					h.div.class("reference-row").children(
 						h.label.children(
-							"Access face",
+							"Side to keep free",
 							h.select
 								.attr("name", "face")
 								.value(face)

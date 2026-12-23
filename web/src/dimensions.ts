@@ -97,6 +97,7 @@ export const Dimensions = Html.component({
 	view: (h, { pending, estimates, error, photo, names }) => {
 		const { part } = h.props;
 		const isOwn = !part.task;
+		// What the person measures on a part is his only when he types it, so the size it has so far is just a hint.
 		const size = (index: number, label: string, suggested?: number) =>
 			h.input.on("input", Change.Mark({ index, estimated: false })).attrs({
 				name: String(index),
@@ -107,7 +108,7 @@ export const Dimensions = Html.component({
 				required: "",
 				inputmode: "decimal",
 				"aria-label": label,
-				value: suggested === undefined ? undefined : String(suggested),
+				...(suggested !== undefined && (part.part ? { placeholder: `About ${suggested}` } : { value: String(suggested) })),
 			});
 		const estimate = (index: number) =>
 			h.small
@@ -161,7 +162,9 @@ export const Dimensions = Html.component({
 					.children(
 						isOwn
 							? "Name each size and what it belongs to. They go into your message."
-							: "The design starts from these sizes. You can change them on the model afterwards.",
+							: part.part
+								? "Measure them on yours. The project keeps them with the part."
+								: "The design starts from these sizes. You can change them on the model afterwards.",
 					),
 				fields,
 				...photoMeasure(

@@ -18,9 +18,15 @@
 	padding: 0;
 }
 .reference-fields:not([hidden]),
+.reference-places,
+.reference-place,
 .reference-holes:not(:empty) {
 	display: grid;
 	gap: 8px;
+}
+.reference-place + .reference-place {
+	border-top: 1px solid var(--dust);
+	padding-top: 8px;
 }
 .reference-holes:empty {
 	display: none;

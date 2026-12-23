@@ -1,9 +1,105 @@
-import type { PurchasedPart, Reference } from "./api.ts";
+import type { Place, Port, PurchasedPart, Reference } from "./api.ts";
 import { stlCorners } from "./project.ts";
 
 type Point = [number, number, number];
 type Result = { part: string; status: "pass" | "warning" | "unknown"; detail: string };
 const eps = 0.0001; // mm. Keep coincident faces and STL float round-off out of the interference test.
+
+type Box = Pick<Reference, "x" | "y" | "z" | "width" | "depth" | "height">;
+/** For each axis of the design, the axis of the part that lies along it and which way it points. */
+type Turn = [axis: number, sign: number][];
+
+const LYING: Record<NonNullable<Place["up"]>, Turn> = {
+	top: [
+		[0, 1],
+		[1, 1],
+		[2, 1],
+	],
+	bottom: [
+		[0, 1],
+		[1, -1],
+		[2, -1],
+	],
+	front: [
+		[0, 1],
+		[2, 1],
+		[1, -1],
+	],
+	back: [
+		[0, 1],
+		[2, -1],
+		[1, 1],
+	],
+	left: [
+		[2, 1],
+		[1, 1],
+		[0, -1],
+	],
+	right: [
+		[2, -1],
+		[1, 1],
+		[0, 1],
+	],
+};
+export function turnOf({ up = "top", spin }: Pick<Place, "up" | "spin">): Turn {
+	let [x, y, z] = LYING[up] as [Turn[0], Turn[0], Turn[0]];
+	for (let n: number = spin ?? 0; n > 0; n -= 90) [x, y] = [[y[0], -y[1]], x];
+	return [x, y, z];
+}
+const back = (turn: Turn): Turn => [0, 1, 2].map((axis) => [turn.findIndex(([a]) => a === axis), turn.find(([a]) => a === axis)![1]]);
+
+/** The same box with the whole design turned about its origin: `into` the part's own axes, or with `back` out of them. */
+function turned({ x, y, z, width, depth, height }: Box, into: Turn): Box {
+	const [at, size] = [
+		[x, y, z],
+		[width, depth, height],
+	];
+	const low = [0, 0, 0];
+	const long = [0, 0, 0];
+	for (const [i, [axis, sign]] of into.entries()) {
+		low[axis] = sign > 0 ? at[i]! : -(at[i]! + size[i]!);
+		long[axis] = size[i]!;
+	}
+	return { x: low[0]!, y: low[1]!, z: low[2]!, width: long[0]!, depth: long[1]!, height: long[2]! };
+}
+
+export const placesOf = ({ unplaced, x, y, z, up, spin, also = [] }: Reference): Place[] =>
+	unplaced ? [] : [{ x, y, z, ...(up && { up }), ...(spin && { spin }) }, ...also];
+
+/** The part at one of its places, in a design turned to the part's own axes, where its sizes hold as they are. */
+function seat(part: Reference, place: Place): { turn: Turn; ref: Reference } {
+	const turn = turnOf(place);
+	const { width, depth, height } = part;
+	const { width: w, depth: d, height: h } = turned({ x: 0, y: 0, z: 0, width, depth, height }, back(turn));
+	const { x, y, z } = turned({ ...place, width: w, depth: d, height: h }, turn);
+	return { turn, ref: { ...part, x, y, z } };
+}
+
+/** What a part takes up: its outline, or its rim and then the narrower part below it. */
+function solids(ref: Reference): Reference[] {
+	const { below } = ref;
+	if (!below) return [ref];
+	const [dx, dy] = [(ref.width - below.width) / 2, (ref.depth - below.depth) / 2];
+	return [
+		{ ...ref, z: ref.z + below.height, height: ref.height - below.height },
+		{ ...ref, ...below, x: ref.x + dx, y: ref.y + dy, holes: ref.holes.map((hole) => ({ ...hole, x: hole.x - dx, y: hole.y - dy })) },
+	];
+}
+
+/** Everything a part takes up and needs free at one of its places, each as a shape of its own to draw in the design. */
+export function drawn(part: Reference, place: Place) {
+	const { turn, ref } = seat(part, place);
+	const shape = (box: Reference): Reference => {
+		const { x, y, z } = turned(box, back(turn));
+		return { ...place, x, y, z, width: box.width, depth: box.depth, height: box.height, holes: box.holes, ...(box.mesh && { mesh: box.mesh }) };
+	};
+	const access = accessBox(ref);
+	return {
+		solids: (ref.mesh ? [ref] : solids(ref)).map(shape),
+		access: access && shape(access),
+		ports: (ref.ports ?? []).map((port) => ({ name: port.name, shape: shape(portBox(ref, port)) })),
+	};
+}
 
 /** Additional space swept by the plug as it slides straight out of its socket. */
 export function accessBox(ref: Reference): Reference | undefined {
@@ -25,6 +121,21 @@ export function accessBox(ref: Reference): Reference | undefined {
 		case "top":
 			return { ...box, z: z + height, height: distance };
 	}
+}
+
+/** How far in front of a port a plug or a finger needs room, in mm. */
+const REACH = 10;
+/** The room a port needs, from its face outward. */
+export function portBox(ref: Reference, { face, across, up, width, height, out }: Port): Reference {
+	const flat = face === "top" || face === "bottom";
+	const [x, y, z] = [ref.x + across - width / 2, ref.y + (flat ? up : across) - (flat ? height : width) / 2, ref.z + up - height / 2];
+	const mouth =
+		face === "left" || face === "right"
+			? { x: ref.x, y, z, width: ref.width, depth: width, height }
+			: flat
+				? { x, y, z: ref.z, width, depth: height, height: ref.height }
+				: { x, y: ref.y, z, width, depth: ref.depth, height };
+	return accessBox({ ...mouth, holes: [], access: { face, distance: out + REACH } })!;
 }
 
 // A convex polygon is completely inside a cylindrical bore iff all its vertices are inside.
@@ -158,49 +269,97 @@ function holePath(mesh: Float32Array, ref: Reference, hole: Reference["holes"][n
 	return probes.length ? "unknown" : "pass";
 }
 
+/** What another part takes up, seen along this one's axes. Its holes only count while they still point up. */
+function seenFrom(turn: Turn, other: Turn, solid: Reference): Reference {
+	const see = (box: Box) => turned(turned(box, back(other)), turn);
+	const box = see(solid);
+	const holes = solid.holes.flatMap(({ x, y, diameter }) => {
+		const bore = see({ ...solid, x: solid.x + x, y: solid.y + y, width: 0, depth: 0 });
+		return bore.width || bore.depth ? [] : [{ x: bore.x - box.x, y: bore.y - box.y, diameter }];
+	});
+	return { ...box, holes };
+}
+
+function turnMesh(mesh: Float32Array, turn: Turn) {
+	if (turn.every(([axis, sign], i) => axis === i && sign > 0)) return mesh;
+	const out = new Float32Array(mesh.length);
+	for (let i = 0; i < mesh.length; i += 3) for (let k = 0; k < 3; k++) out[i + turn[k]![0]] = turn[k]![1] * mesh[i + k];
+	return out;
+}
+
+const list = (numbers: number[]) => (numbers.length > 1 ? numbers.slice(0, -1).join(", ") + " and " : "") + numbers.at(-1);
+
 /** Inspect the saved, uncentred STL. Reference solids are never added to its triangles. */
 export function checkAssembly(stl: Uint8Array, parts: PurchasedPart[]): Result[] {
-	const placed = parts.flatMap((part) => (part.reference ? [{ part, ref: part.reference }] : []));
+	const placed = parts.flatMap((part) =>
+		part.reference ? placesOf(part.reference).map((place, i, all) => ({ part, number: i + 1, of: all.length, ...seat(part.reference!, place) })) : [],
+	);
 	const results: Result[] = [];
 	if (!placed.length) return [];
+	const seated = [...new Set(placed.map(({ part }) => part))];
 	let mesh: Float32Array;
 	try {
 		mesh = stlCorners(stl);
 		if (!mesh.every(Number.isFinite)) throw new Error("Invalid vertices");
 	} catch {
-		return placed.map(({ part }) => ({ part: part.id, status: "unknown", detail: "Could not read the print mesh." }));
+		return seated.map((part) => ({ part: part.id, status: "unknown", detail: "Couldn’t read the model, so nothing was checked." }));
 	}
 	// Bound work for projects with many holes and high-resolution meshes.
 	let budget = 30_000_000;
 	const available = () => (budget -= mesh.length / 9) >= 0;
-	for (const { part, ref } of placed) {
-		function check(box: Reference, name: string) {
-			const other = placed.find((p) => p.part !== part && overlap(box, p.ref));
-			const status = other ? "warning" : available() ? interference(mesh, box) : "unknown";
-			const detail = other
-				? `${name} overlaps ${other.part.name}.`
-				: status === "warning"
-					? `${name} intersects the print.`
-					: status === "pass"
-						? `${name} is clear.`
-						: `${name} could not be fully checked.`;
-			results.push({ part: part.id, status, detail });
+	// Large meshes are copied to be turned, so only the last one is kept.
+	let kept = { key: "", mesh };
+	const along = (turn: Turn) => {
+		const key = turn.join();
+		if (kept.key !== key) kept = { key, mesh: turnMesh(mesh, turn) };
+		return kept.mesh;
+	};
+	for (const part of seated) {
+		const found = new Map<string, { status: Result["status"]; detail: string; numbers: number[] }>();
+		const places = placed.filter((one) => one.part === part);
+		for (const one of places) {
+			const { ref, turn, number } = one;
+			const print = along(turn);
+			const say = (status: Result["status"], detail: string) => {
+				const same = found.get(detail);
+				if (same) same.numbers.push(number);
+				else found.set(detail, { status, detail, numbers: [number] });
+			};
+			/** `space` is what has to stay free. Without it, the part itself is checked. */
+			function check(boxes: Reference[], space?: string) {
+				const other = placed.find((p) => p !== one && solids(p.ref).some((solid) => boxes.some((box) => overlap(box, seenFrom(turn, p.turn, solid)))));
+				const states = other ? [] : boxes.map((box) => (available() ? interference(print, box) : "unknown"));
+				const status = other || states.includes("warning") ? "warning" : states.includes("unknown") ? "unknown" : "pass";
+				const what = other ? other.part.name + (other.of > 1 ? ` ${other.number}` : "") : "the print";
+				if (status === "warning") say(status, space ? `${space} is blocked by ${what}.` : `Runs into ${what}.`);
+				else if (status === "pass") say(status, space ? `${space} is free.` : "Enough room.");
+				else say(status, `${space ?? "The part"} couldn’t be checked fully.`);
+			}
+			check(solids(ref));
+			const access = accessBox(ref);
+			if (access) check([access], "The space to unplug");
+			for (const port of ref.ports ?? []) check([portBox(ref, port)], `The space in front of ${port.name}`);
+			if (!ref.holes.length) continue;
+			// A part with a rim is screwed down through the rim.
+			const [rim] = solids(ref);
+			const paths = ref.holes.map((h) => (available() ? holePath(print, rim!, h) : "unknown"));
+			const blocked = paths.indexOf("warning"),
+				missing = paths.indexOf("unknown");
+			say(
+				blocked >= 0 ? "warning" : missing >= 0 ? "unknown" : "pass",
+				blocked >= 0
+					? `Hole ${blocked + 1} is blocked under the part.`
+					: missing >= 0
+						? `No opening found under hole ${missing + 1}.`
+						: "The holes are clear under the part, to within 0.05 mm.",
+			);
 		}
-		check(ref, "Component");
-		const access = accessBox(ref);
-		if (access) check(access, "Insertion path");
-		if (!ref.holes.length) continue;
-		const paths = ref.holes.map((h) => (available() ? holePath(mesh, ref, h) : "unknown"));
-		const blocked = paths.indexOf("warning"),
-			missing = paths.indexOf("unknown");
-		const status = blocked >= 0 ? "warning" : missing >= 0 ? "unknown" : "pass";
-		const detail =
-			blocked >= 0
-				? `Hole ${blocked + 1} is obstructed below the component.`
-				: missing >= 0
-					? `Could not confirm a matching opening below hole ${missing + 1}.`
-					: "Vertical hole paths clear below the component (up to 0.05 mm radial allowance).";
-		results.push({ part: part.id, status, detail });
+		for (const { status, detail, numbers } of found.values()) {
+			const which = places.length === 1 ? "" : numbers.length === places.length ? `All ${numbers.length}: ` : `No. ${list(numbers)}: `;
+			results.push({ part: part.id, status, detail: which + detail });
+		}
+		if (places.length < part.quantity)
+			results.push({ part: part.id, status: "unknown", detail: `${places.length} of ${part.quantity} placed. The others aren’t checked.` });
 	}
 	return results;
 }

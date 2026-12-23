@@ -449,7 +449,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	const projects = (await harness.watchDoc(ProjectsDoc, context))!;
 	send("projects", null);
 	projects.start(async (call) => {
-		if (call.kind === "value") send("projects", null);
+		if (call.kind === "value") for (const name of ["projects", "designs"] as const) send(name, null);
 	});
 	untilClosed(() => void projects.stop());
 	await providers.checkAll(models);
@@ -777,7 +777,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return importReference((await body.formData().catch(() => null))?.get("file") ?? null);
 		case "/api/projects": {
 			const project = await validateProject(await body.json().catch(() => null));
-			return current(await harness.commit((tx) => saveProject(tx, project), context));
+			return current(await harness.commit((tx) => saveProject(tx, project, "person"), context));
 		}
 		case "/api/projects/delete": {
 			const key = await body.json().catch(() => null);
