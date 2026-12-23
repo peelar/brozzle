@@ -123,6 +123,44 @@ const ShowFile = Mount.make("ShowFile", { args: { file: Schema.instanceOf(File) 
 	).pipe(Effect.andThen(Effect.never)),
 );
 
+/**
+ * Gives the text the width of the message box, with the controls in a row under it, on a phone and once the text needs
+ * more than one line between them. It is always measured between them, so the answer never depends on the layout it
+ * replaces and can't flip back and forth. Only an attribute changes, so typing goes on undisturbed. It starts before the
+ * commit, so that the box is never painted in the wrong layout.
+ */
+const FitPrompt = Mount.make("FitPrompt", { beforeCommit: true }, (prompt: HTMLElement) =>
+	// Not a scoped resource, which a mount that starts before the commit can't need.
+	Effect.callback<never>(() => {
+		const phone = matchMedia("(max-width: 430px)");
+		const fit = () => {
+			const text = prompt.querySelector<HTMLElement>(".grow")!;
+			// Held while the box is measured, so that the conversation above doesn't move.
+			prompt.style.minHeight = `${prompt.offsetHeight}px`;
+			prompt.removeAttribute("data-stacked");
+			// A long model name may leave too little room even for the placeholder. One line is 44 px tall.
+			prompt.toggleAttribute("data-stacked", phone.matches || text.clientWidth < 220 || text.scrollHeight > 50);
+			prompt.style.minHeight = "";
+		};
+		fit();
+		// Typed, pasted, dictated and filled in text, and the model's name in the controls.
+		const content = new MutationObserver(fit);
+		content.observe(prompt, { subtree: true, childList: true, characterData: true, attributeFilter: ["data-text"] });
+		let width = prompt.clientWidth;
+		const size = new ResizeObserver(() => {
+			// The next frame, because a new height inside this callback is reported as a loop.
+			if (width !== (width = prompt.clientWidth)) requestAnimationFrame(fit);
+		});
+		size.observe(prompt);
+		document.fonts.addEventListener("loadingdone", fit);
+		return Effect.sync(() => {
+			content.disconnect();
+			size.disconnect();
+			document.fonts.removeEventListener("loadingdone", fit);
+		});
+	}),
+);
+
 const isLocal = (url: string) => new URL(url, document.baseURI).origin === location.origin;
 /** Another page of the studio, such as a shared design's, loads in full instead of as the app's Not Found. */
 const isAppPage = (url: string) => {
@@ -1281,7 +1319,7 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 							disabled: disabled ? "" : undefined,
 						}),
 					})
-					.children(current.efforts.length > 1 ? `${triggerModel} · ${effortName(effort)}` : triggerModel),
+					.children(h.span(current.efforts.length > 1 ? `${triggerModel} · ${effortName(effort)}` : triggerModel)),
 				popup.portal(h.div)?.children(
 					popup.positioner(h.div).children(
 						popup.popup(h.div.class("design-actions agent-menu")).children(
@@ -1470,50 +1508,53 @@ const composer = (
 								h.span.class("voice-time").children(`${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`),
 							voice.phase === "recording" && h.button.class("button primary finish-dictation").attr("type", "button").children(Icon(h, "check"), "Done"),
 						)
-				: h.div.class("prompt").children(
-						chatTools(h, model.toolsMenu, designsOf(model, designs), draft.sending || !!model.picker),
-						h.div
-							.class("grow")
-							.attr("data-text", draft.references.length ? undefined : draft.text)
-							.on("paste", ({ files }) => (files.length > 0 && !draft.sending ? Message.AddedFiles({ files }) : undefined), { preventDefault: true })
-							.children(
-								draft.references.length > 0 && messageTemplate(h, draft),
-								draft.references.length
-									? h.div
-											.ref(InlineBox)
-											.class("inline-message")
-											.attrs({ ...attributes, role: "textbox", "aria-multiline": "true", contenteditable: draft.sending ? "false" : "plaintext-only" })
-											.on("keydown", keys, { preventDefault: true })
-											.onMount(EditMessage({ draft }))
-									: h.textarea
-											.ref(MessageBox)
-											.attrs({
-												...attributes,
-												placeholder: "What are we printing?",
-												rows: "1",
-												readonly: draft.sending ? "" : undefined,
-												// The router focuses it in a new chat, and when a view hands over a text to finish.
-												autofocus: draft.text !== "" || (model.chat === null && hasKeyboard()) ? "" : undefined,
-											})
-											.value(draft.text)
-											.on("input", ({ value, selectionStart }) => Message.UpdatedText({ text: value, caret: selectionStart ?? value.length }))
-											.on("keydown", keys, { preventDefault: true }),
-							),
-						agentControl(h, model, agents, draft.sending),
-						IconButton(h, {
-							icon: "mic",
-							label: "Dictate",
-							disabled: draft.sending || !!model.picker,
-							onPress: Message.Dictation({ chat, voice: { phase: "requesting", seconds: 0 } }),
-						}),
-						model.live.busy && isEmpty && !draft.sending
-							? IconButton(h, { icon: "stop", label: "Stop the answer", onPress: Message.ClickedStop() }).key("stop").class("stop")
-							: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty || !!model.picker } })
-									.key("send")
-									.class("icon-button send")
-									.attrs({ "aria-label": draft.sending ? "Sending" : "Send", title: "Send" })
-									.children(draft.sending ? h.span.class("spinner") : Icon(h, "send")),
-					),
+				: h.div
+						.class("prompt")
+						.onMount(FitPrompt({}))
+						.children(
+							chatTools(h, model.toolsMenu, designsOf(model, designs), draft.sending || !!model.picker),
+							h.div
+								.class("grow")
+								.attr("data-text", draft.references.length ? undefined : draft.text)
+								.on("paste", ({ files }) => (files.length > 0 && !draft.sending ? Message.AddedFiles({ files }) : undefined), { preventDefault: true })
+								.children(
+									draft.references.length > 0 && messageTemplate(h, draft),
+									draft.references.length
+										? h.div
+												.ref(InlineBox)
+												.class("inline-message")
+												.attrs({ ...attributes, role: "textbox", "aria-multiline": "true", contenteditable: draft.sending ? "false" : "plaintext-only" })
+												.on("keydown", keys, { preventDefault: true })
+												.onMount(EditMessage({ draft }))
+										: h.textarea
+												.ref(MessageBox)
+												.attrs({
+													...attributes,
+													placeholder: "What are we printing?",
+													rows: "1",
+													readonly: draft.sending ? "" : undefined,
+													// The router focuses it in a new chat, and when a view hands over a text to finish.
+													autofocus: draft.text !== "" || (model.chat === null && hasKeyboard()) ? "" : undefined,
+												})
+												.value(draft.text)
+												.on("input", ({ value, selectionStart }) => Message.UpdatedText({ text: value, caret: selectionStart ?? value.length }))
+												.on("keydown", keys, { preventDefault: true }),
+								),
+							agentControl(h, model, agents, draft.sending),
+							IconButton(h, {
+								icon: "mic",
+								label: "Dictate",
+								disabled: draft.sending || !!model.picker,
+								onPress: Message.Dictation({ chat, voice: { phase: "requesting", seconds: 0 } }),
+							}),
+							model.live.busy && isEmpty && !draft.sending
+								? IconButton(h, { icon: "stop", label: "Stop the answer", onPress: Message.ClickedStop() }).key("stop").class("stop")
+								: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty || !!model.picker } })
+										.key("send")
+										.class("icon-button send")
+										.attrs({ "aria-label": draft.sending ? "Sending" : "Send", title: "Send" })
+										.children(draft.sending ? h.span.class("spinner") : Icon(h, "send")),
+						),
 		);
 };
 
