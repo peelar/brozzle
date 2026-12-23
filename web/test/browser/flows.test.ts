@@ -853,6 +853,25 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".welcome").waitFor();
 		});
 
+		it("keeps the settings cog yellow under the pointer while Settings is open", async () => {
+			const cog = page.locator(".side footer").getByRole("link", { name: "Settings" }).filter({ visible: true });
+			// The sidebar on a wide screen, the menu on a narrow one.
+			async function pointAt(path: string) {
+				await start(path);
+				if (mobile) await openMenu(page);
+				const paint = () => cog.evaluate((link) => [getComputedStyle(link).backgroundColor, getComputedStyle(link).color]);
+				const still = await paint();
+				await cog.hover();
+				await page.waitForTimeout(300);
+				return { still, hovered: await paint() };
+			}
+			const open = await pointAt("/agents");
+			assert.equal(open.still[0], "rgb(255, 210, 31)");
+			assert.deepEqual(open.hovered, open.still);
+			// Elsewhere the pointer turns the sidebar's cog itself yellow.
+			if (!mobile) assert.deepEqual((await pointAt("/chats/7")).hovered, ["rgba(0, 0, 0, 0)", "rgb(255, 210, 31)"]);
+		});
+
 		it("keeps the Mac download at the foot of the desktop sidebar", { skip: mobile }, async () => {
 			await start();
 			const link = page.getByRole("link", { name: "Download for Mac" });
