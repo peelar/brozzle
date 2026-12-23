@@ -22,8 +22,7 @@
 		},
 		"infra": {
 			"entry": ["*.{ts,mjs}"],
-			"ignoreDependencies": ["@cloudflare/workers-types", "@effect/platform-node", "cf"],
-			"ignoreBinaries": ["alchemy", "cf"]
+			"ignoreDependencies": ["@cloudflare/workers-types"]
 		}
 	}
 }

@@ -78,4 +78,4 @@ To use an existing server for one launch, pass `--studio=https://studio.example.
 
 It needs the CAD engine, which `bun run cad` builds with Rust. The first build takes about a quarter of an hour. [Engines](engines.md) says why there is an engine of our own.
 
-The optional [Alchemy v2 project](../infra/README.md) serves this browser-only app on Cloudflare. A self-hosted studio runs without a Cloudflare account.
+The optional [Cloudflare Worker](../infra/README.md) serves this browser-only app on Cloudflare. A self-hosted studio runs without a Cloudflare account.

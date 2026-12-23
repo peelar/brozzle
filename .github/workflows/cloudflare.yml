@@ -76,7 +76,6 @@ jobs:
       - name: Deploy the current main commit
         working-directory: infra
         env:
-          BROZZLE_REMOTE_STATE: "1"
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.BROZZLE_CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
@@ -85,6 +84,4 @@ jobs:
             echo 'A newer commit is on main. Skipping this deployment.'
             exit 0
           fi
-          state=$(./node_modules/.bin/alchemy state list Brozzle/prod --profile brozzle)
-          grep -Fxq Brozzle/prod/Studio <<< "$state" || { echo 'The production Worker must already be in Alchemy state.' >&2; exit 1; }
-          ./node_modules/.bin/alchemy deploy --profile brozzle --stage prod --yes
+          ./node_modules/.bin/wrangler deploy --message "$RELEASE_SHA"
