@@ -155,7 +155,8 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	await button("Dictate").click();
 	await page.getByText("Allow microphone access to dictate.").waitFor();
 	await page.evaluate(() => (window.deny = false));
-	await button("Dictate").click();
+	// Cancelled any sooner, a recording doesn't ask the studio to get ready.
+	await Promise.all([page.waitForRequest(endpoint + "/prepare"), button("Dictate").click()]);
 	await button("Cancel dictation").click();
 	assert.equal(await message.inputValue(), "Design");
 	assert.equal(clips.length, 0);
