@@ -334,6 +334,8 @@ export type Verification = {
 export type FitRequest = { design: string; version: number; parameter: string; widths: number[]; height: number; wall: number };
 export type FitChoice = "A" | "B" | "C" | "narrow" | "wide" | "short" | "other";
 export type FitTest = FitRequest & {
+	/** What goes into the opening, as the person calls it. Older tests have none. */
+	label?: string;
 	id: string;
 	original: number;
 	createdAt: string;

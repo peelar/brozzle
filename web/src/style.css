@@ -4757,14 +4757,6 @@ a.job-link:hover {
 	gap: 12px;
 	overflow-wrap: anywhere;
 }
-.chat-tool > .fit-section {
-	border-top: 0;
-	margin-top: 0;
-	padding-block: 0;
-}
-.chat-tool > .fit-test {
-	margin-top: 0;
-}
 .chat-tool .eyebrow {
 	margin: 0;
 }

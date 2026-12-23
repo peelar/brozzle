@@ -2,7 +2,6 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Verification } from "../../src/api.ts";
-import { NewFit, NewFitProps } from "./fit.ts";
 import { ModelView } from "./model-view.ts";
 import { wire } from "./studio.ts";
 
@@ -12,7 +11,7 @@ const Actions = UiSchema.TaggedEnum({ Locate: { index: Schema.Number } });
 
 export const Checks = Html.component({
 	name: "GeometryChecks",
-	props: Schema.Struct({ report: wire<Verification>(), stl: Schema.String, version: Schema.Number, fit: Schema.optional(NewFitProps) }),
+	props: Schema.Struct({ report: wire<Verification>(), stl: Schema.String, version: Schema.Number }),
 	message: Actions,
 	model: Schema.Struct({ selected: Schema.NullOr(Schema.Number) }),
 	restore: false,
@@ -24,7 +23,6 @@ export const Checks = Html.component({
 			report: { checks, engine },
 			stl,
 			version,
-			fit,
 		} = h.props;
 		return h.details
 			.class("geometry-checks") // Leave the open state to the browser so it survives re-renders.
@@ -60,7 +58,6 @@ export const Checks = Html.component({
 						),
 				),
 				h.p.class("meta").children(engine, " · Geometry only"),
-				fit && NewFit(h, { key: stl + "/fit", props: fit }),
 			);
 	},
 });

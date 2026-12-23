@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { DesignVersion, FitChoice, FitRequest, FitTest } from "../../src/api.ts";
+import type { FitChoice, FitTest } from "../../src/api.ts";
 import { stripGeometry } from "../../src/fit-geometry.ts";
 import { AppRoute, post, wire } from "./studio.ts";
 import { ModelView } from "./model-view.ts";
@@ -9,8 +9,20 @@ import { Icon } from "./ui.ts";
 
 const letters = ["A", "B", "C"] as const;
 const misses = { narrow: "All too narrow", wide: "All too wide", short: "Too short", other: "Other problem" };
-const suggestion = { narrow: "Try larger widths.", wide: "Try smaller widths.", short: "Measure the height again.", other: "Describe the problem in chat." };
+const suggestion = {
+	narrow: "Ask in the chat for a strip with wider openings.",
+	wide: "Ask in the chat for a strip with narrower openings.",
+	short: "Ask in the chat for a strip with higher openings.",
+	other: "Describe the problem in the chat.",
+};
 const designLink = (id: string, version: number) => AppRoute.Design.href({ params: { id }, search: { v: version } });
+/** What the opening is for, in the person's words. Tests from before they had a label show the dimension's name. */
+export const fitName = ({ label, parameter }: FitTest) =>
+	label ??
+	parameter
+		.replaceAll("_", " ")
+		.replace(/([a-z])([A-Z])/g, "$1 $2")
+		.toLowerCase();
 export const stripUrl = (id: string) => `/api/fits/${id}.stl`;
 
 // Orthographic front with a receding top edge. The CAD builder supplies all dimensions.
@@ -117,7 +129,8 @@ export const Fit = Html.component({
 	},
 	view: (h, model) => {
 		const test = model.saved ?? h.props.test;
-		const { id, design, version, widths, height, wall, result, parameter, original } = test;
+		const { id, design, version, widths, result, original } = test;
+		const name = fitName(test);
 		const stale = !result && h.props.latest > version;
 		const selected = letters.findIndex((c) => c === (result?.choice ?? model.step));
 		const picked = letters[selected];
@@ -127,8 +140,11 @@ export const Fit = Html.component({
 			.class("fit-test")
 			.attr("aria-label", "Opening fit test")
 			.children(
-				h.h2.children(h.span.class("tag").children("Fit test"), " · ", parameter),
-				h.p.class("meta").children(h.a.attr("href", designLink(design, version)).children("v" + version), ` · Upright · ${height} mm high · ${wall} mm wall`),
+				h.h2.children(h.span.class("tag").children("Fit test"), " · ", name),
+				!result &&
+					model.step === "strip" &&
+					!stale &&
+					h.p("A small strip with three openings. Print it and try the real thing in each, before you print the whole part."),
 				h.canvas
 					.key(String(selected))
 					.attrs({ width: "1120", height: "448", role: "img", "aria-label": widths.map((w, i) => letters[i] + " " + w + " mm").join(", ") })
@@ -137,7 +153,7 @@ export const Fit = Html.component({
 					? h.div
 							.class("fit-history")
 							.children(
-								h.strong(failed ? misses[failed] : `${picked} fit · ${widths[selected]} mm`),
+								h.strong(failed ? misses[failed] : `${picked} fits · ${widths[selected]} mm`),
 								h.p(failed ? suggestion[failed] : "Only the sample opening was tested."),
 								h.p.class("meta").children([result.printer, result.material].filter(Boolean).join(" · ")),
 								!!result.version && h.a.attr("href", designLink(design, result.version)).children("View v" + result.version),
@@ -152,18 +168,18 @@ export const Fit = Html.component({
 											h.a
 												.class("button primary")
 												.attr("href", AppRoute.Slicing.href({ search: { design, v: version, fit: id } }))
-												.children(Icon(h, "slicing"), "Prepare strip"),
+												.children(Icon(h, "slicing"), "Prepare test strip"),
 											h.a
 												.class("button")
-												.attrs({ href: stripUrl(id), download: `fit-${parameter}.stl` })
+												.attrs({ href: stripUrl(id), download: "fit-test.stl" })
 												.children(Icon(h, "download"), "STL"),
 										),
-										h.button.class("text-button").on("click", pick("choose")).children("I have the strip"),
+										h.button.class("text-button").on("click", pick("choose")).children("I’ve printed it"),
 									]
 								: h.div.class("fit-response").children(
 										model.step === "choose"
 											? [
-													h.p("Which is the smallest opening that fits comfortably?"),
+													h.p("Which is the smallest opening it goes into easily?"),
 													h.div
 														.class("fit-choices")
 														.children(letters.map((letter) => h.button.key(letter).class("button").on("click", pick(letter)).children(letter))),
@@ -183,7 +199,7 @@ export const Fit = Html.component({
 														),
 													]
 												: picked && [
-														h.strong(`${picked} fit · ${original} → ${widths[selected]} mm`),
+														h.strong(`${picked} fits · ${original} → ${widths[selected]} mm`),
 														ModelView(
 															h,
 															{
@@ -197,7 +213,7 @@ export const Fit = Html.component({
 															.class("text-button")
 															.on("click", Action.Toggle())
 															.children(model.before ? "Show proposed width" : "Show original width"),
-														h.p(`Change ${parameter} in a new version. Anything linked to it will update too.`),
+														h.p(`Save a new version with a ${widths[selected]} mm opening. Sizes that follow from it change too.`),
 														h.button
 															.class("button primary")
 															.on("click", Action.Send({ choice: picked }))
@@ -225,169 +241,5 @@ export const Fit = Html.component({
 									),
 				model.error && h.p.class("note-error").attr("role", "alert").children(model.error),
 			);
-	},
-});
-
-type Lengths = NonNullable<DesignVersion["parameters"]>;
-const Create = UiSchema.TaggedEnum({
-	Open: {},
-	Close: {},
-	Loaded: { lengths: wire<Lengths>() },
-	Choose: { name: Schema.String },
-	Change: { index: Schema.Number, value: Schema.String },
-	Submit: {},
-	Built: { test: wire<FitTest>() },
-	Failed: { reason: Schema.String },
-});
-const CreateEvents = UiSchema.TaggedEnum({ Made: { test: wire<FitTest>() }, Closed: {} });
-
-const LoadLengths = Command.make("LoadLengths", { args: { design: Schema.String, version: Schema.Number } }, (body) =>
-	Effect.tryPromise({ try: (signal) => post<Lengths>("fits/parameters", body, signal), catch: (e) => (e as Error).message }).pipe(
-		Effect.match({ onSuccess: (lengths) => Create.Loaded({ lengths }), onFailure: (reason) => Create.Failed({ reason }) }),
-	),
-);
-const Build = Command.make("BuildStrip", { args: { input: wire<FitRequest>() } }, ({ input }) =>
-	Effect.tryPromise({
-		try: (signal) => post<FitTest>("fits", input, signal),
-		catch: (e) => (e as Error).message,
-	}).pipe(Effect.match({ onSuccess: (test) => Create.Built({ test }), onFailure: (reason) => Create.Failed({ reason }) })),
-);
-const defaults = (value: number, last?: FitTest) => {
-	const next = last?.result?.choice === "narrow" ? last.widths[2]! + 0.4 : last?.result?.choice === "wide" ? last.widths[0]! - 1.2 : value + 0.2;
-	const start = Math.max(2, Math.min(59.2, next));
-	return [start, start + 0.4, start + 0.8].map((w) => String(Number(w.toFixed(2))));
-};
-
-/** `opened` shows the form without its button, in the chat. */
-export const NewFitProps = Schema.Struct({
-	design: Schema.String,
-	version: wire<DesignVersion>(),
-	tests: wire<FitTest[]>(),
-	opened: Schema.optional(Schema.Boolean),
-});
-const lengthsOf = (version: DesignVersion) => version.parameters?.filter((p) => p.value >= 2 && p.value <= 60) ?? null;
-export const NewFit = Html.component({
-	name: "NewFit",
-	props: NewFitProps,
-	message: Create,
-	events: CreateEvents,
-	model: Schema.Struct({
-		open: Schema.Boolean,
-		pending: Schema.Boolean,
-		error: Schema.String,
-		lengths: Schema.NullOr(wire<Lengths>()),
-		name: Schema.String,
-		values: Schema.Array(Schema.String),
-	}),
-	restore: false,
-}).make({
-	init: ({ props }) => ({
-		open: props.opened === true,
-		pending: false,
-		error: "",
-		lengths: props.opened ? lengthsOf(props.version) : null,
-		name: "",
-		values: ["", "", "", "", ""],
-	}),
-	update: {
-		Open: ($) => {
-			const { design, version } = $.props;
-			const next = $.evolve({
-				open: true,
-				pending: !version.parameters,
-				lengths: lengthsOf(version),
-				error: "",
-			});
-			return version.parameters ? next : next.run(LoadLengths.make({ design, version: version.number }));
-		},
-		Close: ($) => {
-			if ($.props.opened) return $.emit(CreateEvents.Closed());
-			return $.evolve({ open: false, pending: false, error: "", name: "", values: ["", "", "", "", ""] });
-		},
-		Built: ($, { test }) =>
-			$.props.opened
-				? $.evolve({ pending: false }).emit(CreateEvents.Made({ test }))
-				: $.evolve({ open: false, pending: false, error: "", name: "", values: ["", "", "", "", ""] }),
-		Loaded: ($, { lengths }) => $.evolve({ lengths, pending: false }),
-		Choose: ($, { name }) => {
-			const p = $.model.lengths?.find((row) => row.name === name);
-			const last = $.props.tests.find((f) => f.version === $.props.version.number && f.parameter === name && f.result);
-			const other = last ? [last.result?.choice === "short" ? "" : String(last.height), String(last.wall)] : ["", ""];
-			return $.evolve({ name, values: [...(p ? defaults(p.value, last) : ["", "", ""]), ...other], error: "" });
-		},
-		Change: ($, { index, value }) => $.evolve({ values: $.model.values.with(index, value), error: "" }),
-		Submit: ($) => {
-			if ($.model.pending || !$.model.name) return $.model;
-			const { values, name } = $.model;
-			return $.evolve({ pending: true }).run(
-				Build.make({
-					input: {
-						design: $.props.design,
-						version: $.props.version.number,
-						parameter: name,
-						widths: values.slice(0, 3).map(Number),
-						height: Number(values[3]),
-						wall: Number(values[4]),
-					},
-				}),
-			);
-		},
-		Failed: ($, { reason }) => $.evolve({ pending: false, error: reason }),
-	},
-	view: (h, { open, pending, lengths, name, values, error }) => {
-		const input = (label: string, index: number) =>
-			h.label.key(label).children(
-				label,
-				h.input
-					.attrs({ type: "number", min: index === 4 ? "1.2" : "2", max: index === 4 ? "10" : "60", step: "0.01", required: "", inputmode: "decimal" })
-					.value(values[index]!)
-					.on("input", ({ value }) => Create.Change({ index, value })),
-			);
-		return h.div.class("fit-section").children(
-			!open
-				? h.button.class("button").on("click", Create.Open()).children(Icon(h, "plus"), "Test an opening")
-				: h.form
-						.class("fit-form")
-						.on("submit", () => Create.Submit())
-						.children(
-							h.h2.class("tag").children("Test an opening"),
-							lengths?.length === 0 && h.p("This needs a named width between 2 and 60 mm. Ask Brozzle in the chat to add one."),
-							!!lengths?.length && [
-								h.p("Choose the width of a rectangular opening in an upright wall. All sizes in mm."),
-								h.label.class("field").children(
-									"Opening width",
-									h.select
-										.attrs({ required: "" })
-										.value(name)
-										.on("change", ({ value }) => Create.Choose({ name: value }))
-										.children(
-											h.option.attr("value", "").children("Choose a parameter"),
-											lengths.map((p) =>
-												h.option
-													.key(p.name)
-													.attr("value", p.name)
-													.children(p.name + " · " + p.value + " mm"),
-											),
-										),
-								),
-								name &&
-									h.div
-										.class("fit-fields")
-										.children(
-											h.div.class("sizes").children(letters.map(input)),
-											h.div.class("sizes pair").children(input("Opening height", 3), input("Wall thickness", 4)),
-										),
-							],
-							error && h.p.class("note-error").attr("role", "alert").children(error),
-							pending
-								? h.p.attr("role", "status").children(name ? "Building strip…" : "Reading dimensions…")
-								: h.div
-										.class("actions")
-										.children(
-											name && h.button.class("button primary").attr("type", "submit").children("Make strip"),
-											h.button.class("button").attr("type", "button").on("click", Create.Close()).children("Cancel"),
-										),
-						),
-		);
 	},
 });

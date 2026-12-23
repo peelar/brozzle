@@ -1,6 +1,6 @@
 import { AsyncResult } from "effect/reactivity";
 import { projectLink } from "./project-editor.ts";
-import { Fit, NewFit } from "./fit.ts";
+import { Fit } from "./fit.ts";
 import { outcomeCard } from "./outcome.ts";
 import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
@@ -885,8 +885,6 @@ const designsOf = (model: StudioModel, designs: readonly Design[]) => {
 	);
 	return [...new Set([...ids.reverse(), model.openDesign?.base?.id])].flatMap((id) => designs.find((design) => design.id === id) ?? []);
 };
-/** An opening test needs a named width of 2 to 60 mm on the latest version. */
-const canTest = (design: Design) => design.versions[0]!.parameters?.some(({ value }) => value >= 2 && value <= 60) === true;
 
 const waitingFor = (h: H, key: string) => h.p.key(key).class("meta").children("Loading the design…");
 
@@ -1016,37 +1014,16 @@ const own = (h: H, tool: ChatTool, designs: readonly Design[]) => {
 		return Dimensions(h, {
 			key: `measure-${tool.photo}`,
 			props: { chat: null, part: { ...OWN, title: tool.photo ? "Measure from a photo" : "Measure", photo: tool.photo } },
-			onEmit: { Done: ({ text }) => Message.MadeWithTool({ text, files: [], tool: null }), Closed: close },
+			onEmit: { Done: ({ text }) => Message.MadeWithTool({ text, files: [] }), Closed: close },
 		});
 	const design = designs.find(({ id }) => id === tool.design);
 	if (!design) return waitingFor(h, `tool-${tool.design}`);
 	const version = design.versions[0]!;
-	if (tool.kind === "markup")
-		return ChatMarkUp(h, {
-			key: `markup-${design.id}`,
-			props: { design, version: version.number, request: null, asked: null },
-			onEmit: { Done: ({ file }) => Message.MadeWithTool({ text: about(design, version.number), files: [file], tool: null }), Closed: close },
-		});
-	const test = tool.test && design.fits?.find(({ id }) => id === tool.test);
-	return h.div
-		.key(`fit-${design.id}`)
-		.class("chat-tool")
-		.children(
-			test
-				? [Fit(h, { key: test.id, props: { test, latest: version.number } }), Button(h, { onPress: close() }).class("text-button").children("Close")]
-				: NewFit(h, {
-						props: { design: design.id, version, tests: design.fits ?? [], opened: true },
-						onEmit: {
-							Made: ({ test }) =>
-								Message.MadeWithTool({
-									text: `${about(design, test.version)}I made an opening test of ${test.parameter}: A ${test.widths[0]}, B ${test.widths[1]} and C ${test.widths[2]} mm, ${test.height} mm high in a ${test.wall} mm wall.`,
-									files: [],
-									tool: { ...tool, test: test.id },
-								}),
-							Closed: close,
-						},
-					}),
-		);
+	return ChatMarkUp(h, {
+		key: `markup-${design.id}`,
+		props: { design, version: version.number, request: null, asked: null },
+		onEmit: { Done: ({ file }) => Message.MadeWithTool({ text: about(design, version.number), files: [file] }), Closed: close },
+	});
 };
 
 /** Use only the suggestions from the current turn, after the tool has succeeded. */
@@ -1171,7 +1148,6 @@ const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: bo
 			.key(key)
 			.class("design-action")
 			.children(Icon(h, icon), detail ? h.span.class("tool-label").children(label, h.span.class("meta").children(detail)) : label);
-	const testable = designs.find(canTest);
 	return Popover(h, {
 		props: { open, side: "top", align: "start", sideOffset: 6 },
 		onEmit: {
@@ -1205,14 +1181,6 @@ const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: bo
 									`${design.name} v${design.versions[0]!.number}`,
 								),
 							),
-							testable &&
-								item(
-									"fit",
-									"slicing",
-									"Test an opening",
-									Message.OpenedTool({ tool: { kind: "fit", design: testable.id } }),
-									`${testable.name} v${testable.versions[0]!.number}`,
-								),
 						),
 					),
 				),

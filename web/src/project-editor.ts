@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import type { Chat, Design, FitTest, Project } from "../../src/api.ts";
+import { fitName } from "./fit.ts";
 import { newId } from "./insecure.ts";
 import { readReference, ReferenceEditor, referenceError } from "./reference.ts";
 import { AppRoute, post, wire } from "./studio.ts";
@@ -15,7 +16,7 @@ export function fitLabel(test: FitTest) {
 	const choice = test.result?.choice;
 	const index = choice ? ["A", "B", "C"].indexOf(choice) : -1;
 	const result = index >= 0 ? choice + " fit · " + test.widths[index] + " mm" : choice ? "None fit" : "Untested";
-	return test.parameter + " · " + result + " · v" + test.version;
+	return fitName(test) + " · " + result + " · v" + test.version;
 }
 
 const library = ({ projects }: Context) => projects.flatMap((p) => p.parts.map((item) => ({ item, project: p.name })));

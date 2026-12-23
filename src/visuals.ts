@@ -26,12 +26,21 @@ export const showChecks = defineTool({
 	},
 });
 
+/** When a chat agent offers a fit test. `method` is what it calls the tool below. */
+export const offerFitTest = (method: string) =>
+	`When a real object must go into a rectangular opening and a wrong size would waste the print, such as a cable plug through a case wall, say so once the design is saved and offer a test strip as a suggested reply. When the user agrees or asks for one, pick the sizes from the design and call ${method}. Don't offer it for a part without such an opening, or once a strip showed what fits.`;
+
 export const proposeFit = defineTool({
 	name: "propose_fit_test",
 	description:
-		"Make an upright sample strip for a rectangular opening driven by one named width in mm. Shows three labelled openings. No print or design change. The person chooses the result.",
+		"Make a small upright test strip for a rectangular opening that a real object goes into, such as a plug through a case wall. Shows a card with three labelled openings of the widths you choose. Only for a parameter that is the width of such an opening, never a thickness, radius or outside size. No print or design change. The person chooses the result.",
 	parameters: obj({
 		...target,
+		label: str({
+			minLength: 1,
+			maxLength: 60,
+			description: "What goes into the opening, in the user's words and language, e.g. USB-C plug. Never a parameter name",
+		}),
 		parameter: str({ minLength: 1, description: "Exact independent width parameter from the design" }),
 		widths: arr(num({ minimum: 2, maximum: 60 }), { minItems: 3, maxItems: 3, description: "Ascending widths, at least 0.1 mm apart" }),
 		height: num({ minimum: 2, maximum: 60, description: "Opening height in mm" }),
@@ -39,9 +48,9 @@ export const proposeFit = defineTool({
 	}),
 	replay: "safe",
 	executionMode: "sequential",
-	execute: async (request, tool) => {
+	execute: async ({ label, ...request }, tool) => {
 		try {
-			const fit = await createFit(request, String(tool.taskId));
+			const fit = await createFit(request, String(tool.taskId), label);
 			return show({ kind: "fit", design: fit.design, version: fit.version, id: fit.id }, fit);
 		} catch (error) {
 			if (error instanceof Refused || error instanceof Stale) return text(error.message, true);

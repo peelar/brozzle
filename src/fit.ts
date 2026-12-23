@@ -106,8 +106,9 @@ export async function fitStl(id: string): Promise<Buffer> {
 	return readFile(join(folder, id + ".stl"));
 }
 
-export async function createFit(input: unknown, taskId?: string): Promise<FitTest> {
+export async function createFit(input: unknown, taskId?: string, label?: string): Promise<FitTest> {
 	const request = dimensions(input);
+	const name = cleanText(label, 60);
 	// Tool ids are local to a workspace. Include the geometry so cached STL URLs never alias different strips.
 	const id = createHash("sha256")
 		.update(JSON.stringify([taskId ?? randomUUID(), request]))
@@ -123,7 +124,7 @@ export async function createFit(input: unknown, taskId?: string): Promise<FitTes
 		const strip = await withCad((client, folder) => makeStrip(client, folder, request));
 		await mkdir(folder, { recursive: true });
 		await writeFile(join(folder, id + ".stl"), strip);
-		return save({ ...request, id, original: parameter.value, createdAt: new Date().toISOString() });
+		return save({ ...request, ...(name && { label: name }), id, original: parameter.value, createdAt: new Date().toISOString() });
 	});
 }
 
@@ -180,7 +181,7 @@ export async function answerFit(input: unknown): Promise<FitTest> {
 					name,
 					kind,
 					fit: { id, result },
-					note: `Fit test ${choice} on v${version}: ${parameter} = ${width} mm.`,
+					note: `${test.label ?? parameter}: opening ${width} mm wide, as ${choice} on the test strip.`,
 				});
 			});
 		}

@@ -20,7 +20,6 @@ import type {
 	DesignVersion,
 	Draft,
 	Events,
-	FitTest,
 	Parameter,
 	Print,
 	PrintCode,
@@ -757,15 +756,6 @@ function answered(chat: Talk, text: string, after: string, rest: Partial<Extract
 		chat.timers,
 	);
 }
-/** Strip tests made in the chat, as the studio keeps them. */
-function makeFit(input: { design: string; version: number; parameter: string; widths: number[]; height: number; wall: number }): FitTest {
-	const design = s.designs.find(({ id }) => id === input.design)!;
-	const original = design.versions[0]!.parameters?.find(({ name }) => name === input.parameter)?.value ?? input.widths[1]!;
-	const test: FitTest = { ...input, id: id().padEnd(32, "0").slice(0, 32), original, createdAt: new Date().toISOString() };
-	design.fits = [test, ...(design.fits ?? [])];
-	clients.forEach((client) => emit(client, "designs", null));
-	return test;
-}
 /** One message through every step: a design, its slicing and the card that asks to print it. */
 function job(chat: Talk) {
 	const soon = (ms: number, f: () => void) => later(ms, f, chat.timers);
@@ -1396,8 +1386,6 @@ const server = createServer(async (request, response) => {
 			prints();
 			return json(200, {});
 		}
-		if (name === "fits") return json(200, makeFit(data));
-		if (name === "fits/parameters") return json(200, s.designs.find(({ id }) => id === data.design)?.versions[0]?.parameters ?? []);
 		if (name === "choice") {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;
 			const ask = chat.ask?.tool === "ask_choice" ? chat.ask : undefined;

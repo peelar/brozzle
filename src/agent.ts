@@ -8,7 +8,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import type { AgentChoices, AgentModel, AgentPick, Connection, ResolvedAgentPick } from "./api.ts";
 import { DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { hasPrinter, printerLines, UNKNOWN_PRINTER } from "./backend.ts";
-import { proposeFit, showChecks } from "./visuals.ts";
+import { offerFitTest, proposeFit, showChecks } from "./visuals.ts";
 import { askChoice, askDimensions, askMarkup, offerProject, suggestReplies } from "./asks.ts";
 import { type AgentDefaults, ChatsDoc, createChats, NameChat, nameOldChats, naming } from "./chats.ts";
 import { claudeChat, createClaudeProvider } from "./claude.ts";
@@ -72,7 +72,8 @@ When a chat that belongs to no project grows beyond one printed part, such as ch
 
 # Changes and fit
 Model edits and test pieces yourself too. Preserve the original and any features outside the requested change. For a mesh, inspect its geometry first. If you cannot verify a feature, say so before substituting a reconstruction.
-For a fit test, isolate the mating geometry in a small separate design, match the part's print orientation and label variants around the nominal fit. Use show_checks for existing checks and results. Only the person can say which sample fits. Geometry checks alone never establish real fit.
+${offerFitTest("propose_fit_test")}
+For any other fit, such as a round hole, a lid or a clip, isolate the mating geometry in a small separate design, match the part's print orientation and label variants around the nominal fit. Use show_checks for existing checks and results. Only the person can say which sample fits. Geometry checks alone never establish real fit.
 
 # Assembly instructions
 When a saved version has several bodies that are put together after printing, or the user asks how to assemble it, read design_bodies and call make_instructions. Name parts that aren't bodies, such as screws, in the step text.

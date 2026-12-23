@@ -8,7 +8,7 @@ import { portable } from "../../src/portable.ts";
 import { workspace } from "./account-panel.ts";
 import { Bench } from "./bench.ts";
 import { cadFor, readVersion } from "./cad.ts";
-import { Fit, NewFit } from "./fit.ts";
+import { Fit } from "./fit.ts";
 import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Editor } from "./editor.ts";
@@ -222,10 +222,6 @@ const DesignPage = Html.component({
 			origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
 			source: async () => portable(await readVersion(design, version.number)),
 		};
-		const fit =
-			!isOwn && at === 0 && (version.parameters === undefined || version.parameters.some((p) => p.value >= 2 && p.value <= 60))
-				? { design: design.id, version, tests: design.fits ?? [] }
-				: undefined;
 		const canLink = !isOwn && !!document.documentElement.dataset.workspace;
 		const stl = h.a
 			.class("button", !canSend && "primary")
@@ -536,9 +532,7 @@ const DesignPage = Html.component({
 					design.fits
 						?.filter((f) => f.version === version.number || f.result?.version === version.number)
 						.map((test) => Fit(h, { key: test.id, props: { test, latest: design.versions[0]!.number } })),
-					version.verification
-						? Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number, fit } })
-						: fit && NewFit(h, { key: version.stl + "/fit", props: fit }),
+					version.verification ? Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number } }) : false,
 				),
 		);
 	},

@@ -112,7 +112,7 @@ it("recalls the result on the original strip, not another test of the same openi
 		assert.equal(result.isError, false, result.text);
 		return JSON.parse(result.text);
 	};
-	const strip = () => use("Shell", "propose_fit_test", { ...request, design: "radio" });
+	const strip = () => use("Shell", "propose_fit_test", { ...request, design: "radio", label: "Aerial plug" });
 	const first = await strip();
 	const second = await strip();
 	await ask("archive", { chat: "Shell" });
@@ -125,7 +125,7 @@ it("recalls the result on the original strip, not another test of the same openi
 	assert.match((await search("too narrow", { material: "PETG" })).threads[0].snippet, /Mini/);
 	const [hit] = (await search("opening 12.6 mm", { printer: "Core", material: "PLA" })).threads;
 	assert.ok(hit.archived);
-	assert.match(hit.snippet, /B fit.*12\.6 mm/);
+	assert.match(hit.snippet, /Aerial plug.*B fit.*12\.6 mm/);
 	const { entries } = await use("New", "read_thread", { thread_id: hit.thread_id, entry_id: hit.entry_id });
 	assert.deepEqual(
 		entries.flatMap(({ fit }: { fit?: typeof saved }) => fit ?? []),

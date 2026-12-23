@@ -1401,12 +1401,11 @@ for (const [label, viewport, mobile] of [
 			await start("/chats/5");
 			await page.getByRole("button", { name: "Add", exact: true }).click();
 			await page.getByRole("button", { name: /Measure from a photo/ }).waitFor();
-			assert.equal(await page.getByRole("button", { name: /Mark up|Test an opening/ }).count(), 0);
+			assert.equal(await page.getByRole("button", { name: /Mark up/ }).count(), 0);
 			await page.keyboard.press("Escape");
 			await start("/chats/7");
 			await box.fill("The lip again.");
 			await page.getByRole("button", { name: "Add", exact: true }).click();
-			await page.getByRole("button", { name: /Test an opening.*Headphone hook v3/ }).waitFor();
 			await page.getByRole("button", { name: /Mark up the design.*Headphone hook v3/ }).click();
 			const draw = async (button: string) => {
 				await page.locator(".chat-markup canvas[data-triangles]").waitFor();
