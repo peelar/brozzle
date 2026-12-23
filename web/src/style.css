@@ -1639,6 +1639,21 @@ code {
 	font-weight: 600;
 	flex-wrap: nowrap;
 }
+.speech-offer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px 16px;
+	margin-bottom: 6px;
+	font-size: 14px;
+}
+.speech-offer[hidden] {
+	display: none;
+}
+.speech-offer p > * {
+	display: block;
+}
 .speech-pulse {
 	display: flex;
 	align-items: center;

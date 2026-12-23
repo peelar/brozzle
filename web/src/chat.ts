@@ -10,6 +10,7 @@ import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
 import { about, ChatMarkUp } from "./markup.ts";
 import { Dictate } from "./dictation.ts";
 import { WarmSpeech } from "./nano.ts";
+import { SpeechOffer } from "./phone-speech.ts";
 import { Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
@@ -1412,6 +1413,10 @@ const composer = (
 		.class("composer")
 		.on("submit", submit)
 		.children(
+			SpeechOffer(h, {
+				key: "speech-offer",
+				props: { offer: isEmpty && !voice && !model.picker && !isSignedOut && !model.live.ask && !awaiting(model).some((waiting) => waiting.chat === chat) },
+			}),
 			draft.error && h.p.class("note-error").attr("role", "alert").children(draft.error),
 			draft.files.length > 0 &&
 				h.ul
