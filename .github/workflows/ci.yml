@@ -1,7 +1,7 @@
 name: CI
 
 # Kept small on purpose: whoever changes the code runs the full checks in AGENTS.md first.
-# This only gates publishing the image and the Mac app.
+# No release waits for this. A red run on main is fixed by a later commit.
 on:
   pull_request:
   push:

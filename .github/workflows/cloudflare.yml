@@ -1,9 +1,7 @@
 name: Cloudflare studio
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -15,19 +13,16 @@ concurrency:
 
 jobs:
   deploy:
-    if: >-
-      vars.BROZZLE_CLOUDFLARE_ACCOUNT_ID != '' &&
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' ||
-       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: vars.BROZZLE_CLOUDFLARE_ACCOUNT_ID != '' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment:
       name: cloudflare-production
       url: https://brozzle.peelar.dev
     env:
-      RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      RELEASE_SHA: ${{ github.sha }}
       # Shown in the studio's sidebar.
-      VITE_REVISION: ${{ github.event.workflow_run.head_sha || github.sha }}
+      VITE_REVISION: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,7 +59,11 @@ jobs:
             ./node_modules/.bin/playwright install --with-deps chromium
           fi
         working-directory: infra
-      - run: bun run test
+      - run: bun run build
+        working-directory: infra
+      # The only test a deploy waits for: a broken move would delete designs from visitors' browsers for good.
+      - name: Check that designs in old libraries survive
+        run: node library.mjs
         working-directory: infra
       - name: Deploy the current main commit
         working-directory: infra

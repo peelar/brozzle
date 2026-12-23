@@ -2,19 +2,10 @@ import { verifyLanding } from "../site/verify.mjs";
 import assert from "node:assert/strict";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { chromium } from "playwright";
-import { build } from "rolldown";
+import { serve } from "./serve.mjs";
 
-const { output } = await build({ input: "worker.ts", write: false, output: { format: "esm" } });
-const mf = new Miniflare(
-	convertV4MiniflareOptions({
-		modules: true,
-		script: output[0].code,
-		compatibilityDate: "2026-11-17",
-		assets: { directory: "./public", binding: "ASSETS", run_worker_first: true, routerConfig: { has_user_worker: true } },
-	}),
-);
+const mf = await serve();
 try {
 	const origin = (await mf.ready).origin;
 	for (const name of await readdir("public")) assert.ok((await stat("public/" + name)).size <= 25 * 1024 ** 2);
@@ -100,7 +91,6 @@ try {
 		await page.getByLabel("Name").fill("Worker plate");
 		await page.locator(".popup").getByRole("button", { name: "Save" }).click();
 		await page.waitForURL(/designs\/local-.*v=1/);
-		const saved = page.url();
 		await page.reload();
 		await page.getByText("31 ×").waitFor();
 		await page.getByRole("link", { name: "Prepare", exact: true }).click();
@@ -111,26 +101,6 @@ try {
 		const gcode = await page.getByRole("link", { name: "G-code" }).evaluate(async (link) => (await fetch(link.href)).text());
 		assert.ok(/^; printer_model = Bambu Lab A1 mini$/m.test(gcode));
 		assert.ok(/^; filament_type = PETG$/m.test(gcode));
-		// The site once had accounts, each with its own library. Their designs move into the one library.
-		const account = "brozzle-" + "ab".repeat(32);
-		await page.evaluate(async (account) => {
-			const open = (name) =>
-				new Promise((resolve) => {
-					const request = indexedDB.open(name, 1);
-					request.onupgradeneeded = () => request.result.createObjectStore("designs", { keyPath: "id" });
-					request.onsuccess = () => resolve(request.result.transaction("designs", "readwrite").objectStore("designs"));
-				});
-			const guest = await open("brozzle");
-			const designs = await new Promise((resolve) => (guest.getAll().onsuccess = (event) => resolve(event.target.result)));
-			guest.clear();
-			await new Promise((resolve) => (guest.transaction.oncomplete = resolve));
-			const library = await open(account);
-			for (const design of designs) library.put(design);
-			await new Promise((resolve) => (library.transaction.oncomplete = resolve));
-		}, account);
-		await page.goto(saved);
-		await page.getByText("31 ×").waitFor();
-		await page.waitForFunction(async (account) => !(await indexedDB.databases()).some(({ name }) => name === account), account);
 		assert.deepEqual(errors, []);
 		console.log("Browser CAD, save, reload and slicing passed in workerd");
 	} finally {

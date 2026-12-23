@@ -1,12 +1,10 @@
 name: Mac app
 
-# Publishes a release when main passes CI with a desktop version that has none yet. Installed apps update from it within an hour.
+# Publishes a release when main gets a desktop version that has none yet. Installed apps update from it within an hour.
 # Otherwise, when the app changed since the last release, it publishes the next patch version, at most once in three hours;
 # the schedule picks up changes held back that way. Run it by hand to build and check the app without publishing.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   schedule:
     - cron: "23 */3 * * *"
@@ -20,14 +18,11 @@ concurrency:
 
 jobs:
   release:
-    if: >-
-      github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
-      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: macos-15
     timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
-      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,8 +44,6 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$SHA" ]; then
               echo 'A newer commit is on main. Its run releases instead.'
-            elif [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(gh run list --workflow ci.yml --commit "$SHA" --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')" = 0 ]; then
-              echo "CI hasn't passed on $SHA yet. Its run releases instead."
             elif ! gh release view "v$version" > /dev/null 2>&1; then
               last=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
               # Notes left from the last release would describe it again.
@@ -85,6 +78,10 @@ jobs:
           echo "notes=$notes" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "build=$([ "$publish" = true ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      # A release waits for this test and the updater's below, because a later fix can't undo what they protect.
+      - name: Check that only a person can start a print
+        if: steps.plan.outputs.build == 'true'
+        run: bun test test/boundaries.test.ts
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: steps.plan.outputs.build == 'true'
         with:
@@ -128,6 +125,15 @@ jobs:
             if (found !== process.env.VERSION) throw new Error(`The app says ${found}, not ${process.env.VERSION}`);
           ' "$RUNNER_TEMP/check/Brozzle.app"
           test "$(lipo -archs "$RUNNER_TEMP/check/Brozzle.app/Contents/MacOS/Brozzle")" = arm64
+      # An installed app updates itself with its own studio binary. If that can't run, no later release reaches it.
+      - name: Check that the app can still update itself
+        if: steps.plan.outputs.build == 'true'
+        working-directory: desktop
+        run: |
+          node --test update.test.mjs
+          # The updater writes its result even when GitHub can't be reached.
+          "$RUNNER_TEMP/check/Brozzle.app/Contents/Resources/studio/bin/brozzle-studio" --brozzle-update "$RUNNER_TEMP/updates" || true
+          test -s "$RUNNER_TEMP/updates/result.json"
       - name: Publish v${{ steps.plan.outputs.version }}
         if: steps.plan.outputs.publish == 'true'
         env:

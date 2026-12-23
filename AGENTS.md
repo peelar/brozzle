@@ -8,15 +8,15 @@ For how a studio, its devices and the public site fit together (pairing, remote 
 
 No pull requests. Commit straight to `main` and push it; one commit per logical change. Never force-push `main`.
 
-After CI passes, Cloudflare deploys the site and browser studio together. Changes to Docker inputs also publish `ghcr.io/peelar/brozzle:main` and go live on running installs within minutes. Keep the input list in `.github/workflows/image.yml` in sync with `Dockerfile`. Watch CI after the push. If it fails, fix it or revert at once.
+Every push to `main` is a release. Cloudflare deploys the site and browser studio together. Changes to Docker inputs also publish `ghcr.io/peelar/brozzle:main` and go live on running installs within minutes. Keep the input list in `.github/workflows/image.yml` in sync with `Dockerfile`. Watch CI after the push. If it fails, fix it or revert at once.
 
 The Mac app releases itself too: `.github/workflows/desktop.yml` publishes a patch version with the commit titles as notes, and installed apps replace themselves within an hour. For a minor or major version, raise it in `desktop/package.json` and write its notes in `desktop/release-notes.md` in the same commit.
 
 ## Checks
 
-CI and the pre-commit hook only run `bun run check`. Run the checks that cover your change yourself before you push; CI won't catch the rest. Keep CI this small: don't add slow or broad test jobs to it.
+The agent that makes a change tests it in full before handing it over or pushing it. Run every check below that covers the change, once, and the end-to-end tests unless the change can't affect them, such as docs only. After a rebase, repeat only the checks that the new commits or the conflicts touch. Fix what your change breaks. If a test also fails on `origin/main` without your change, report it instead of passing over it.
 
-Run the end-to-end tests before every push to `main`, unless the change can't affect them, such as docs only. Fix what your change breaks. If a test also fails on `origin/main` without your change, report it instead of passing over it.
+CI only runs `bun run check`, and no release waits for it. Keep it this small. A release waits for its build and signing, and for a test only where a later fix can't undo the damage: a print nobody started, designs lost from visitors' browsers, or a Mac app that can't update itself.
 
 | Command, from the root | Covers |
 |---|---|

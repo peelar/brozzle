@@ -5,9 +5,9 @@
 	"scripts": {
 		"build": "bun run --cwd ../site build && bun run --cwd ../web build -- --outDir ../infra/.web --emptyOutDir && bun pack.ts",
 		"check": "bun check --no-script",
-		"test": "bun run build && bun run check && node verify.mjs",
+		"test": "bun run build && bun run check && node library.mjs && node verify.mjs",
 		"plan": "bun run build && alchemy plan --profile brozzle --stage prod",
-		"deploy": "bun run test && alchemy deploy --profile brozzle --stage prod",
+		"deploy": "bun run build && node library.mjs && alchemy deploy --profile brozzle --stage prod",
 		"account": "cf auth whoami",
 		"dev": "bun run build && alchemy dev --profile brozzle --stage dev"
 	},
