@@ -4,14 +4,17 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button, Popover } from "effect/ui/kit";
 import type { Project, PurchasedPart } from "../../src/api.ts";
+import { type PiecePrint, printsOf, standing } from "../../src/pieces.ts";
 import { workspace } from "./account-panel.ts";
-import { Assembly } from "./assembly-view.ts";
+import { BuildWarnings } from "./assembly-view.ts";
+import { instructionsLink } from "./instructions.ts";
 import { LinksDialog } from "./links.ts";
 import { copy } from "./insecure.ts";
+import { ModelView } from "./model-view.ts";
 import { type Context, type Edit, fitLabel, ProjectEditor, projectLink } from "./project-editor.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, Navigation, post, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { BackLink, Way, wayBack } from "./trail.ts";
+import { crumbs, PageHeader, Way, wayBack } from "./trail.ts";
 import { Blank, Failed, Icon, type IconName, Picture, size } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
@@ -31,6 +34,7 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id: strin
 		key: id ?? "projects",
 		props: {
 			context: { project, projects, designs, chats },
+			prints: model.prints,
 			id,
 			view,
 			pin,
@@ -100,6 +104,19 @@ function listText({ shown, stores }: ReturnType<typeof shopping>, store: string 
 		.join("\n\n");
 }
 
+/** How a piece stands, from its prints: the owner's word where there is one, since only they know whether it worked. */
+function stateOf(print: PiecePrint | undefined, earlier: PiecePrint | undefined): { text: string; state: string } | undefined {
+	if (print?.state === "printing") return { text: "Printing", state: "printing" };
+	if (print?.outcome)
+		return {
+			worked: { text: "Works", state: "completed" },
+			change: { text: "Needs a change", state: "held" },
+			failed: { text: "Didn’t work", state: "failed" },
+		}[print.outcome.result];
+	if (print) return print.state === "completed" ? { text: "Printed", state: "completed" } : { text: "Print failed", state: "failed" };
+	return earlier && { text: `v${earlier.version} printed`, state: "held" };
+}
+
 const Page = UiSchema.TaggedEnum({
 	Reload: {},
 	/** `project` is the id of the project the part or link is in, or empty for the one open. */
@@ -112,6 +129,10 @@ const Page = UiSchema.TaggedEnum({
 	/** The project's ⋯ menu, and the share dialog it opens. */
 	Menu: { open: Schema.Boolean },
 	Share: { open: Schema.Boolean },
+	/** The project's Add menu. */
+	Adding: { open: Schema.Boolean },
+	/** Opens or closes the warnings, the notes or the chats. */
+	Fold: { section: Schema.String },
 });
 const Copy = Command.make("CopyShoppingList", { args: { list: Schema.String } }, ({ list }) =>
 	Effect.promise(async () => {
@@ -124,11 +145,20 @@ const Toggle = Command.make("TogglePart", { args: { project: wire<Project>(), pa
 	),
 );
 const Events = UiSchema.TaggedEnum({ Reload: {} });
-const Model = Schema.Struct({ edit: Schema.NullOr(wire<Edit>()), status: Schema.String, menu: Schema.Boolean, sharing: Schema.Boolean });
+const Model = Schema.Struct({
+	edit: Schema.NullOr(wire<Edit>()),
+	status: Schema.String,
+	menu: Schema.Boolean,
+	adding: Schema.Boolean,
+	sharing: Schema.Boolean,
+	/** The sections of a project's page that are open. */
+	open: Schema.Array(Schema.String),
+});
 const ProjectsDef = Html.component({
 	name: "Projects",
 	props: Schema.Struct({
 		context: wire<Context>(),
+		prints: wire<StudioModel["prints"]>(),
 		id: Schema.UndefinedOr(Schema.String),
 		view: Schema.UndefinedOr(Schema.String),
 		pin: Schema.UndefinedOr(Schema.String),
@@ -143,14 +173,21 @@ const ProjectsDef = Html.component({
 	restore: false,
 });
 const Projects = ProjectsDef.make({
-	init: () => ({ edit: null, status: "", menu: false, sharing: false }),
+	init: ({ props }) => ({
+		edit: null,
+		status: "",
+		menu: false,
+		adding: false,
+		sharing: false,
+		open: props.view === "notes" ? ["notes"] : props.view === "assembly" ? ["warnings"] : [],
+	}),
 	update: {
 		Reload: ($) => $.emit(Events.Reload()),
 		// Keep the revision the editor opened with, even when a newer one arrives over SSE.
 		Open: ($, { action, index, project }) => {
 			const { context } = $.props;
 			const edit = { action, index, context: { ...context, project: context.projects.find((p) => p.id === project) ?? context.project } };
-			return $.evolve({ edit, status: "", menu: false });
+			return $.evolve({ edit, status: "", menu: false, adding: false });
 		},
 		Closed: ($, { destination }) => {
 			const next = $.evolve({ edit: null });
@@ -179,6 +216,11 @@ const Projects = ProjectsDef.make({
 		Finished: ($, { status }) => $.evolve({ status }),
 		Menu: ($, { open }) => $.evolve({ menu: open }),
 		Share: ($, { open }) => $.evolve({ sharing: open, menu: false }),
+		Adding: ($, { open }) => $.evolve({ adding: open }),
+		Fold: ($, { section }) => {
+			const { open } = $.model;
+			return $.evolve({ open: open.includes(section) ? open.filter((one) => one !== section) : [...open, section] });
+		},
 	},
 	view: (h, model) => library(h, model),
 });
@@ -198,52 +240,86 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 			.attrs({ "aria-label": label, title: label })
 			.on("click", () => (action === "copy" ? Page.Copy() : Page.Open({ action, index, project: owner })))
 			.children(Icon(h, icon), labelled && h.span.class("bar-action-label").children(label));
-	const header = h.header.class("bar").children(
-		id && BackLink(h, h.props.back),
-		h.h1.class("tag").children(project.name || "Projects"),
-		h.span.class("gap"),
-		!id
-			? action("name", "New project", "plus", -1, true)
-			: project.id && [
-					// As on a design's page: what can be done to the project is in its ⋯ menu.
-					Popover(h, {
-						key: "actions",
-						props: { open: model.menu, align: "end", sideOffset: 4 },
-						onEmit: {
-							RequestedOpen: () => Page.Menu({ open: true }),
-							RequestedClose: () => Page.Menu({ open: false }),
-							Settled: () => undefined,
-						},
-						view: (popup) =>
-							h.div.children(
-								popup.trigger({ element: h.button.class("icon-button").attr("aria-label", "Project actions") }).children(Icon(h, "more")),
-								popup.portal(h.div)?.children(
-									popup.positioner(h.div).children(
-										popup.popup(h.div.class("design-actions")).children(
-											popup.title(h.h2.class("hidden")).children(project.name),
-											workspace() &&
-												Button(h, { onPress: Page.Share({ open: true }) })
-													.class("design-action")
-													.children(Icon(h, "share"), "Share"),
-											Button(h, { onPress: Page.Open({ action: "name", index: -1, project: "" }) })
+	const actions = !project.id
+		? []
+		: [
+				Popover(h, {
+					key: "add",
+					props: { open: model.adding, align: "end", sideOffset: 4 },
+					onEmit: {
+						RequestedOpen: () => Page.Adding({ open: true }),
+						RequestedClose: () => Page.Adding({ open: false }),
+						Settled: () => undefined,
+					},
+					view: (popup) =>
+						h.div.children(
+							popup
+								.trigger({ element: h.button.class("button bar-action").attrs({ "aria-label": "Add", title: "Add" }) })
+								.children(Icon(h, "plus"), h.span.class("bar-action-label").children("Add")),
+							popup.portal(h.div)?.children(
+								popup.positioner(h.div).children(
+									popup.popup(h.div.class("design-actions")).children(
+										popup.title(h.h2.class("hidden")).children("Add to " + project.name),
+										(
+											[
+												["part", "Part to buy", "plug"],
+												["design", "Design", "designs"],
+												["chat", "Chat", "chat"],
+												["note", "Note", "compose"],
+											] as const
+										).map(([action, label, icon]) =>
+											Button(h, { onPress: Page.Open({ action, index: -1, project: "" }) })
+												.key(action)
 												.class("design-action")
-												.children(Icon(h, "compose"), "Edit"),
-											Button(h, { onPress: Page.Open({ action: "delete", index: -1, project: "" }) })
-												.class("design-action danger")
-												.children(Icon(h, "trash"), "Delete"),
+												.children(Icon(h, icon), label),
 										),
 									),
 								),
 							),
+						),
+				}),
+				// As on a design's page: what can be done to the project is in its ⋯ menu.
+				Popover(h, {
+					key: "actions",
+					props: { open: model.menu, align: "end", sideOffset: 4 },
+					onEmit: {
+						RequestedOpen: () => Page.Menu({ open: true }),
+						RequestedClose: () => Page.Menu({ open: false }),
+						Settled: () => undefined,
+					},
+					view: (popup) =>
+						h.div.children(
+							popup.trigger({ element: h.button.class("icon-button").attr("aria-label", "Project actions") }).children(Icon(h, "more")),
+							popup.portal(h.div)?.children(
+								popup.positioner(h.div).children(
+									popup.popup(h.div.class("design-actions")).children(
+										popup.title(h.h2.class("hidden")).children(project.name),
+										workspace() &&
+											Button(h, { onPress: Page.Share({ open: true }) })
+												.class("design-action")
+												.children(Icon(h, "share"), "Share"),
+										Button(h, { onPress: Page.Open({ action: "name", index: -1, project: "" }) })
+											.class("design-action")
+											.children(Icon(h, "compose"), "Edit"),
+										Button(h, { onPress: Page.Open({ action: "delete", index: -1, project: "" }) })
+											.class("design-action danger")
+											.children(Icon(h, "trash"), "Delete"),
+									),
+								),
+							),
+						),
+				}),
+				model.sharing &&
+					LinksDialog(h, {
+						key: `links-${project.id}`,
+						props: { kind: "project", id: project.id, name: project.name, opened: true },
+						onEmit: { Closed: () => Page.Share({ open: false }) },
 					}),
-					model.sharing &&
-						LinksDialog(h, {
-							key: `links-${project.id}`,
-							props: { kind: "project", id: project.id, name: project.name, opened: true },
-							onEmit: { Closed: () => Page.Share({ open: false }) },
-						}),
-				],
-	);
+			];
+	// A project says that it is one of the projects above its name, which stands as its owner wrote it.
+	const header = id
+		? PageHeader(h, { back: h.props.back, of: crumbs.projects(), title: project.name || "Project", name: !!project.name }, actions)
+		: h.header.class("bar").children(h.h1.class("tag").children("Projects"), h.span.class("gap"), action("name", "New project", "plus", -1, true));
 	const main = h.main.class("page projects");
 	const editor = model.edit && ProjectEditor(h, { key: "editor", props: { edit: model.edit }, onEmit: { Closed: (e) => Page.Closed(e) } });
 	if (failed) return main.children(header, editor, Failed(h, "Couldn't load the project library.", Page.Reload()));
@@ -251,8 +327,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 	const status = [editor, h.p.class("project-status").attr("role", "status").children(model.status)];
 	const isShopping = view === "shopping";
 	const tab = (label: string, href: string, active: boolean) => h.a.attrs({ href, "aria-current": active ? "page" : undefined }).children(label);
-	const section = (name: string, button: ReturnType<typeof action> | false) =>
-		h.header.class("project-heading").children(h.h2.class("tag").children(name), button);
+	const section = (name: string, button: ReturnType<typeof action> | false) => h.header.class("project-heading").children(h.h2(name), button);
 	const row = (owner: Project, p: PurchasedPart, index: number, many: boolean) =>
 		h.div
 			.key(owner.id + "/" + p.id)
@@ -271,8 +346,6 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 				h.div.class("project-text").children(
 					h.strong(p.quantity + " × " + p.name),
 					p.variant && h.p(p.variant),
-					!isShopping && p.reference && h.p.class("meta").children(size([p.reference.width, p.reference.depth, p.reference.height]), " · In assembly"),
-					!isShopping && p.source && h.p.class("meta").children(p.source),
 					(many || p.cost) && h.p.class("meta").children([many && owner.name, p.cost && p.cost + " each"].filter(Boolean).join(" · ")),
 					h.div.class("part-links").children(
 						[p.url, ...(p.links ?? [])].filter(Boolean).map((url, i) =>
@@ -392,131 +465,179 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 							}),
 						),
 		);
-	const { parts } = project;
-	const assembly = view === "assembly";
-	const tabs = h.nav
-		.class("project-tabs")
-		.attr("aria-label", "Project views")
-		.children(
-			tab("Overview", projectLink(id), !isShopping && !assembly),
-			tab("Shopping list", projectLink(id, "shopping"), isShopping),
-			tab("Assembly", projectLink(id, "assembly"), assembly),
-		);
-	const purchased = h.section.class("project-section").children(
-		section("Parts", action("part", "Add part", "plus")),
-		!parts.length && h.p.class("meta").children("Add a board, cable or fastener."),
-		parts.map((p, index) => row(project, p, index, false)),
-	);
-	const versions = project.designs.map((link) => {
+	const { parts, notes = [] } = project;
+	const pieces = project.designs.map((link) => {
 		const design = designs.find((d) => d.id === link.design);
 		return {
 			...link,
+			id: link.design,
 			pin: link.design + ".v" + link.version,
 			design,
 			saved: design?.versions.find((v) => v.number === link.version),
 			test: design?.fits?.find((f) => f.id === link.fit),
+			...standing(printsOf(h.props.prints, link.design), link.version),
 		};
 	});
-	const selected = pin ? versions.find((v) => v.pin === pin) : versions[0];
-	if (assembly) {
-		const placed = parts.filter((p) => p.reference);
-		return main.children(
-			header,
-			status,
-			tabs,
-			!selected?.saved || !placed.length
-				? Blank(
-						h,
-						"fit",
-						"Assemble a design",
-						pin && !selected
-							? "This version is no longer linked. Choose a version from Overview."
-							: "Link a saved design and choose “Place in assembly” when editing a part.",
-						[h.a.class("button").attr("href", projectLink(id)).children("Overview")],
-					)
-				: h.section.class("project-assembly").children(
-						h.nav.attr("aria-label", "Check against").children(
-							versions.map((v, i) =>
-								h.a
-									.key(String(i))
-									.attrs({ href: projectLink(id, "assembly", v.pin), "aria-current": v === selected ? "true" : undefined })
-									.children(v.design?.name ?? "Missing design", " · v" + v.version),
-							),
-						),
-						Assembly(h, {
-							key: selected.saved.stl + JSON.stringify(placed.map((p) => [p.id, p.name, p.reference])),
-							props: { stl: selected.saved.stl, parts: placed },
-						}),
-						h.div.class("project-placements").children(
-							parts.map(
-								(p, i) =>
-									p.reference &&
-									h.button
-										.key(p.id)
-										.class("button")
-										.on("click", () => Page.Open({ action: "part", index: i, project: "" }))
-										.children(Icon(h, "adjust"), p.name),
-							),
-						),
-					),
+	const [shown] = pieces.filter((piece) => piece.saved);
+	const edit = (what: Edit["action"], label: string, index: number) => action(what, label, "compose", index);
+	const piece = ({ design, saved, version, follows, test, print, earlier }: (typeof pieces)[number], index: number, live: boolean) => {
+		const state = stateOf(print, earlier);
+		const name = design?.name ?? "Deleted design";
+		return h.div
+			.key(String(index))
+			.class("project-piece")
+			.children(
+				design && saved
+					? h.a
+							.class("job-link")
+							.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }))
+							.children(
+								live ? Icon(h, "designs") : Picture(h, saved.pictures[0]),
+								h.span
+									.class("job-link-text")
+									.children(
+										h.strong(name),
+										h.span.class("meta").children(`${follows ? "v" : "Kept at v"}${version} · ${size(saved.size)}`),
+										test && h.span.class("meta").children(fitLabel(test)),
+									),
+								state && h.span.class("sticker").attr("data-state", state.state).children(state.text),
+								Icon(h, "next"),
+							)
+					: h.span
+							.class("job-link")
+							.children(Icon(h, "designs"), h.span.class("job-link-text").children(h.strong(name), h.span.class("meta").children("No longer available"))),
+				edit("design", "Edit " + name + " in this project", index),
+			);
+	};
+	// The instructions made for the version the project shows, or else the newest there are.
+	const guide = pieces
+		.flatMap(({ design, version }) => {
+			const guides = design?.instructions ?? [];
+			const one = guides.find((g) => g.version === version) ?? guides[0];
+			return one && design ? [{ ...one, name: design.name, current: one.version === version }] : [];
+		})
+		.sort((a, b) => +b.current - +a.current)[0];
+	const placed = parts.filter((p) => p.reference);
+	const against = (pin && (pieces.find((v) => v.pin === pin) ?? pieces.find((v) => v.saved && pin.startsWith(v.id + ".v")))) || shown;
+	const others = pieces.flatMap(({ design, saved, version, follows }) =>
+		!design || !saved
+			? ["A design of this project is no longer available."]
+			: !follows && versionOf(design).number !== version
+				? [`${design.name} is kept at v${version}. The design is on v${versionOf(design).number}.`]
+				: [],
+	);
+	const isOpen = (key: string) => model.open.includes(key);
+	const fold = (key: string, label: string) =>
+		h.h2.children(
+			h.button
+				.class("text-button")
+				.attrs({ type: "button", "aria-expanded": isOpen(key) ? "true" : "false" })
+				.on("click", () => Page.Fold({ section: key }))
+				.children(label, Icon(h, "next")),
 		);
-	}
+	const isEmpty = !pieces.length && !parts.length && !notes.length && !project.brief;
 	return main.children(
 		header,
 		status,
-		tabs,
-		isShopping
-			? shoppingList()
-			: h.div.class("project-grid").children(
-					h.div.children(
-						h.section.class("project-section").children(
-							section("Designs", action("design", "Add design", "plus")),
-							!versions.length && h.p.class("meta").children("Pin the version you plan to print."),
-							versions.map(({ design, saved, requirement, test, version }, i) =>
-								h.div
-									.class("project-row")
-									.key(String(i))
-									.children(
-										design && saved
-											? h.a
-													.class("project-design")
-													.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }))
-													.children(
-														Picture(h, saved.pictures[0]),
-														h.div
-															.class("project-text")
-															.children(
-																h.strong(design.name + " · v" + version),
-																h.p.class("meta").children(size(saved.size)),
-																requirement && h.p(requirement),
-																test && h.p.class("project-fit").children(fitLabel(test)),
-																versionOf(design).number !== version && h.p.class("meta").children(`The design is on v${versionOf(design).number}`),
-															),
-													)
-											: h.span.class("project-text").children("Version unavailable"),
-										action("design", "Edit design link " + (i + 1), "compose", i),
-									),
+		h.div.class("project-build").children(
+			pieces.length > 0 &&
+				h.div.class("project-stage").children(
+					shown?.saved &&
+						h.div
+							.class("live-model")
+							.children(
+								ModelView(h, { stl: shown.saved.stl, view: shown.design!.id, label: shown.design!.name }, []),
+								piece(shown, pieces.indexOf(shown), true),
 							),
-						),
-						h.section.class("project-section").children(
-							section("Chats", action("chat", "Link chat", "plus")),
-							!project.chats.length && h.p.class("meta").children("Link a conversation to share this project with the agent."),
-							project.chats.map((chat, i) =>
-								h.div
-									.key(chat)
-									.class("project-row")
-									.children(
-										Icon(h, "chat"),
-										h.a
-											.class("project-text")
-											.attr("href", AppRoute.Chat.href({ params: { id: chat } }))
-											.children(chats.find((c) => c.id === chat)?.title ?? "Chat"),
-										action("chat", "Unlink chat " + (i + 1), "close", i),
-									),
-							),
-						),
-					),
-					purchased,
+					pieces.map((one, index) => one !== shown && piece(one, index, false)),
 				),
+			h.div.class("project-side").children(
+				h.a
+					.class("button primary project-chat")
+					.attr("href", AppRoute.ProjectChat.href({ params: { id } }))
+					.children(Icon(h, "compose"), "New chat"),
+				isEmpty
+					? h.p.class("project-brief").children("What you design, buy and decide in this project’s chats is kept here.")
+					: project.brief && h.p.class("project-brief").children(project.brief),
+				guide &&
+					h.a
+						.class("job-link")
+						.attr("href", instructionsLink(guide.design, guide.id))
+						.children(
+							Icon(h, "tool"),
+							h.span
+								.class("job-link-text")
+								.children(
+									h.strong("Put it together"),
+									h.span
+										.class("meta")
+										.children(
+											`Assembly · ${count(guide.steps.length, "step")}`,
+											!guide.current && ` · made for v${guide.version}`,
+											pieces.length > 1 && ` · ${guide.name}`,
+										),
+								),
+							Icon(h, "next"),
+						),
+				parts.length > 0 &&
+					h.section.class("project-section").children(
+						section("Buy", parts.some((p) => !p.owned) && action("copy", "Copy list", "copy")),
+						parts.map((p, index) => row(project, p, index, false)),
+					),
+			),
+			h.div.class("project-more").children(
+				BuildWarnings(h, {
+					key: "warnings" + (against?.saved?.stl ?? "") + JSON.stringify(placed.map((p) => [p.id, p.name, p.reference])) + others.join(),
+					props: {
+						stl: (placed.length > 0 && against?.saved?.stl) || null,
+						parts: placed,
+						against: pieces.flatMap((v) =>
+							v.saved && v.design ? [{ label: `${v.design.name} · v${v.version}`, href: projectLink(id, "assembly", v.pin), current: v === against }] : [],
+						),
+						others,
+						open: isOpen("warnings"),
+					},
+					onEmit: { Toggled: () => Page.Fold({ section: "warnings" }) },
+				}),
+				notes.length > 0 &&
+					h.section
+						.class("project-fold")
+						.children(
+							fold("notes", `Notes (${notes.length})`),
+							isOpen("notes") &&
+								h.ul
+									.class("project-notes")
+									.children(
+										notes.map((note, index) =>
+											h.li
+												.key(note.id)
+												.children(
+													h.div.children(h.p(note.text), note.source && h.p.class("meta").children(note.source)),
+													edit("note", "Edit note " + (index + 1), index),
+												),
+										),
+									),
+						),
+				project.chats.length > 0 &&
+					h.section
+						.class("project-fold")
+						.children(
+							fold("chats", `Chats (${project.chats.length})`),
+							isOpen("chats") &&
+								h.ul
+									.class("project-chats")
+									.children(
+										project.chats.map((chat, i) =>
+											h.li
+												.key(chat)
+												.children(
+													h.a.attr("href", AppRoute.Chat.href({ params: { id: chat } })).children(chats.find((c) => c.id === chat)?.title ?? "Chat"),
+													action("chat", "Take chat " + (i + 1) + " out", "close", i),
+												),
+										),
+									),
+						),
+			),
+		),
 	);
 });

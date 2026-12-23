@@ -3098,7 +3098,6 @@ button.design-version[aria-expanded="true"] {
 .chat-title:has(.wordmark) {
 	overflow: visible;
 }
-
 /* The empty studio */
 .log-content:has(.welcome) {
 	min-height: 100%;

@@ -21,8 +21,14 @@ import {
 } from "../src/studio.ts";
 
 const route = (id: string) => AppRoute.Chat({ params: { id } });
-const open = (at: typeof AppRoute.Type) =>
-	Story.start(Studio, { route: at, undo: null }).resolve(ReadPairing, Component.noop).loaded("setup", { connected: true, engines: {} }).loaded("designs", []);
+const open = (at: typeof AppRoute.Type) => {
+	const story = Story.start(Studio, { route: at, undo: null })
+		.resolve(ReadPairing, Component.noop)
+		.loaded("setup", { connected: true, engines: {} })
+		.loaded("designs", []);
+	// A chat's header names its project, so a chat loads the projects too.
+	return at._tag === "Chat" || at._tag === "ProjectChat" ? story.loaded("projects", []) : story;
+};
 const start = () => open(route("7"));
 
 const entry = (id: string): ChatEntry => ({ id, type: "event", text: id });
@@ -65,11 +71,11 @@ test("a failed message keeps its text, files and id for the retry", () => {
 	const file = new File(["solid"], "hook.stl");
 	const story = start();
 	story.send(Message.UpdatedText({ text: "Slice it" })).send(Message.AddedFiles({ files: [file] }));
-	submit(story, "first").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file], references: [], agent: {} }));
+	submit(story, "first").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file], references: [], agent: {}, project: null }));
 	story.resolve(SendMessage, Message.FailedSend({ from: "7", reason: "Offline" }));
 	assert.equal(draftOf(story.model, "7").text, "Slice it");
 	assert.deepEqual(draftOf(story.model, "7").files, [file]);
-	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file], references: [], agent: {} }));
+	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "first", text: "Slice it", files: [file], references: [], agent: {}, project: null }));
 	story.resolve(SendMessage, Message.SucceededSend({ from: "7", to: "7" }));
 	assert.equal(draftOf(story.model, "7").text, "");
 	assert.equal(draftOf(story.model, "7").messageId, null);
@@ -80,7 +86,7 @@ test("a failed message that was changed is a new one", () => {
 	story.send(Message.UpdatedText({ text: "One" }));
 	submit(story, "first").resolve(SendMessage, Message.FailedSend({ from: "7", reason: "Offline" }));
 	story.send(Message.UpdatedText({ text: "Two" }));
-	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "second", text: "Two", files: [], references: [], agent: {} }));
+	submit(story, "second").expectExact(SendMessage.make({ chat: "7", id: "second", text: "Two", files: [], references: [], agent: {}, project: null }));
 });
 
 test("an approval is sent once, and again only after it failed", () => {
@@ -167,7 +173,7 @@ test("a model picked in a new chat goes with its first message, and one picked i
 	story.send(Message.PickedAgent({ pick: { model: "gpt-6.3-astra" } })).send(Message.PickedAgent({ pick: { effort: "high" } }));
 	story.send(Message.UpdatedText({ text: "Design a hook" }));
 	const agent = { model: "gpt-6.3-astra", effort: "high" } as const;
-	submit(story, "first").expectExact(SendMessage.make({ chat: null, id: "first", text: "Design a hook", files: [], references: [], agent }));
+	submit(story, "first").expectExact(SendMessage.make({ chat: null, id: "first", text: "Design a hook", files: [], references: [], agent, project: null }));
 	story.resolve(SendMessage, Message.SucceededSend({ from: null, to: "8" }));
 	assert.deepEqual(story.model.newAgent, {});
 
@@ -175,4 +181,14 @@ test("a model picked in a new chat goes with its first message, and one picked i
 	chat.send(Message.PickedAgent({ pick: { effort: "low" } })).expectExact(ChooseAgent.make({ chat: "7", pick: { effort: "low" } }));
 	assert.deepEqual(chat.model.chats?.[0]?.agent, { effort: "low" });
 	assert.deepEqual(chat.model.newAgent, {});
+});
+
+test("a chat started on a project's page is sent with its project, and one started elsewhere with none", () => {
+	const story = open(AppRoute.ProjectChat({ params: { id: "keyboard" } }));
+	story.send(Message.UpdatedText({ text: "Make the keys taller" }));
+	const message = { chat: null, id: "first", text: "Make the keys taller", files: [], references: [], agent: {} };
+	submit(story, "first").expectExact(SendMessage.make({ ...message, project: "keyboard" }));
+	story.resolve(SendMessage, Message.SucceededSend({ from: null, to: "8" }));
+	const chat = start().send(Message.UpdatedText({ text: "And wider" }));
+	submit(chat, "second").expectExact(SendMessage.make({ ...message, chat: "7", id: "second", text: "And wider", project: null }));
 });

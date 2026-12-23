@@ -24,6 +24,8 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 		],
 	];
 	let reply = "Try the narrowest opening first.";
+	/** What the agent was told in its newest request. */
+	let told = "";
 	const provider = createServer(async (req, res) => {
 		if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: "gpt-5.6-sol" }] }));
 		let body = "";
@@ -31,6 +33,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 		const input = JSON.parse(body);
 		if (!input.stream) return res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
 		// The request that names the chat has no tools.
+		if (input.tools) told = JSON.stringify(input.messages);
 		const call = input.tools && calls.shift();
 		if (call) assert.ok(input.tools.some((tool) => tool.function.name === call[0]));
 		const delta = call
@@ -188,6 +191,27 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	await link.click();
 	await chat.locator(".project-scene canvas[data-imports='1']").waitFor();
 	await chat.locator(".project-report .finding").first().waitFor();
+
+	// A chat started on the project's page belongs to it from its first message: the agent is told what the project
+	// holds, and the fact it keeps there is in the project for the next chat.
+	const fact = "The display is 61 mm wide.";
+	reply = "Noted.";
+	calls.push(["note_project", { project: project.id, text: fact, source: "You said" }]);
+	await chat.getByRole("link", { name: "New chat" }).and(chat.locator(".project-chat")).click();
+	await chat.locator(".chat .bar").getByRole("link", { name: "E-paper calendar" }).waitFor();
+	await chat.getByLabel("Message", { exact: true }).fill(fact);
+	await chat.getByRole("button", { name: "Send" }).click();
+	await chat.waitForURL(/\/chats\/\d+$/);
+	await chat.getByText("Noted in E-paper calendar: " + fact).waitFor();
+	await chat.getByText(reply, { exact: true }).waitFor();
+	for (const held of ["A calendar on the wall that runs for months on one charge.", "Display case", "Controller", "USB-C plug clears the rear wall"])
+		assert.ok(told.includes(held), held);
+	await proof(chat, "project-note");
+	await chat.locator(".chat .bar").getByRole("link", { name: "E-paper calendar" }).click();
+	await chat.getByRole("button", { name: "Chats (2)" }).waitFor();
+	await chat.getByRole("button", { name: "Notes (1)" }).click();
+	assert.equal(await chat.locator(".project-notes li > div").innerText(), fact + "\n\nYou said");
+	await proof(chat, "project-notes");
 });
 
 // Reuse the two saved revisions, actual fit result and conversation from the enclosure.
@@ -196,29 +220,44 @@ async function verifyProject(desktop, phone, origin, proof) {
 	const before = await mesh();
 	const click = (name, page = desktop) => page.getByRole("button", { name, exact: true }).click();
 	const field = (name) =>
-		["Fit test", "Access face", "Status"].includes(name)
+		["Design", "Fit test", "Access face", "Status"].includes(name)
 			? desktop.getByRole("combobox", { name, exact: true })
 			: desktop.getByRole("dialog").getByLabel(name, { exact: true });
 	const save = async () => {
 		await click("Save");
 		await desktop.getByRole("dialog").waitFor({ state: "hidden" });
 	};
+	/** From the menu of the header's Add. */
+	const addTo = async (what) => {
+		await click("Add");
+		await click(what);
+	};
+	const brief = "A calendar on the wall that runs for months on one charge.";
 	await desktop.getByRole("link", { name: "Projects", exact: true }).click();
 	await click("New project");
 	await field("Project name").fill("E-paper calendar");
+	await field("What is it, and for whom?").fill(brief);
 	await click("Create project");
 	await desktop.getByRole("heading", { name: "E-paper calendar" }).waitFor();
-	await phone.goto(desktop.url());
-	await click("Add design");
-	await field("Requirement").fill("USB-C plug clears the rear wall");
+	await desktop.getByText(brief).waitFor();
+	const home = desktop.url();
+	await phone.goto(home);
+	// Kept at the version its fit test was made for. Left alone, it would follow the newest.
+	await addTo("Design");
+	assert.equal(await field("Design").locator("option:checked").innerText(), "Display case · current version");
+	await field("Design").selectOption({ label: "Display case · keep at v2" });
+	await field("What it must do").fill("USB-C plug clears the rear wall");
 	await field("Fit test").selectOption({ label: "port width · B fit · 12.6 mm · v1" });
 	await save();
-	await phone.getByText("Display case · v2").waitFor();
-	await click("Link chat");
+	await phone.getByText(/^Kept at v2 · /).waitFor();
+	await phone.locator(".project-stage canvas[data-triangles]").waitFor();
+	await addTo("Chat");
 	await save();
-	await desktop.getByRole("button", { name: "Unlink chat 1" }).waitFor();
+	await click("Chats (1)");
+	await desktop.getByRole("button", { name: "Take chat 1 out" }).waitFor();
+	await click("Chats (1)");
 	const add = async (name, variant, sizes) => {
-		await click("Add part");
+		await addTo("Part to buy");
 		await field("Part name").fill(name);
 		await field("Exact variant").fill(variant);
 		if (sizes) {
@@ -251,26 +290,32 @@ async function verifyProject(desktop, phone, origin, proof) {
 	await desktop.evaluate(() => document.fonts.ready);
 	await proof(desktop, "project");
 	await proof(phone, "project-phone");
-	await phone.getByText("Shopping list", { exact: true }).click();
-	assert.equal(await phone.getByText("1 × Display board").count(), 0);
-	await phone.getByText("4 × Socket screw").waitFor();
-	await proof(phone, "shopping");
+	// What arrived stays under Buy, ticked. The board was owned from the start.
+	const owned = (name) => phone.getByRole("button", { name: "Owned · " + name, pressed: true });
+	await owned("Display board").waitFor();
 	await click("Owned · Socket screw", phone);
-	await phone.getByText("4 × Socket screw").waitFor({ state: "hidden" });
-	await desktop.getByText("Assembly", { exact: true }).click();
+	await owned("Socket screw").waitFor();
+	await proof(phone, "shopping");
+	// The warnings are one closed line, which opens on the parts in place and what the check found.
+	const warnings = desktop.getByRole("button", { name: /^Warnings \(\d+\)$/ });
+	assert.equal(await warnings.getAttribute("aria-expanded"), "false");
+	assert.equal(await desktop.locator(".project-scene").count(), 0);
+	await warnings.click();
 	await desktop.locator(".project-scene canvas[data-triangles]").waitFor();
 	await desktop.locator(".project-report .check-warning").first().waitFor();
 	await proof(desktop, "assembly");
-	await phone.goto(desktop.url());
+	// A link to the check, as the agent gives, opens the line.
+	await phone.goto(home + "?view=assembly&pin=display-case.v2");
 	await phone.locator(".project-scene canvas[data-triangles]").waitFor();
 	await phone.locator(".project-report .check-warning").first().waitFor();
 	await proof(phone, "assembly-phone");
-	await click("USB-C plug", desktop.locator(".project-placements"));
+	await click("Edit USB-C plug");
 	await field("X").fill("20");
 	await save();
 	await phone.locator(".project-report .check-warning").nth(1).waitFor();
-	await desktop.getByText("Overview", { exact: true }).click();
-	await click("Add part");
+	// Moving a part checks again without closing the line.
+	await desktop.locator(".project-report .check-warning").nth(1).waitFor();
+	await addTo("Part to buy");
 	await desktop.getByRole("combobox", { name: "Start from" }).selectOption({ index: 1 });
 	assert.equal(await field("Part name").inputValue(), "Display board");
 	assert.equal(await field("Status").inputValue(), "needed");

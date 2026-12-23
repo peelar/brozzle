@@ -6,9 +6,10 @@ import { fitName } from "./fit.ts";
 import { newId } from "./insecure.ts";
 import { readReference, ReferenceEditor, referenceError } from "./reference.ts";
 import { AppRoute, post, wire } from "./studio.ts";
+import { versionOf } from "./versions.ts";
 
 export type Context = { projects: readonly Project[]; project: Project; designs: readonly Design[]; chats: readonly Chat[] };
-export type Edit = { context: Context; action: "name" | "delete" | "part" | "design" | "chat"; index: number };
+export type Edit = { context: Context; action: "name" | "delete" | "part" | "design" | "chat" | "note"; index: number };
 export const projectLink = (id: string, view?: string, pin?: string) =>
 	AppRoute.Project.href({ params: { id }, search: { ...(view && { view }), ...(pin !== undefined && { pin }) } });
 
@@ -20,10 +21,14 @@ export function fitLabel(test: FitTest) {
 }
 
 const library = ({ projects }: Context) => projects.flatMap((p) => p.parts.map((item) => ({ item, project: p.name })));
+/** Each design at the version it is on, whichever that comes to be, and then at each version to keep it at. */
 const versions = ({ context: { designs, project }, index }: Edit) =>
 	designs
-		.flatMap((d) => d.versions.map((v) => ({ d, v })))
-		.filter(({ d, v }) => !project.designs.some((other, i) => i !== index && other.design === d.id && other.version === v.number));
+		.flatMap((d) => [{ d, v: versionOf(d), follows: true }, ...d.versions.map((v) => ({ d, v, follows: false }))])
+		.filter(
+			({ d, v, follows }) =>
+				!project.designs.some((other, i) => i !== index && other.design === d.id && (follows ? other.follows : !other.follows && other.version === v.number)),
+		);
 
 const LastLink = Html.ref("LastSupplierLink", "input");
 const Problem = Html.ref("ProjectError", "p");
@@ -33,6 +38,8 @@ const Message = UiSchema.TaggedEnum({
 	AddLink: {},
 	Template: { template: Schema.String },
 	Version: { version: Schema.Number },
+	/** The brief or the note, which are the dialog's own to keep while they are written. */
+	Typed: { text: Schema.String },
 	Uploading: { busy: Schema.Boolean },
 	Submit: { fields: wire<Html.SubmitPayload["fields"]>() },
 	Failed: { error: Schema.String },
@@ -60,6 +67,7 @@ export const ProjectEditor = Html.component({
 		template: Schema.String,
 		links: Schema.Number,
 		version: Schema.Number,
+		text: Schema.String,
 		removing: Schema.Boolean,
 		saving: Schema.Boolean,
 		uploading: Schema.Boolean,
@@ -76,11 +84,15 @@ export const ProjectEditor = Html.component({
 			action,
 		} = edit;
 		const pin = project.designs[index];
-		const version = action === "design" && pin ? versions(edit).findIndex(({ d, v }) => d.id === pin.design && v.number === pin.version) : 0;
+		const version =
+			action === "design" && pin
+				? versions(edit).findIndex(({ d, v, follows }) => d.id === pin.design && (pin.follows ? follows : !follows && v.number === pin.version))
+				: 0;
 		return {
 			template: "",
 			links: project.parts[index]?.links?.length ?? 0,
 			version: Math.max(0, version),
+			text: (action === "note" ? project.notes?.[index]?.text : project.brief) ?? "",
 			removing: false,
 			saving: false,
 			uploading: false,
@@ -96,15 +108,24 @@ export const ProjectEditor = Html.component({
 			return $.evolve({ template, links: part ? (part.links?.length ?? 0) : 0, uploading: false, error: "" });
 		},
 		Version: ($, { version }) => $.evolve({ version }),
+		Typed: ($, { text }) => $.evolve({ text }),
 		Uploading: ($, { busy }) => $.evolve({ uploading: busy }),
 		Submit: ($, { fields }) => {
 			const { action, index, context } = $.props.edit;
 			const { saving, uploading, removing } = $.model;
 			if (saving || uploading) return $.model;
 			const draft = structuredClone(context.project);
-			if (removing) (action === "part" ? draft.parts : draft.designs).splice(index, 1);
-			else if (action === "name") draft.name = fields.name.trim();
-			else if (action === "chat") {
+			if (removing) (action === "part" ? draft.parts : action === "note" ? (draft.notes ?? []) : draft.designs).splice(index, 1);
+			else if (action === "name") {
+				draft.name = fields.name.trim();
+				draft.brief = $.model.text.trim();
+			} else if (action === "note") {
+				const text = $.model.text.trim();
+				const before = draft.notes?.[index];
+				if (!text) return $.model;
+				// A note the person wrote or changed is theirs, whoever kept it first.
+				if (before?.text !== text) (draft.notes ??= [])[index >= 0 ? index : draft.notes.length] = { id: before?.id ?? newId(), text, source: "You wrote" };
+			} else if (action === "chat") {
 				if (index >= 0) draft.chats.splice(index, 1);
 				else if (fields.chat) draft.chats.push(fields.chat);
 				else return $.model;
@@ -114,8 +135,9 @@ export const ProjectEditor = Html.component({
 				draft.designs[index >= 0 ? index : draft.designs.length] = {
 					design: choice.d.id,
 					version: choice.v.number,
+					...(choice.follows && { follows: true }),
 					requirement: fields.requirement.trim(),
-					...(fields.fit && { fit: fields.fit }),
+					...(!choice.follows && fields.fit && { fit: fields.fit }),
 				};
 			} else if (action === "part") {
 				const reference = readReference(fields);
@@ -141,7 +163,7 @@ export const ProjectEditor = Html.component({
 		Failed: ($, { error }) => $.evolve({ saving: false, error }).run(HtmlCommand.ScrollIntoView.make({ ref: Problem }).pipe(Command.asNoop)),
 		Saved: ($, { destination }) => $.emit(Events.Closed({ destination })),
 	},
-	view: (h, { template, links, version, removing, saving, uploading, error }) => {
+	view: (h, { template, links, version, text, removing, saving, uploading, error }) => {
 		const { action, index, context } = h.props.edit;
 		const { project, chats } = context;
 		const editing = index >= 0;
@@ -149,8 +171,9 @@ export const ProjectEditor = Html.component({
 			name: project.id ? "Edit project" : "New project",
 			delete: "Delete project?",
 			part: editing ? "Edit part" : "Add part",
-			design: editing ? "Edit design link" : "Add design",
-			chat: editing ? "Unlink chat?" : "Link chat",
+			design: editing ? "Edit design" : "Add design",
+			chat: editing ? "Take the chat out?" : "Add chat",
+			note: editing ? "Edit note" : "Add note",
 		}[action];
 		const submit = removing
 			? "Remove"
@@ -159,7 +182,7 @@ export const ProjectEditor = Html.component({
 				: !project.id
 					? "Create project"
 					: action === "chat" && editing
-						? "Unlink"
+						? "Take out"
 						: "Save";
 		const options = action === "design" ? versions(h.props.edit) : [];
 		const available = action === "chat" ? chats.filter((c) => !project.chats.includes(c.id)) : [];
@@ -172,44 +195,63 @@ export const ProjectEditor = Html.component({
 				.children(text);
 		const fields = () => {
 			if (removing) return h.p("Remove this item from the project?");
-			if (action === "name") return h.label.children("Project name", input("name", project.name).attr("required", ""));
+			if (action === "name")
+				return [
+					h.label.children("Project name", input("name", project.name).attr("required", "")),
+					h.label.children(
+						"What is it, and for whom?",
+						h.textarea
+							.attrs({ maxlength: "300", rows: "3", placeholder: "Six real keys for small hands." })
+							.value(text)
+							.on("input", ({ value }) => Message.Typed({ text: value })),
+					),
+				];
+			if (action === "note")
+				return h.label.children(
+					"Note",
+					h.textarea
+						.attrs({ maxlength: "240", rows: "3", required: "", placeholder: "A size, a decision, a plan for later." })
+						.value(text)
+						.on("input", ({ value }) => Message.Typed({ text: value })),
+				);
 			if (action === "delete") return h.p(project.name + " will be removed. Its designs and chats will stay in the studio.");
 			if (action === "chat")
 				return editing
-					? h.p("The conversation will stay in Chats.")
+					? h.p("It stays in Chats. The agent no longer starts it from this project.")
 					: empty
-						? h.p("There are no other chats to link.")
+						? h.p("Every chat is in this project already.")
 						: h.label.children("Chat", h.select.attr("name", "chat").children(available.map((c) => option(c.id, c.title))));
 			if (action === "design") {
 				const choice = options[version];
 				if (!choice) return h.p("Save a new version in the studio to add it here.");
 				const pin = project.designs[index];
-				const fits = choice.d.fits?.filter((t) => t.version === choice.v.number || t.result?.version === choice.v.number) ?? [];
+				const fits = choice.follows ? [] : (choice.d.fits?.filter((t) => t.version === choice.v.number || t.result?.version === choice.v.number) ?? []);
 				return [
 					h.label.children(
-						"Saved version",
+						"Design",
 						h.select
 							.value(String(version))
 							.on("change", ({ value }) => Message.Version({ version: Number(value) }))
-							.children(options.map(({ d, v }, i) => option(String(i), d.name + " · v" + v.number))),
+							.children(options.map(({ d, v, follows }, i) => option(String(i), d.name + (follows ? " · current version" : " · keep at v" + v.number)))),
 					),
-					h.label.children("Requirement", input("requirement", pin?.requirement, 500).attr("placeholder", "What needs to fit?")),
-					h.label.children(
-						"Fit test",
-						h.select
-							.key(String(version))
-							.attr("name", "fit")
-							.disabled(!fits.length)
-							.children(
-								option("", "No test linked"),
-								fits.map((test) =>
-									h.option
-										.key(test.id)
-										.attrs({ value: test.id, selected: test.id === pin?.fit ? "" : undefined })
-										.children(fitLabel(test)),
+					h.label.children("What it must do", input("requirement", pin?.requirement, 500).attr("placeholder", "What needs to fit?")),
+					!choice.follows &&
+						h.label.children(
+							"Fit test",
+							h.select
+								.key(String(version))
+								.attr("name", "fit")
+								.disabled(!fits.length)
+								.children(
+									option("", "No test linked"),
+									fits.map((test) =>
+										h.option
+											.key(test.id)
+											.attrs({ value: test.id, selected: test.id === pin?.fit ? "" : undefined })
+											.children(fitLabel(test)),
+									),
 								),
-							),
-					),
+						),
 				];
 			}
 			const items = editing ? [] : library(context);
@@ -291,7 +333,7 @@ export const ProjectEditor = Html.component({
 								.children("Cancel"),
 							!removing &&
 								editing &&
-								(action === "design" || action === "part") &&
+								(action === "design" || action === "part" || action === "note") &&
 								h.button
 									.class("text-button danger", "project-remove")
 									.attr("type", "button")

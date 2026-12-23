@@ -12,19 +12,16 @@
 .project-index a,
 .project-row,
 .project-heading,
-.project-design,
 .project-editor footer {
 	display: flex;
 	align-items: center;
 	gap: 12px;
 }
-.project-index a,
-.project-design {
+.project-index a {
 	text-decoration: none;
 	min-height: 44px;
 }
-.project-index a:hover strong,
-.project-design:hover strong {
+.project-index a:hover strong {
 	text-decoration: underline;
 }
 .project-index a {
@@ -62,7 +59,7 @@
 	margin-bottom: 22px;
 }
 .project-tabs a,
-.project-assembly nav a,
+.project-against a,
 .shopping-stores a {
 	display: inline-flex;
 	align-items: center;
@@ -72,22 +69,19 @@
 	color: var(--dust);
 }
 .project-tabs a[aria-current],
-.project-assembly nav a[aria-current],
+.project-against a[aria-current],
 .shopping-stores a[aria-current] {
 	color: var(--ink);
 	box-shadow: inset 0 -5px var(--accent);
 	font-weight: 800;
 }
-.project-grid,
-.project-grid > div,
 .project-analysis {
 	display: grid;
 	gap: 24px;
 	align-items: start;
 }
 .project-section,
-.project-analysis > *,
-.project-grid > * {
+.project-analysis > * {
 	min-width: 0;
 }
 .project-heading {
@@ -107,8 +101,7 @@
 	border-bottom: 1px solid var(--wall-dark);
 	gap: 6px;
 }
-.project-text,
-.project-design {
+.project-text {
 	flex: 1;
 	min-width: 0;
 }
@@ -121,9 +114,6 @@
 }
 .project-text .meta {
 	font-size: 13px;
-}
-.project-fit {
-	font-weight: 700;
 }
 .project-row .part-state {
 	margin-left: -10px;
@@ -176,21 +166,138 @@
 	padding: 10px;
 	background: var(--paper);
 }
-.project-assembly nav,
-.project-placements {
+.project-against {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 10px;
 	margin-bottom: 16px;
 }
-.project-assembly h2 {
+.project-analysis h2 {
 	padding: 8px 0 12px;
 }
-.project-placements {
-	margin-top: 16px;
+
+/* A project's page: the design first, then what to do next, then what is known, one closed line each. */
+.project-build {
+	display: grid;
+	gap: 18px;
 }
-.project-placements button {
+.project-build > * {
 	min-width: 0;
+}
+.project-stage,
+.project-side {
+	display: grid;
+	gap: 14px;
+	align-content: start;
+}
+.project-stage .model-view {
+	height: auto;
+	aspect-ratio: 4 / 3;
+}
+/* Here the model turns, so only the row under it leads to the design. */
+.project-stage .live-model .job-link::after {
+	content: none;
+}
+.project-piece {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+.project-piece .job-link {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+.project-piece .job-link-text {
+	flex: 1;
+}
+.project-piece .job-link > .icon:first-child {
+	width: 24px;
+	height: 24px;
+}
+.project-stage > .project-piece {
+	border: 1.5px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--slab);
+}
+.project-stage > .project-piece .job-link,
+.live-model .project-piece {
+	border: 0;
+}
+.live-model .project-piece {
+	border-top: 1.5px solid var(--line);
+}
+.live-model .project-piece .job-link {
+	border-top: 0;
+}
+.project-piece .picture {
+	width: 56px;
+	height: 46px;
+	border-width: 1.5px;
+}
+.project-piece .sticker {
+	flex: none;
+}
+.project-chat {
+	justify-content: center;
+}
+.project-brief {
+	font-size: 17px;
+	line-height: 1.4;
+}
+.project-side .project-row:last-child {
+	border-bottom: 0;
+}
+.project-fold {
+	border-top: 1px solid var(--wall-dark);
+}
+.project-fold h2 .text-button {
+	min-height: 44px;
+	font-size: inherit;
+	font-weight: 720;
+}
+.project-fold h2 .text-button > .icon:first-child:not(:last-child) {
+	color: var(--red);
+}
+.project-fold h2 .text-button[aria-expanded="true"] > .icon:last-child {
+	rotate: 90deg;
+}
+.project-notes,
+.project-chats,
+.project-warnings {
+	display: grid;
+	margin: 0;
+	padding: 0 0 12px;
+	list-style: none;
+	font-size: 15px;
+	line-height: 1.4;
+}
+.project-warnings {
+	gap: 8px;
+}
+.project-notes li,
+.project-chats li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 44px;
+}
+.project-notes li > div,
+.project-chats a {
+	flex: 1;
+	min-width: 0;
+}
+.project-notes li > div {
+	padding-block: 6px;
+}
+.project-notes .meta {
+	font-size: 13px;
+}
+.project-chats a {
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+	font-weight: 650;
 }
 .page.projects > .project-editor {
 	width: min(460px, 94vw);
@@ -264,9 +371,27 @@
 	margin-left: auto;
 }
 @media (min-width: 970px) {
-	.project-grid {
-		grid-template-columns: 1.16fr 1fr;
-		gap: 40px;
+	.project-build {
+		grid-template-columns: 1.3fr 1fr;
+		/* The side is the taller one: what it adds goes below the lines, not between the design and them. */
+		grid-template-rows: auto 1fr;
+		column-gap: 40px;
+		row-gap: 14px;
+	}
+	.project-side {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+	}
+	/* Until there is a design, what there is starts at the left. */
+	.project-build:not(:has(.project-stage)) .project-side {
+		grid-column: 1;
+	}
+	.project-more {
+		grid-column: 1;
+	}
+	.project-chat {
+		justify-self: start;
+		padding-inline: 22px;
 	}
 	.project-analysis {
 		grid-template-columns: 1.45fr 1fr;

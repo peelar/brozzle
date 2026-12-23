@@ -530,10 +530,25 @@ const projects = (): Project[] => [
 		id: "lamp",
 		revision: 1,
 		name: "Desk lamp",
-		chats: [],
-		designs: [],
+		brief: "A lamp for the desk that hides its cable.",
+		chats: ["3"],
+		// The box and the clip follow their design from version to version, and the clip was printed. The hook is kept at one its design has left.
+		designs: [
+			{ design: "cable-box", version: 1, follows: true, requirement: "" },
+			{ design: "headphone-hook", version: 2, requirement: "Holds the cable" },
+			{ design: "cable-clip", version: 1, follows: true, requirement: "" },
+		],
+		notes: [
+			{ id: "n1", text: "The strip is 10 mm wide.", source: "You said" },
+			{ id: "n2", text: "The box grew to 130 mm for the board.", source: "Cable box v1" },
+		],
 		parts: [
-			part("board", "ESP32-C3 board", 1, "https://pl.aliexpress.com/item/1005004.html", { links: ["https://www.amazon.de/dp/B0B1"], cost: "€4" }),
+			part("board", "ESP32-C3 board", 1, "https://pl.aliexpress.com/item/1005004.html", {
+				links: ["https://www.amazon.de/dp/B0B1"],
+				cost: "€4",
+				// Sits half in the box's wall, which the check of the page finds.
+				reference: { x: 20, y: 4, z: 2, width: 22, depth: 12, height: 4, holes: [] },
+			}),
 			part("strip", "LED strip", 1, "https://www.amazon.co.uk/dp/B0C2", { variant: "Warm white, 1 m" }),
 			part("inserts", "M3 heat-set inserts", 12, "https://aliexpress.com/item/1005005.html"),
 			part("cable", "USB-C cable", 1, "https://www.amazon.com/dp/B0D3", { owned: true }),
@@ -1250,6 +1265,13 @@ const server = createServer(async (request, response) => {
 					(chat = { ...talk(String(n++), text || files.map((file) => file.name).join(", ")), startedBy, ...(Object.keys(agent).length && { agent }) }),
 				);
 				log.push(`agent ${JSON.stringify(agent)}`);
+				// A chat started on a project's page belongs to it.
+				const home = s.projects.find(({ id }) => id === field("project"));
+				if (home) {
+					home.chats.push(chat.id);
+					home.revision++;
+					clients.forEach((client) => emit(client, "projects", null));
+				}
 			}
 			chat.at = Date.now();
 			chat.archived = false;
@@ -1417,8 +1439,8 @@ const server = createServer(async (request, response) => {
 			clients.forEach((client) => emit(client, "connection", s.connection));
 		}
 		if (name === "projects") {
-			const project = { ...(data as Project), revision: data.revision + 1 };
-			s.projects = s.projects.map((other) => (other.id === project.id ? project : other));
+			const project = { ...(data as Project), id: data.id || "new-" + n++, revision: data.revision + 1 };
+			s.projects = data.id ? s.projects.map((other) => (other.id === project.id ? project : other)) : [project, ...s.projects];
 			clients.forEach((client) => emit(client, "projects", null));
 			return json(200, project);
 		}
@@ -1431,8 +1453,38 @@ const server = createServer(async (request, response) => {
 		if (name === "project-offer") {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;
 			if (chat.ask?.tool !== "offer_project" || chat.ask.task !== data.task) return json(400, { error: "This is no longer waiting for an answer." });
-			if (data.accept) answered(chat, `The user tapped Create project “${chat.ask.name}”. Nothing is saved yet.`, "Saved the Air Cube project.");
-			else answered(chat, "The user tapped Not now. Nothing is saved.", "Fine, not for now.");
+			if (data.accept) {
+				// The agent then saves the project with this chat in it, and keeps a fact of the build there.
+				const { name: named, project: existing } = chat.ask as { name: string; project: string };
+				const fact = { id: id(), text: "The cube is 60 mm on each side.", source: "You said" };
+				const project: Project = s.projects.find((p) => p.id === existing) ?? { id: "cube", revision: 0, name: named, chats: [], designs: [], parts: [] };
+				Object.assign(project, { revision: project.revision + 1, chats: [...project.chats, chat.id], notes: [...(project.notes ?? []), fact] });
+				s.projects = [project, ...s.projects.filter((p) => p !== project)];
+				answered(chat, `The user tapped Create project “${named}”. Nothing is saved yet.`, "Saved the Air Cube project.");
+				const [save, note] = [id(), id()];
+				chat.entries.push(
+					{
+						id: id(),
+						type: "assistant",
+						parts: [
+							{ type: "call", id: save, name: "save_project", args: {} },
+							{ type: "call", id: note, name: "note_project", args: { project: project.id, text: fact.text, source: fact.source } },
+						],
+					},
+					{
+						id: id(),
+						type: "result",
+						callId: save,
+						text: "",
+						isError: false,
+						pictures: [],
+						visual: { kind: "project", id: project.id, revision: project.revision, name: project.name },
+					},
+					{ id: id(), type: "result", callId: note, text: `Noted in ${project.name}.`, isError: false, pictures: [] },
+				);
+				all();
+				clients.forEach((client) => emit(client, "projects", null));
+			} else answered(chat, "The user tapped Not now. Nothing is saved.", "Fine, not for now.");
 		}
 		if (name === "dimensions" && data.task) {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;

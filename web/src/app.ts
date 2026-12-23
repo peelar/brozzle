@@ -147,8 +147,8 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 	};
 	const views: (View | false)[] = [
 		// The menu has a button for it.
-		place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) },
-		{ href: AppRoute.Projects.href(), icon: "open", label: "Projects", active: here === "Projects" || here === "Project" },
+		place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) && here !== "ProjectChat" },
+		{ href: AppRoute.Projects.href(), icon: "open", label: "Projects", active: here === "Projects" || here === "Project" || here === "ProjectChat" },
 		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns },
 		{
 			href: AppRoute.Prints.href(),
@@ -532,7 +532,15 @@ const StudioNoDeps = StudioDef.make({
 			}
 			const messageId = draft.messageId ?? id;
 			return $.evolve(withDraft($.model, chat, { text, sending: true, messageId, error: null })).run(
-				SendMessage.make({ chat, id: messageId, text: text.trim(), files, references, agent: $.model.newAgent }),
+				SendMessage.make({
+					chat,
+					id: messageId,
+					text: text.trim(),
+					files,
+					references,
+					agent: $.model.newAgent,
+					project: $.model.route._tag === "ProjectChat" ? $.model.route.params.id : null,
+				}),
 				HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop),
 			);
 		},
@@ -773,6 +781,7 @@ const StudioNoDeps = StudioDef.make({
 				BrowserPrinter: () => settingsView(h, model, setup, "Printer"),
 				ChatStart: () => chatView(h, model),
 				Chat: () => chatView(h, model),
+				ProjectChat: () => chatView(h, model),
 				Projects: ({ search }) => projectsView(h, model, undefined, search),
 				Project: ({ params, search }) => projectsView(h, model, params.id, search),
 				Remix: ({ search }) => remixPage(h, model, setup?.connected, search.design, search.v),

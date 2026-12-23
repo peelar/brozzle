@@ -53,6 +53,8 @@ export const AppRoute = Route.union({
 	Projects: Route.make("/projects", {
 		search: { view: Schema.optional(Schema.String), project: Schema.optional(Schema.String), store: Schema.optional(Schema.String) },
 	}),
+	/** A new chat that starts in the project. */
+	ProjectChat: Route.make("/projects/:id/chat", { params: { id: Schema.String } }),
 	Project: Route.make("/projects/:id", {
 		params: { id: Schema.String },
 		search: { view: Schema.optional(Schema.String), pin: Schema.optional(Schema.String), store: Schema.optional(Schema.String) },
@@ -389,12 +391,23 @@ export const AnswerAlert = Command.make("AnswerAlert", { args: { id: Schema.Stri
 
 export const SendMessage = Command.make(
 	"SendMessage",
-	{ args: { chat: ChatId, id: Schema.String, text: Schema.String, files: Files, references: References, agent: wire<AgentPick>() } },
-	({ chat, id, text, files, references, agent }) => {
+	{
+		args: {
+			chat: ChatId,
+			id: Schema.String,
+			text: Schema.String,
+			files: Files,
+			references: References,
+			agent: wire<AgentPick>(),
+			/** The project a new chat starts in. */
+			project: Schema.NullOr(Schema.String),
+		},
+	},
+	({ chat, id, text, files, references, agent, project }) => {
 		const form = new FormData();
 		if (chat !== null) form.set("chat", chat);
 		// A new chat starts with what was picked in its message box. An existing one has it already.
-		else for (const [key, value] of Object.entries(agent)) form.set(key, value);
+		else for (const [key, value] of Object.entries({ ...agent, ...(project && { project }) })) form.set(key, value);
 		form.set("id", id);
 		let index = 0;
 		form.set(
@@ -756,7 +769,7 @@ export const slicing = ({ id, stl, settings }: OwnSlice) =>
 		),
 	);
 
-export const isNewChat = ({ _tag }: typeof AppRoute.Type) => _tag === "NewChat" || _tag === "Chats" || _tag === "ChatStart";
+export const isNewChat = ({ _tag }: typeof AppRoute.Type) => _tag === "NewChat" || _tag === "Chats" || _tag === "ChatStart" || _tag === "ProjectChat";
 
 export const isRunning = (prints: StudioModel["prints"]) =>
 	Object.values(prints).some(({ status }) => status === "starting" || status === "waiting" || status === "printing");
@@ -774,13 +787,14 @@ export const StudioDef = Html.component({
 		setup: { query: Surroundings, args: () => ({}), restore: false },
 		projects: {
 			query: Projects,
-			args: ({ model }) => (model.picker || model.route._tag === "Projects" || model.route._tag === "Project" ? {} : undefined),
+			// A chat's header names its project.
+			args: ({ model }) => (model.picker || ["Projects", "Project", "ProjectChat", "Chat"].includes(model.route._tag) ? {} : undefined),
 			restore: false,
 		},
 		designs: { query: Designs, args: () => ({}), restore: false },
 		agents: {
 			query: AgentModels,
-			args: ({ model }) => (["Chat", "NewChat", "Draft"].includes(model.route._tag) && model.account?.signedIn ? {} : undefined),
+			args: ({ model }) => (["Chat", "NewChat", "ProjectChat", "Draft"].includes(model.route._tag) && model.account?.signedIn ? {} : undefined),
 			restore: false,
 		},
 		targets: {

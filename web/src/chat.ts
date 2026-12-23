@@ -41,7 +41,7 @@ import {
 	weight,
 	Wordmark,
 } from "./ui.ts";
-import { BackLink, here, wayBack } from "./trail.ts";
+import { BackLink, Crumbs, crumbs, here, wayBack } from "./trail.ts";
 import { versionOf } from "./versions.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
@@ -281,6 +281,7 @@ const TOOLS: Record<string, { doing: string; stopped: string }> = {
 	read_thread: { doing: "Reading a past chat", stopped: "Couldn’t read that chat." },
 	make_instructions: { doing: "Making instructions", stopped: "The instructions stopped before they were finished." },
 	check_assembly: { doing: "Checking the fit", stopped: "The fit check stopped before it finished." },
+	note_project: { doing: "Noting it in the project", stopped: "The note wasn’t kept." },
 	inspect_mesh: { doing: "Inspecting the model", stopped: "Inspecting the model stopped before it finished." },
 	preview_remix: { doing: "Changing the model", stopped: "Changing the model stopped before it finished." },
 	save_remix: { doing: "Saving the model", stopped: "Saving the model stopped before it finished." },
@@ -439,12 +440,36 @@ const assistantParts = (
 		const visual = result?.visual;
 		if (visual?.kind === "project") {
 			const { assembly } = visual;
+			// The chat's header names its project, so a save says so in a line.
+			if (!assembly)
+				return (
+					h.p
+						.key(part.id)
+						.class("meta")
+						// One run of text, since the line lays its children side by side.
+						.children(h.span.children("Kept in ", h.a.attr("href", projectLink(visual.id)).children(visual.name)))
+				);
 			return jobLink(h, {
-				icon: assembly ? "designs" : "open",
+				icon: "designs",
 				title: visual.name,
-				meta: assembly ? `Assembly checks · ${checksOf(assembly)}` : `Project saved · Revision ${visual.revision}`,
-				href: projectLink(visual.id, assembly ? "assembly" : undefined, assembly?.pin),
+				meta: `Assembly checks · ${checksOf(assembly)}`,
+				href: projectLink(visual.id, "assembly", assembly.pin),
 			}).key(part.id);
+		}
+		if (part.name === "note_project" && !result?.isError) {
+			const { project, text } = part.args as { project?: string; text?: string };
+			return (
+				result &&
+				h.p
+					.key(part.id)
+					.class("meta")
+					.children(
+						h.span.children(
+							typeof project === "string" ? h.a.attr("href", projectLink(project, "notes")).children(result.text.replace(/\.$/, "")) : result.text,
+							!!text && result.text.startsWith("Noted") && `: ${text}`,
+						),
+					)
+			);
 		}
 		if (visual) {
 			const design = designs.find((d) => d.id === visual.design);
@@ -1559,6 +1584,11 @@ export const withComposer = StudioDef.fragment((h, model: StudioModel, content: 
 export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 	const isNew = model.chat === null;
 	const title = isNew ? "New chat" : (model.chats?.find(({ id }) => id === model.chat)?.title ?? "");
+	const { route } = model;
+	// The project the chat belongs to, or the one a new chat starts in.
+	const project = AsyncResult.getOrElse(h.queries.projects, () => []).find(({ id, chats }) =>
+		isNew ? route._tag === "ProjectChat" && id === route.params.id : chats.includes(model.chat!),
+	);
 	const isAsking = awaiting(model).some(({ chat }) => chat === model.chat);
 	return (
 		missingChat(h, model) ||
@@ -1567,11 +1597,16 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 				.key("bar")
 				.class("bar")
 				.children(
-					h.h1
-						.class("chat-title")
-						.attr("title", title)
-						.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title),
-					h.span.class("gap"),
+					// A chat of a project says so above its title, as every page that belongs to another does.
+					project
+						? h.div.class("bar-title").children(Crumbs(h, crumbs.projects(project)), h.h1.class("chat-title").attr("title", title).children(title))
+						: [
+								h.h1
+									.class("chat-title")
+									.attr("title", title)
+									.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title),
+								h.span.class("gap"),
+							],
 					!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
 				),
 			h.div

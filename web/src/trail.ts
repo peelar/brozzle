@@ -2,7 +2,7 @@
 import { Effect, Option, Schema } from "effect";
 import { Command, Mount, Router, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import type { Design } from "../../src/api.ts";
+import type { Design, Project } from "../../src/api.ts";
 import { AppRoute, isNewChat, Message, type StudioModel } from "./studio.ts";
 import { Icon, IconLink } from "./ui.ts";
 
@@ -155,7 +155,25 @@ export const crumbs = {
 	chat: (id: string, chats: StudioModel["chats"]): Crumb[] => [
 		{ label: chats?.find((chat) => chat.id === id)?.title || "Chat", href: AppRoute.Chat.href({ params: { id } }) },
 	],
+	/** The projects, and with one, what belongs to that project: its chats and its instructions. */
+	projects: (project?: Pick<Project, "id" | "name">): Crumb[] => [
+		{ label: "Projects", href: AppRoute.Projects.href({ search: {} }) },
+		...(project ? [{ label: project.name, href: AppRoute.Project.href({ params: { id: project.id }, search: {} }) }] : []),
+	],
 };
+
+/** What a page belongs to, outermost first, small above its title. */
+export const Crumbs = <M>(h: Html.H<M>, of: readonly Crumb[], back?: Way) =>
+	h.nav.attr("aria-label", "Breadcrumb").children(
+		h.ol.class("crumbs").children(
+			of.map(({ label, href }, index) => {
+				// The page the arrow returns to is the same one, with the chat it was opened from and the place it was left at.
+				const isBack = back?.by !== undefined && pathOf(back.href) === pathOf(href);
+				const link = h.a.attrs({ href: isBack ? back.href : href, title: label }).children(h.span(label));
+				return h.li.key(href).children(index > 0 && Icon(h, "next"), isBack ? link.onMount(StepBack({ by: back.by! })) : link);
+			}),
+		),
+	);
 
 /**
  * The header of a page that sits under another: the arrow back to where the person came from, what the page belongs to,
@@ -172,16 +190,7 @@ export const PageHeader = <M, C extends View.Children<M> = []>(
 		.children(
 			BackLink(h, back),
 			h.div.class("bar-title").children(
-				h.nav.attr("aria-label", "Breadcrumb").children(
-					h.ol.class("crumbs").children(
-						of.map(({ label, href }, index) => {
-							// The page the arrow returns to is the same one, with the chat it was opened from and the place it was left at.
-							const isBack = back.by !== undefined && pathOf(back.href) === pathOf(href);
-							const link = h.a.attrs({ href: isBack ? back.href : href, title: label }).children(h.span(label));
-							return h.li.key(href).children(index > 0 && Icon(h, "next"), isBack ? link.onMount(StepBack({ by: back.by! })) : link);
-						}),
-					),
-				),
+				Crumbs(h, of, back),
 				h.h1
 					.class(!name && "tag")
 					.attr("title", title)

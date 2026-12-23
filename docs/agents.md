@@ -67,11 +67,11 @@ curl --fail -T bracket.step -H "Authorization: Bearer $BROZZLE_MCP_TOKEN" "$URL"
 
 Then call `import_design` with `{"file_name":"bracket.step","upload_id":"…","request_id":"<new UUID>"}`. Add `design` to make it the next version of an existing design, and `name`, `note` or `kind` to describe it. A file you have in memory and that is up to 512 KB can go inline as `content_base64` instead. Retry a call that timed out with the same `request_id`: it answers with the first import rather than making another.
 
-To move a folder of designs in, import its files one at a time, keeping each returned id. With workspace access, then pin them with `projects.save`, as `{design, version, requirement}` entries in a new or existing project. Imports only add to the library; they can't slice, queue or print anything.
+To move a folder of designs in, import its files one at a time, keeping each returned id. With workspace access, then add them with `projects.save`, as `{design, version, follows, requirement}` entries in a new or existing project. With `follows: true` the project keeps to the design's newest version; without it, it stays at `version`. Imports only add to the library; they can't slice, queue or print anything.
 
 ## Projects and mesh edits
 
-With workspace access, use `projects.list()` and `projects.list({id})`. Pass the complete current project to `projects.save`, preserving its revision and unrelated entries. Use `projects.check({id,revision,design,version})` for assembly checks. Call `designs.checks({design,version})` before `fits.propose`, and pass it a `label` that names what goes into the opening, such as `USB-C plug`: the owner sees it on the card. Private chat links and the fit result record stay in the studio.
+With workspace access, use `projects.list()` and `projects.list({id})`. Pass the complete current project to `projects.save`, preserving its revision and unrelated entries. A project also has a `brief` and `notes`, the facts of the build that the studio's chats start from; leaving either out keeps what is there. Use `projects.check({id,revision,design,version})` for assembly checks. Call `designs.checks({design,version})` before `fits.propose`, and pass it a `label` that names what goes into the opening, such as `USB-C plug`: the owner sees it on the card. Private chat links and the fit result record stay in the studio.
 
 Inspect a saved version with `remix.inspect({design,version})`. Hole indices start at zero. Use absolute millimetres. For example, after checking the detected plate and its holes, preview a new diameter.
 

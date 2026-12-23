@@ -5,6 +5,7 @@ import type { PurchasedPart } from "../../src/api.ts";
 import { accessBox, type checkAssembly } from "../../src/assembly.ts";
 import { loadReferences } from "./reference-import.ts";
 import { wire } from "./studio.ts";
+import { Icon } from "./ui.ts";
 
 type Report = ReturnType<typeof checkAssembly>;
 const palette = ["#32b599", "#608de3", "#f38c46", "#b487dd", "#8cb82a"];
@@ -34,20 +35,23 @@ const Load = Command.make("LoadAssembly", { args: { stl: Schema.String } }, ({ s
 	}).pipe(Effect.match({ onSuccess: (bytes) => Message.Loaded({ bytes }), onFailure: () => Message.Failed() })),
 );
 
+async function check(stl: Uint8Array, parts: PurchasedPart[], signal: AbortSignal) {
+	const worker = new Worker(new URL("./assembly.worker.ts", import.meta.url), { type: "module" });
+	try {
+		return await new Promise<Report>((resolve, reject) => {
+			signal.addEventListener("abort", reject, { once: true });
+			worker.onerror = reject;
+			worker.onmessage = ({ data }) => resolve(data);
+			worker.postMessage({ stl, parts });
+		});
+	} finally {
+		worker.terminate();
+	}
+}
 const Check = Command.make("CheckAssembly", { args: { stl: wire<Uint8Array>(), parts: wire<PurchasedPart[]>() } }, ({ stl, parts }) =>
-	Effect.tryPromise(async (signal) => {
-		const worker = new Worker(new URL("./assembly.worker.ts", import.meta.url), { type: "module" });
-		try {
-			return await new Promise<Report>((resolve, reject) => {
-				signal.addEventListener("abort", reject, { once: true });
-				worker.onerror = reject;
-				worker.onmessage = ({ data }) => resolve(data);
-				worker.postMessage({ stl, parts });
-			});
-		} finally {
-			worker.terminate();
-		}
-	}).pipe(Effect.match({ onSuccess: (report) => Message.Checked({ report }), onFailure: () => Message.Failed() })),
+	Effect.tryPromise((signal) => check(stl, parts, signal)).pipe(
+		Effect.match({ onSuccess: (report) => Message.Checked({ report }), onFailure: () => Message.Failed() }),
+	),
 );
 
 // Only the viewer gets the references. The stored STL and the slicer never receive a merged mesh.
@@ -93,7 +97,7 @@ const ShowAssembly = Mount.makeStream(
 		),
 );
 
-export const Assembly = Html.component({
+const Assembly = Html.component({
 	name: "Assembly",
 	props: Schema.Struct({ stl: Schema.String, parts: wire<PurchasedPart[]>() }),
 	model: Schema.Struct({
@@ -165,7 +169,7 @@ export const Assembly = Html.component({
 				h.p.class("meta").children("Reference only · One placement per part. Excluded from prints."),
 			),
 			h.div.children(
-				h.h2.class("tag").children("Assembly checks"),
+				h.h2("Assembly checks"),
 				h.div
 					.class("project-report")
 					.attr("role", "status")
@@ -188,6 +192,81 @@ export const Assembly = Html.component({
 									),
 					),
 			),
+		);
+	},
+});
+
+const Fold = UiSchema.TaggedEnum({ Inspected: { report: wire<Report | null>() }, Toggled: {} });
+const FoldEvents = UiSchema.TaggedEnum({ Toggled: {} });
+const Inspect = Command.make("InspectAssembly", { args: { stl: Schema.String, parts: wire<PurchasedPart[]>() } }, ({ stl, parts }) =>
+	Effect.tryPromise(async (signal) => {
+		const response = await fetch(stl, { signal });
+		if (!response.ok) throw new Error();
+		return check(new Uint8Array(await response.arrayBuffer()), parts, signal);
+	}).pipe(Effect.match({ onSuccess: (report) => Fold.Inspected({ report }), onFailure: () => Fold.Inspected({ report: null }) })),
+);
+
+/**
+ * What to look at before building, one line until it is opened: whether the bought parts have room in the design, and
+ * what else the page found. Opened, it shows the parts in place.
+ */
+export const BuildWarnings = Html.component({
+	name: "BuildWarnings",
+	props: Schema.Struct({
+		/** The design the placed parts are checked in. Null without a design or a placed part. */
+		stl: Schema.NullOr(Schema.String),
+		parts: wire<PurchasedPart[]>(),
+		/** The designs to check in instead, when there are several. */
+		against: Schema.Array(Schema.Struct({ label: Schema.String, href: Schema.String, current: Schema.Boolean })),
+		others: Schema.Array(Schema.String),
+		/** The page keeps it, so that the line stays open when a part is moved and checked again. */
+		open: Schema.Boolean,
+	}),
+	/** `report` is undefined until the check is done, and null when it couldn't be done. */
+	model: Schema.Struct({ report: wire<Report | null | undefined>() }),
+	message: Fold,
+	events: FoldEvents,
+	restore: false,
+}).make({
+	init: ($) => {
+		const { stl, parts } = $.props;
+		const next = $.set({ report: undefined });
+		return stl ? next.run(Inspect.make({ stl, parts })) : next;
+	},
+	update: {
+		Inspected: ($, { report }) => $.evolve({ report }),
+		Toggled: ($) => $.emit(FoldEvents.Toggled()),
+	},
+	view: (h, { report }) => {
+		const { stl, parts, against, others, open } = h.props;
+		const count = others.length + (report === null ? 1 : (report?.filter(({ status }) => status !== "pass").length ?? 0));
+		const section = h.section.class("project-fold");
+		// Nothing to say, or not known yet: no line that would read "Warnings (0)".
+		if (!count && (!stl || report === undefined)) return section.attr("hidden", "");
+		return section.children(
+			h.h2.children(
+				h.button
+					.class("text-button")
+					.attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
+					.on("click", () => Fold.Toggled())
+					.children(count > 0 && Icon(h, "alert"), count ? `Warnings (${count})` : "Fit check", Icon(h, "next")),
+			),
+			open && others.length > 0 && h.ul.class("project-warnings").children(others.map((warning) => h.li.key(warning).children(warning))),
+			open &&
+				stl !== null &&
+				against.length > 1 &&
+				h.nav
+					.class("project-against")
+					.attr("aria-label", "Check against")
+					.children(
+						against.map(({ label, href, current }) =>
+							h.a
+								.key(href)
+								.attrs({ href, "aria-current": current ? "true" : undefined })
+								.children(label),
+						),
+					),
+			open && stl !== null && Assembly(h, { key: "scene", props: { stl, parts } }),
 		);
 	},
 });

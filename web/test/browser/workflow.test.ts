@@ -583,17 +583,95 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL(/\/projects\?view=shopping$/);
 			assert.equal((await rows()).length, 6);
 
+			// A project's own page has what it needs under Buy, and a part that arrived stays there, ticked.
 			await page.goto(url + "/projects/lamp");
-			await page.getByRole("navigation", { name: "Project views" }).getByRole("link", { name: "Shopping list" }).click();
-			await page.waitForURL(/\/projects\/lamp\?view=shopping$/);
-			assert.equal(await project.count(), 0);
-			assert.deepEqual(await stores(), ["All stores", "AliExpress 2", "Amazon 2"]);
-			assert.deepEqual(await rows(), ["1 × ESP32-C3 board", "1 × LED strip", "12 × M3 heat-set inserts"]);
-			await shot("shopping-tab");
+			const bought = () => page.locator('.project-side .part-state[aria-pressed="true"]').count();
+			await page.getByRole("heading", { name: "Buy" }).waitFor();
+			assert.deepEqual(await page.locator(".project-side .project-text strong").allInnerTexts(), [
+				"1 × ESP32-C3 board",
+				"1 × LED strip",
+				"12 × M3 heat-set inserts",
+				"1 × USB-C cable",
+			]);
+			assert.equal(await bought(), 1);
 			await page.getByRole("button", { name: "Owned · ESP32-C3 board" }).click();
-			await page.waitForFunction(() => document.querySelectorAll(".shopping-list .project-row").length === 2);
+			await page.waitForFunction(() => document.querySelectorAll('.project-side .part-state[aria-pressed="true"]').length === 2);
 			assert.equal(await posts("projects"), 1);
-			assert.deepEqual(await stores(), ["All stores", "AliExpress 1", "Amazon 1"]);
+			assert.equal(
+				await copied(),
+				[
+					"AliExpress",
+					"12 × M3 heat-set inserts · https://aliexpress.com/item/1005005.html",
+					"",
+					"Amazon",
+					"1 × LED strip · Warm white, 1 m · https://www.amazon.co.uk/dp/B0C2",
+				].join("\n"),
+			);
+		});
+
+		it("shows a project's build first, keeps what is known to one closed line each, and starts chats that belong to it", async () => {
+			await start("/projects/lamp");
+			// The first design shows live. One kept at a version says so, and a printed one says that.
+			await page.getByRole("img", { name: "Cable box" }).and(page.locator("[data-triangles]")).waitFor();
+			assert.deepEqual(await page.locator(".project-piece .job-link-text").allInnerTexts(), [
+				"Cable box\nv1 · 130 × 40 × 20 mm",
+				"Headphone hook\nKept at v2 · 62 × 40 × 44 mm",
+				"Cable clip\nv1 · 18 × 12 × 9 mm",
+			]);
+			// Only the clip was printed, and nobody said yet whether it worked.
+			assert.deepEqual(await page.locator(".project-piece").nth(2).locator(".sticker").allInnerTexts(), ["Printed"]);
+			assert.equal(await page.locator(".project-piece .sticker").count(), 1);
+			assert.equal(await page.getByRole("link", { name: /Put it together/ }).getAttribute("href"), "/designs/cable-box/instructions/" + "c".repeat(32));
+			const line = (name: string) => page.getByRole("button", { name, exact: true });
+			for (const name of ["Warnings (2)", "Notes (2)", "Chats (1)"]) assert.equal(await line(name).getAttribute("aria-expanded"), "false", name);
+			assert.equal(await page.getByText("The strip is 10 mm wide.").count(), 0);
+			assert.deepEqual(await small(), []);
+			await shot("project");
+
+			// Warnings: the version that is kept behind, and the bought part that has no room in the print.
+			await line("Warnings (2)").click();
+			await page.getByText("Headphone hook is kept at v2. The design is on v3.").waitFor();
+			await page.getByText("Component intersects the print.").waitFor();
+			await page.getByRole("img", { name: "Assembly" }).waitFor();
+			await line("Warnings (2)").click();
+			assert.equal(await page.getByRole("img", { name: "Assembly" }).count(), 0);
+
+			// A note says where it comes from, and one the person rewrote is theirs.
+			await line("Notes (2)").click();
+			assert.deepEqual(await page.locator(".project-notes li > div").allInnerTexts(), [
+				"The strip is 10 mm wide.\n\nYou said",
+				"The box grew to 130 mm for the board.\n\nCable box v1",
+			]);
+			await shot("project-notes");
+			await page.getByRole("button", { name: "Edit note 2" }).click();
+			const dialog = page.getByRole("dialog", { name: "Edit note" });
+			await dialog.getByLabel("Note").fill("The box is 130 mm long, for the board.");
+			await dialog.getByRole("button", { name: "Save" }).click();
+			await page.getByText("The box is 130 mm long, for the board.").waitFor();
+			assert.equal(await page.locator(".project-notes li > div").nth(1).innerText(), "The box is 130 mm long, for the board.\n\nYou wrote");
+			await page.getByRole("button", { name: "Edit note 1" }).click();
+			await dialog.getByRole("button", { name: "Remove" }).click();
+			await dialog.getByRole("button", { name: "Remove" }).click();
+			await line("Notes (1)").waitFor();
+
+			// A chat started here names the project in its header, and is one of the project's chats from its first message.
+			await page.getByRole("link", { name: "New chat" }).and(page.locator(".project-chat")).click();
+			await page.waitForURL(/\/projects\/lamp\/chat$/);
+			const home = page.locator(".chat .bar").getByRole("link", { name: "Desk lamp" });
+			await home.waitFor();
+			await page.getByLabel("Message", { exact: true }).fill("Make the lid taller");
+			await page.getByRole("button", { name: "Send" }).click();
+			await page.waitForURL(/\/chats\/\d+$/);
+			await home.waitFor();
+			await shot("project-chat");
+			await home.click();
+			await page.waitForURL(/\/projects\/lamp$/);
+			await line("Chats (2)").click();
+			assert.deepEqual(await page.locator(".project-chats a").allInnerTexts(), ["What is the printer doing?", "Make the lid taller"]);
+			// A chat outside the project names none.
+			await page.goto(url + "/chats/7");
+			await page.locator(".log").waitFor();
+			assert.equal(await page.locator(".chat .bar .crumbs").count(), 0);
 		});
 
 		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {

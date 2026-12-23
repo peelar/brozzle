@@ -45,6 +45,9 @@ const RULED = [
 	"/projects",
 	"/projects?view=shopping",
 	"/projects/lamp",
+	"/projects/lamp?view=assembly",
+	"/projects/lamp/chat",
+	"/projects/gone",
 	"/designs",
 	"/designs/headphone-hook",
 	"/designs/headphone-hook/adjust",
@@ -80,6 +83,10 @@ const RULED = [
 	"/projects/lamp|Project actions",
 	"/projects/lamp|Project actions|Delete",
 	"/projects/lamp|Edit ESP32-C3 board",
+	"/projects/lamp|Add",
+	"/projects/lamp|Add|Note",
+	"/projects/lamp|Add|Design",
+	"/projects/lamp|Edit Cable box in this project",
 ];
 const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;
 const log = () => fake<string[]>("log");
@@ -1644,6 +1651,13 @@ for (const [label, viewport, mobile] of [
 			await offer.getByRole("button", { name: "Create project" }).click();
 			await page.getByText("Saved the Air Cube project").waitFor();
 			assert.equal(await offer.count(), 0);
+			// The header names the project from here on, so the save is a line, as is the fact the agent kept with the project.
+			await page.locator(".chat .bar").getByRole("link", { name: "Air Cube" }).waitFor();
+			assert.deepEqual(await page.locator(".log p.meta").filter({ hasText: "Air Cube" }).allInnerTexts(), [
+				"Kept in Air Cube",
+				"Noted in Air Cube: The cube is 60 mm on each side.",
+			]);
+			assert.equal(await page.getByRole("link", { name: "Noted in Air Cube" }).getAttribute("href"), "/projects/cube?view=notes");
 			await fake("ask?chat=5&tool=offer_project&project=lamp");
 			await offer.getByRole("button", { name: "Add to Desk lamp" }).waitFor();
 			await offer.getByRole("button", { name: "Not now" }).click();
