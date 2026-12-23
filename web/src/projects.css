@@ -169,7 +169,8 @@
 	gap: 10px;
 	margin-bottom: 16px;
 }
-.project-analysis h2 {
+.project-analysis h3 {
+	font-size: 16px;
 	padding: 8px 0 12px;
 }
 
@@ -398,9 +399,6 @@
 	}
 }
 @media (max-width: 440px) {
-	.projects .bar h1 {
-		font-size: 18px;
-	}
 	.project-tabs {
 		gap: 22px;
 		font-size: 14px;

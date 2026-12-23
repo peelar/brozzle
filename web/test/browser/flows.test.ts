@@ -360,6 +360,8 @@ for (const [label, viewport, mobile] of [
 			const crumbs = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link");
 			const guide = `/designs/cable-box/instructions/${"c".repeat(32)}`;
 			for (const [path, title, places] of [
+				["/projects/lamp", "Desk lamp", ["Projects"]],
+				["/projects/gone", "Project", ["Projects"]],
 				[guide, "Assembly instructions", ["Designs", "Cable box v1"]],
 				["/designs/cable-box/instructions/0", "Assembly instructions", ["Designs", "Cable box"]],
 				["/designs/headphone-hook/editor?v=2", "SolidCraft", ["Designs", "Headphone hook v2"]],
@@ -378,6 +380,14 @@ for (const [label, viewport, mobile] of [
 				await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
 				assert.deepEqual(await crumbs.allTextContents(), places, path);
 			}
+			// A project that is still loading already says so.
+			await page.route("**/api/projects", () => {});
+			await page.goto(`${url}/projects/lamp`);
+			const loading = page.getByRole("main", { name: "Loading the project" });
+			await loading.waitFor();
+			assert.deepEqual(await crumbs.allTextContents(), ["Projects"]);
+			assert.notEqual(await loading.evaluate((main) => getComputedStyle(main, "::after").content), "none");
+			await page.unroute("**/api/projects");
 			// The design's page is the one that was left, and its arrow still leads to the chat.
 			await start("/chats/7");
 			await page.evaluate(() => {
