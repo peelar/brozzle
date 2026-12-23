@@ -647,6 +647,10 @@ function connectClaude() {
 	s.account = { signedIn: true, providers };
 	clients.forEach((client) => emit(client, "account", s.account));
 }
+const QUESTION = {
+	text: "Custom keycaps it is. What should be embossed on them?",
+	replies: ["Animals", "Simple shapes", "Symbols", "A mix, you pick what prints best at this size"],
+};
 /** Pauses the chat on a call that asks the person, as `ask_dimensions` does. */
 export function ask(id: string, ask: NonNullable<ChatUpdate["ask"]>) {
 	const chat = s.chats.find((chat) => chat.id === id)!;
@@ -909,7 +913,9 @@ const server = createServer(async (request, response) => {
 				parameters: [parameter("span", "30 mm"), parameter("wall", "2.4 mm")],
 			});
 			return json(200, {});
+		/** `/fake/suggestions?question` has the agent ask something with its likely answers, not offer next steps. */
 		case "/fake/suggestions": {
+			const question = searchParams.has("question");
 			const callId = id();
 			chat!.entries.push(
 				{
@@ -920,12 +926,16 @@ const server = createServer(async (request, response) => {
 							type: "call",
 							id: callId,
 							name: "suggest_replies",
-							args: { replies: ["Retry slicing the board", "Estimate the board with a coarser layer height"] },
+							args: { replies: question ? QUESTION.replies : ["Retry slicing the board", "Estimate the board with a coarser layer height"] },
 						},
 					],
 				},
 				{ id: id(), type: "result", callId, text: "Suggested replies recorded.", isError: false, pictures: [] },
-				{ id: id(), type: "assistant", parts: [{ type: "text", text: "Slicing the board timed out. Nothing was queued or started." }] },
+				{
+					id: id(),
+					type: "assistant",
+					parts: [{ type: "text", text: question ? QUESTION.text : "Slicing the board timed out. Nothing was queued or started." }],
+				},
 			);
 			all();
 			return json(200, {});
@@ -934,17 +944,13 @@ const server = createServer(async (request, response) => {
 		case "/fake/ask": {
 			const tool = searchParams.get("tool");
 			const task = id();
-			const question = "Which should I do for the top?";
-			const options = ["Add a matching seam across the top", "A different chamber layout, so all four top sections light independently"];
 			const offer = { name: "Air Cube", project: searchParams.get("project") ?? "", contents: "4 parts to buy and the Air Cube case v1" };
 			const args =
 				tool === "offer_project"
 					? offer
-					: tool === "ask_choice"
-						? { question, options }
-						: tool === "ask_markup"
-							? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-							: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
+					: tool === "ask_markup"
+						? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+						: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
 			chat!.entries.push({
 				id: id(),
 				type: "assistant",
@@ -957,11 +963,9 @@ const server = createServer(async (request, response) => {
 				chat!.id,
 				tool === "offer_project"
 					? { tool, task, ...offer, name: offer.project ? "Desk lamp" : offer.name }
-					: tool === "ask_choice"
-						? { tool, task, question, options }
-						: tool === "ask_markup"
-							? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-							: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
+					: tool === "ask_markup"
+						? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+						: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
 			);
 			return json(200, {});
 		}
@@ -1215,9 +1219,6 @@ const server = createServer(async (request, response) => {
 			}
 			chat.at = Date.now();
 			chat.archived = false;
-			// The question ends first, and the agent reads the message after it.
-			const question = chat.ask?.tool === "ask_choice";
-			if (question) answered(chat, "The user answered in a message of their own instead of picking an option.", "Fair enough, I'll do it your way.");
 			chat.entries.push({
 				id: id(),
 				type: "user",
@@ -1226,10 +1227,6 @@ const server = createServer(async (request, response) => {
 				files: files.map((file) => file.name),
 				pictures: files.some((file) => file.type.startsWith("image/")) ? [A] : [],
 			});
-			if (question) {
-				all();
-				return json(200, { chat: chat.id });
-			}
 			if (/^Design .* and print it/.test(text)) job(chat);
 			else answer(chat, text);
 			return json(200, { chat: chat.id });
@@ -1385,13 +1382,6 @@ const server = createServer(async (request, response) => {
 			s.prints[data.job]!.finished!.outcome = data.outcome ?? undefined;
 			prints();
 			return json(200, {});
-		}
-		if (name === "choice") {
-			const chat = s.chats.find(({ id }) => id === data.chat)!;
-			const ask = chat.ask?.tool === "ask_choice" ? chat.ask : undefined;
-			if (!ask || ask.task !== data.task) return json(400, { error: "This is no longer waiting for an answer." });
-			const letter = "ABCD"[data.index]!;
-			answered(chat, `The user chose ${letter}: ${ask.options[data.index]}`, `Going with ${letter}. I'll make that change in version 4.`);
 		}
 		if (name === "project-offer") {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;

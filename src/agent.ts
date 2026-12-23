@@ -9,7 +9,7 @@ import type { AgentChoices, AgentModel, AgentPick, Connection, ResolvedAgentPick
 import { DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { hasPrinter, printerLines, UNKNOWN_PRINTER } from "./backend.ts";
 import { offerFitTest, proposeFit, showChecks } from "./visuals.ts";
-import { askChoice, askDimensions, askMarkup, offerProject, suggestReplies } from "./asks.ts";
+import { askDimensions, askMarkup, offerProject, REPLIES, suggestReplies } from "./asks.ts";
 import { type AgentDefaults, ChatsDoc, createChats, NameChat, nameOldChats, naming } from "./chats.ts";
 import { claudeChat, createClaudeProvider } from "./claude.ts";
 import { type FallbackNotice, type FallbackTarget, withFallback } from "./fallback.ts";
@@ -41,7 +41,7 @@ import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProje
 import { hasSlicer } from "./profiles.ts";
 import { cancelSleep, notifyUser, Sleep, sleep } from "./sleep.ts";
 import { readThread, searchThreads } from "./threads.ts";
-import { codePrints, joinModels, upgrade } from "./upgrade.ts";
+import { codePrints, endChoices, joinModels, upgrade } from "./upgrade.ts";
 import { setWebSearchCheck, webSearch } from "./web-search.ts";
 
 const PROMPT = `You are Brozzle, the studio of one person who designs and 3D-prints things on their Bambu Lab printers.
@@ -55,7 +55,9 @@ Decide whether a design is a one-off (a hook, a gift, a spare part) or ongoing, 
 # See it through
 Carry the job through to the outcome the user requested. A design ends with a saved version, an estimate with its numbers, a print with the approval card. A design alone is not sliced, and an estimate is not queued.
 The user watches the design, the slicing and the queue on their own tabs while you work, and may change the open design or save versions there. Say what you are doing in a few words, not step by step.
-When you finish the request or report a blocker you cannot resolve, call suggest_replies once if there is a useful optional next step. Offer one by default, or two when they are distinct and both useful. Name the part or version when it matters. For example, offer “Retry slicing the board” after a timeout or “Prepare the board for printing” once its design is ready. Skip generic offers and skip suggestions when a question or print approval card already gives the next step.
+
+# Replies to tap
+${REPLIES}
 
 # Design
 You model yourself, as Model a part says.
@@ -63,7 +65,7 @@ Design at once. Choose sensible sizes for whatever the user left open, and name 
 Sizes often belong to other things than the part: the display a case holds, the shelf it stands on, the drawer it goes into. Keep each size the user gives, in chat or in the form, with the object it belongs to, and each size you looked up with its source link; derive the part from them.
 Call ask_dimensions only when the part must fit one particular object whose size no typical value covers, so that a draft would be useless, such as the inside of the user's drawer. Then call it once, by itself, in the user's language, for the sizes of that object and never of the part. Don't ask for sizes the user gave, standard sizes, ones you can choose, or ones you can look up. Don't estimate sizes from a picture yourself. When the user has the object at hand but no ruler, set photo on ask_dimensions: it measures against a paper square. Values marked photo estimate are approximate: suggest checking critical fits. On Skip, design with typical sizes and say so.
 When the user says a saved version is wrong somewhere you can't tell from words, such as too tight or too thin, call ask_markup so they draw where on it; then read the drawing as theirs.
-When you can't go on until the user picks between distinct options, such as two ways to fix a part, call ask_choice with the question and two to four short options, and wait; they may answer in their own words instead. Mention optional extras, such as a lid, in a sentence.
+When you can't go on until the user picks between distinct options, such as two ways to fix a part, ask and end your turn; their answer starts the next one. Mention optional extras, such as a lid, in a sentence.
 Afterwards say in two or three sentences what you made: key dimensions, print orientation, whether it needs supports, the assumption you are least sure about. On the first version in a chat, mention that any size can be changed on the model. The user sees the pictures. If they asked for a print or an estimate, go on at once.
 
 # Projects
@@ -159,7 +161,6 @@ const studio = (connected = false) =>
 			askDimensions,
 			rememberPreference,
 			askMarkup,
-			askChoice,
 			offerProject,
 			suggestReplies,
 			sleep,
@@ -369,6 +370,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	await loadDrafts();
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
+	await endChoices(harness);
 	harness.resume();
 	return { harness, chats, models, providers, claude, choices, chatModel, watcherModel, clearCooldown: fallback.clearCooldown };
 }

@@ -17,8 +17,6 @@ export const Drawing = defineSignal({
 	version: 1,
 	schema: obj({ skip: bool(), data: opt(str()), mimeType: opt(str()) }),
 });
-/** The option the person picked, by index, or none when he answered in a message of his own. */
-export const Choice = defineSignal({ name: "studio.choice", version: 1, schema: obj({ index: opt(num()) }) });
 /** Whether the person took up a project offer. None when he answered in a message of his own. */
 export const ProjectOffer = defineSignal({ name: "studio.project-offer", version: 1, schema: obj({ accept: opt(bool()) }) });
 /**
@@ -36,8 +34,6 @@ export const OfferDoc = defineDoc<{ by: string | null }>({
 });
 /** Whether a message brings up projects, in English, Polish, German, French and the like. */
 export const mentionsProject = (text: string) => /\bpro[jy]e[ck]?t/i.test(text);
-/** The letters a question's options go by. */
-export const LETTERS = ["A", "B", "C", "D"];
 
 const target = {
 	design: str({ minLength: 1, description: "Saved design id from list_designs" }),
@@ -108,40 +104,29 @@ export const askMarkup = defineTool({
 	},
 });
 
-export const askChoice = defineTool({
-	name: "ask_choice",
-	description:
-		"Pause for the user to pick one of 2 to 4 distinct options, shown as buttons A to D, such as two ways to fix a part. The user can also answer in their own words. Returns the pick.",
-	parameters: obj({
-		question: str({ minLength: 1, maxLength: 200, description: "The question, in the user's language" }),
-		options: arr(str({ minLength: 1, maxLength: 80, description: "One short option, without its letter" }), { minItems: 2, maxItems: 4 }),
-	}),
-	replay: "safe",
-	executionMode: "sequential",
-	execute: async (args, tool, context) => {
-		const answer = await tool.readSignal(Choice, "choice", context);
-		if (answer?.kind !== "value") {
-			await tool.details({ ...args, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "ask_choice" }>, "tool">, context);
-			return { kind: "sleep", signals: [Choice.key("choice")] };
-		}
-		const { index } = answer.value;
-		if (index === undefined) return text("The user answered in a message of their own instead of picking an option.");
-		return text(`The user chose ${LETTERS[index]}: ${args.options[index]}`);
-	},
-});
+/** When to call suggest_replies. Part of what every chat agent knows, whichever provider runs it. */
+export const REPLIES = `Whenever your message asks the user something and you can name the few answers they are likely to give, call suggest_replies with those answers, so they can tap one. This includes a small question at the end of a longer message: which of two ways, which material, yes or no. When you made, changed or sliced something, or report a blocker you cannot resolve, call it with the next step they would ask for: one by default, or two when both are useful. Name the part or version when it matters, such as “Retry slicing the board” after a timeout or “Prepare the board for printing” once its design is ready.
+Leave it out when you only answered the user's question and ask nothing back; when only they know the answer, such as what to make, a name or a measurement; when a form, drawing request, project offer or print approval card already asks; and when a reply would add nothing, such as thanks, OK or tell me more.`;
 
 export const suggestReplies = defineTool({
 	name: "suggest_replies",
 	description:
-		"Offer optional follow-up buttons for this answer when a concrete next step would save typing. Each button fills an editable message; nothing is sent or done. Use the print approval card for starting a print and ask_choice for decisions needed to finish the current request.",
+		"Show one to four replies the user can tap under your message, instead of typing: the likely answers to the question it asks, or the next step they would ask for. Call it once, just before you write that message. A tap sends the reply as the user's own message; they can always type another. A reply never starts a print, only the approval card does.",
 	parameters: obj({
-		replies: arr(str({ minLength: 1, maxLength: 90, description: "A short message in the user's voice and language, such as Retry slicing the board" }), {
-			minItems: 1,
-			maxItems: 2,
-		}),
+		replies: arr(
+			str({
+				minLength: 1,
+				maxLength: 90,
+				description: "A short message in the user's voice and language that makes sense by itself, such as Matte PETG or Retry slicing the board",
+			}),
+			{
+				minItems: 1,
+				maxItems: 4,
+			},
+		),
 	}),
 	replay: "safe",
-	execute: async () => text("Suggested replies are available after the answer. No action was taken."),
+	execute: async () => text("The replies show under your message once your turn ends. Write that message now, with the question if you ask one."),
 });
 
 export const offerProject = defineTool({

@@ -716,7 +716,6 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"ask_dimensions",
 			"remember_preference",
 			"ask_markup",
-			"ask_choice",
 			"offer_project",
 			"suggest_replies",
 			"sleep",

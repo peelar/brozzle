@@ -4929,28 +4929,14 @@ a.job-link:hover {
 	align-items: end;
 }
 
-/* A question of the agent: its options are one level of buttons, A to D, and the pick stays as the person's reply. */
+/* A question in an older chat, with the pick as the person's reply. */
 .question {
 	display: grid;
 	gap: 10px;
-	width: min(100%, 560px);
 	margin: 4px 0;
-}
-.question.answered {
-	width: 100%;
 }
 .question-text {
 	margin: 0;
-}
-.question-options {
-	display: grid;
-	gap: 10px;
-}
-.question-option.button {
-	justify-content: flex-start;
-	gap: 12px;
-	text-align: left;
-	font-weight: 600;
 }
 .question-letter {
 	flex: none;
@@ -4962,9 +4948,6 @@ a.job-link:hover {
 	border-radius: 50%;
 	font-size: 13px;
 	font-weight: 800;
-}
-.question-option[aria-pressed="true"] {
-	background: color-mix(in srgb, var(--accent) 22%, var(--slab));
 }
 .question .meta {
 	margin: 0;

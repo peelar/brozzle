@@ -139,20 +139,20 @@ it("a program may run for ten minutes, as in other chats", async (t) => {
 });
 
 it("Claude asks on the same cards as other chats, and the answer starts its next turn", async () => {
-	const { Choice, Drawing } = await import("../src/asks.ts");
+	const { Drawing, Measurements } = await import("../src/asks.ts");
 	const chat = await studio.chats.start("asks", "Asks", false);
-	const question = { question: "Which finish?", options: ["Matte", "Glossy"] };
-	await begin(chat, `call ask_choice ${JSON.stringify(question)}`);
-	const choice = await card(chat);
-	assert.deepEqual({ ...choice.details, task: "" }, { ...question, task: "" });
+	const form = { title: "Your drawer", fields: [{ object: "Drawer", label: "Inside width" }] };
+	await begin(chat, `call ask_dimensions ${JSON.stringify(form)}`);
+	const asked = await card(chat);
+	assert.deepEqual({ ...asked.details, task: "" }, { ...form, task: "" });
 	// Nothing keeps running while it waits, so another chat can use Claude and a restart loses nothing.
 	const before = chatRuns().length;
-	assert.equal(await studio.harness.signal(choice.details.task, Choice, "choice", { index: 1 }, context), "delivered");
+	assert.equal(await studio.harness.signal(asked.details.task, Measurements, "fit", { skip: false, values: [301] }, context), "delivered");
 	await chat.waitForIdle(context);
 	assert.equal(await answer(chat), "Done.");
 	const run = chatRuns()[before]!;
-	assert.deepEqual(run.content.at(-1), { type: "text", text: `You asked ${JSON.stringify({ ask_choice: question })}. The user chose B: Glossy` });
-	assert.match(JSON.stringify(run.content[0]), /Which finish.*Go on with the request/, "the request it was for is in the history");
+	assert.deepEqual(run.content.at(-1), { type: "text", text: `You asked ${JSON.stringify({ ask_dimensions: form })}. Drawer inside width 301 mm` });
+	assert.match(JSON.stringify(run.content[0]), /Your drawer.*Go on with the request/, "the request it was for is in the history");
 
 	// A drawing stays visible in later turns, as a photo does.
 	mkdirSync(join(data, "designs/hook/v1"), { recursive: true });
@@ -168,7 +168,7 @@ it("Claude asks on the same cards as other chats, and the answer starts its next
 	await say(chat, "Try again");
 	assert.equal(photosOf(chatRuns().at(-1)!).length, 1);
 
-	assert.match(await say(chat, 'call ask_choice {"question":"Which?"}'), /Invalid argument/, "a question it got wrong comes straight back");
+	assert.match(await say(chat, 'call ask_dimensions {"title":"Which?"}'), /Invalid argument/, "a question it got wrong comes straight back");
 });
 
 it("Claude offers next steps, and comes back to a chat by itself", async () => {

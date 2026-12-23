@@ -45,7 +45,7 @@ import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./dire
 import { zoneOf } from "./clock.ts";
 import { cancelScheduledPause, resumePlanned } from "./pauses.ts";
 import { requestQueueReview, serveMcp } from "./external.ts";
-import { askChoice, askDimensions, askMarkup, Choice, Drawing, Measurements, mentionsProject, OfferDoc, offerProject, ProjectOffer } from "./asks.ts";
+import { askDimensions, askMarkup, Drawing, Measurements, mentionsProject, OfferDoc, offerProject, ProjectOffer } from "./asks.ts";
 import { images } from "./images.ts";
 import { followPrinters, notify, onNotice } from "./notices.ts";
 import { DATA_DIR } from "./auth.ts";
@@ -174,7 +174,7 @@ type Live = {
 };
 const liveOf = (docs: ConversationView["docs"]) => docs["pi.live"] as unknown as Live | undefined;
 
-const ASKS: readonly string[] = [askDimensions.name, askMarkup.name, askChoice.name, offerProject.name];
+const ASKS: readonly string[] = [askDimensions.name, askMarkup.name, offerProject.name];
 function pendingAsk(live: Live | undefined): Ask | undefined {
 	const tool = live?.tools?.find(({ name, status, details }) => ASKS.includes(name) && status !== "done" && details);
 	return tool && ({ ...(tool.details as object), tool: tool.name } as Ask);
@@ -232,14 +232,6 @@ async function answerMarkup(form: FormData) {
 		drawing = { data: fitted.image.data, mimeType: fitted.image.mimeType };
 	}
 	answered(await harness.signal(task as never, Drawing, "markup", { skip: !(file instanceof File), ...drawing }, context));
-}
-
-/** The option the person tapped. */
-async function answerChoice(input: { chat?: unknown; task?: unknown; index?: unknown } | null) {
-	const { chat, task, index } = input ?? {};
-	const pending = await asking(chat, task, "ask_choice");
-	if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= pending.options.length) throw new BadRequest("Choose one of the options.");
-	answered(await harness.signal(task as never, Choice, "choice", { index: index as number }, context));
 }
 
 /** Whether the person took up the project the agent offered. The agent saves it. */
@@ -584,7 +576,6 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	const chat = known ?? (await chats.start(requestId, titleOf({ text, files }) || references[0]?.name || "New chat", false, undefined, pick));
 	// A question the agent waits on is answered by the message, which it reads next.
 	const question = known && pendingAsk(liveOf(await docsOf(known)));
-	if (question?.tool === "ask_choice") await harness.signal(question.task as never, Choice, "choice", {}, context);
 	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
 	if (known && mentionsProject(text)) await harness.commit(async (tx) => void ((await tx.doc(OfferDoc, known.id)).by = null), context);
 	await chats.send(chat, input, zoneOf(form.get("zone")));
@@ -768,8 +759,6 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		}
 		case "/api/markup":
 			return answerMarkup(await body.formData());
-		case "/api/choice":
-			return answerChoice(await body.json().catch(() => null));
 		case "/api/project-offer":
 			return answerOffer(await body.json().catch(() => null));
 		case "/api/fits/result":
