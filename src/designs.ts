@@ -48,6 +48,12 @@ export async function versionNumbers(id: string): Promise<number[]> {
 const isId = (id: string) => /^[a-z0-9][a-z0-9-]*$/.test(id);
 const folderOf = (id: string, version: number) => join(DESIGNS, id, `v${version}`);
 export const versionFile = (id: string, version: number) => readJson<VersionFile>(join(folderOf(id, version), "version.json"));
+/** The id stands in for a design that was deleted. */
+export const designName = (id: string) =>
+	readJson<DesignFile>(join(DESIGNS, id, "design.json")).then(
+		({ name }) => name,
+		() => id,
+	);
 
 const designPath = (id: string) => join(DESIGNS, id, "design.json");
 async function writeDesign(id: string, design: DesignFile) {

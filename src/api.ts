@@ -285,14 +285,27 @@ export type PurchasedPart = {
 	reference?: Reference;
 };
 
+/** A fact of the build that later chats need, such as a size and what it belongs to. `source` says where it came from. */
+export type ProjectNote = { id: string; text: string; source: string };
+
+/**
+ * A design of a project. With `follows` it is always the version its design is on, which `version` then names when read
+ * and which is ignored when saved. Without it, it stays at `version`.
+ */
+export type ProjectDesign = { design: string; version: number; follows?: boolean; fit?: string; requirement: string };
+
 /** GET /api/projects returns the latest edit first. POST with empty id and revision 0 creates a project. */
 export type Project = {
 	id: string;
 	revision: number;
 	name: string;
+	/** What is built and for whom, in a sentence or two. Saving without it keeps the one there is. */
+	brief?: string;
 	chats: string[];
-	designs: { design: string; version: number; fit?: string; requirement: string }[];
+	designs: ProjectDesign[];
 	parts: PurchasedPart[];
+	/** Oldest first. Saving without them keeps the ones there are. */
+	notes?: ProjectNote[];
 };
 
 /** `GET /api/designs`, newest first. */

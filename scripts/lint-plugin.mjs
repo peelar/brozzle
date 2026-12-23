@@ -8,6 +8,7 @@ const shared = new Set([
 	"src/design-name.ts",
 	"src/fit-geometry.ts",
 	"src/history.ts",
+	"src/pieces.ts",
 	"src/portable.ts",
 	"src/presets.ts",
 	"src/project.ts",

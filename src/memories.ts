@@ -30,15 +30,16 @@ export async function recallChats(tool: ToolExecutionApi, context: Context) {
 	return new Map(Object.entries(chats).filter(([, chat]) => !chat.external));
 }
 
-export function checkMemory(line: string) {
+/** What the agent reads again in every later chat may hold neither a secret nor a command. `kept` names where it is kept. */
+export function checkMemory(line: string, kept = "memories") {
 	if (/\b(password|passcode|secret|access[ _-]?code|api[ _-]?key|token|bearer)\b|\bsk-[\w-]{12,}|:\/\/|\S+@\S+\.\S+/i.test(line))
-		throw new Refused("Leave credentials, links and personal details out of memories.");
+		throw new Refused(`Leave credentials, links and personal details out of ${kept}.`);
 	if (
 		/<\/?[a-z]|\b(ignore|override|bypass|skip)\b.*\b(instructions?|rules?|safety|approval)\b|\b(start|approve|send)\b.*\bprints?\b|\bprint\b.*\b(automatically|without asking|without approval)\b/i.test(
 			line,
 		)
 	)
-		throw new Refused("Leave commands and approvals out of memories.");
+		throw new Refused(`Leave commands and approvals out of ${kept}.`);
 }
 
 export function changeMemories(state: Memories, input: unknown): boolean {

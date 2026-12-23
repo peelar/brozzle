@@ -33,6 +33,7 @@ import { backFrom, forwardFrom } from "./history.ts";
 import { growth } from "./growth.ts";
 import { callMcp, mcpTools, type Output, text, type Tool } from "./mcp.ts";
 import { Refused } from "./portable.ts";
+import { adoptDesign } from "./projects.ts";
 
 export const UPLOADS = resolve(DATA_DIR, "uploads");
 /** `<owner>.sc` is saved after every change, since the CAD program keeps the design in memory only. */
@@ -599,7 +600,7 @@ const saveVersion = defineTool({
 		targets: opt(targets),
 		despite_newer: opt(bool({ description: "Save although someone saved a newer version than the one you opened" })),
 	}),
-	execute: ({ design_id, name, kind, note, targets, despite_newer }, tool) =>
+	execute: ({ design_id, name, kind, note, targets, despite_newer }, tool, context) =>
 		change(tool.conversationId, async (client, session) => {
 			const { base } = session.notes.draft;
 			const saved = await oneAtATime(async () => {
@@ -623,6 +624,7 @@ const saveVersion = defineTool({
 			}).finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
 			const { design, version, size, libraryFileId } = saved;
 			await keep(session, client, { base: { id: design, version, newest: version }, name });
+			await tool.commit((tx) => adoptDesign(tx, session.notes.chat, design), context);
 			return {
 				output: [
 					{

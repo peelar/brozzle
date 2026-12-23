@@ -26,7 +26,7 @@ import { programOutput, text, unpack, type Output, type Tool as Capability } fro
 import { Refused } from "./portable.ts";
 import { PLATES } from "./presets.ts";
 import { PrintsDoc, reviewPath } from "./print-job.ts";
-import { checkAssemblyTool, listProjects, projectFields, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
+import { checkAssemblyTool, current, listProjects, projectFields, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { modeling } from "./modeling.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
 import { slice, type SliceJob } from "./slicer.ts";
@@ -133,14 +133,14 @@ function externalProject({ chats: _chats, ...project }: Project) {
 const workspaceMethods: Record<string, Capability> = {
 	"projects.list": defineTool({
 		name: "list_projects",
-		description: "List projects, or pass {id} for one project's pinned versions, requirements, parts and references.",
+		description: "List projects, or pass {id} for one project's brief, designs with their versions and requirements, parts, references and notes.",
 		parameters: listProjects.parameters,
 		replay: "safe",
 		execute: async ({ id }, tool, context) => {
 			const { projects } = (await tool.snapshot(ProjectsDoc, context))!;
 			if (!id) return text({ projects: projects.map(({ id, name, revision }) => ({ id, name, revision })) });
 			const project = projects.find((p) => p.id === id);
-			return project ? text(externalProject(project)) : text("No such project.", true);
+			return project ? text(externalProject(await current(project))) : text("No such project.", true);
 		},
 	}),
 	"projects.save": defineTool({
@@ -156,7 +156,7 @@ const workspaceMethods: Record<string, Capability> = {
 				const existing = projects.find((p) => p.id === project.id);
 				return saveProject(tx, { ...project, chats: existing ? [...existing.chats] : [] });
 			}, context);
-			return text(externalProject(saved));
+			return text(externalProject(await current(saved)));
 		},
 	}),
 	"projects.check": checkAssemblyTool,

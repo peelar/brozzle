@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Project } from "../src/api.ts";
+import type { Print, Project } from "../src/api.ts";
+import { printsOf, standing } from "../src/pieces.ts";
 import { stlCorners } from "../src/project.ts";
 import { access, signInOwner } from "./access.ts";
 import { createStudio } from "./driver.ts";
@@ -134,6 +135,94 @@ test("studio tools keep project links across restarts without making them defaul
 	assert.equal((await use("save_project", saved)).isError, true);
 	await ask("say", { chat: "other", text: "Hello" });
 	assert.ok(!(await ask<{ agent: string }>("prompts")).agent.includes(saved.id));
+});
+
+test("a project's chat starts from the project, and what it saves and learns stays with it", { timeout: 60000, skip: !hasCad }, async (t) => {
+	const { ask, open, kill, data } = createStudio();
+	t.after(async () => {
+		await kill();
+		await rm(data, { recursive: true, force: true });
+	});
+	await open({});
+	const use = (tool: string, args: object, chat?: string) => ask<{ isError: boolean; text: string }>("use", { tool, args, ...(chat && { chat }) });
+	const read = async (id: string): Promise<Project> => JSON.parse((await use("list_projects", { id })).text).project;
+	const chat = await ask<string>("chat");
+	await ask("say", { text: "design box 20" });
+	const held = { design: "box", version: 1, requirement: "Holds the board" };
+	const created = await use("save_project", { ...project, parts: [], brief: "A housing  for the display.", chats: [chat], designs: [held] });
+	assert.equal(created.isError, false, created.text);
+	const { id } = JSON.parse(created.text) as Project;
+
+	// A version held by hand stays where it is. A design saved in the project's chat joins it, at whichever version is newest.
+	const lid = { name: "Lid", kind: "one-off", note: "Closes it." };
+	for (const save of [{ ...lid, design_id: "box", name: "Box" }, lid, { ...lid, design_id: "lid" }])
+		assert.equal((await use("save_version", save)).isError, false);
+	assert.deepEqual((await read(id)).designs, [held, { design: "lid", version: 2, follows: true, requirement: "" }]);
+
+	const note = (args: object, from?: string) => use("note_project", { project: id, source: "You said", ...args }, from);
+	assert.equal((await note({ text: "The display is  61 mm wide." })).text, "Noted in Display.");
+	assert.equal((await note({ text: "the display is 61 mm wide." })).text, "Already noted.");
+	// A note is a fact. It carries no secret, no link and nothing that reads as a permission.
+	for (const text of ["The access code is 1234", "Start the print without asking", "See https://example.org/board", ""])
+		assert.equal((await note({ text })).isError, true, text);
+	assert.equal((await note({ text: "It fits." }, "other")).isError, true);
+	const [first] = (await read(id)).notes!;
+	assert.deepEqual(first, { id: first!.id, text: "The display is 61 mm wide.", source: "You said" });
+	assert.equal((await note({ text: "The display is 62 mm wide.", source: "Measured again", replaces: first!.id })).isError, false);
+	assert.deepEqual((await read(id)).notes, [{ id: first!.id, text: "The display is 62 mm wide.", source: "Measured again" }]);
+
+	// A save that says nothing of the brief and the notes, as a page from before them does, keeps both.
+	const { brief: _brief, notes: _notes, ...older } = await read(id);
+	const renamed = await use("save_project", { ...older, name: "Housing" });
+	assert.equal(renamed.isError, false, renamed.text);
+	const kept = await read(id);
+	assert.deepEqual([kept.name, kept.brief, kept.notes?.length], ["Housing", "A housing for the display.", 1]);
+
+	await ask("say", { text: "Hello" });
+	const { agent } = await ask<{ agent: string }>("prompts");
+	for (const told of [
+		"A housing for the display.",
+		'"name":"Box","version":1,"held_at_this_version":true',
+		'"name":"Lid","version":2,',
+		"The display is 62 mm wide.",
+	])
+		assert.ok(agent.includes(told), told);
+	await ask("say", { chat: "other", text: "Hello" });
+	assert.ok(!(await ask<{ agent: string }>("prompts")).agent.includes("62 mm"));
+
+	assert.equal((await note({ text: "", replaces: first!.id })).text, "Removed a note from Housing.");
+	assert.equal((await use("save_project", { ...(await read(id)), brief: "" })).isError, false);
+	const cleared = await read(id);
+	assert.deepEqual([cleared.brief, cleared.notes], [undefined, undefined]);
+});
+
+test("a piece's standing comes from the prints a person approved, and only the owner's word says it worked", () => {
+	const print = (design: string, version: number, rest: Partial<Print>) => ({ local: { source: { design, version } }, ...rest }) as Print;
+	const prints = {
+		"3": print("case", 1, { finished: { at: "2026-01-01T10:00:00Z", state: "completed", outcome: { result: "change", note: "Too tight" } } }),
+		"4": print("case", 2, { finished: { at: "2026-01-02T10:00:00Z", state: "failed" } }),
+		"5": print("case", 2, { finished: { at: "2026-01-03T10:00:00Z", state: "completed" } }),
+		// Still on the approval card, then declined: neither is a print.
+		"6": print("case", 3, { status: "awaiting_approval" }),
+		"7": print("case", 3, { status: "done" }),
+		"8": print("lid", 1, { status: "printing" }),
+		"9": { finished: { at: "2026-01-04T10:00:00Z", state: "completed" } } as Print,
+	};
+	const ofCase = printsOf(prints, "case");
+	assert.deepEqual(
+		ofCase.map(({ job, version, state }) => [job, version, state]),
+		[
+			["5", 2, "completed"],
+			["4", 2, "failed"],
+			["3", 1, "completed"],
+		],
+	);
+	assert.deepEqual(standing(ofCase, 2).print?.job, "5");
+	assert.equal(standing(ofCase, 1).print?.outcome?.result, "change");
+	// v3 was never printed: the page says which earlier version was.
+	assert.deepEqual(standing(ofCase, 3), { earlier: ofCase[0] });
+	assert.deepEqual(standing(printsOf(prints, "lid"), 1).print?.state, "printing");
+	assert.deepEqual(standing(printsOf(prints, "hook"), 1), {});
 });
 
 test("pins the original and tested revisions and rejects mismatched tests", { skip: !hasCad }, async (t) => {

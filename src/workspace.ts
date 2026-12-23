@@ -59,7 +59,7 @@ import { getFile } from "./library.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
 import { isModeling, isUnsaved, savedBy } from "./modeling.ts";
-import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
+import { current, deleteProject, joinProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { EFFORTS, Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
@@ -506,8 +506,9 @@ async function messageReferences(keys: FormDataEntryValue[], notes: string[]) {
 				{ size_mm: version.size, note: version.note.slice(0, 800), parameters_mm: version.parameters?.slice(0, 30) },
 			);
 		} else {
-			const project = (await harness.snapshot(ProjectsDoc, context))!.projects.find((item) => item.id === id);
-			if (!project) throw new BadRequest("That project is no longer available. Remove it and try again.");
+			const stored = (await harness.snapshot(ProjectsDoc, context))!.projects.find((item) => item.id === id);
+			if (!stored) throw new BadRequest("That project is no longer available. Remove it and try again.");
+			const project = await current(stored);
 			add(
 				{ kind: "project", id, name: project.name },
 				{
@@ -528,6 +529,10 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	if (typeof requestId !== "string" || typeof body !== "string") throw new BadRequest("Invalid message");
 	const text = body.trim();
 	const known = form.has("chat") ? await chatOf(form.get("chat")) : undefined;
+	// A chat started on a project's page.
+	const home = known ? null : form.get("project");
+	if (typeof home === "string" && home && !(await harness.snapshot(ProjectsDoc, context))!.projects.some((project) => project.id === home))
+		throw new BadRequest("That project is no longer available.");
 	const active = await chatModel();
 	const limits = imageLimits(models.getModel(active.provider, active.modelId));
 	const notes: string[] = [];
@@ -575,6 +580,8 @@ async function message(form: FormData): Promise<MessageAnswer> {
 		: await agentChange({ provider: form.get("provider") ?? undefined, model: form.get("model") ?? undefined, effort: form.get("effort") ?? undefined });
 	const pick = { ...(own.provider && { provider: own.provider }), ...(own.model && { model: own.model }), ...(own.effort && { effort: own.effort }) };
 	const chat = known ?? (await chats.start(requestId, titleOf({ text, files }) || references[0]?.name || "New chat", false, undefined, pick));
+	// It belongs to the project before the agent reads its first message.
+	if (typeof home === "string" && home) await harness.commit((tx) => joinProject(tx, home, String(chat.id)), context);
 	// A question the agent waits on is answered by the message, which it reads next.
 	const question = known && pendingAsk(liveOf(await docsOf(known)));
 	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
@@ -620,7 +627,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		const bytes = await referenceMesh(mesh);
 		return bytes ? sendFile(response, "reference.stl", bytes, FOREVER) : json(response, 404, { error: "No such reference." });
 	}
-	if (pathname === "/api/projects") return json(response, 200, (await harness.snapshot(ProjectsDoc, context))!.projects);
+	if (pathname === "/api/projects") return json(response, 200, await Promise.all((await harness.snapshot(ProjectsDoc, context))!.projects.map(current)));
 	if (pathname === "/api/memories") return json(response, 200, await harness.snapshot(MemoriesDoc, context));
 	if (pathname === "/api/designs") {
 		const [designs, fits, instructions] = await Promise.all([listDesigns(), listFits(), listInstructions()]);
@@ -743,7 +750,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return importReference((await body.formData().catch(() => null))?.get("file") ?? null);
 		case "/api/projects": {
 			const project = await validateProject(await body.json().catch(() => null));
-			return harness.commit((tx) => saveProject(tx, project), context);
+			return current(await harness.commit((tx) => saveProject(tx, project), context));
 		}
 		case "/api/projects/delete": {
 			const key = await body.json().catch(() => null);
