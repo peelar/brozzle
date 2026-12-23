@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { defineDoc, type Harness, ROOT_CONVERSATION_ID as ROOT } from "@earendil-works/pi-durable";
+import { type ConversationId, defineDoc, type Harness, LiveDoc, ROOT_CONVERSATION_ID as ROOT } from "@earendil-works/pi-durable";
 import type { Effort, Print } from "./api.ts";
 import { type AgentDefaults, ChatsDoc, titleOf } from "./chats.ts";
 import { CLAUDE } from "./claude.ts";
@@ -44,6 +44,18 @@ export async function joinModels(harness: Harness): Promise<void> {
 		if (designerModel) doc.chatModel = designerModel;
 		if (designerEffort) doc.chatEffort = designerEffort;
 	}, context);
+}
+
+/**
+ * Ends the questions of a tool there once was, ask_choice, that still wait for a pick. No page can answer them any more.
+ * The question stays in the chat, and what the person writes next answers it.
+ */
+export async function endChoices(harness: Harness): Promise<void> {
+	for (const id of Object.keys((await harness.snapshot(ChatsDoc, context))!.chats)) {
+		const chat = await harness.conversation(Number(id) as ConversationId, context);
+		const live = chat && (await harness.snapshot(LiveDoc, chat.id, context));
+		if (live?.tools?.some(({ name, status }) => name === "ask_choice" && status !== "done")) await chat!.abort(context);
+	}
 }
 
 /** Makes a chat of what was the only conversation. Prints that are on their way go on. */

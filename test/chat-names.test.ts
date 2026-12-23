@@ -21,8 +21,8 @@ describe("a chat is named after its first message", () => {
 	it("while the agent still answers it", async () => {
 		await studio.open({});
 		// The agent waits for an answer that never comes.
-		const question = { question: "Which one?", options: ["This", "That"] };
-		await studio.ask("begin", { chat: "ask", text: `use ask_choice ${JSON.stringify(question)}` });
+		const form = { title: "Your drawer", fields: [{ object: "Drawer", label: "Inside width" }] };
+		await studio.ask("begin", { chat: "ask", text: `use ask_dimensions ${JSON.stringify(form)}` });
 		assert.equal((await titled("ask", "Named use")).busy, true);
 	});
 

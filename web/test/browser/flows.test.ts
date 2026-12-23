@@ -1455,31 +1455,37 @@ for (const [label, viewport, mobile] of [
 
 		it("answers the agent's question with one tap, or with a message typed instead", async () => {
 			await start("/chats/5");
-			await fake("ask?chat=5&tool=ask_choice");
-			const options = page.getByRole("group", { name: "Which should I do for the top?" });
-			await options.waitFor();
-			// One level of buttons: none of the options is the primary.
-			assert.equal(await options.locator(".primary").count(), 0);
-			await options.getByRole("button", { name: /^B/ }).click();
-			await page.getByText("Going with B").waitFor();
-			// The question folds to the pick, as the person's reply.
-			assert.equal(await page.getByRole("group").count(), 0);
-			assert.equal(await page.locator(".question-reply").innerText(), "B\nA different chamber layout, so all four top sections light independently");
-			await fake("ask?chat=5&tool=ask_choice");
-			await options.waitFor();
-			await box.fill("Neither, make the top one piece");
-			await send.click();
-			await page.getByText("Fair enough").waitFor();
-			assert.deepEqual(await page.locator(".question-reply").allInnerTexts(), [
-				"B\nA different chamber layout, so all four top sections light independently",
-				"Answered in a message",
+			await fake("suggestions?chat=5&question");
+			const replies = page.getByRole("group", { name: "Suggested replies" });
+			await replies.waitFor();
+			assert.deepEqual(await replies.getByRole("button").allTextContents(), [
+				"Animals",
+				"Simple shapes",
+				"Symbols",
+				"A mix, you pick what prints best at this size",
 			]);
+			// Every answer is above the message box, without scrolling.
+			const boxTop = (await box.boundingBox())!.y;
+			for (const one of await replies.getByRole("button").all()) {
+				const { y, height } = (await one.boundingBox())!;
+				assert.ok(y >= 0 && y + height <= boxTop);
+			}
+			await replies.getByRole("button", { name: "Symbols" }).click();
+			await page.locator(".entry.user").getByText("Symbols", { exact: true }).waitFor();
+			assert.equal(await replies.count(), 0);
+			await page.locator(".working").waitFor({ state: "detached" });
+			await fake("suggestions?chat=5&question");
+			await replies.waitFor();
+			await box.fill("Letters after all");
+			await send.click();
+			await page.locator(".entry.user").getByText("Letters after all", { exact: true }).waitFor();
+			assert.equal(await replies.count(), 0);
 		});
 
 		it("sends a next reply in one press without replacing drafts or displacing print approval", async () => {
 			await start("/chats/7");
 			await fake("suggestions?chat=7");
-			const suggestions = page.getByRole("group", { name: "Next steps" });
+			const suggestions = page.getByRole("group", { name: "Suggested replies" });
 			await page.getByText("Slicing the board timed out. Nothing was queued or started.").waitFor();
 			await page.getByRole("button", { name: "Plate is clear, print it" }).waitFor();
 			assert.equal(await suggestions.count(), 0);

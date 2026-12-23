@@ -507,7 +507,7 @@ const assistantParts = (h: H, chat: string | null, parts: readonly AssistantPart
 					.children(Icon(h, "clock"), h.span(`Comes back about ${clock(wake.at)}: ${wake.note}`))
 			);
 		}
-		if (part.name === "ask_choice" && !result?.isError) return result ? answeredQuestion(h, part, result) : false;
+		if (part.name === "ask_choice") return result ? oldQuestion(h, part, result) : false;
 		// A taken offer shows as the saved project's card that follows.
 		if (part.name === "offer_project" && !result?.isError)
 			return !!result?.text.startsWith("The user tapped Not now") && h.p.key(part.id).class("meta").children("Not kept in a project");
@@ -929,7 +929,6 @@ const waitingFor = (h: H, key: string) => h.p.key(key).class("meta").children("L
 /** What a paused call of the agent asks the person to do. Answering it goes back to the call. */
 const asked = (h: H, chat: string, ask: Ask, designs: readonly Design[]) => {
 	if (ask.tool === "ask_dimensions") return dimensionForm(h, chat, ask);
-	if (ask.tool === "ask_choice") return Question(h, { key: ask.task, props: { chat, ask } });
 	if (ask.tool === "offer_project") return ProjectOffer(h, { key: ask.task, props: { chat, ask } });
 	const design = designs.find(({ id }) => id === ask.design);
 	const version = design?.versions.find(({ number }) => number === ask.version);
@@ -939,67 +938,23 @@ const asked = (h: H, chat: string, ask: Ask, designs: readonly Design[]) => {
 };
 
 const LETTERS = ["A", "B", "C", "D"];
-const QuestionMessage = UiSchema.TaggedEnum({ Picked: { index: Schema.Number }, Failed: { error: Schema.String } });
-const Pick = Command.make("PickOption", { args: { chat: Schema.String, task: Schema.String, index: Schema.Number } }, (body) =>
-	Effect.tryPromise({ try: (signal) => post("choice", body, signal), catch: (e) => (e as Error).message }).pipe(
-		Effect.match({ onSuccess: () => Component.noop, onFailure: (error) => QuestionMessage.Failed({ error }) }),
-	),
-);
 const option = <M>(h: Html.H<M>, index: number, text: string) => [h.span.class("question-letter").children(LETTERS[index]!), h.span(text)];
 
-/** A question of the agent with its options. One tap answers it; a message typed instead does too. */
-const Question = Html.component({
-	name: "Question",
-	props: Schema.Struct({ chat: Schema.String, ask: wire<Extract<Ask, { tool: "ask_choice" }>>() }),
-	model: Schema.Struct({ picked: Schema.NullOr(Schema.Number), error: Schema.String }),
-	message: QuestionMessage,
-	restore: false,
-}).make({
-	init: () => ({ picked: null, error: "" }),
-	update: {
-		Picked: ($, { index }) =>
-			$.model.picked !== null ? $.model : $.evolve({ picked: index, error: "" }).run(Pick.make({ chat: $.props.chat, task: $.props.ask.task, index })),
-		Failed: ($, { error }) => $.evolve({ picked: null, error }),
-	},
-	view: (h, { picked, error }) => {
-		const { question, options } = h.props.ask;
-		return h.section
-			.class("question")
-			.attr("aria-label", "Question")
-			.children(
-				h.p.class("question-text").children(question),
-				h.div
-					.class("question-options")
-					.attr("role", "group")
-					.attr("aria-label", question)
-					.children(
-						options.map((text, index) =>
-							Button(h, { onPress: QuestionMessage.Picked({ index }), props: { disabled: picked !== null } })
-								.key(String(index))
-								.class("button question-option")
-								.attr("aria-pressed", picked === index ? "true" : "false")
-								.children(option(h, index, text)),
-						),
-					),
-				h.p.class("meta").children("Or type another answer below."),
-				error && h.p.class("note-error").attr("role", "alert").children(error),
-			);
-	},
-});
-
-/** A question that was answered: the pick shows as the person's reply. */
-const answeredQuestion = (h: H, part: Call, result: Result) => {
+/** A question of a tool there once was, with the pick as the person's reply. One that ended without an answer lists its options. */
+const oldQuestion = (h: H, part: Call, result: Result) => {
 	const { question, options } = (part.args ?? {}) as { question?: string; options?: string[] };
 	const letter = /^The user chose ([A-D]):/.exec(result.text)?.[1];
 	const index = letter ? LETTERS.indexOf(letter) : -1;
 	return h.div
 		.key(part.id)
-		.class("question answered")
+		.class("question")
 		.children(
 			question && h.p.class("question-text").children(question),
-			h.div
-				.class("bubble question-reply")
-				.children(index >= 0 && options?.[index] ? h.p.children(option(h, index, options[index])) : h.p.class("meta").children("Answered in a message")),
+			result.isError
+				? h.p.class("meta").children(options?.join(" · "))
+				: h.div
+						.class("bubble question-reply")
+						.children(index >= 0 && options?.[index] ? h.p.children(option(h, index, options[index])) : h.p.class("meta").children("Answered in a message")),
 		);
 };
 
@@ -1095,7 +1050,7 @@ export const suggestedReplies = (model: StudioModel) => {
 		return Array.isArray(replies)
 			? [...new Set(replies.filter((reply): reply is string => typeof reply === "string").map((reply) => reply.replaceAll(CHIP, "").trim()))]
 					.filter((reply) => reply.length > 0 && reply.length <= 90)
-					.slice(0, 2)
+					.slice(0, 4)
 			: [];
 	}
 	return [];
@@ -1152,8 +1107,8 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					failure && !isSignedOut && failure !== lastError(entries) && h.p.class("problem").attr("role", "alert").children(failure),
 					cards.map(([job, print]) => approvalCard(h, job, print, designs, model.decided.includes(job))),
 					suggestions.length > 0 &&
-						h.div.attrs({ role: "group", "aria-label": "Next steps" }).children(
-							h.p.class("meta").children("Next steps"),
+						h.div.attrs({ role: "group", "aria-label": "Suggested replies" }).children(
+							h.p.class("meta").children("Suggested replies"),
 							h.div.class("suggested-replies").children(
 								suggestions.map((text) =>
 									Button(h)
