@@ -143,7 +143,9 @@ test(
 		const second = await browser();
 		assert.match(second.text, /"id":"openai-api"[^}]*"connected":true/);
 		const settings = await (await fetch(studio.origin + "/api/chat-model", { headers: { cookie } })).json();
-		assert.deepEqual(settings.providers, [{ id: "openai-api", name: "OpenAI compatible" }]);
+		assert.deepEqual(settings.providers, [
+			{ id: "openai-api", name: "OpenAI compatible", supports: { design: true, fallback: true, watching: true, webSearch: false } },
+		]);
 		// The API key's own model first, then what its provider lists. Only a model pi-ai knows to reason has efforts.
 		assert.deepEqual(
 			settings.models.map(({ provider, id, efforts }: { provider: string; id: string; efforts: string[] }) => [provider, id, efforts.join(" ")]),

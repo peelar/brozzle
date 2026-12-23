@@ -12,7 +12,7 @@ import { proposeFit, showChecks } from "./visuals.ts";
 import { askChoice, askDimensions, askMarkup, offerProject, suggestReplies } from "./asks.ts";
 import { design, designer, designerAgent } from "./designer.ts";
 import { type AgentDefaults, ChatsDoc, createChats, NameChat, nameOldChats, naming } from "./chats.ts";
-import { CLAUDE, claudeChat, createClaudeProvider } from "./claude.ts";
+import { claudeChat, createClaudeProvider } from "./claude.ts";
 import { type FallbackNotice, type FallbackTarget, withFallback } from "./fallback.ts";
 import { fitEffort } from "./portable.ts";
 import { listDesignsTool } from "./designs.ts";
@@ -262,7 +262,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	providers.registerAll(models);
 	designerAgent.modelFailure = providers.modelFailure;
 	naming.modelFailure = providers.modelFailure;
-	setWebSearchCheck((piProviderId) => providers.ownerOf(piProviderId)?.webSearch === true);
+	setWebSearchCheck((piProviderId) => providers.ownerOf(piProviderId)?.supports.webSearch === true);
 	onFallbackNotice = ({ from, to, error }) => {
 		const detail = providers.ownerOf(from.provider)?.redactErrors ? "" : ` (${error})`;
 		console.warn(`Model ${from.provider}/${from.id} hit a token limit${detail}; falling back to ${to.provider}/${to.id}.`);
@@ -294,7 +294,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	 * saved choice no longer offered, such as after disconnecting a provider, falls through to the next.
 	 */
 	const resolve = (role: "chat" | "designer", ...picks: (AgentPick | undefined)[]): ResolvedAgentPick => {
-		const list = providers.offered(models).filter((model) => role === "chat" || model.provider !== CLAUDE);
+		const list = providers.offered(models).filter((model) => role === "chat" || providers.supports(model.provider, "design"));
 		const builtIn = providers.builtIn()[role];
 		const all = [...picks, builtIn];
 		const matched = all.map((pick) => findModel(list, pick)).find(Boolean) ?? list[0];
@@ -306,8 +306,9 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 		};
 	};
 	const resolveFallback = (doc: AgentDefaults): ResolvedAgentPick | null => {
-		if (!doc.fallbackModel || doc.fallbackProvider === CLAUDE) return null;
-		const matched = findModel(providers.offered(models), { provider: doc.fallbackProvider, model: doc.fallbackModel });
+		if (!doc.fallbackModel) return null;
+		const able = providers.offered(models).filter(({ provider }) => providers.supports(provider, "fallback"));
+		const matched = findModel(able, { provider: doc.fallbackProvider, model: doc.fallbackModel });
 		if (!matched) return null;
 		return {
 			provider: matched.provider,
@@ -324,7 +325,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 		const ref = owner.modelRef(pick.model);
 		const model = baseModels.getModel(ref.provider, ref.modelId);
 		if (!model) return undefined;
-		return { model, effort: pick.effort, webSearch: owner.webSearch };
+		return { model, effort: pick.effort, webSearch: owner.supports.webSearch };
 	};
 
 	const chosen = (doc: AgentDefaults, role: "chat" | "designer"): AgentPick =>
@@ -335,7 +336,8 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	designerAgent.settings = (doc) => settings(resolve("designer", chosen(doc, "designer")));
 	const chats = createChats(harness, (doc, own) => {
 		const pick = resolve("chat", own, chosen(doc, "chat"));
-		return { ...AGENT, ...settings(pick), ...(pick.provider === CLAUDE && { extensions: [claudeChat, fitImages] }) };
+		const extensions = providers.get(pick.provider)?.extensions;
+		return { ...AGENT, ...settings(pick), ...(extensions && { extensions: [...extensions, fitImages] }) };
 	});
 	reconfigure = () => chats.configure();
 	const choices = async (): Promise<AgentChoices> => {
@@ -355,7 +357,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	const watcherModel = async () => {
 		const doc = (await harness.snapshot(ChatsDoc, context))!;
 		const connected = new Set(providers.connected().map(({ id }) => id));
-		const able = providers.offered(models).filter(({ provider, textOnly }) => connected.has(provider) && provider !== CLAUDE && !textOnly);
+		const able = providers.offered(models).filter(({ provider, textOnly }) => connected.has(provider) && providers.supports(provider, "watching") && !textOnly);
 		const pick = findModel(able, chosen(doc, "chat")) ?? findModel(able, providers.builtIn().chat) ?? able.find((model) => model.recommendation) ?? able[0];
 		if (!pick) return undefined;
 		const ref = providers.modelRef({ provider: pick.provider, model: pick.id });

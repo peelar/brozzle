@@ -21,7 +21,6 @@ import { printerSetup } from "./printer-setup.ts";
 import { programCards } from "./program.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import { CHATGPT_PROVIDER, OPENAI_API_PROVIDER } from "./providers.ts";
-import { CLAUDE } from "./claude.ts";
 import type {
 	AgentChange,
 	ArchiveRequest,
@@ -105,7 +104,7 @@ async function agentChange(input: unknown): Promise<AgentChange> {
 const browserId = (request: IncomingMessage) => String(request.headers["x-brozzle-session"] ?? "");
 followPrinters();
 // Only while an AI provider is connected: the watcher asks it about each picture.
-watchPrints(askModel(models, watcherModel), () => isWatching() && providers.connected().some((p) => p.id !== CLAUDE));
+watchPrints(askModel(models, watcherModel), () => isWatching() && providers.connected().some(({ supports }) => supports.watching));
 void harness.closed.then(async (end) => {
 	console.error("The agent stopped:", end);
 	await closeDiagnostics();
@@ -841,7 +840,12 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			const [chat, designer] = [await agentChange(input?.chat), await agentChange(input?.designer)];
 			const hasFallback = !!input && Object.hasOwn(input, "fallback");
 			const fb = hasFallback ? (input.fallback === null ? { provider: "", model: "", effort: "" as const } : await agentChange(input.fallback)) : undefined;
-			if (designer.provider === CLAUDE || fb?.provider === CLAUDE) throw new BadRequest("Claude Code runs whole chats. Choose another provider for this role.");
+			for (const [provider, use] of [
+				[designer.provider, "design"],
+				[fb?.provider, "fallback"],
+			] as const)
+				if (provider && !providers.supports(provider, use))
+					throw new BadRequest(`${providers.get(provider)?.name} runs whole chats. Choose another provider for this role.`);
 			await chats.configure({
 				chatProvider: chat.provider,
 				chatModel: chat.model,

@@ -280,7 +280,9 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		id: CLAUDE,
 		name,
 		auth: "cli",
-		webSearch: false,
+		// It runs whole chats with its own tools, so it takes no part in another model's.
+		supports: { design: false, fallback: false, watching: false, webSearch: false },
+		extensions: [claudeChat],
 		redactErrors: false,
 		register(target) {
 			target.setProvider(

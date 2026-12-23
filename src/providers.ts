@@ -5,9 +5,9 @@ import { EventEmitter } from "node:events";
 import { getSupportedThinkingLevels, type Models, type MutableModels } from "@earendil-works/pi-ai";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
-import type { ModelRef } from "@earendil-works/pi-durable";
+import type { Extension, ModelRef } from "@earendil-works/pi-durable";
 import { createAccount } from "./account.ts";
-import type { Account, AgentModel, Effort, ProviderStatus, ResolvedAgentPick } from "./api.ts";
+import type { Account, AgentChoices, AgentModel, Effort, ProviderStatus, ProviderSupport, ResolvedAgentPick } from "./api.ts";
 import { apiProvider, compatibleApi, openRouterApi, zenApi, type ApiConnection } from "./api-provider.ts";
 import { CHATGPT, CODEX, chatgptProvider, FileCredentialStore } from "./auth.ts";
 import { defaultDesignerModel } from "./designer.ts";
@@ -24,7 +24,9 @@ export interface StudioProvider {
 	readonly id: string;
 	readonly name: string;
 	readonly auth: ProviderAuthKind;
-	readonly webSearch: boolean;
+	readonly supports: ProviderSupport;
+	/** What its chats run with instead of the studio's usual tools, which a provider with tools of its own can't take. */
+	readonly extensions?: readonly Extension[];
 	/** True when upstream error text might echo a submitted credential and must be redacted. */
 	readonly redactErrors: boolean;
 	register(models: MutableModels): void;
@@ -62,7 +64,7 @@ export function createChatGptProvider(models: Pick<Models, "getAuth">, onLogin?:
 		id: CHATGPT_PROVIDER,
 		name: "ChatGPT",
 		auth: "oauth",
-		webSearch: true,
+		supports: { design: true, fallback: true, watching: true, webSearch: true },
 		redactErrors: false,
 		register(target) {
 			if (!target.getProvider(CHATGPT)) target.setProvider(openaiProvider());
@@ -145,7 +147,7 @@ function createApiKeyProvider(id: string, api: ApiConnection): StudioProvider {
 		id,
 		name,
 		auth: "api-key",
-		webSearch,
+		supports: { design: true, fallback: true, watching: true, webSearch },
 		redactErrors: true,
 		register(target) {
 			target.setProvider(apiProvider(api, listed));
@@ -236,6 +238,7 @@ export function createProviderRegistry(providers: readonly StudioProvider[], lim
 	return {
 		all: () => providers,
 		get: (id: string) => byId.get(id),
+		supports: (id: string, use: keyof ProviderSupport) => byId.get(id)?.supports[use] === true,
 		connected,
 		isSignedIn: () => providers.some((provider) => provider.connected()),
 		busy: () => providers.some((provider) => provider.busy()),
@@ -273,8 +276,8 @@ export function createProviderRegistry(providers: readonly StudioProvider[], lim
 		offered(models: Pick<Models, "getModel" | "getModels">): AgentModel[] {
 			return active().flatMap((provider) => provider.models(models));
 		},
-		activeProviders(): { id: string; name: string }[] {
-			return active().map(({ id, name }) => ({ id, name }));
+		activeProviders(): AgentChoices["providers"] {
+			return active().map(({ id, name, supports }) => ({ id, name, supports }));
 		},
 		builtIn(): { chat: ResolvedAgentPick; designer: ResolvedAgentPick } {
 			return active()[0]!.defaults();

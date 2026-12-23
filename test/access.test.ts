@@ -52,7 +52,7 @@ test("one owner's devices, revocable keys, sessions and shared copies", { timeou
 	assert.deepEqual(defaults.designer, { provider: "chatgpt", model: "gpt-6.3-astra", effort: "medium" });
 	assert.equal(defaults.fallback, null);
 	assert.deepEqual(defaults.builtIn, { chat: defaults.chat, designer: defaults.designer });
-	assert.deepEqual(defaults.providers, [{ id: "chatgpt", name: "ChatGPT" }]);
+	assert.deepEqual(defaults.providers, [{ id: "chatgpt", name: "ChatGPT", supports: { design: true, fallback: true, watching: true, webSearch: true } }]);
 	assert.ok(defaults.models.some(({ id }: { id: string }) => id === defaults.chat.model));
 	const choose = (change: object) => post("/api/chat-model", change, a.cookie);
 	assert.deepEqual((await (await choose({ chat: { model: "gpt-6.1-terra", effort: "off" } })).json()).chat, {

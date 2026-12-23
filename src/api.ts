@@ -135,13 +135,24 @@ export type AgentModel = {
 	textOnly?: boolean;
 	recommendation?: { rank: number; caption: string };
 };
+/** What a provider's models can do besides running chats, which all of them do. */
+export type ProviderSupport = {
+	/** Model parts for a chat as its designer. Chats of a provider that can't do so themselves. */
+	design: boolean;
+	/** Take over from a model that ran out of tokens. */
+	fallback: boolean;
+	/** Check the print watcher's camera pictures. */
+	watching: boolean;
+	/** Search the web with the provider's own tool. */
+	webSearch: boolean;
+};
 /**
  * What the connected providers offer, and what chats and the designer start with: as saved in Settings, and as they were
  * before anyone chose. A chat's own pick goes over `chat`, and `fallback` is used if a model runs out of tokens.
  */
 export type AgentChoices = {
 	models: AgentModel[];
-	providers: { id: string; name: string }[];
+	providers: { id: string; name: string; supports: ProviderSupport }[];
 	chat: ResolvedAgentPick;
 	designer: ResolvedAgentPick;
 	fallback: ResolvedAgentPick | null;

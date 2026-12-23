@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { AgentChange, AgentChoices, AgentModel, AgentPick, Effort, ResolvedAgentPick } from "../../src/api.ts";
+import type { AgentChange, AgentChoices, AgentModel, AgentPick, Effort, ProviderSupport, ResolvedAgentPick } from "../../src/api.ts";
 import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
 import { attempt, notice, request, submit, wire } from "./portal-common.ts";
 import { Icon } from "./ui.ts";
@@ -99,8 +99,13 @@ export const Models = Html.component({
 		if (!choices || !picks) return notice(h, error);
 		const { models, builtIn } = choices;
 		const recommended = recommendedAgentModels(models);
-		// Claude Code does its own CAD in chat, not delegated design or fallback calls.
-		const delegated = recommended.filter(({ provider }) => provider !== "claude-code");
+		const supports = (provider: string, use: keyof ProviderSupport) => choices.providers.some(({ id, supports }) => id === provider && supports[use]);
+		const offers = {
+			chat: recommended,
+			designer: recommended.filter(({ provider }) => supports(provider, "design")),
+			fallback: recommended.filter(({ provider }) => supports(provider, "fallback")),
+		};
+		const chatProvider = choices.providers.find(({ id }) => id === picks.chat.provider);
 		const option = (value: string, label: string, chosen: string, isDefault = false, caption?: string) =>
 			h.option
 				.key(value)
@@ -108,7 +113,7 @@ export const Models = Html.component({
 				.children(`${label}${isDefault ? " (default)" : ""}${caption ? ` · ${caption}` : ""}`);
 
 		const pickable = (role: Role) => {
-			const available = role === "chat" ? recommended : delegated;
+			const available = offers[role];
 			const current = picks[role];
 			if (role === "fallback" ? !current && (!available.length || models.length < 2) : !current?.model) return false;
 			const model = current && findModel(models, current.provider, current.model);
@@ -181,8 +186,12 @@ export const Models = Html.component({
 						pickable("designer"),
 						pickable("fallback"),
 						!recommended.length && h.p("No recommended models are available from your connected providers."),
-						recommended.length > 0 && !delegated.length && picks.designer.model && h.p("No recommended design or fallback models are available."),
-						picks.chat.provider === "claude-code" && h.p("Claude Code designs parts itself. It doesn’t use the design or fallback models."),
+						recommended.length > 0 &&
+							!offers.designer.length &&
+							!offers.fallback.length &&
+							picks.designer.model &&
+							h.p("No recommended design or fallback models are available."),
+						chatProvider && !chatProvider.supports.design && h.p(`${chatProvider.name} designs parts itself. It doesn’t use the design or fallback models.`),
 					),
 			),
 		);

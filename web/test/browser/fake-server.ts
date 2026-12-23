@@ -64,6 +64,7 @@ type State = {
 	agents: AgentChoices;
 };
 
+const supports = { design: true, fallback: true, watching: true, webSearch: true };
 /** A ChatGPT plan's models with the efforts pi-ai gives them, and the studio's own defaults. */
 function planModels(recommendations = true, bothProviders = false): AgentChoices {
 	const from = (lowest: Effort) => EFFORTS.filter((effort) => effort !== "minimal" && EFFORTS.indexOf(effort) >= EFFORTS.indexOf(lowest));
@@ -92,10 +93,10 @@ function planModels(recommendations = true, bothProviders = false): AgentChoices
 		chat: { provider: "chatgpt", model: "gpt-6.2-sol", effort: "low" as Effort },
 		designer: { provider: "chatgpt", model: "gpt-6.3-astra", effort: "medium" as Effort },
 	};
-	const providers = [{ id: "chatgpt", name: "ChatGPT" }];
+	const providers = [{ id: "chatgpt", name: "ChatGPT", supports }];
 	if (bothProviders) {
 		const duplicate = models.find(({ id }) => id === "gpt-6-luna")!;
-		providers.push({ id: "openai-api", name: "OpenAI API" });
+		providers.push({ id: "openai-api", name: "OpenAI API", supports });
 		models.push({ ...duplicate, provider: "openai-api", providerName: "OpenAI API" });
 	}
 	const api = new URL("https://api.openai.com/v1");
@@ -114,7 +115,7 @@ function claudeModels(withChatGPT: boolean): AgentChoices {
 	const chat = { provider: "claude-code", model: "sonnet", effort: "medium" as Effort };
 	const designer = { provider: "", model: "", effort: "off" as Effort };
 	const choices: AgentChoices = withChatGPT ? planModels() : { models: [], providers: [], chat, designer, fallback: null, builtIn: { chat, designer } };
-	choices.providers.push({ id: "claude-code", name: "Claude Code" });
+	choices.providers.push({ id: "claude-code", name: "Claude Code", supports: { design: false, fallback: false, watching: false, webSearch: false } });
 	for (const name of ["Sonnet", "Opus", "Haiku"]) {
 		const id = name.toLowerCase();
 		const recommendation = modelRecommendation("claude-code", id);
@@ -134,7 +135,7 @@ function tokenModel(): AgentChoices {
 	const only = { provider: "openai-api", model: "gpt-4.1", effort: "off" as Effort };
 	return {
 		models: [{ provider: "openai-api", providerName: "OpenAI API", id: "gpt-4.1", name: "GPT-4.1", efforts: ["off"] }],
-		providers: [{ id: "openai-api", name: "OpenAI API" }],
+		providers: [{ id: "openai-api", name: "OpenAI API", supports }],
 		chat: only,
 		designer: only,
 		fallback: null,
