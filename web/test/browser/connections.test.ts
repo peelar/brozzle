@@ -145,7 +145,6 @@ for (const [label, viewport, mobile] of [
 			await button("Connect").click();
 			await panel.getByText(/isn’t the whole code/).waitFor();
 			assert.equal(await code.inputValue(), "");
-			assert.equal(await link("Reopen Claude").getAttribute("href"), "https://claude.ai/attempt-1");
 			await code.fill("old#code");
 			await button("Connect").click();
 			await panel.getByText(/didn’t accept that code/).waitFor();
@@ -165,6 +164,8 @@ for (const [label, viewport, mobile] of [
 			const other = page.waitForRequest((request) => request.url().endsWith("/api/claude-code") && request.postDataJSON().action === "login");
 			await button("Anthropic Console").click();
 			assert.equal((await other).postDataJSON().method, "console");
+			await link("Open Claude").waitFor();
+			assert.equal(await link("Open Claude").getAttribute("href"), "https://claude.ai/attempt-3", "cancelling starts a new sign-in");
 			await openClaude("Open Claude");
 			await code.fill("good#code");
 			await code.press("Enter");

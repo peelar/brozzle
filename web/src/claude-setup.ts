@@ -174,7 +174,6 @@ export const ClaudeCodeSetup = Html.component({
 				.key("open")
 				.attrs({ href: returns ? here : url, target: "_blank", rel: "noopener noreferrer" })
 				.on("click", Change.Opened());
-			const again = open.class("text-button").children("Reopen Claude");
 			const cancel = button("cancel", "Cancel");
 			return root
 				.key(id)
@@ -191,7 +190,7 @@ export const ClaudeCodeSetup = Html.component({
 							? [
 									alert,
 									waiting("Waiting for Claude…"),
-									h.div.class("actions").children(again, Button(h, { onPress: Change.UseCode() }).class("text-button").children("Use a code instead"), cancel),
+									h.div.class("actions").children(Button(h, { onPress: Change.UseCode() }).class("text-button").children("Use a code instead"), cancel),
 								]
 							: h.form
 									.key("code")
@@ -209,7 +208,6 @@ export const ClaudeCodeSetup = Html.component({
 												.class("button primary")
 												.attrs({ type: "submit", disabled: disabled ? "" : undefined })
 												.children(pending === "finish" ? "Connecting…" : "Connect"),
-											again,
 											cancel,
 										),
 									),
