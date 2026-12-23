@@ -22,7 +22,7 @@ import { attempt, request } from "./portal-common.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { BackLink, Way, wayBack } from "./trail.ts";
+import { crumbs, PageHeader, Way, wayBack } from "./trail.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
 import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, size, Warnings } from "./ui.ts";
 
@@ -330,14 +330,10 @@ const DesignPage = Html.component({
 					),
 			});
 		return h.main.class("page design").children(
-			h.header
-				.class("bar")
-				.children(
-					BackLink(h, h.props.back),
-					h.h1.attr("title", design.name).children(design.name),
-					design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
-					menu("actions"),
-				),
+			PageHeader(h, { back: h.props.back, of: crumbs.design(undefined, undefined, setup?.connected), title: design.name, name: true }, [
+				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
+				menu("actions"),
+			]),
 			model.sharing &&
 				(canLink
 					? LinksDialog(h, {
@@ -816,6 +812,8 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 	),
 );
 
+const TITLES = { show: "Design", adjust: "Adjust", editor: "SolidCraft" };
+
 export const designView = StudioDef.fragment(
 	(
 		h,
@@ -827,27 +825,23 @@ export const designView = StudioDef.fragment(
 		printer: boolean,
 		chat?: Chat,
 		inUse?: boolean,
-	) =>
-		AsyncResult.match(h.queries.designs, {
-			onInitial: () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }),
-			onFailure: () => h.main.class("page").children(Failed(h, "The design couldn't be loaded.", Message.ClickedReload())),
+	) => {
+		const connected = setup?.connected;
+		const parent = chat ? AppRoute.Chat({ params: { id: chat.id } }) : connected === false ? AppRoute.Open() : AppRoute.Designs();
+		// While there is no design to name, or none any more.
+		const header = (designs: readonly Design[] = []) =>
+			PageHeader(h, { back: wayBack(model, designs, parent), of: crumbs.design(undefined, undefined, connected), title: TITLES[view] });
+		const loading = () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }).children(header());
+		return AsyncResult.match(h.queries.designs, {
+			onInitial: loading,
+			onFailure: () => h.main.class("page").children(header(), Failed(h, "The design couldn't be loaded.", Message.ClickedReload())),
 			onSuccess: ({ value, waiting }) => {
 				const design = value.find((design) => design.id === id);
 				const number = design && versionOf(design, version).number;
 				const origin = design && model.chats?.find((chat) => chat.id === versionOf(design, version).chat);
 				// One that was just saved is on its way.
-				if ((!design && waiting) || (view !== "show" && !setup)) return h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" });
-				const back = wayBack(
-					model,
-					value,
-					design && view !== "show"
-						? AppRoute.Design({ params: { id }, search: { v: number } })
-						: chat
-							? AppRoute.Chat({ params: { id: chat.id } })
-							: setup?.connected === false
-								? AppRoute.Open()
-								: AppRoute.Designs(),
-				);
+				if ((!design && waiting) || (view !== "show" && !setup)) return loading();
+				const back = wayBack(model, value, design && view !== "show" ? AppRoute.Design({ params: { id }, search: { v: number } }) : parent);
 				const onEmit = { Saved: (saved: { design: string; version: number }) => Message.SavedDesign(saved) };
 				if (design && view === "adjust")
 					return Bench(h, { key: `${id}/${number}`, props: { from: { design, version: number! }, setup: setup!, back }, onEmit });
@@ -873,12 +867,8 @@ export const designView = StudioDef.fragment(
 								Went: ({ version }) => Message.ClickedVersion({ request: { design: id, to: version } }),
 							},
 						})
-					: h.main
-							.class("page")
-							.children(
-								h.header.class("bar").children(BackLink(h, back), h.h1.class("tag").children("Design")),
-								Blank(h, "designs", "Design missing", "This design is gone."),
-							);
+					: h.main.class("page").children(header(value), Blank(h, "designs", "Design missing", "This design is gone."));
 			},
-		}),
+		});
+	},
 );

@@ -2174,17 +2174,6 @@ code {
 .version {
 	padding: 6px 0 18px;
 }
-.design .bar {
-	gap: 4px;
-}
-.design .bar h1 {
-	flex: 1;
-	font-size: clamp(16px, 2vw, 23px);
-	line-height: 1.2;
-	font-weight: 750;
-	letter-spacing: -0.02em;
-	text-wrap: pretty;
-}
 .design .bar .icon-button .icon {
 	stroke-width: 2.6;
 }
@@ -2822,7 +2811,13 @@ button.design-version[aria-expanded="true"] {
 		box-shadow: 0 calc(-1 * var(--safe-top)) var(--wall);
 	}
 	.bar:has(.back) {
+		padding-block: 3px;
 		padding-left: 8px;
+	}
+	/* A name can be long: two lines of it fit in the header, at the size of a chat's title. */
+	.bar-title h1:not(.tag) {
+		font-size: 18px;
+		line-height: 1.1;
 	}
 	/* A page's add action is its icon alone, as an icon button, so that the page's own main action stands out. */
 	.bar .bar-action {
@@ -2943,7 +2938,6 @@ button.design-version[aria-expanded="true"] {
 	}
 	.page.design .bar {
 		grid-column: 1 / -1;
-		padding-left: 12px;
 	}
 	.page.design .stage {
 		grid-row: 2;
@@ -4143,12 +4137,8 @@ a.job-link:hover {
 }
 /* SolidCraft's window needs the room. Dimensions change without it. */
 @media (max-width: 699px) {
-	.roomy,
-	.bench .bar .sticker {
+	.roomy {
 		display: none;
-	}
-	.bench .bar h1 {
-		font-size: 17px;
 	}
 }
 

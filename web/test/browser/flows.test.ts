@@ -365,6 +365,14 @@ for (const [label, viewport, mobile] of [
 				["/designs/headphone-hook/editor?v=2", "SolidCraft", ["Designs", "Headphone hook v2"]],
 				["/remix?design=drill-guide&v=1", "Scale or move a hole", ["Designs", "Drill guide v1"]],
 				["/chats/5/draft", "Open design", ["Drawer dividers for the workshop"]],
+				["/designs/headphone-hook?chat=7", "Headphone hook", ["Designs"]],
+				["/designs/gone", "Design", ["Designs"]],
+				["/designs/headphone-hook/adjust?v=2", "Adjust", ["Designs", "Headphone hook v2"]],
+				["/open", "Open a design", ["Designs"]],
+				["/slicing", "Add item", ["Printing"]],
+				["/slicing?job=c3", "Print job", ["Printing"]],
+				["/prints/jobs/41", "Print job", ["Printing"]],
+				["/prints/history/gone", "Print job", ["Printing"]],
 			] as const) {
 				await start(path);
 				await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
@@ -2002,6 +2010,8 @@ for (const [label, viewport, mobile] of [
 					if ([...document.querySelectorAll("h1")].filter((h1) => h1.checkVisibility()).length !== 1) broken.push("not one h1");
 					const back = bar?.querySelector(".back");
 					if (back && (bar!.firstElementChild !== back || back.getAttribute("aria-label") === "Back")) broken.push(`back ${back.getAttribute("aria-label")}`);
+					// A page with a way back also says what it belongs to.
+					if (back && !bar!.querySelector(".crumbs a")) broken.push("no breadcrumb");
 					// Headings go down one level at a time, outside dialogs, which have their own.
 					let level = 0;
 					for (const heading of main.querySelectorAll(":is(h1, h2, h3, h4)")) {

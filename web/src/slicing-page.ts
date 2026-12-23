@@ -11,7 +11,7 @@ import { gcodeLink, printPage, slicedFacts } from "./print-page.ts";
 import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
-import { BackLink, wayBack } from "./trail.ts";
+import { crumbs, PageHeader, wayBack } from "./trail.ts";
 import { Blank, duration, Icon, PlateStrip, Warnings, weight } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 import { newId } from "./insecure.ts";
@@ -348,7 +348,17 @@ export const slicingView = StudioDef.fragment(
 				? AppRoute.Design({ params: { id: design.id }, search: { v: design.version, plate: design.plate } })
 				: AppRoute.Open();
 		return h.main.class("page slicing").children(
-			h.header.class("bar").children(BackLink(h, wayBack(model, designs, parent)), h.h1.class("tag").children(search.job ? "Print job" : "Add item")),
+			PageHeader(h, {
+				back: wayBack(model, designs, parent),
+				of: setup.connected
+					? crumbs.printing()
+					: crumbs.design(
+							designs.find(({ id }) => id === design?.id),
+							design?.version,
+							false,
+						),
+				title: search.job ? "Print job" : "Add item",
+			}),
 			model.queueError && shown?.status !== "failed" && h.p.class("problem").attr("role", "alert").children(model.queueError),
 			shown
 				? detail(
@@ -363,7 +373,7 @@ export const slicingView = StudioDef.fragment(
 				: search.job && model.queueAction?.kind === "prepare"
 					? h.p.attr("role", "status").children("Preparing print…")
 					: search.job
-						? Blank(h, "slicing", "Preview unavailable", "Open the saved design to prepare another preview.", [
+						? Blank(h, "slicing", "Print job missing", "Prepare the design again to see it.", [
 								h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
 							])
 						: loading

@@ -10,7 +10,7 @@ import { outcomeCard, outcomeLabels, recordOutcomeCard } from "./outcome.ts";
 import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
 import { needsAttention, printName, printPicture, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
-import { BackLink, wayBack } from "./trail.ts";
+import { crumbs, PageHeader, wayBack } from "./trail.ts";
 import { Blank, date, duration, Failed, Icon, IconButton, Picture, PrintNote, plannedPause, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -372,24 +372,22 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 /** The board's job, with its own sliced file and, once it ends, the outcome and Reprint. */
 export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: string) =>
 	h.main.class("page").children(
-		h.header.class("bar").children(
-			BackLink(
-				h,
-				wayBack(
-					model,
-					AsyncResult.getOrElse(h.queries.designs, () => []),
-					AppRoute.Prints(),
-				),
+		PageHeader(h, {
+			back: wayBack(
+				model,
+				AsyncResult.getOrElse(h.queries.designs, () => []),
+				AppRoute.Prints(),
 			),
-			h.h1.class("tag").children("Print job"),
-		),
+			of: crumbs.printing(),
+			title: "Print job",
+		}),
 		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
 		AsyncResult.match(h.queries.board, {
 			onInitial: () => h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print" }),
 			onFailure: () => Failed(h, "The print job couldn't be loaded.", Message.ClickedReload()),
 			onSuccess: ({ value: board }) => {
 				const item = board.done.find((one) => one.id === id) ?? board.printing.find((one) => one.id === id) ?? board.planned.find((one) => one.id === id);
-				if (!item) return Blank(h, "prints", "Print job unavailable", "This job is no longer on the board.");
+				if (!item) return Blank(h, "prints", "Print job missing", "This print job is gone.");
 				const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 				const job = finishedJobs(model).get(item.id);
 				const print = job ? model.prints[job] : undefined;

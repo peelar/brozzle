@@ -13,7 +13,7 @@ import { splitPlates } from "../../src/plates.ts";
 import { readShare } from "../../src/portable.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, post, type Setup, wire } from "./studio.ts";
-import { BackLink, Way } from "./trail.ts";
+import { crumbs, PageHeader, Way } from "./trail.ts";
 import { Blank, Icon, IconButton } from "./ui.ts";
 
 const NO_CAD = "This page has no CAD engine, so it can't change or save designs.";
@@ -221,19 +221,24 @@ export const Bench = Html.component({
 		// From this browser to the studio.
 		const canMove = setup.connected && origin?.id != null && isLocal(origin.id);
 		return h.main.class("page bench").children(
-			h.header.class("bar").children(
-				BackLink(h, h.props.back),
-				h.h1.class("tag").children(origin?.name ?? design?.design.name ?? "Opening"),
-				design && h.span.class("sticker").children(`v${design.version}`),
-				h.span.class("gap"),
-				shown && origin && ShareDialog(h, { props: { origin, source: async () => shown.source } }),
-				shown &&
-					origin &&
-					SaveDialog(h, {
-						// A new design can be saved as it is. A version only once it differs.
-						props: { origin, current, studio: setup.connected, disabled: busy || (origin.id !== null && steps.at === 0 && !canMove) },
-						onEmit: { Saved: ({ saved }) => BenchMessage.Saved(saved) },
-					}),
+			PageHeader(
+				h,
+				{
+					back: h.props.back,
+					of: crumbs.design(design?.design, design?.version, setup.connected),
+					// A file or a link isn't a design here until it is saved, so its page is named after it.
+					...(design ? { title: "Adjust" } : { title: origin?.name ?? "Open a design", name: !!origin }),
+				},
+				[
+					shown && origin && ShareDialog(h, { props: { origin, source: async () => shown.source } }),
+					shown &&
+						origin &&
+						SaveDialog(h, {
+							// A new design can be saved as it is. A version only once it differs.
+							props: { origin, current, studio: setup.connected, disabled: busy || (origin.id !== null && steps.at === 0 && !canMove) },
+							onEmit: { Saved: ({ saved }) => BenchMessage.Saved(saved) },
+						}),
+				],
 			),
 			!shown && error
 				? Blank(h, "alert", "Can't open it", error)

@@ -152,6 +152,7 @@ export const crumbs = {
 			? [{ label: `${design.name}${version ? ` v${version}` : ""}`, href: AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }) }]
 			: []),
 	],
+	printing: (): Crumb[] => [{ label: "Printing", href: AppRoute.Prints.href() }],
 	chat: (id: string, chats: StudioModel["chats"]): Crumb[] => [
 		{ label: chats?.find((chat) => chat.id === id)?.title || "Chat", href: AppRoute.Chat.href({ params: { id } }) },
 	],
@@ -178,19 +179,20 @@ export const Crumbs = <M>(h: Html.H<M>, of: readonly Crumb[], back?: Way) =>
 /**
  * The header of a page that sits under another: the arrow back to where the person came from, what the page belongs to,
  * outermost first, and its title. A `name` is a title that a person gave, and stands as they wrote it.
+ * Without a studio, the page that opens a design is the first one, so it has neither an arrow nor a breadcrumb.
  */
 export const PageHeader = <M, C extends View.Children<M> = []>(
 	h: Html.H<M>,
-	{ back, of, title, name = false }: { back: Way; of: readonly Crumb[]; title: string; name?: boolean },
+	{ back, of, title, name = false }: { back: Way | undefined; of: readonly Crumb[]; title: string; name?: boolean },
 	actions?: C,
 ) =>
 	h.header
 		.key("bar")
 		.class("bar")
 		.children(
-			BackLink(h, back),
+			back && BackLink(h, back),
 			h.div.class("bar-title").children(
-				Crumbs(h, of, back),
+				of.length > 0 && Crumbs(h, of, back),
 				h.h1
 					.class(!name && "tag")
 					.attr("title", title)
