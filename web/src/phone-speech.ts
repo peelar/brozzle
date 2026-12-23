@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { decline, download, retry, type Speech, WatchSpeech } from "./nano.ts";
+import { decline, download, got, retry, SIZE, type Speech, WatchSpeech } from "./nano.ts";
 import { wire } from "./portal-common.ts";
 
 const Change = UiSchema.TaggedEnum({ Found: { speech: wire<Speech>() }, Download: {}, Decline: {}, Retry: {} });
@@ -47,7 +47,7 @@ export const PhoneSpeech = Html.component({ name: "PhoneSpeech", ...shared }).ma
 										? "This device transcribes what you dictate, and the audio stays on it. The studio is slower but makes fewer mistakes in some languages, such as Polish. Going back to it deletes the model from this device."
 										: state === "failed"
 											? "The speech model couldn’t load on this device, so the studio transcribes. Closing other apps may help. Using the studio instead deletes the model from this device."
-											: "Get your text sooner: this device transcribes instead of the studio, and the audio stays on it. It makes more mistakes in some languages, such as Polish. A one-time download of 272 MB, best on Wi-Fi.",
+											: `Get your text sooner: this device transcribes instead of the studio, and the audio stays on it. It makes more mistakes in some languages, such as Polish. A one-time download of ${SIZE}, best on Wi-Fi.`,
 								),
 							state === "downloading" &&
 								h.p.class("meta").attr("role", "status").children(`Downloading… ${percent}%. Keep Brozzle open. The studio transcribes until it’s done.`),
@@ -68,8 +68,17 @@ export const PhoneSpeech = Html.component({ name: "PhoneSpeech", ...shared }).ma
 	},
 });
 
-/** Above the message box until the person answers it, and while the model downloads. `offer` is false while they do something else. */
-export const SpeechOffer = Html.component({ name: "SpeechOffer", props: Schema.Struct({ offer: Schema.Boolean }), ...shared }).make({
+/** What the microphone in the message box has to say. `offer` is false while the person does something else, and only a running download still shows. */
+const momentOf = (speech: Speech | null, offer: boolean) => {
+	if (speech?.state === "downloading") return "downloading";
+	if (!speech || !offer) return;
+	if (speech.state === "kept" && speech.isNew) return "done";
+	if (speech.state === "none" && !speech.declined) return speech.error ? "failed" : "offer";
+};
+const offered = { props: Schema.Struct({ offer: Schema.Boolean }), ...shared };
+
+/** The microphone's words above the message box, until the person answers. Its arrow points at the button that `.dictate` names. */
+export const SpeechOffer = Html.component({ name: "SpeechOffer", ...offered }).make({
 	init: () => ({ speech: null }),
 	update: {
 		Found: ($, { speech }) => $.evolve({ speech }),
@@ -78,29 +87,48 @@ export const SpeechOffer = Html.component({ name: "SpeechOffer", props: Schema.S
 		Retry: ($) => $.model,
 	},
 	view: (h, { speech }) => {
-		const isDownloading = speech?.state === "downloading";
-		const isOffered = speech?.state === "none" && !speech.declined && h.props.offer;
+		const moment = momentOf(speech, h.props.offer);
+		const no = press(h, "Nah", Change.Decline(), "text-button");
 		return h.section
 			.class("speech-offer")
-			.attrs({ "aria-label": "Faster dictation", hidden: isDownloading || isOffered ? undefined : "" })
+			.attrs({ "aria-label": "Faster dictation", "data-moment": moment, hidden: moment ? undefined : "" })
 			.onMount(watch())
 			.children(
-				...(isDownloading
-					? [
-							h.p.attr("role", "status").children(`Downloading the speech model… ${speech.percent}%. Keep Brozzle open.`),
-							press(h, "Stop", Change.Decline(), "text-button"),
-						]
-					: isOffered
-						? [
-								h.p.children(
-									h.strong(speech.error ? "Couldn’t get the speech model" : "Get dictated text sooner"),
-									h.span(speech.error || "Let this device transcribe. 272 MB, once, best on Wi-Fi."),
-								),
-								h.div
-									.class("actions")
-									.children(press(h, speech.error ? "Try again" : "Download", Change.Download()), press(h, "No thanks", Change.Decline(), "text-button")),
-							]
-						: []),
+				moment === "offer" && [
+					h.strong("I can type faster"),
+					h.div.children(h.span(`On this device, ${SIZE}`), press(h, "Go on then", Change.Download(), "text-button"), no),
+					h.span.class("speech-arrow").children(
+						h.svg.attr("aria-hidden", "true").children(
+							// Only the line stretches with the room it has. The head keeps its shape.
+							h.svg.attrs({ viewBox: "0 0 60 100", preserveAspectRatio: "none" }).children(h.path.attr("d", "M6 9C46 0 40 66 22 93")),
+							h.svg.attr("y", "100%").children(h.path.attr("d", "M21-19V-6L34-11")),
+						),
+					),
+				],
+				moment === "downloading" &&
+					h.div.children(
+						h.span.attr("role", "status").children(`${got(speech!.percent)}. Keep Brozzle open.`),
+						press(h, "Stop", Change.Decline(), "text-button"),
+					),
+				moment === "done" && h.strong.attr("role", "status").children("All ears."),
+				moment === "failed" && [
+					h.strong("Dropped it."),
+					h.div.children(h.span.attr("role", "status").children(speech!.error), press(h, "Pick it up", Change.Download(), "text-button"), no),
+				],
 			);
+	},
+});
+
+/** Behind the icon of the Dictate button: it fills up with the download. */
+export const SpeechFill = Html.component({ name: "SpeechFill", ...offered }).make({
+	init: () => ({ speech: null }),
+	update: { Found: ($, { speech }) => $.evolve({ speech }), Download: ($) => $.model, Decline: ($) => $.model, Retry: ($) => $.model },
+	view: (h, { speech }) => {
+		const moment = momentOf(speech, h.props.offer);
+		return h.span
+			.class("speech-fill")
+			.attrs({ "aria-hidden": "true", "data-moment": moment, style: `--got: ${speech?.percent ?? 0}%` })
+			.onMount(watch())
+			.children(moment === "done" && h.svg.attr("viewBox", "-60 -60 120 120").children(h.path.attr("d", "M0-34V-52M17-31 27-47M-17-31-27-47")));
 	},
 });

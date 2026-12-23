@@ -24,15 +24,23 @@ async function isKept(): Promise<boolean> {
 	return found.every(Boolean);
 }
 
+const TOTAL = Object.values(FILES).reduce((sum, size) => sum + size);
+const megabytes = (bytes: number) => Math.round(bytes / 1e6);
+export const SIZE = `${megabytes(TOTAL)} MB`;
+/** How much of the model is here, such as "117 of 272 MB". */
+export const got = (percent: number) => `${megabytes((TOTAL * percent) / 100)} of ${SIZE}`;
+
 export type Speech = {
 	state: "checking" | "unable" | "none" | "downloading" | "kept" | "failed" | "loading";
 	percent: number;
 	error: string;
 	/** The person said no, or went back to the studio. Settings still has the download. */
 	declined: boolean;
+	/** The download finished a moment ago. */
+	isNew: boolean;
 };
 /** One for the page, so a download goes on while the person moves between the chat and Settings. */
-let speech: Speech = { state: "checking", percent: 0, error: "", declined: false };
+let speech: Speech = { state: "checking", percent: 0, error: "", declined: false, isNew: false };
 const watchers = new Set<(speech: Speech) => void>();
 function tell(change: Partial<Speech>) {
 	speech = { ...speech, ...change };
@@ -84,10 +92,9 @@ async function fetchFiles(signal: AbortSignal) {
 	// Without this, iOS may clear the files when space runs low. It grants it to apps on the Home Screen.
 	await navigator.storage?.persist?.().catch(() => false);
 	const cache = await caches.open(CACHE);
-	const total = Object.values(FILES).reduce((sum, size) => sum + size);
 	let done = 0;
 	const progress = () => {
-		const percent = Math.floor((done / total) * 100);
+		const percent = Math.floor((done / TOTAL) * 100);
 		if (!signal.aborted && percent !== speech.percent) tell({ percent });
 	};
 	for (const [name, size] of Object.entries(FILES)) {
@@ -148,7 +155,8 @@ export async function download(): Promise<void> {
 		localStorage.removeItem(CHOICE);
 		localStorage.removeItem(LOADING);
 		unable = false;
-		tell({ state: "kept" });
+		tell({ state: "kept", isNew: true });
+		setTimeout(() => tell({ isNew: false }), 4000);
 	} catch (cause) {
 		if (signal.aborted) return;
 		const failure = cause as Error;
@@ -159,7 +167,7 @@ export async function download(): Promise<void> {
 				? "This device doesn’t have enough free space for the speech model."
 				: isFinal(failure)
 					? failure.message
-					: "The download was cut off. Try again.";
+					: `Stopped at ${got(speech.percent)}.`;
 		tell({ state: "none", error });
 	} finally {
 		document.removeEventListener("visibilitychange", leave);

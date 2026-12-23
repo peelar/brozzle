@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Locator, type Page } from "playwright";
+import { FILES } from "../../src/nano/files.ts";
 import { close, open } from "./fake-server.ts";
 import { isWebkit, launch, openMenu, reportPicker } from "./launch.ts";
 
@@ -178,19 +179,20 @@ for (const [label, viewport, mobile] of [
 			await page.addInitScript(() =>
 				Object.defineProperty(navigator, "gpu", { value: { requestAdapter: async () => ({ features: new Set(["shader-f16"]) }) }, configurable: true }),
 			);
-			await page.route("**/api/dictation/model/*", () => {});
+			const model = "**/api/dictation/model/*";
+			await page.route(model, () => {});
 			const offer = page.getByRole("region", { name: "Faster dictation" });
 			const button = (name: string) => page.getByRole("button", { name, exact: true });
 			// A print waits for an answer here.
 			await start();
 			assert.equal(await offer.isVisible(), false);
 			await start("/?workspace");
-			await offer.getByRole("button", { name: "No thanks" }).waitFor();
+			await offer.getByRole("button", { name: "Nah" }).waitFor();
 			await shot("speech-offer");
 			await box.fill("A hook");
 			await offer.waitFor({ state: "hidden" });
 			await box.fill("");
-			await offer.getByRole("button", { name: "No thanks" }).click();
+			await offer.getByRole("button", { name: "Nah" }).click();
 			await offer.waitFor({ state: "hidden" });
 			await page.reload();
 			await box.waitFor();
@@ -203,14 +205,39 @@ for (const [label, viewport, mobile] of [
 			// The app's own link, as a reload would start over.
 			if (mobile) await openMenu(page);
 			await page.getByRole("link", { name: "New chat" }).first().click();
-			await offer.getByText("Downloading the speech model… 0%").waitFor();
+			await offer.getByText("0 of 272 MB. Keep Brozzle open.").waitFor();
 			await shot("speech-downloading");
 			await page.reload();
-			await offer.getByText("Downloading the speech model… 0%").waitFor();
+			await offer.getByText("0 of 272 MB. Keep Brozzle open.").waitFor();
 			await offer.getByRole("button", { name: "Stop" }).click();
 			await offer.waitFor({ state: "hidden" });
 			await page.goto(url + "/devices?workspace");
 			await button("Download speech model").waitFor();
+
+			// Losing the connection leaves the choice open, and the message box as it was once the person types.
+			await page.evaluate(() => localStorage.removeItem("brozzle-speech-choice"));
+			await page.goto(url + "/?workspace");
+			await page.unroute(model);
+			await page.route(model, (route) => route.abort());
+			await offer.getByRole("button", { name: "Go on then" }).click();
+			await offer.getByText("Stopped at 0 of 272 MB.").waitFor();
+			await shot("speech-failed");
+			await box.fill("A hook");
+			await offer.waitFor({ state: "hidden" });
+			await box.fill("");
+			// With every file here, it says so for a moment and doesn't ask again.
+			await page.evaluate(async (names) => {
+				const cache = await caches.open("brozzle-speech-1");
+				await Promise.all(names.map((name) => cache.put(`/api/dictation/model/${name}`, new Response("x"))));
+			}, Object.keys(FILES));
+			await offer.getByRole("button", { name: "Pick it up" }).click();
+			await offer.getByText("All ears.").waitFor();
+			await shot("speech-done");
+			await offer.waitFor({ state: "hidden" });
+			await page.reload();
+			await box.waitFor();
+			await page.waitForTimeout(500);
+			assert.equal(await offer.isVisible(), false);
 		});
 
 		it("gives a message that needs a second line the width of the box", async () => {

@@ -10,7 +10,7 @@ import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
 import { about, ChatMarkUp } from "./markup.ts";
 import { Dictate } from "./dictation.ts";
 import { WarmSpeech } from "./nano.ts";
-import { SpeechOffer } from "./phone-speech.ts";
+import { SpeechFill, SpeechOffer } from "./phone-speech.ts";
 import { Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
@@ -1401,6 +1401,8 @@ const composer = (
 	const { chat, voice } = model;
 	const isEmpty = draft.text.trim() === "" && !draft.files.length && !draft.references.length;
 	const options = matches(model, draft, designs, projects);
+	const canOffer =
+		isEmpty && !draft.error && !voice && !model.picker && !isSignedOut && !model.live.ask && !awaiting(model).some((waiting) => waiting.chat === chat);
 	const active = Math.min(model.picker?.index ?? 0, options.length - 1);
 	const close = Message.ClosedReferences({});
 	const keys = ({ key, shift, composing }: Html.KeyPayload) => {
@@ -1424,7 +1426,7 @@ const composer = (
 		.children(
 			SpeechOffer(h, {
 				key: "speech-offer",
-				props: { offer: isEmpty && !voice && !model.picker && !isSignedOut && !model.live.ask && !awaiting(model).some((waiting) => waiting.chat === chat) },
+				props: { offer: canOffer },
 			}),
 			draft.error && h.p.class("note-error").attr("role", "alert").children(draft.error),
 			draft.files.length > 0 &&
@@ -1544,12 +1546,13 @@ const composer = (
 												.on("keydown", keys, { preventDefault: true }),
 								),
 							agentControl(h, model, agents, draft.sending),
-							IconButton(h, {
-								icon: "mic",
-								label: "Dictate",
-								disabled: draft.sending || !!model.picker,
+							Button(h, {
 								onPress: Message.Dictation({ chat, voice: { phase: "requesting", seconds: 0 } }),
-							}),
+								props: { disabled: draft.sending || !!model.picker },
+							})
+								.class("icon-button dictate")
+								.attrs({ "aria-label": "Dictate", title: "Dictate" })
+								.children(SpeechFill(h, { key: "speech-fill", props: { offer: canOffer } }), Icon(h, "mic")),
 							model.live.busy && isEmpty && !draft.sending
 								? IconButton(h, { icon: "stop", label: "Stop the answer", onPress: Message.ClickedStop() }).key("stop").class("stop")
 								: Button(h, { props: { type: "submit", disabled: draft.sending || isSignedOut || isEmpty || !!model.picker } })

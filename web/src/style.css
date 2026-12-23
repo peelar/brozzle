@@ -1639,20 +1639,171 @@ code {
 	font-weight: 600;
 	flex-wrap: nowrap;
 }
+/* The microphone offers to transcribe on this device. Its words stand above the message box, and an arrow leads to its button. */
+.composer {
+	position: relative;
+}
 .speech-offer {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 4px 16px;
-	margin-bottom: 6px;
+	--mic-room: 105px;
+	padding-right: var(--mic-room);
 	font-size: 14px;
+	line-height: 1.35;
+	text-align: right;
+	anchor-name: --speech-words;
 }
 .speech-offer[hidden] {
 	display: none;
 }
-.speech-offer p > * {
+.speech-offer strong {
 	display: block;
+	margin-bottom: 9px;
+	font: 400 32px/1 var(--marker);
+	transform: rotate(-3deg);
+	transform-origin: right;
+	animation: write-on 420ms ease-out;
+}
+.speech-offer div {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	column-gap: 14px;
+	font-variant-numeric: tabular-nums;
+}
+.dictate {
+	position: relative;
+	isolation: isolate;
+	anchor-name: --dictate;
+}
+.speech-arrow {
+	display: none;
+	position: absolute;
+	z-index: 1;
+	overflow: visible;
+	pointer-events: none;
+	fill: none;
+	stroke: var(--secondary);
+	stroke-width: 4.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+/* A browser that can't place it next to the button goes without. */
+@supports (top: anchor(--dictate top)) {
+	.speech-arrow {
+		display: block;
+		top: calc(anchor(--speech-words top) + 8px);
+		bottom: anchor(--dictate top);
+		left: calc(anchor(--dictate center) - 20px);
+		width: 60px;
+	}
+}
+.speech-arrow svg {
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+.speech-arrow path {
+	vector-effect: non-scaling-stroke;
+	stroke-dasharray: 260;
+	animation: draw-line 700ms 250ms ease-out both;
+}
+.speech-arrow svg svg + svg path {
+	animation-delay: 700ms;
+}
+.speech-fill {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border-radius: inherit;
+}
+.speech-fill:is([data-moment="downloading"], [data-moment="failed"]) {
+	background:
+		repeating-linear-gradient(to top, transparent 0 3px, rgb(28 28 25 / 0.33) 3px 4px),
+		linear-gradient(to top, var(--accent) var(--got), var(--secondary) 0 calc(var(--got) + 4px), color-mix(in srgb, var(--ink) 8%, transparent) 0);
+}
+.speech-fill[data-moment="done"] {
+	background: var(--accent);
+}
+.speech-fill svg {
+	position: absolute;
+	inset: -38px;
+	pointer-events: none;
+	fill: none;
+	stroke: var(--secondary);
+	stroke-width: 5;
+	stroke-linecap: round;
+	animation: burst 600ms ease-out both;
+}
+.dictate:has([data-moment="offer"]) .icon {
+	animation: knock 3.4s ease-in-out infinite;
+}
+.dictate:has([data-moment="done"]) {
+	animation: hop 520ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.dictate:has([data-moment="failed"]) {
+	rotate: 14deg;
+	translate: 0 3px;
+	filter: saturate(0.6);
+	animation: drop 500ms ease-in;
+}
+@keyframes draw-line {
+	from {
+		stroke-dashoffset: 260;
+	}
+}
+@keyframes burst {
+	from {
+		opacity: 0;
+		transform: scale(0.4);
+	}
+}
+@keyframes knock {
+	0%,
+	88%,
+	100% {
+		transform: none;
+	}
+	91%,
+	97% {
+		transform: rotate(-14deg) scale(1.15);
+	}
+	94% {
+		transform: rotate(14deg) scale(1.15);
+	}
+}
+@keyframes hop {
+	40% {
+		transform: translateY(-9px) rotate(-4deg);
+	}
+}
+@keyframes drop {
+	from {
+		rotate: 0deg;
+		translate: 0 -14px;
+	}
+	60% {
+		rotate: 20deg;
+		translate: 0 6px;
+	}
+}
+@media (max-width: 699px) {
+	.speech-offer {
+		--mic-room: 98px;
+	}
+	.speech-offer strong {
+		font-size: min(30px, 8vw);
+	}
+	/* The buttons need the width, up to the arrow. */
+	.speech-offer[data-moment="offer"] div {
+		justify-content: flex-start;
+		margin-right: -24px;
+	}
+	.speech-offer:not([data-moment="offer"]) {
+		padding-right: 0;
+	}
+	.speech-offer:not([data-moment="offer"]) strong {
+		padding-right: var(--mic-room);
+	}
 }
 .speech-pulse {
 	display: flex;
