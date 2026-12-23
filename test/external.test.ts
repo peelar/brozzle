@@ -272,7 +272,17 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	assert.equal((await fetch(origin + "/api/projects", { headers })).status, 403);
 	await call("request_print", { queue_item_id: 1 }, true);
 	const overview = await search("api");
-	for (const method of ["projects.list", "projects.save", "projects.check", "designs.checks", "fits.propose", "remix.inspect", "remix.preview", "remix.save"]) {
+	for (const method of [
+		"projects.list",
+		"projects.save",
+		"projects.check",
+		"designs.checks",
+		"designs.showInUse",
+		"fits.propose",
+		"remix.inspect",
+		"remix.preview",
+		"remix.save",
+	]) {
 		assert.ok(overview.includes(method), method);
 		assert.equal((await search(method)).nativeSchema.type, "object");
 	}
@@ -302,6 +312,11 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	assert.ok((await fetch(test.stl, { headers: { cookie } })).ok);
 	assert.equal(test.url, origin + "/designs/case?v=1");
 	assert.equal((await checks()).fits[0].id, test.id);
+	const inUse = await run('return await designs.showInUse({design:"case",version:1,filament:"#336699",setting:"table",bought:[]})');
+	assert.equal(inUse.url, origin + "/designs/case?v=1");
+	const [{ scenes }] = (await (await fetch(origin + "/api/designs", { headers: { cookie } })).json()).filter(({ id }: { id: string }) => id === "case");
+	assert.equal(scenes[0].id, inUse.id);
+	assert.ok((await fetch(`${origin}/api/scenes/${inUse.id}/0.stl`, { headers: { cookie } })).ok);
 	const answered = await access(origin, "/api/fits/result", { id: test.id, choice: "other", printer: "Test printer" }, cookie);
 	assert.ok(answered.ok);
 	assert.equal((await answered.json()).result.choice, "other");

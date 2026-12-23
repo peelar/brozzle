@@ -17,6 +17,7 @@ import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
 import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
 import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
+import { sceneFacts, SceneView, SceneWarnings } from "./scene.ts";
 import { attempt, request } from "./portal-common.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
@@ -29,6 +30,8 @@ const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 
 const Menu = Schema.Literals(["versions", "actions"]);
 const destinations = wire<readonly DirectPrinter[]>();
+/** One of the pictures by its place, the design in use, or null for the model in 3D. */
+const Shown = Schema.NullOr(Schema.Union([Schema.Number, Schema.Literal("use")]));
 const PageMessage = UiSchema.TaggedEnum({
 	/** Picked in the menu, only to look at. */
 	SelectedVersion: { number: Schema.Number },
@@ -36,8 +39,7 @@ const PageMessage = UiSchema.TaggedEnum({
 	WentToVersion: { number: Schema.Number },
 	/** Undefined shows all of them side by side. */
 	SelectedPlate: { plate: Schema.UndefinedOr(Schema.Number) },
-	/** Null is the model in 3D. */
-	SelectedPicture: { index: Schema.NullOr(Schema.Number) },
+	SelectedPicture: { index: Shown },
 	PreviewFailed: { failure: PreviewFailure },
 	StillUnavailable: { src: Schema.String },
 	RetriedPreview: { stl: Schema.String },
@@ -123,13 +125,14 @@ const DesignPage = Html.component({
 		back: Way,
 		/** The title of the chat it was opened from, where talking about it goes. Else it goes to a new chat. */
 		chat: Schema.optional(Schema.String),
+		/** Opens on the design in use. */
+		inUse: Schema.Boolean,
 		/** The chat this version was made in. */
 		origin: Schema.optional(Schema.Struct({ id: Schema.String, title: Schema.String })),
 	}),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
 	model: Schema.Struct({
-		/** Null is the model in 3D. */
-		picture: Schema.NullOr(Schema.Number),
+		picture: Shown,
 		previewFailure: Schema.NullOr(PreviewFailure),
 		fresh: Schema.NullOr(Schema.String),
 		reloading: Schema.Boolean,
@@ -150,8 +153,8 @@ const DesignPage = Html.component({
 	events: PageEvents,
 	restore: false,
 }).make({
-	init: () => ({
-		picture: null,
+	init: ($) => ({
+		picture: $.props.inUse ? ("use" as const) : null,
 		previewFailure: null,
 		fresh: null,
 		reloading: false,
@@ -229,8 +232,13 @@ const DesignPage = Html.component({
 		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number, plate: plate?.number } });
 		const failure = model.previewFailure;
 		const failed = failure !== null && (failure.stl === null || failure.stl === part.stl);
-		const fallback = model.picture === null && failed;
-		const selected = model.picture ?? (fallback ? 0 : null);
+		// It is of the whole version, so not of one plate.
+		const scene = plate ? undefined : design.scenes?.find((s) => s.version === version.number);
+		const inUse = model.picture === "use" ? scene : undefined;
+		// What shows next may have no picture in use. It then shows in 3D.
+		const chosen = model.picture === "use" ? null : model.picture;
+		const fallback = chosen === null && failed && !inUse;
+		const selected = chosen ?? (fallback ? 0 : null);
 		const index = selected === null ? null : Math.min(selected, part.pictures.length - 1);
 		const picture = index === null ? undefined : part.pictures[index];
 		const unavailable = fallback && (!picture || model.missingStill === picture);
@@ -429,55 +437,57 @@ const DesignPage = Html.component({
 							onEmit: { Done: ({ file }) => PageMessage.MarkedUp({ file }), Closed: () => PageMessage.ClosedMarkUp() },
 						})
 					: h.div.class("stage-view").children(
-							unavailable
-								? h.div.class("model-view stage-unavailable").children(h.p.attr("role", "status").children("3D preview unavailable."), retryButton())
-								: picture === undefined
-									? ModelView(
-											h,
-											{
-												stl: part.stl,
-												view: plate ? `${design.id}/plate-${plate.number}` : design.id,
-												label: `${title} in 3D`,
-												fresh: model.fresh === part.stl,
-												onFailed: (failure) => PageMessage.PreviewFailed({ failure }),
-											},
-											[],
-										)
-									: Dialog(h, {
-											props: { open: model.zoomed },
-											onEmit: {
-												RequestedOpen: () => PageMessage.RequestedZoom({ open: true }),
-												RequestedClose: () => PageMessage.RequestedZoom({ open: false }),
-												Settled: () => undefined,
-											},
-											view: (dialog) =>
-												h.div.children(
-													dialog.trigger(h.button.class("stage-picture").attr("aria-label", "Enlarge the picture")).children(
-														fallback
-															? h.img
-																	.class("picture")
-																	.attrs({ src: picture, alt: "" })
-																	.on("error", () => PageMessage.StillUnavailable({ src: picture }))
-															: Picture(h, picture),
-													),
-													dialog
-														.portal(h.div)
-														?.children(
-															dialog.backdrop(h.div.class("backdrop dark")),
-															dialog
-																.viewport(h.div.class("viewport"))
-																.children(
-																	dialog
-																		.popup(h.div.class("zoom"))
-																		.children(
-																			dialog.title(h.h2.class("hidden")).children(title),
-																			Picture(h, picture),
-																			dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
-																		),
-																),
+							inUse
+								? SceneView(h, inUse, { label: `${title} in use`, still: false })
+								: unavailable
+									? h.div.class("model-view stage-unavailable").children(h.p.attr("role", "status").children("3D preview unavailable."), retryButton())
+									: picture === undefined
+										? ModelView(
+												h,
+												{
+													stl: part.stl,
+													view: plate ? `${design.id}/plate-${plate.number}` : design.id,
+													label: `${title} in 3D`,
+													fresh: model.fresh === part.stl,
+													onFailed: (failure) => PageMessage.PreviewFailed({ failure }),
+												},
+												[],
+											)
+										: Dialog(h, {
+												props: { open: model.zoomed },
+												onEmit: {
+													RequestedOpen: () => PageMessage.RequestedZoom({ open: true }),
+													RequestedClose: () => PageMessage.RequestedZoom({ open: false }),
+													Settled: () => undefined,
+												},
+												view: (dialog) =>
+													h.div.children(
+														dialog.trigger(h.button.class("stage-picture").attr("aria-label", "Enlarge the picture")).children(
+															fallback
+																? h.img
+																		.class("picture")
+																		.attrs({ src: picture, alt: "" })
+																		.on("error", () => PageMessage.StillUnavailable({ src: picture }))
+																: Picture(h, picture),
 														),
-												),
-										}),
+														dialog
+															.portal(h.div)
+															?.children(
+																dialog.backdrop(h.div.class("backdrop dark")),
+																dialog
+																	.viewport(h.div.class("viewport"))
+																	.children(
+																		dialog
+																			.popup(h.div.class("zoom"))
+																			.children(
+																				dialog.title(h.h2.class("hidden")).children(title),
+																				Picture(h, picture),
+																				dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
+																			),
+																	),
+															),
+													),
+											}),
 							fallback && !unavailable && retryButton(),
 							VersionSteps(h, design, version.number, { onGo: (number) => PageMessage.WentToVersion({ number }) }),
 							version.number !== currentOf(design) &&
@@ -485,12 +495,14 @@ const DesignPage = Html.component({
 									.class("button set-main")
 									.children("Set as main version"),
 							!unavailable &&
+								!inUse &&
 								IconButton(h, {
 									icon: "markup",
 									label: "Mark up",
 									onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: part.pictures[0] ?? null }),
 								}).class("stage-markup"),
 						),
+				inUse && !model.marking && [h.p.key("facts").class("meta scene-facts").children(sceneFacts(inUse)), SceneWarnings(h, inUse)],
 				h.div.class("thumbs").children(
 					h.button
 						.key("3d")
@@ -498,11 +510,18 @@ const DesignPage = Html.component({
 						.attrs({
 							type: "button",
 							"aria-label": "View in 3D",
-							"aria-pressed": `${index === null && !failed}`,
+							"aria-pressed": `${index === null && !failed && !inUse}`,
 							disabled: model.marking || model.reloading ? "" : undefined,
 						})
 						.on("click", failed ? retry : PageMessage.SelectedPicture({ index: null }))
 						.children(Icon(h, "designs"), h.span.class("stencil").children("3D")),
+					scene &&
+						h.button
+							.key("use")
+							.class("thumb thumb-3d")
+							.attrs({ type: "button", "aria-label": "View in use", "aria-pressed": `${!!inUse}`, disabled: model.marking ? "" : undefined })
+							.on("click", PageMessage.SelectedPicture({ index: "use" }))
+							.children(Icon(h, "photo"), h.span.class("stencil").children("In use")),
 					part.pictures.map((src, i) =>
 						h.button
 							.key(`${i}`)
@@ -510,7 +529,7 @@ const DesignPage = Html.component({
 							.attrs({
 								type: "button",
 								"aria-label": `View ${i + 1} of ${part.pictures.length}`,
-								"aria-pressed": `${i === index && !unavailable}`,
+								"aria-pressed": `${i === index && !unavailable && !inUse}`,
 								disabled: model.marking ? "" : undefined,
 							})
 							.on("click", PageMessage.SelectedPicture({ index: i }))
@@ -807,6 +826,7 @@ export const designView = StudioDef.fragment(
 		setup: Setup | undefined,
 		printer: boolean,
 		chat?: Chat,
+		inUse?: boolean,
 	) =>
 		AsyncResult.match(h.queries.designs, {
 			onInitial: () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }),
@@ -840,6 +860,7 @@ export const designView = StudioDef.fragment(
 								setup,
 								printer,
 								back,
+								inUse: inUse ?? false,
 								...(version !== undefined && { version }),
 								...(plate !== undefined && { plate }),
 								...(chat && { chat: chat.title }),

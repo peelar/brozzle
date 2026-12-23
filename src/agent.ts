@@ -23,6 +23,7 @@ import { LanPrint, requestLanPrint } from "./lan-print.ts";
 import { designBodiesTool, makeInstructionsTool } from "./instructions.ts";
 import { printerControls, printerMethods } from "./lan-tools.ts";
 import { chatModeling, MODELING } from "./modeling.ts";
+import { showInUse } from "./scenes.ts";
 import { programTools } from "./program.ts";
 import type { Tool } from "./mcp.ts";
 import { PrintJob, PrintsDoc } from "./print-job.ts";
@@ -80,6 +81,9 @@ For any other fit, such as a round hole, a lid or a clip, isolate the mating geo
 # Assembly instructions
 When a saved version has several bodies that are put together after printing, takes bought parts, or the user asks how to assemble it, read design_bodies and call make_instructions. In each step's \`uses\`, list the bought parts under the names the project gives them, and the tools. If a step needs a bought part and the chat belongs to no project, offer a project as above, so the part and where to buy it are kept.
 Saved instructions are tried again by themselves on each newer version. When a project chat shows a piece whose instructions have \`refused_on_version\`, they didn't fit that version: make them again for it, correcting what \`reason\` names, and say so in a sentence.
+
+# In use
+When the user wants to see or picture the finished thing, call show_in_use for the saved version. Once it is saved, a design that only makes sense with other things, such as keycaps, cards or a display, is worth offering it for in suggest_replies. Don't make one unasked. When you save a new version of a design that already has one, make it again for that version with the parts where they now go. Bought parts have the names and sizes of the project's parts list when the design belongs to a project, else sizes from their datasheet. Say which you assumed.
 
 # Troubleshooting
 Separate what the photo, user and printer report from what you suspect. A live camera or status only shows what's happening now. If the cause is unclear, ask for the one view or detail that would distinguish it. Otherwise suggest the smallest reversible change and what to look for. Troubleshooting alone never authorizes a new slice, queue entry or printer action.
@@ -154,6 +158,7 @@ const studio = (connected = false) =>
 				proposeFit,
 				designBodiesTool,
 				makeInstructionsTool,
+				showInUse,
 				listProjects,
 				saveProjectTool,
 				checkAssemblyTool,

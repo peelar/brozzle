@@ -12,6 +12,12 @@ export function programCards(entry: EntryRecord): StudioCard[] {
 	return message?.role === "toolResult" && message.toolName === "execute" ? ((message.details as { cards?: StudioCard[] } | undefined)?.cards ?? []) : [];
 }
 
+/** Where in an answer the plain pictures are that only the agent looks at. The person sees the drawn one instead. */
+export function agentPictures(entry: EntryRecord): number[] {
+	const message = entry.model?.[0];
+	return message?.role === "toolResult" && message.toolName === "execute" ? ((message.details as { unseen?: number[] } | undefined)?.unseen ?? []) : [];
+}
+
 /** Only non-interactive methods go here. The caller supplies the same allowlist for discovery and execution. */
 export function programTools(methods: Tool[]) {
 	const catalog = new Map(methods.map((method) => ["studio." + method.name, method]));
@@ -47,6 +53,7 @@ export function programTools(methods: Tool[]) {
 			execute: async ({ code }, tool, context) => {
 				const images: Output["output"] = [];
 				const cards: StudioCard[] = [];
+				const unseen: number[] = [];
 				let sequence = 0;
 				const dispatch = async (name: string, args: unknown[], signal: AbortSignal) => {
 					signal.throwIfAborted();
@@ -59,8 +66,11 @@ export function programTools(methods: Tool[]) {
 					const result = (await method.execute(input, api, withAbortSignal(signal, context))) as Output & {
 						details?: { visual?: Visual };
 					};
+					const before = images.length;
 					const value = unpack(result, images);
 					const visual = result.details?.visual;
+					// The program's own answer comes before the pictures.
+					if (visual?.kind === "scene" && images.length > before) unseen.push(before + 1);
 					if (visual) cards.push({ id, name: method.name, visual, text: "" });
 					else if (method.name === "read_thread" || (["slice_model", "prepare_print"].includes(method.name) && value.library_file_id)) {
 						const { thread_id, title, name, design, print_time_minutes, filament_grams } = value;
@@ -84,10 +94,10 @@ export function programTools(methods: Tool[]) {
 						context.abortSignal ?? new AbortController().signal,
 						CHAT_PROGRAM_MS,
 					);
-					return { output: [...text(value).output, ...images], isError: false, details: { cards } };
+					return { output: [...text(value).output, ...images], isError: false, details: { cards, unseen } };
 				} catch (error) {
 					const message = error instanceof Error ? error.message : String(error);
-					return { ...text(message.replace(/^Error: (.*)\n\s+at <program>:\d+:\d+$/, "$1"), true), details: { cards } };
+					return { ...text(message.replace(/^Error: (.*)\n\s+at <program>:\d+:\d+$/, "$1"), true), details: { cards, unseen: [] } };
 				}
 			},
 		}),

@@ -3774,6 +3774,41 @@ a.job-link:hover {
 .remarks > div {
 	padding: 4px 0 8px;
 }
+/* The picture is 4:3, and so is the model it takes turns with, so that switching moves nothing. */
+.chat-design [data-scene] > .model-view {
+	width: 100%;
+	height: auto;
+	max-height: 60dvh;
+	aspect-ratio: 4 / 3;
+}
+/* Whatever is behind them in the picture. */
+.scene-view ~ .version-steps,
+.chat-design-stage:has(.scene-view) > .version-steps {
+	border-radius: var(--radius);
+	background: var(--paper);
+}
+.scene-view[data-still] canvas {
+	object-fit: cover;
+	touch-action: auto;
+	cursor: default;
+}
+.chat-design-scene {
+	display: grid;
+	gap: 8px;
+	padding: 10px 12px;
+	border-top: 1px solid var(--line);
+}
+.chat-design-scene > * {
+	margin: 0;
+}
+.scene-view .sticker {
+	position: absolute;
+	top: 12px;
+	left: 12px;
+}
+.scene-facts {
+	margin: 10px 0 0;
+}
 .job-link-text {
 	display: grid;
 	min-width: 0;

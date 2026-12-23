@@ -458,6 +458,69 @@ for (const [label, viewport, mobile] of [
 			await card.getByRole("button", { name: "Back to v1" }).and(page.locator(":disabled")).waitFor();
 		});
 
+		it("shows the picture in use only with the version it was made of, in the chat and on the page", async () => {
+			const id = "e".repeat(32);
+			const scene = {
+				id,
+				design: "headphone-hook",
+				version: 2,
+				createdAt: new Date().toISOString(),
+				setting: "table",
+				beside: "pencil",
+				stands: [0, 0, 0],
+				printed: [{ name: "Hook", color: "#5b8fb0", layers: [0, 0, 1] }],
+				bought: [{ name: "Screw", shape: "cylinder", size: [8, 8, 4], color: "#cccccc", at: [[15, 10, 4]] }],
+				warnings: ["Screw is 3 mm away from everything else."],
+			};
+			await page.route("**/api/designs", async (route) => {
+				if (route.request().method() !== "GET") return route.fallback();
+				const response = await route.fetch();
+				const designs = (await response.json()) as { id: string }[];
+				await route.fulfill({
+					response,
+					json: designs.map((design) =>
+						design.id === "headphone-hook" || design.id === "cable-box"
+							? { ...design, scenes: [{ ...scene, design: design.id, version: design.id === "cable-box" ? 1 : 2 }] }
+							: design,
+					),
+				});
+			});
+			await page.route(`**/api/scenes/${id}/0.stl`, async (route) =>
+				route.fulfill({ response: await route.fetch({ url: `${url}/api/designs/hh/v2/model.stl` }) }),
+			);
+			await start("/chats/7");
+			const card = page.locator(".chat-design[data-open]");
+			await card.getByText("v3 · 62 × 40 × 48 mm").waitFor();
+			assert.equal(await card.getByRole("button", { name: "Show in use" }).count(), 0);
+			await card.getByRole("button", { name: "Back to v2" }).click();
+			await card.getByRole("button", { name: "Show in use" }).click();
+			await card.getByText("Illustration", { exact: true }).waitFor();
+			await card.getByText("Not printed: Screw.").waitFor();
+			await card.getByText("Screw is 3 mm away").waitFor();
+			await card.getByRole("button", { name: "Forward to v3" }).click();
+			await card.locator("canvas[data-triangles]").waitFor();
+			assert.equal(await card.getByText("Illustration", { exact: true }).count(), 0);
+			await card.getByRole("button", { name: "Back to v2" }).click();
+			await card.getByRole("link", { name: "In use" }).click();
+			await page.waitForURL("**/designs/headphone-hook?v=2*");
+			await page.locator(".stage-view .scene-view").waitFor();
+			await page.getByRole("button", { name: "Forward to v3" }).click();
+			await model();
+			assert.equal(await page.getByRole("button", { name: "View in use" }).count(), 0);
+			// A version that is only looked at shows its own picture, and the design stays where it is.
+			await page.getByRole("button", { name: "Design version v3" }).click();
+			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: "v2" }).click();
+			await page.locator(".stage-view .scene-view").waitFor();
+			await page.getByText("The print has v2’s real shape.").waitFor();
+			await page.getByRole("button", { name: "Set as main version" }).waitFor();
+			// It is of all plates together, so one plate shows without it.
+			await page.goto(`${url}/designs/cable-box?v=1&view=use`);
+			await page.locator(".stage-view .scene-view").waitFor();
+			await page.getByRole("group", { name: "Plates" }).getByRole("button", { name: "Lid" }).click();
+			await model();
+			assert.equal(await page.getByRole("button", { name: "View in use" }).count(), 0);
+		});
+
 		it("keeps the print preview of a job whose slicing left the recent list", async () => {
 			const preview = page.locator(".print-page");
 			for (const [path, file, settings] of [

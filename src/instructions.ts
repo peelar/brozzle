@@ -31,11 +31,30 @@ const SAMPLES = 40;
 const SIDES = ["top", "bottom", "left", "right", "front", "back"] as const satisfies readonly Side[];
 const AXES: Record<Side, [number, 1 | -1]> = { right: [0, 1], left: [0, -1], back: [1, 1], front: [1, -1], top: [2, 1], bottom: [2, -1] };
 
-const target = {
+export const target = {
 	design: str({ pattern: "^[a-z0-9][a-z0-9-]*$", maxLength: 100, description: "Saved design id from list_designs" }),
 	version: int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: "Saved version number" }),
 };
 const quarters = opt(int({ minimum: -3, maximum: 3 }));
+/** Where a body goes, from where it lies for printing. */
+export const placement = {
+	turn: opt(
+		obj(
+			{ x: quarters, y: quarters, z: quarters },
+			{
+				description:
+					"Quarter turns about lines through the body's centre along X, then Y, then Z, before `at`. Positive turns counterclockwise looking from the + end of the axis.",
+			},
+		),
+	),
+	at: opt(
+		arr(num({ minimum: -10000, maximum: 10000 }), {
+			minItems: 3,
+			maxItems: 3,
+			description: "Where the minimum corner of the body's box goes once turned, in mm. Default: where it is. Work it out from design_bodies.",
+		}),
+	),
+};
 const parameters = obj({
 	...target,
 	title: str({ pattern: "\\S", maxLength: 80, description: "What is assembled, e.g. Cable box" }),
@@ -46,22 +65,7 @@ const parameters = obj({
 			parts: arr(
 				obj({
 					body: str({ minLength: 1, maxLength: 200, description: "Exact body name from design_bodies" }),
-					turn: opt(
-						obj(
-							{ x: quarters, y: quarters, z: quarters },
-							{
-								description:
-									"Quarter turns about lines through the body's centre along X, then Y, then Z, before `at`. Positive turns counterclockwise looking from the + end of the axis.",
-							},
-						),
-					),
-					at: opt(
-						arr(num({ minimum: -10000, maximum: 10000 }), {
-							minItems: 3,
-							maxItems: 3,
-							description: "Where the minimum corner of the body's box goes once turned, in mm. Default: where it is. Work it out from design_bodies.",
-						}),
-					),
+					...placement,
 				}),
 				{ maxItems: 50, description: "The bodies this step puts on. Leave empty for a step that only takes bought parts or a tool." },
 			),
@@ -134,13 +138,13 @@ const move = (client: Client, bodies: string[], axis: number, by: number) =>
 	command(client, "solid.move", { bodies, translate: [0, 1, 2].map((i) => (i === axis ? by : 0)) });
 
 type Interference = { interferences: { a: string; b: string; volume_mm3: number }[]; budget_exceeded: boolean; unchecked: unknown[] };
-const overlaps = async (client: Client, params: object) => {
+export const overlaps = async (client: Client, params: object) => {
 	const report = await analysis<Interference>(client, "inspect.interference", { budget_s: 5, ...params });
 	return { found: report.interferences.filter(({ volume_mm3 }) => volume_mm3 > OVERLAP), complete: !report.budget_exceeded && !report.unchecked.length };
 };
 
 /** The nearest of `against` to each of `bodies`, in mm. Missing where it couldn't be measured. */
-async function nearest(client: Client, bodies: string[], against: string[]): Promise<Map<string, number>> {
+export async function nearest(client: Client, bodies: string[], against: string[]): Promise<Map<string, number>> {
 	if (!against.length) return new Map();
 	const report = await analysis<{ nearest: Record<string, { distance_mm: number }[]> }>(client, "inspect.clearance", { bodies, against, nearest: 1 });
 	return new Map(Object.entries(report.nearest).flatMap(([body, [first]]) => (first ? [[body, first.distance_mm]] : [])));
@@ -168,7 +172,7 @@ async function wayIn(client: Client, bodies: string[], placed: string[], side: S
 	}
 }
 
-async function place(client: Client, body: string, { turn, at }: Request["steps"][number]["parts"][number]) {
+export async function place(client: Client, body: string, { turn, at }: Omit<Request["steps"][number]["parts"][number], "body">) {
 	const box = async () => (await measureBodies(client)).find((b) => b.name === body)!.bbox;
 	for (const [axis, count] of (["x", "y", "z"] as const).map((key, i) => [i, turn?.[key] ?? 0] as const)) {
 		if (!count) continue;
@@ -215,7 +219,7 @@ export function boxStl({ min, max }: Box): Buffer {
 }
 
 const sourceOf = (design: string, version: number) => join(DESIGNS, design, `v${version}`, "model.sc");
-async function savedVersion(design: unknown, version: unknown) {
+export async function savedVersion(design: unknown, version: unknown) {
 	if (
 		typeof design !== "string" ||
 		!/^[a-z0-9][a-z0-9-]*$/.test(design) ||

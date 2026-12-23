@@ -166,3 +166,30 @@ test("the assembly and the project go with the design they belong to", () => {
 		[2],
 	);
 });
+
+test("a picture in use goes with its design, which moves to the answer that asked for it", () => {
+	const it = chat();
+	const pictures = (design: string, version: number, id: string) => it.calls("", "show_in_use", {}, { visual: { kind: "scene", design, version, id } });
+	const cards = () =>
+		[...designCards(it.entries, null).after.values()].flat().map(({ saved, isOpen, inUse }) => [saved!.design, saved!.version, isOpen, inUse?.id]);
+	it.asks("A case and a stand");
+	it.saves("case", 1);
+	it.saves("stand", 1);
+	pictures("case", 1, "a");
+	pictures("case", 1, "b");
+	assert.deepEqual(cards(), [
+		["case", 1, true, "b"],
+		["stand", 1, false, undefined],
+	]);
+	it.asks("And the stand on my desk?");
+	pictures("stand", 1, "c");
+	assert.deepEqual(cards().slice(1), [
+		["stand", 1, false, undefined],
+		["stand", 1, true, "c"],
+	]);
+	const calls = it.entries.flatMap((entry) =>
+		entry.type === "assistant" ? entry.parts.flatMap((part) => (part.type === "call" ? [[entry.id, part.id]] : [])) : [],
+	);
+	const { taken } = designCards(it.entries, null);
+	for (const [entry, call] of calls) assert.ok(taken.get(entry!)?.has(call!), "the card replaces the call");
+});

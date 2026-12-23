@@ -62,10 +62,10 @@ export const AppRoute = Route.union({
 	}),
 	Remix: Route.make("/remix", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int) } }),
 	Designs: Route.make("/designs"),
-	/** `chat` is the chat it was opened from, where talking about it goes back to. `plate` is the number of the plate that shows. */
+	/** `chat` is the chat it was opened from, where talking about it goes back to. `plate` is the number of the plate that shows. `view=use` opens on the design in use. */
 	Design: Route.make("/designs/:id", {
 		params: { id: Schema.String },
-		search: { v: Schema.optional(Schema.Int), plate: Schema.optional(Schema.Int), chat: Schema.optional(Schema.String) },
+		search: { v: Schema.optional(Schema.Int), plate: Schema.optional(Schema.Int), chat: Schema.optional(Schema.String), view: Schema.optional(Schema.String) },
 	}),
 	/** Parameters in 3D. */
 	Adjust: Route.make("/designs/:id/adjust", { params: { id: Schema.String }, search: { v: Schema.optional(Schema.Int) } }),
