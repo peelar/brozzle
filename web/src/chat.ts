@@ -8,6 +8,7 @@ import { LiveCamera } from "./camera.ts";
 import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
 import { about, ChatMarkUp } from "./markup.ts";
 import { Dictate } from "./dictation.ts";
+import { WarmSpeech } from "./nano.ts";
 import { Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
@@ -1388,6 +1389,7 @@ const composer = (
 		"aria-activedescendant": active >= 0 ? `ref-${active}` : undefined,
 	};
 	return h.form
+		.onMount(WarmSpeech({}))
 		.class("composer")
 		.on("submit", submit)
 		.children(

@@ -1,6 +1,7 @@
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 import { live } from "./live-dictation.ts";
+import { nano } from "./nano.ts";
 
 /** Asks the studio to load its model while the person speaks. Says whether it takes recordings. */
 async function studioReady(signal: AbortSignal) {
@@ -21,6 +22,14 @@ async function studioTranscript(samples: Float32Array, signal: AbortSignal) {
 	if (!response.ok) return;
 	const { text } = await response.json();
 	return typeof text === "string" ? text.trim() : undefined;
+}
+
+/** Tries once more, as a lost graphics device takes the first answer with it. Nothing when this device has no model or can't run it. */
+async function onDevice(samples: Float32Array) {
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const text = await (await nano())?.transcribe(samples);
+		if (text !== undefined) return text;
+	}
 }
 
 /** Whisper in this browser, which starts loading its model when it is created. */
@@ -120,7 +129,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		emit(update);
 	};
 	const fail = (error: string) => end({ voice: null, error });
-	/** Sends the recording to the studio in parts while it goes on. Missing where the page can't, or the Mac app does it all. */
+	/** Has the recording transcribed in parts while it goes on. Missing where the page can't, or the Mac app does it all. */
 	let parts: Awaited<ReturnType<typeof live>> | undefined;
 	let finishing = false;
 	const finish = async () => {
@@ -133,28 +142,34 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		emit({ voice: { phase: "transcribing", seconds: 0 } });
 	};
 	const native = window.brozzleSpeech;
-	// Decided when recording starts, so the studio or this device loads its model while the person speaks.
-	let studio = Promise.resolve(false);
+	/** Asked once, and only when this device doesn't transcribe itself. */
+	let asked: Promise<boolean> | undefined;
+	const studio = () => (asked ??= studioReady(signal).catch(() => false));
 	let local: ReturnType<typeof whisper> | undefined;
-	const prepare = () => {
+	// When recording starts, so whatever transcribes loads its model while the person speaks.
+	const prepare = async () => {
 		if (native) return native.prepare?.();
-		studio = studioReady(signal)
-			.catch(() => false)
-			.then((ready) => {
-				if (!ready && !signal.aborted) local ??= whisper(signal);
-				return ready;
-			});
+		if (await (await nano())?.ready) return;
+		if (signal.aborted || (await studio()) || signal.aborted) return;
+		local ??= whisper(signal);
 	};
 	const transcribe = async (clip: Blob) => {
 		if (signal.aborted) return;
 		if (!clip.size) return fail("No recording captured. Check the microphone and try again.");
 		try {
-			if (parts && (await studio)) {
+			const phone = native ? undefined : await nano();
+			if (parts && (phone || (await studio()))) {
 				if (signal.aborted) return;
-				emit({ voice: { phase: "transcribing", seconds: 0, where: "studio" } });
+				const show = (where: "studio" | "device", loading = false) => {
+					if (!signal.aborted) emit({ voice: { phase: "transcribing", seconds: 0, where, loading } });
+				};
+				show(phone ? "device" : "studio", phone && !phone.loaded);
+				if (phone && !phone.loaded) void phone.ready.then(async (ready) => (ready ? show("device") : (await studio()) && show("studio")));
 				const text = await parts.text();
 				if (signal.aborted) return;
 				if (text) return end({ voice: null, text });
+				// This device heard all of it and found no words. The studio isn't sent the audio to check.
+				if (phone && text === "") return fail("No speech detected. Try again closer to the microphone.");
 			}
 			const decoded = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await clip.arrayBuffer());
 			if (signal.aborted) return;
@@ -167,7 +182,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				signal.removeEventListener("abort", cancel);
 				if (signal.aborted) return;
 				if (text) return end({ voice: null, text });
-			} else if (await studio) {
+			} else if (await studio()) {
 				if (signal.aborted) return;
 				emit({ voice: { phase: "transcribing", seconds: 0, where: "studio" } });
 				const text = await studioTranscript(samples, signal).catch(() => undefined);
@@ -221,7 +236,9 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				// Loaded before the recording starts, so its first words aren't missing.
 				if (!native)
 					parts = await Promise.race([
-						live(audio, stream, async (samples) => ((await studio) ? studioTranscript(samples, signal) : undefined)).catch(() => undefined),
+						live(audio, stream, async (samples) => (await onDevice(samples)) ?? ((await studio()) ? studioTranscript(samples, signal) : undefined)).catch(
+							() => undefined,
+						),
 						new Promise<undefined>((resolve) => setTimeout(resolve, 1500)),
 					]);
 			} catch {
@@ -229,7 +246,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 			}
 			if (signal.aborted) return release();
 			capture.start();
-			prepare();
+			void prepare();
 			parts?.start();
 			try {
 				if (!audio) throw new Error("No Web Audio");

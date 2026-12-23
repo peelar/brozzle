@@ -16,6 +16,7 @@
 		"@fontsource/space-mono": "5.3.1",
 		"@fugood/node-whisper-wasm": "1.2.0-rc.3",
 		"effect": "catalog:",
+		"onnxruntime-web": "1.31.1",
 		"three": "0.187.0"
 	},
 	"devDependencies": {

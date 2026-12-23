@@ -7,6 +7,7 @@ import { closeDiagnostics, diagnose, diagnosticsEnabled } from "./diagnostics.ts
 import { ask, forward, resume, shutdown } from "./gateway.ts";
 import { MAX_UPLOAD } from "./portable.ts";
 import { PAGE, serveWeb } from "./web.ts";
+import { phoneModel } from "./phone-speech.ts";
 import { dictate, prepareDictation, prepareSpeech, speechAvailable } from "./speech.ts";
 import { shares } from "./shares.ts";
 import { phoneAddress, Refusal } from "./tailscale.ts";
@@ -261,6 +262,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 	}
 	if (post && path === "/api/dictation") return dictate(req, res);
 	if (post && path === "/api/dictation/prepare") return prepareDictation(res);
+	if (!post && path.startsWith("/api/dictation/model/")) return phoneModel(path.slice("/api/dictation/model/".length), res);
 	if (!post && path === "/settings") {
 		// The sidebar polls the device list without reading the MCP keys.
 		const keys = url.searchParams.has("devices") ? undefined : await api.listApiKeys({ headers, query: { limit: 100 } });
