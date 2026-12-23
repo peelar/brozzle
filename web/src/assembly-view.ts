@@ -169,7 +169,7 @@ const Assembly = Html.component({
 				h.p.class("meta").children("Reference only · One placement per part. Excluded from prints."),
 			),
 			h.div.children(
-				h.h2("Assembly checks"),
+				h.h3("Assembly checks"),
 				h.div
 					.class("project-report")
 					.attr("role", "status")

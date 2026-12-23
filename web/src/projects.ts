@@ -28,8 +28,16 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id: strin
 	const chats = model.chats ?? [];
 	const project = projects.find((p) => p.id === id) ?? empty;
 	const failed = AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs);
+	const back = wayBack(model, designs, AppRoute.Projects({ search: {} }));
 	if (!failed && (AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs)))
-		return h.main.class("page projects").attr("aria-busy", "true");
+		return h.main
+			.class("page projects")
+			.attrs({ "aria-busy": "true", "aria-label": id ? "Loading the project" : "Loading projects" })
+			.children(
+				id
+					? PageHeader(h, { back, of: crumbs.projects(), title: project.name || "Project", name: !!project.name })
+					: h.header.class("bar").children(h.h1.class("tag").children("Projects")),
+			);
 	return Projects(h, {
 		key: id ?? "projects",
 		props: {
@@ -40,7 +48,7 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id: strin
 			pin,
 			filter: { project: id ?? only, store },
 			failed,
-			back: wayBack(model, designs, AppRoute.Projects({ search: {} })),
+			back,
 		},
 		onEmit: { Reload: () => Message.ClickedReload() },
 	});
