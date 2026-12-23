@@ -244,7 +244,7 @@ async function verifyProject(desktop, phone, origin, proof) {
 	await phone.goto(home);
 	// Kept at the version its fit test was made for. Left alone, it would follow the newest.
 	await addTo("Design");
-	assert.equal(await field("Design").locator("option:checked").innerText(), "Display case · current version");
+	assert.equal(await field("Design").locator("option:checked").innerText(), "Display case · main version");
 	await field("Design").selectOption({ label: "Display case · keep at v2" });
 	await field("What it must do").fill("USB-C plug clears the rear wall");
 	await field("Fit test").selectOption({ label: "port width · B fit · 12.6 mm · v1" });

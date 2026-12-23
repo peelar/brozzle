@@ -2021,13 +2021,13 @@ code {
 	display: flex;
 }
 /* Under the version menu. It waits a moment, so it doesn't flash while Back or Forward is on its way to the studio. */
-.use-version {
+.set-main {
 	position: absolute;
 	top: 10px;
 	right: 10px;
-	animation: use-version 0s 0.4s backwards;
+	animation: set-main 0s 0.4s backwards;
 }
-@keyframes use-version {
+@keyframes set-main {
 	from {
 		visibility: hidden;
 	}

@@ -555,7 +555,7 @@ const openDesign = defineTool({
 const goToVersion = defineTool({
 	name: "go_to_version",
 	description:
-		"Go back or forward through the versions of a design for the user, such as when they ask for the previous one, and open that version. Every version stays. Changes, prints and the pages of the studio go on from the version the design is on. Give version or step.",
+		"Go back or forward through the versions of a design for the user, such as when they ask for the previous one, or to make one the main version, and open that version. It becomes the main version: changes, prints and the pages of the studio go on from it. Every version stays. Give version or step.",
 	parameters: obj({ design_id: str(), step: opt(oneOf(["back", "forward"])), version: opt(int()) }),
 	execute: ({ design_id: design, step, version }, { conversationId }) =>
 		change(conversationId, async (client, session) => {

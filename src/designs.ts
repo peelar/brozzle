@@ -139,7 +139,7 @@ export async function savedSource(filename: string, data: Buffer): Promise<Saved
 export const listDesignsTool = defineTool({
 	name: "list_designs",
 	description:
-		"List the saved designs with their versions, newest first. current is the version the user is on, which may be older than the newest: go on from that one. Includes editable lengths in mm, the plates of a version that prints on several, and its geometry checks. The user saves versions too.",
+		"List the saved designs with their versions, newest first. current is the main version, the one the user is on, which may be older than the newest: go on from that one. Includes editable lengths in mm, the plates of a version that prints on several, and its geometry checks. The user saves versions too.",
 	parameters: obj({}),
 	replay: "safe",
 	execute: async () =>

@@ -412,7 +412,7 @@ for (const [label, viewport, mobile] of [
 		it("shows a version picked from the menu, and uses it only when told to", async () => {
 			await start("/designs/headphone-hook");
 			await model();
-			const use = page.getByRole("button", { name: "Use this version" });
+			const use = page.getByRole("button", { name: "Set as main version" });
 			const pick = async (from: number, to: number) => {
 				await page.getByRole("button", { name: `Design version v${from}` }).click();
 				await page
@@ -686,7 +686,7 @@ for (const [label, viewport, mobile] of [
 
 			// Warnings: the version that is kept behind, and the bought part that has no room in the print.
 			await line("Warnings (2)").click();
-			await page.getByText("Headphone hook is kept at v2. The design is on v3.").waitFor();
+			await page.getByText("Headphone hook is kept at v2. The main version is v3.").waitFor();
 			await page.getByText("Component intersects the print.").waitFor();
 			await page.getByRole("img", { name: "Assembly" }).waitFor();
 			await line("Warnings (2)").click();

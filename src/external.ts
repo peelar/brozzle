@@ -175,14 +175,14 @@ const signatures: Record<string, string> = {
 	"cad.reference": "(skill, file?)",
 	"cad.find": "(query)",
 	"cad.preview": "([{command,params}]) → temporary candidate for slicer.estimate",
-	"designs.open": "(design_id, version?) → by default the version the user is on",
+	"designs.open": "(design_id, version?) → by default the main version",
 	"designs.save":
 		"(name, note, kind?, {new_design?,despite_newer?}?) → saves next version of open design, or with new_design a design of its own; returns library_file_id, or one in plates for each plate, and URLs",
-	"designs.go": "(design_id, 'back' | 'forward' | version) → puts the user on another version when they ask for it, and opens it. Every version stays",
+	"designs.go": "(design_id, 'back' | 'forward' | version) → makes another version the main one when the user asks for it, and opens it. Every version stays",
 	"designs.versions": "(design_id)",
 	"designs.export": "(design_id, version?) → download URLs",
 	"designs.file":
-		"(design_id, version?) → library_file_id, or plates: [{plate, name, size_mm, library_file_id}] for a design that prints on several, by default of the version the user is on",
+		"(design_id, version?) → library_file_id, or plates: [{plate, name, size_mm, library_file_id}] for a design that prints on several, by default of the main version",
 	"slicer.estimate": "(candidate, {printer,filament,mode,plate}) → local estimate, no library file",
 	"queue.status": "() → approval and print history",
 };

@@ -358,7 +358,7 @@ const StudioNoDeps = StudioDef.make({
 		ClickedVersion: ($, { request }) => $.run(GoToVersion.make({ request })),
 		SettledVersion: ($, { error }) => {
 			const next = $.run(ReloadDesigns.make());
-			return error === null ? next : next.send(ToastProvider, complain("The design stays on its version", error));
+			return error === null ? next : next.send(ToastProvider, complain("The main version stays as it was", error));
 		},
 		SavedDesign: ($, { design, version }) => $.run(ReloadDesigns.make(), ReturnToDesign.make({ design, version })),
 		ReadyForSaved: ($, { design, version }) => {
