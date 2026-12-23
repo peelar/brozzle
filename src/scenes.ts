@@ -157,16 +157,22 @@ async function check(client: Client, printed: string[], names: Map<string, strin
 	const warnings = found.map(({ a, b, volume_mm3 }) => `${name(a)} and ${name(b)} overlap by ${round(volume_mm3)} mm³.`);
 	if (!complete) warnings.push("Not every part could be checked for overlaps.");
 	const gaps = await nearest(client, bought, printed);
+	let isMeasured = true;
 	for (const body of bought) {
 		const others = bought.filter((other) => other !== body);
+		const toPrint = gaps.get(body);
 		// It may rest on another bought part instead.
-		const gap = (gaps.get(body) ?? 0) > GAP ? Math.min(gaps.get(body)!, (await nearest(client, [body], others)).get(body) ?? Infinity) : 0;
-		if (gap > GAP) warnings.push(`${name(body)} is ${round(gap)} mm away from everything else.`);
+		const toOthers = toPrint === undefined || toPrint > GAP ? await nearest(client, [body], others) : undefined;
+		const gap = Math.min(toPrint ?? Infinity, toOthers?.get(body) ?? Infinity);
+		if (gap <= GAP) continue;
+		if (toPrint === undefined || (others.length && !toOthers?.has(body))) isMeasured = false;
+		else warnings.push(`${name(body)} is ${round(gap)} mm away from everything else.`);
 	}
+	if (complete && !isMeasured) warnings.push("Not every part could be checked for gaps.");
 	return warnings;
 }
 
-export async function makeScene(input: unknown, taskId?: string): Promise<{ scene: Scene; picture: Buffer }> {
+export async function makeScene(input: unknown, taskId?: string): Promise<{ scene: Scene; picture?: Buffer | undefined }> {
 	if (!schema.check(input)) {
 		const issue = schema.errors(input)[0]!;
 		throw new Refused(`Invalid field ${issue.path || "scene"} (${issue.message}).`);
@@ -185,7 +191,9 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 	const work = join(folder, `.${id}`);
 	return oneAtATime(async () => {
 		const existing = await readJson<Scene>(join(folder, id, "scene.json")).catch(() => undefined);
-		if (existing) return { scene: existing, picture: await readFile(join(folder, id, "check.png")) };
+		// Only the agent looks at this one, so what the person sees doesn't wait for it.
+		const checkPicture = () => readFile(join(folder, id, "check.png")).catch(() => undefined);
+		if (existing) return { scene: existing, picture: await checkPicture() };
 		await rm(work, { recursive: true, force: true });
 		await mkdir(work, { recursive: true });
 		try {
@@ -208,8 +216,10 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 				const warnings = await check(client, printed, names);
 				await turnAbout(client, [...printed, ...names.keys()], stands, [0, 0, 0]);
 				const path = join(scratch, "check.png");
-				await run(client, "screenshot", { view: "iso", source: "model", grid: false, axes: false, width: 800, height: 600, path });
-				await writeFile(join(work, "check.png"), await readFile(path));
+				await run(client, "screenshot", { view: "iso", source: "model", grid: false, axes: false, width: 800, height: 600, path }).then(
+					async () => writeFile(join(work, "check.png"), await readFile(path)),
+					(error: Error) => console.error("The check of a picture in use wasn't drawn:", error.message),
+				);
 				return {
 					// A small print next to a mug, or a large one next to a pencil, would say little.
 					beside: setting === "wall" ? ("switch" as const) : longest <= 140 ? ("pencil" as const) : ("mug" as const),
@@ -234,7 +244,7 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 			await writeFile(join(work, "scene.json"), JSON.stringify(scene));
 			await rename(work, join(folder, id));
 			for (const listener of changed) listener();
-			return { scene, picture: await readFile(join(folder, id, "check.png")) };
+			return { scene, picture: await checkPicture() };
 		} finally {
 			await rm(work, { recursive: true, force: true });
 		}
@@ -254,8 +264,18 @@ export const showInUse = defineTool({
 			const { id, design, version, warnings } = scene;
 			return {
 				output: [
-					{ type: "text", text: JSON.stringify({ id, design, version, url: `/designs/${design}?v=${version}`, warnings }) },
-					{ type: "image", data: picture.toString("base64"), mimeType: "image/png" },
+					{
+						type: "text",
+						text: JSON.stringify({
+							id,
+							design,
+							version,
+							url: `/designs/${design}?v=${version}`,
+							warnings,
+							...(!picture && { note: "The person sees the picture. Your plain check of it couldn't be drawn, so you haven't seen it." }),
+						}),
+					},
+					...(picture ? [{ type: "image" as const, data: picture.toString("base64"), mimeType: "image/png" }] : []),
 				],
 				isError: false,
 				details: { visual: { kind: "scene", design, version, id } },

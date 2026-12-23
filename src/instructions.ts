@@ -146,7 +146,14 @@ export const overlaps = async (client: Client, params: object) => {
 /** The nearest of `against` to each of `bodies`, in mm. Missing where it couldn't be measured. */
 export async function nearest(client: Client, bodies: string[], against: string[]): Promise<Map<string, number>> {
 	if (!against.length) return new Map();
-	const report = await analysis<{ nearest: Record<string, { distance_mm: number }[]> }>(client, "inspect.clearance", { bodies, against, nearest: 1 });
+	const report = await analysis<{ nearest: Record<string, { distance_mm: number }[]> }>(client, "inspect.clearance", { bodies, against, nearest: 1 }).catch(
+		(error: Error) => {
+			// SolidCraft measures only with 256 MB of memory free. Nothing that is shown depends on it.
+			if (!/not enough (available )?memory/.test(error.message)) throw error;
+			console.error("Distances weren't measured:", error.message);
+			return { nearest: {} };
+		},
+	);
 	return new Map(Object.entries(report.nearest).flatMap(([body, [first]]) => (first ? [[body, first.distance_mm]] : [])));
 }
 
@@ -370,19 +377,17 @@ export async function makeInstructions(input: unknown, taskId?: string): Promise
 					const toPlaced = bodies.length ? await nearest(client, bodies, placed) : new Map<string, number>();
 					for (const body of bodies) {
 						const others = bodies.filter((other) => other !== body);
-						const gap = Math.min(
-							toPlaced.get(body) ?? Infinity,
-							toBought(body),
-							...(others.length ? [(await nearest(client, [body], others)).get(body) ?? Infinity] : []),
-						);
+						const toOthers = await nearest(client, [body], others);
+						const gap = Math.min(toPlaced.get(body) ?? Infinity, toBought(body), toOthers.get(body) ?? Infinity);
+						const isMeasured = (!placed.length || toPlaced.has(body)) && (!others.length || toOthers.has(body));
 						if (index > 0 || others.length || bought.length) {
-							if (gap === Infinity) warnings.push(`How ${body} meets the other parts couldn't be measured.`);
+							if (gap === Infinity || (gap > GAP && !isMeasured)) warnings.push(`How ${body} meets the other parts couldn't be measured.`);
 							else if (gap > GAP)
 								throw new Refused(`In step ${index + 1}, ${body} would float ${round(gap)} mm away from the parts placed before it. Check its position.`);
 						}
 					}
 					const attached = Math.min(...bodies.map((body) => Math.min(toPlaced.get(body) ?? Infinity, toBought(body))));
-					if (placed.length && Number.isFinite(attached) && attached > GAP)
+					if (placed.length && bodies.every((body) => toPlaced.has(body)) && Number.isFinite(attached) && attached > GAP)
 						throw new Refused(
 							`The parts of step ${index + 1} don't touch anything placed before them: they are ${round(attached)} mm away. Check their positions.`,
 						);

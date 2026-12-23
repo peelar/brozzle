@@ -21,6 +21,8 @@ It puts `compose.yml` and `.env` in `~/brozzle`, starts the studio, and has Tail
 
 It also puts the `brozzle` command in `~/.local/bin`, which runs in the studio's container. Run the same command to update. The image follows `main`, so `cd ~/brozzle && docker compose pull && docker compose up -d` updates it too.
 
+Leave at least 512 MB of memory free for designing. With less than 256 MB free, SolidCraft no longer measures how far parts are from each other, and Linux may end it in the middle of a change. `free -m` shows what is available.
+
 The studio keeps its data in the Docker volume `brozzle_data`. Settings go in `~/brozzle/.env` ([Settings](settings.md) lists them); run the installer again after changing it. To use an HTTPS address of your own instead of Tailscale, set `ORIGIN` to it when you run the installer and point your reverse proxy at `http://127.0.0.1:8080`, preserving the Host header and without buffering event streams. `BROZZLE_HTTPS_PORT` picks another Tailscale port than 443, and `BROZZLE_PORT` another local one than 8080.
 
 ## PostHog diagnostics

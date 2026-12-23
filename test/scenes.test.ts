@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -89,6 +89,39 @@ it("refuses bodies and versions that aren't saved", { skip: !hasCad }, async () 
 	await assert.rejects(makeScene(request({ bodies: [{ body: "Handle" }] })), /no body Handle/);
 	await assert.rejects(makeScene(request({ version: 2 })), Refused);
 	await assert.rejects(makeScene(request({ bought: [{ ...card([20, 15, 2]), labels: ["A", "B"] }] })), /1 places and 2 labels/);
+});
+
+it("shows the picture when the computer is short of memory", { skip: !hasCad }, async () => {
+	// SolidCraft measures no distances then, and Linux may end it while it draws.
+	const cad = process.env.SOLIDCRAFT;
+	const short = join(data, "short-of-memory.mjs");
+	await writeFile(
+		short,
+		`#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+const cad = spawn(${JSON.stringify(cad ?? "solidcraft-cli")}, process.argv.slice(2), { stdio: ["pipe", "inherit", "ignore"] });
+cad.on("exit", () => process.exit());
+createInterface({ input: process.stdin }).on("line", (line) => {
+	const { id, params } = JSON.parse(line);
+	if (params?.name === "screenshot") cad.kill("SIGKILL");
+	else if (params?.arguments?.id === "inspect.clearance")
+		console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: "not enough available memory (241 MiB available, need at least 256 MiB) to continue inspect.clearance" }] } }));
+	else cad.stdin.write(line + "\\n");
+}).on("close", () => cad.stdin.end());
+`,
+		{ mode: 0o755 },
+	);
+	process.env.SOLIDCRAFT = short;
+	try {
+		const { scene, picture } = await makeScene(request({ bought: [card([20, 15, 12])] }));
+		assert.equal(picture, undefined);
+		assert.deepEqual(scene.warnings, ["Not every part could be checked for gaps."]);
+		assert.ok(await scenePart(scene.id, 1));
+	} finally {
+		if (cad === undefined) delete process.env.SOLIDCRAFT;
+		else process.env.SOLIDCRAFT = cad;
+	}
 });
 
 it("brings plates that lie far apart together, each with the bought parts on it", { skip: !hasCad }, async () => {

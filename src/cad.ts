@@ -1,8 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { Parameter } from "./api.ts";
 import { callMcp, type Output } from "./mcp.ts";
 import { Refused } from "./portable.ts";
+
+/** When memory runs out, Linux ends the program without a word. */
+const STOPPED =
+	"The CAD program stopped before it finished. The computer the studio runs on may be short of memory. Saved versions are safe. It starts again with the next call.";
 
 /** Starts the program with one empty design. It can open and write only files in these folders. */
 export async function openCad(folders: string[], onClose?: () => void): Promise<Client> {
@@ -15,6 +20,11 @@ export async function openCad(folders: string[], onClose?: () => void): Promise<
 			args: ["mcp", "--headless", ...folders.flatMap((path) => ["--allow-path", path])],
 		}),
 	);
+	const call = client.callTool.bind(client);
+	client.callTool = (...args) =>
+		call(...args).catch((error: unknown) => {
+			throw error instanceof McpError && error.code === ErrorCode.ConnectionClosed ? new Error(STOPPED) : error;
+		});
 	return client;
 }
 
