@@ -91,6 +91,8 @@ for (const [step, noStill] of [
 			await page.getByRole("button", { name: "Design actions" }).click();
 			await page.getByText(new RegExp(`Last 3D preview failure on this device.*${step}`)).waitFor();
 		} finally {
+			// Closing the page under a route that is still answering would throw.
+			await page.unrouteAll({ behavior: "wait" });
 			await page.context().close();
 		}
 	});

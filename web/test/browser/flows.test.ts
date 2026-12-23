@@ -891,6 +891,8 @@ for (const [label, viewport, mobile] of [
 			await loaded;
 			assert.equal(new URL(page.url()).pathname, "/chats/5");
 			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "Half a thought");
+			// Closing the page under a route that is still answering would throw.
+			await page.unrouteAll({ behavior: "wait" });
 		});
 
 		it("archives a chat from the list, takes it back with Undo, and brings it back from Archived", async () => {

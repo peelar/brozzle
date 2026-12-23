@@ -7,7 +7,10 @@
 		"build": "vite build",
 		"check": "bun check --no-script",
 		"test": "bun test --parallel test/*.test.ts",
-		"test:browser": "vite build && node --test --test-concurrency=1 test/browser/*.test.ts"
+		"test:browser": "vite build && bun run --parallel --no-exit-on-error browser:phone browser:desktop",
+		"browser:phone": "node --test --test-skip-pattern='/^desktop/' test/browser/*.test.ts",
+		"browser:desktop": "node --test --test-name-pattern='/^desktop/' test/browser/*.test.ts",
+		"test:webkit": "vite build && BROWSER=webkit node --test --test-concurrency=1 test/browser/*.test.ts"
 	},
 	"dependencies": {
 		"@fontsource-variable/archivo": "5.3.1",

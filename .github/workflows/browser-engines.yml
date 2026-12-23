@@ -56,7 +56,7 @@ jobs:
         working-directory: web
       - name: Test studio and standalone flows in WebKit
         if: success() || failure()
-        run: BROWSER=webkit bun run test:browser
+        run: bun run test:webkit
         working-directory: web
       - name: Verify the Cloudflare Worker locally with the same engines
         if: success() || failure()

@@ -22,7 +22,7 @@ CI only runs `bun run check`, and no release waits for it. Keep it this small. A
 |---|---|
 | `bun run check` | Lint, formatting (`bun run format` fixes it), types, unused code and the quick tests |
 | `bun run --cwd site test` | The landing page and STL download. `bun run --cwd infra test` adds the handoff to the browser studio, and needs `bun run cad` |
-| `bun run --cwd web test:browser` | The built web app, phone and desktop. Tests of an engine are skipped until `bun run engines` or `bun run cad` installed it. `BROWSER=webkit` runs them in Safari's engine |
+| `bun run --cwd web test:browser` | The built web app, phone and desktop. Phone and desktop run in parallel; `browser:phone` and `browser:desktop` run one. Tests of an engine are skipped until `bun run engines` or `bun run cad` installed it. `test:webkit` runs them in Safari's engine, one at a time because it needs the whole CPU |
 | `bun run test` | Approving and starting prints, also across crashes, on simulated printers. Needs `solidcraft-cli`, `openssl` and `bun run engines -- slicer` |
 | `bun run --cwd web build && bun run test:e2e` | End to end: the real studio in a browser, with a scripted AI and simulated printers. Needs `solidcraft-cli`, `openssl`, `espeak-ng`, `bun run engines` and Playwright's Chromium |
 
