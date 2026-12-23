@@ -4151,7 +4151,7 @@ a.job-link:hover {
 }
 .rail footer {
 	display: flex;
-	align-items: center;
+	flex-direction: column;
 	margin-top: auto;
 	padding-top: 10px;
 }
@@ -4168,32 +4168,38 @@ a.job-link:hover {
 .rail .connect-device + footer {
 	margin-top: 6px;
 }
-.rail footer .icon-button {
-	margin-left: auto;
-	display: grid;
-	padding: 0;
+/* Its icon and name stand under those of Archived. */
+.rail .settings-row {
+	gap: 8px;
 	min-height: 44px;
+	padding: 0 10px;
+	font-weight: 500;
+}
+.settings-row .icon {
+	width: 18px;
+	height: 18px;
 }
 @media (hover: hover) {
-	.rail footer .icon-button:hover {
+	.rail footer .settings-row:hover {
 		background: transparent;
 		color: var(--accent);
 	}
 }
-.rail footer .icon-button:focus-visible {
+.rail footer .settings-row:focus-visible {
 	outline-color: var(--accent);
 }
-/* Also under the pointer, where the icon button's own hover would take the yellow away. */
+/* Also under the pointer, where the row's own hover would take the yellow away. */
 .rail footer [aria-current],
 .rail footer [aria-current]:hover {
 	background: var(--accent);
 	color: var(--ink);
 }
 .rail .mac-download {
-	padding-inline: 6px;
+	/* Its smaller icon and its name line up with those of Settings. */
+	padding-inline: 11px;
 	flex: none;
 	min-height: 44px;
-	gap: 8px;
+	gap: 9px;
 	color: #b7b4ad;
 	font-size: 13px;
 	font-weight: 400;

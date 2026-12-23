@@ -200,9 +200,9 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 			h.a.key("connect").class("connect-device").attr("href", AppRoute.Connect.href()).children(Icon(h, "devices"), "Connect a device"),
 		place === "rail" &&
 			h.footer.children(
+				settingsLink(h, model, "rail"),
 				download &&
 					h.a.class("mac-download").attrs({ href: download, target: "_blank", rel: "noopener noreferrer" }).children(Icon(h, "download"), "Download for Mac"),
-				settingsLink(h, model),
 			),
 	];
 });
