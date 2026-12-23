@@ -9,9 +9,9 @@ import { ReloadPreview } from "./designs.ts";
 import { instructionsLink } from "./instructions.ts";
 import { liveModel, ModelView, PreviewFailure } from "./model-view.ts";
 import { projectLink } from "./project-editor.ts";
-import { sceneFacts, SceneView, SceneWarnings } from "./scene.ts";
+import { sceneFacts, SceneView } from "./scene.ts";
 import { AppRoute, type Result, wire } from "./studio.ts";
-import { DesignPicture, Icon, IconButton, size } from "./ui.ts";
+import { DesignPicture, Icon, IconButton, size, Warnings } from "./ui.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
 
 type Saved = NonNullable<Result["saved"]>;
@@ -339,7 +339,7 @@ export const designCard = <M>(
 								: AppRoute.Design.href({ params: { id: saved!.design }, search: { v: saved!.version, chat } }),
 						)
 						.children(isLarge ? Icon(h, "designs") : DesignPicture(h, still), words, Icon(h, "next")),
-			scene && h.div.class("chat-design-scene").children(h.p.class("meta").children(sceneFacts(scene)), SceneWarnings(h, scene)),
+			scene && h.div.class("chat-design-scene").children(h.p.class("meta").children(sceneFacts(scene)), Warnings(h, scene.warnings)),
 			pictured &&
 				extra(
 					"in-use",

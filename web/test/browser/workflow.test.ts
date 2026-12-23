@@ -496,6 +496,8 @@ for (const [label, viewport, mobile] of [
 			await card.getByRole("button", { name: "Show in use" }).click();
 			await card.getByText("Illustration", { exact: true }).waitFor();
 			await card.getByText("Not printed: Screw.").waitFor();
+			assert.ok(await card.getByText("Screw is 3 mm away").isHidden());
+			await card.getByText("Warnings (1)").click();
 			await card.getByText("Screw is 3 mm away").waitFor();
 			await card.getByRole("button", { name: "Forward to v3" }).click();
 			await card.locator("canvas[data-triangles]").waitFor();
@@ -512,6 +514,8 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: "v2" }).click();
 			await page.locator(".stage-view .scene-view").waitFor();
 			await page.getByText("The print has v2’s real shape.").waitFor();
+			await page.getByText("Warnings (1)").click();
+			await page.getByText("Screw is 3 mm away").waitFor();
 			await page.getByRole("button", { name: "Set as main version" }).waitFor();
 			// It is of all plates together, so one plate shows without it.
 			await page.goto(`${url}/designs/cable-box?v=1&view=use`);

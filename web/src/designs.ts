@@ -17,14 +17,14 @@ import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
 import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
 import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
-import { sceneFacts, SceneView, SceneWarnings } from "./scene.ts";
+import { sceneFacts, SceneView } from "./scene.ts";
 import { attempt, request } from "./portal-common.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { BackLink, Way, wayBack } from "./trail.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
-import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, size } from "./ui.ts";
+import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, size, Warnings } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 
@@ -502,7 +502,7 @@ const DesignPage = Html.component({
 									onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: part.pictures[0] ?? null }),
 								}).class("stage-markup"),
 						),
-				inUse && !model.marking && [h.p.key("facts").class("meta scene-facts").children(sceneFacts(inUse)), SceneWarnings(h, inUse)],
+				inUse && !model.marking && [h.p.key("facts").class("meta scene-facts").children(sceneFacts(inUse)), Warnings(h, inUse.warnings)],
 				h.div.class("thumbs").children(
 					h.button
 						.key("3d")

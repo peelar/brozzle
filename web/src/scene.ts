@@ -4,7 +4,6 @@ import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { Scene } from "../../src/api.ts";
 import { wire } from "./studio.ts";
-import { Icon } from "./ui.ts";
 
 /** The stills drawn so far, by scene. A scene never changes, so coming back to a chat draws nothing again. */
 const stills = new Map<string, ImageBitmap>();
@@ -80,9 +79,3 @@ export const sceneFacts = ({ version, bought, beside }: Scene) => {
 		.filter(Boolean)
 		.join(" ");
 };
-
-export const SceneWarnings = <M>(h: Html.H<M>, { warnings }: Scene) =>
-	warnings.length > 0 &&
-	h.p
-		.class("warning")
-		.children(Icon(h, "alert"), h.span(warnings.length > 3 ? [...warnings.slice(0, 3), `And ${warnings.length - 3} more.`].join(" ") : warnings.join(" ")));
