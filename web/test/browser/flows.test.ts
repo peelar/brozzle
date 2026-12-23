@@ -935,7 +935,7 @@ for (const [label, viewport, mobile] of [
 			const open = await pointAt("/agents");
 			assert.equal(open.still[0], "rgb(255, 210, 31)");
 			assert.deepEqual(open.hovered, open.still);
-			// Elsewhere the pointer turns the sidebar's cog itself yellow.
+			// Elsewhere the pointer turns the sidebar's cog and name yellow.
 			if (!mobile) assert.deepEqual((await pointAt("/chats/7")).hovered, ["rgba(0, 0, 0, 0)", "rgb(255, 210, 31)"]);
 		});
 
