@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { FitChoice, FitTest } from "../../src/api.ts";
+import { cadWords } from "../../src/design-name.ts";
 import { stripGeometry } from "../../src/fit-geometry.ts";
 import { AppRoute, post, wire } from "./studio.ts";
 import { ModelView } from "./model-view.ts";
@@ -17,12 +18,7 @@ const suggestion = {
 };
 const designLink = (id: string, version: number) => AppRoute.Design.href({ params: { id }, search: { v: version } });
 /** What the opening is for, in the person's words. Tests from before they had a label show the dimension's name. */
-export const fitName = ({ label, parameter }: FitTest) =>
-	label ??
-	parameter
-		.replaceAll("_", " ")
-		.replace(/([a-z])([A-Z])/g, "$1 $2")
-		.toLowerCase();
+export const fitName = ({ label, parameter }: FitTest) => label ?? cadWords(parameter);
 export const stripUrl = (id: string) => `/api/fits/${id}.stl`;
 
 // Orthographic front with a receding top edge. The CAD builder supplies all dimensions.

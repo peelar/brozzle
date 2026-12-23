@@ -4,6 +4,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 import type { Instructions, Side } from "../../src/api.ts";
+import { wordedCheck } from "../../src/design-name.ts";
 import { AppRoute, Message, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { BackLink, wayBack } from "./trail.ts";
 import { Blank, Failed, Icon, IconButton } from "./ui.ts";
@@ -220,7 +221,7 @@ const Player = Html.component({
 					.children(
 						row(0, guide.title, [
 							h.p(`${parts.length} ${parts.length === 1 ? "part" : "parts"} · ${total} ${total === 1 ? "step" : "steps"}. Check that every part is printed.`),
-							h.p.class("assembly-guide-parts").children(parts.map(({ name }) => h.span.class("assembly-guide-chip placed").children(name))),
+							h.p.class("assembly-guide-parts").children(parts.map(({ name }) => h.span.class("assembly-guide-chip placed").children(wordedCheck(name)))),
 						]),
 						steps.map(({ title, text, parts: indexes, from, warning }, i) =>
 							row(
@@ -229,7 +230,7 @@ const Player = Html.component({
 								[
 									text && h.p(text),
 									h.p.class("assembly-guide-parts").children(
-										indexes.map((index) => h.span.class("assembly-guide-chip").children(parts[index]!.name)),
+										indexes.map((index) => h.span.class("assembly-guide-chip").children(wordedCheck(parts[index]!.name))),
 										from && h.span.class("assembly-guide-side").children(Icon(h, "down").style({ rotate: `${ARROW[from]}deg` }), `from the ${from}`),
 									),
 									warning && h.p.class("warning").children(Icon(h, "alert"), h.span(warning)),

@@ -2,6 +2,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import type { Print } from "../../src/api.ts";
+import { cadWords } from "../../src/design-name.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
 import { LiveCamera } from "./camera.ts";
 import { IconLink, plannedPause, turned, Warnings } from "./ui.ts";
@@ -202,7 +203,9 @@ function shared(h: H, item: Shared, signedIn: boolean, busy: boolean) {
 		h.small("SHARED DESIGN · V" + item.version),
 		h.h1(item.name),
 		preview(base, item.size),
-		item.parameters.filter((p) => !p.model).map((p) => h.div.class("row").children(h.span(p.name), String(p.expression ?? p.value ?? ""))),
+		item.parameters
+			.filter((p) => !p.model)
+			.map((p) => h.div.class("row").children(h.span.class("parameter-name").children(cadWords(p.name)), String(p.expression ?? p.value ?? ""))),
 		files(base),
 	);
 }

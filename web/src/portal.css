@@ -462,3 +462,6 @@ header .icon,
 .notifications .problem {
 	color: var(--red);
 }
+.parameter-name::first-letter {
+	text-transform: uppercase;
+}

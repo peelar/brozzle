@@ -86,8 +86,8 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 	await page.locator(".geometry-checks summary").click();
 	// The way back goes to an Adjust page too.
 	await page.locator("a.button", { hasText: "Adjust" }).click();
-	assert.equal(await page.getByLabel("hole2X", { exact: true }).inputValue(), "35");
-	assert.equal(await page.getByLabel("hole2Diameter", { exact: true }).inputValue(), "5");
+	assert.equal(await page.getByLabel("hole2 X", { exact: true }).inputValue(), "35");
+	assert.equal(await page.getByLabel("hole2 diameter", { exact: true }).inputValue(), "5");
 	await page.goto(saved);
 	await click("Send to printer");
 	await page.getByRole("dialog", { name: "Send to printer" }).waitFor();
