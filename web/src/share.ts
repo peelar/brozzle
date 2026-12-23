@@ -36,7 +36,8 @@ export async function readLink(hash: string): Promise<Share> {
 	return readShare(text);
 }
 
+/** Without line breaks, which would double the size of a mesh. */
 export const shareFile = (share: Share) =>
-	new File([JSON.stringify(share, null, "\t")], `${share.name.replace(/[^\p{L}\p{N} ._-]+/gu, "").trim() || "design"}.brozzle.json`, {
+	new File([JSON.stringify(share)], `${share.name.replace(/[^\p{L}\p{N} ._-]+/gu, "").trim() || "design"}.brozzle.json`, {
 		type: "application/json",
 	});

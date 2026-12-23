@@ -11,7 +11,7 @@ import { run } from "./cad.ts";
 import type { Design } from "./api.ts";
 import { type InLibrary, listDesigns, oneAtATime, openSource, platesIn, readJson, versionFile, withCad, writeVersion } from "./designs.ts";
 import { callMcp } from "./mcp.ts";
-import { cleanText, designKind, MAX_SOURCE, MAX_UPLOAD, portable, readShare, Refused, type Share, withImports } from "./portable.ts";
+import { cleanText, designKind, MAX_UPLOAD, portable, readShare, Refused, type Share, withImports } from "./portable.ts";
 import { zipEntries, zipReader } from "./zip.ts";
 
 /** What fits in one MCP request, as base64 under the gateway's 1 MB limit. */
@@ -179,14 +179,13 @@ async function save(designs: Design[], bytes: Buffer, input: Details): Promise<I
 	let source: object | undefined;
 	let share: Share | undefined;
 	if (format === "json" || format === "sc") {
-		if (bytes.length > MAX_SOURCE) throw new Refused("A design file can be up to 16 MB.");
 		let text = bytes.toString("utf8");
 		if (format === "sc") {
 			try {
-				const read = zipReader(bytes, MAX_SOURCE);
+				const read = zipReader(bytes, MAX_UPLOAD);
 				text = JSON.stringify(await withImports(JSON.parse(read("document.json").toString("utf8")), read));
 			} catch {
-				throw new Refused(`${fileName} is damaged or its design is larger than 16 MB.`);
+				throw new Refused(`${fileName} is damaged or its design is larger than 64 MB.`);
 			}
 		}
 		const read = readShare(text);

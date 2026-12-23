@@ -29,8 +29,10 @@ export function recommendedAgentModels(models: readonly AgentModel[]) {
 /** Worded for the person whose request it answers. */
 export class Refused extends Error {}
 
-export const MAX_SOURCE = 16 * 1024 * 1024;
-/** A design file an MCP client uploads for import. Larger STEP files are rarely printable parts and take SolidCraft minutes. */
+/**
+ * A design file, opened here or uploaded by an MCP client. A 73 MB one took Safari's engine 2 GB of memory and froze it for 11 seconds, and a
+ * request to the studio holds 100 MB. Larger STEP files are rarely printable parts and take SolidCraft minutes.
+ */
 export const MAX_UPLOAD = 64 * 1024 * 1024;
 
 /**
@@ -76,7 +78,8 @@ const withoutOrigin = (value: unknown): unknown => {
 		if (value.startsWith("ISO-10303-21")) return value.replace(/FILE_NAME\s*\([\s\S]*?\)\s*;/, "FILE_NAME('','',(''),(''),'','','');");
 		return /^(?:[a-z]:[\\/]|\\\\|\/|~\/|file:)/i.test(value) && value.length < 4096 ? value.split(/[\\/]/).at(-1) : value;
 	}
-	if (Array.isArray(value)) return value.map(withoutOrigin);
+	// A mesh has millions of numbers, too many to copy one by one.
+	if (Array.isArray(value)) return value.every((item) => typeof item === "number") ? value : value.map(withoutOrigin);
 	if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, value]) => [key, withoutOrigin(value)]));
 	return value;
 };
@@ -151,13 +154,19 @@ export const makeShare = (name: string, kind: Share["kind"], note: string, desig
 
 /** Reads a shared file or link, or a bare SolidCraft design. Keeps only what it knows. */
 export function readShare(text: string): Share {
-	if (text.length > MAX_SOURCE) throw new Refused("This design is larger than 16 MB.");
-	let value: Partial<Share>;
+	if (text.length > MAX_UPLOAD) throw new Refused("This design is larger than 64 MB.");
+	let value: unknown;
 	try {
 		value = JSON.parse(text);
 	} catch {
 		throw new Refused("This isn't a design Brozzle can read.");
 	}
+	return shareOf(value);
+}
+
+/** The same for one that is parsed already. */
+export function shareOf(source: unknown): Share {
+	const value = source as Partial<Share>;
 	const isShare = value?.brozzle !== undefined;
 	if (isShare && value.brozzle !== 1) throw new Refused("This design was shared by a newer Brozzle.");
 	const design = portable(isShare ? value.design : value);

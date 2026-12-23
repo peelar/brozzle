@@ -9,8 +9,8 @@ import { newId } from "./insecure.ts";
 import { ModelView, Parameters, Problems } from "./model-view.ts";
 import { type Origin, SaveDialog, ShareDialog } from "./save.ts";
 import { readLink } from "./share.ts";
-import { splitPlates } from "../../src/plates.ts";
-import { readShare } from "../../src/portable.ts";
+import { areasOf, splitPlates } from "../../src/plates.ts";
+import { MAX_UPLOAD, shareOf } from "../../src/portable.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, post, type Setup, wire } from "./studio.ts";
 import { crumbs, PageHeader, Way } from "./trail.ts";
@@ -60,6 +60,7 @@ async function open(from: From, setup: Setup): Promise<{ model: Model; origin: O
 	if ("file" in from) {
 		const { name } = from.file;
 		if (!MODEL_FILES.some((extension) => name.toLowerCase().endsWith(extension))) throw new Error(`Open one of ${MODEL_FILES.join(", ")}`);
+		if (/\.(json|sc)$/i.test(name) && from.file.size > MAX_UPLOAD) throw new Error("This design is larger than 64 MB.");
 		const opened: ModelFile = { name, data: new Uint8Array(await from.file.arrayBuffer()) };
 		const source = await readSource(opened);
 		const title = name.replace(/(?:\.brozzle)?\.\w+$/, "");
@@ -68,7 +69,7 @@ async function open(from: From, setup: Setup): Promise<{ model: Model; origin: O
 				model: await cad.open(opened),
 				origin: { id: null, version: null, newest: null, name: title, kind: "one-off", note: `From ${name}.`, plates: await platesOf(opened) },
 			};
-		const { design, ...share } = readShare(JSON.stringify(source));
+		const { design, ...share } = shareOf(source);
 		const isShare = Object.hasOwn(source as object, "brozzle");
 		return {
 			model: await cad.rebuild(design, {}),
@@ -90,7 +91,7 @@ const Open = Command.make("Open", { args: { from: wire<From>(), setup: wire<Setu
 			const key = keyOf(from);
 			const kept = key ? (JSON.parse(sessionStorage.getItem(key) ?? "null") as Steps | null) : null;
 			// Only the plates that its parts lie on.
-			const plates = splitPlates(model.stl, origin.plates ?? []);
+			const plates = areasOf(splitPlates(model.stl, origin.plates ?? []));
 			return { shown: show(model), origin: { ...origin, plates }, steps: kept, mesh };
 		},
 		catch: (error) => (error as Error).message,

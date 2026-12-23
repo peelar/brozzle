@@ -3,7 +3,7 @@
 import type { Design, Parameter, PlateArea, RebuildRequest, Rebuilt } from "../../src/api.ts";
 import { BED_FILE, PLATES_FILE, readPlates } from "../../src/plates.ts";
 import type { Setup } from "./studio.ts";
-import { type DesignSource, MAX_SOURCE, portable, withImports } from "../../src/portable.ts";
+import { type DesignSource, MAX_UPLOAD, portable, withImports } from "../../src/portable.ts";
 
 export type Model = { source: DesignSource; stl: Uint8Array<ArrayBuffer>; parameters: Parameter[]; problems: string[] };
 export type ModelFile = { name: string; data: Uint8Array<ArrayBuffer> };
@@ -136,7 +136,7 @@ async function unzip(data: Uint8Array<ArrayBuffer>, path: string): Promise<Uint8
 			view.getUint32(at + 42, true),
 		];
 		if (new TextDecoder().decode(data.subarray(at + 46, at + 46 + nameLength)) === path) {
-			if (size > MAX_SOURCE) throw new Error("This design is larger than 16 MB.");
+			if (size > MAX_UPLOAD) throw new Error("This design is larger than 64 MB.");
 			const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
 			const body = new Blob([data.subarray(start, start + packed)]).stream();
 			return new Uint8Array(await new Response(method === 0 ? body : body.pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());

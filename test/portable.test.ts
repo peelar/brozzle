@@ -33,19 +33,21 @@ test("a share keeps the shape and its parameters, and nothing about its author",
 test("a bare SolidCraft design opens too", () => assert.equal(readShare(JSON.stringify({ ...plate, name: "Plate" })).name, "Plate"));
 
 test("anything else is refused", () => {
-	for (const text of [
-		"",
-		"null",
-		"[]",
-		"{}",
-		'{"brozzle":2,"design":{}}',
-		'{"commands":[{"id":"script.run"}]}',
-		'{"format":"solidcraft/90"}',
-		"x".repeat(17e6),
-	]) {
+	for (const text of ["", "null", "[]", "{}", '{"brozzle":2,"design":{}}', '{"commands":[{"id":"script.run"}]}', '{"format":"solidcraft/90"}']) {
 		assert.throws(() => readShare(text), /design|Brozzle/i, text.slice(0, 40));
 	}
 	assert.throws(() => portable({ ...plate, links: { 1: { path: "../other.sc" } } }), /other design files/);
+});
+
+test("a design with a large mesh opens, up to 64 MB", () => {
+	const mesh = { name: "Shell", positions: Array.from({ length: 1_500_000 }, (_, i) => i + 0.123456789), triangles: [0, 2, 1] };
+	const large = (count: number) =>
+		JSON.stringify(
+			makeShare("Robot", "one-off", "", { ...plate, features: [{ type: "mesh_import", file: "/home/someone/robot.3mf", meshes: Array(count).fill(mesh) }] }),
+		);
+	const [feature] = readShare(large(1)).design.features;
+	assert.deepEqual(feature, { type: "mesh_import", file: "robot.3mf", meshes: [mesh] });
+	assert.throws(() => readShare(large(3)), /larger than 64 MB/);
 });
 
 test("commands beside a design are dropped", () => {
