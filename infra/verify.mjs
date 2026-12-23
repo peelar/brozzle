@@ -93,8 +93,8 @@ try {
 		await page.waitForURL(/designs\/local-.*v=1/);
 		await page.reload();
 		await page.getByText("31 ×").waitFor();
-		await page.getByRole("link", { name: "Prepare", exact: true }).click();
-		await page.getByRole("region", { name: "Prepare a print" }).getByRole("button", { name: "Prepare" }).click();
+		await page.getByRole("link", { name: "Slice", exact: true }).click();
+		await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice" }).click();
 		await page.getByText("Bambu Lab A1 mini 0.4 nozzle", { exact: true }).waitFor();
 		await page.getByText("AGPL-3.0-only").waitFor();
 		assert.equal(await page.getByRole("button", { name: "Ask to print" }).count(), 0);

@@ -610,7 +610,7 @@ for (const [label, viewport, mobile] of [
 			await connection({ step: "unconfigured" });
 			for (const [path, name] of [
 				["designs", "Designs"],
-				["slicing", "Add item"],
+				["slicing", "New print"],
 				["prints", "Printing"],
 				["agents", "Settings"],
 				["printer", "Settings"],
@@ -711,10 +711,10 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("heading", { name: "Printing", level: 1 }).waitFor();
 			await link("Connect a printer").waitFor();
 			await shot("queue-no-printer");
-			await link("Add item").click();
+			await link("New print").click();
 			await page.waitForURL(`${url}/slicing`);
-			await page.getByRole("heading", { name: "Add item", level: 1 }).waitFor();
-			await page.getByRole("region", { name: "Prepare a print" }).waitFor();
+			await page.getByRole("heading", { name: "New print", level: 1 }).waitFor();
+			await page.getByRole("region", { name: "Slice a design" }).waitFor();
 			await shot("add-item-no-printer");
 			await page.goto(`${url}/slicing?job=c3`);
 			await page.getByRole("button", { name: "Layers", exact: true }).click();

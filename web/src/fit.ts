@@ -164,7 +164,7 @@ export const Fit = Html.component({
 											h.a
 												.class("button primary")
 												.attr("href", AppRoute.Slicing.href({ search: { design, v: version, fit: id } }))
-												.children(Icon(h, "slicing"), "Prepare test strip"),
+												.children(Icon(h, "slicing"), "Slice test strip"),
 											h.a
 												.class("button")
 												.attrs({ href: stripUrl(id), download: "fit-test.stl" })

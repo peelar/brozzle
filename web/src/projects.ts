@@ -123,9 +123,9 @@ function stateOf(print: PiecePrint | undefined, earlier: PiecePrint | undefined)
 	if (print?.state === "printing") return { text: "Printing", state: "printing" };
 	if (print?.outcome)
 		return {
-			worked: { text: "Works", state: "completed" },
+			worked: { text: "Worked", state: "completed" },
 			change: { text: "Needs a change", state: "held" },
-			failed: { text: "Didn’t work", state: "failed" },
+			failed: { text: "Print failed", state: "failed" },
 		}[print.outcome.result];
 	if (print) return print.state === "completed" ? { text: "Printed", state: "completed" } : { text: "Print failed", state: "failed" };
 	return earlier && { text: `v${earlier.version}${earlier.plate === undefined ? "" : ` plate ${earlier.plate}`} printed`, state: "held" };
@@ -336,8 +336,8 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		: h.header.class("bar").children(h.h1.class("tag").children("Projects"), h.span.class("gap"), action("name", "New project", "plus", -1, true));
 	const main = h.main.class("page projects");
 	const editor = model.edit && ProjectEditor(h, { key: "editor", props: { edit: model.edit }, onEmit: { Closed: (e) => Page.Closed(e) } });
-	if (failed) return main.children(header, editor, Failed(h, "Couldn't load the project library.", Page.Reload()));
-	if (id && !project.id) return main.children(header, editor, Blank(h, "open", "Project missing", "This project is no longer available."));
+	if (failed) return main.children(header, editor, Failed(h, "Couldn’t load your projects.", Page.Reload()));
+	if (id && !project.id) return main.children(header, editor, Blank(h, "open", "Project missing", "It was deleted, or the link is wrong."));
 	const status = [editor, h.p.class("project-status").attr("role", "status").children(model.status)];
 	const isShopping = view === "shopping";
 	const tab = (label: string, href: string, active: boolean) => h.a.attrs({ href, "aria-current": active ? "page" : undefined }).children(label);

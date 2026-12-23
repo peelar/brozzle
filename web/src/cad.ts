@@ -88,7 +88,7 @@ export const cadFor = ({ connected, engines }: Setup): Cad | undefined => (conne
 export async function versionFile(design: Design, version: number): Promise<ModelFile> {
 	const { source } = design.versions.find(({ number }) => number === version)!;
 	const response = await fetch(source);
-	if (!response.ok) throw new Error("The design couldn't be loaded. Check the connection and try again.");
+	if (!response.ok) throw new Error("Couldn’t load this design. Check the connection and try again.");
 	return { name: source.split("/").pop()!.includes(".") ? source : "model.json", data: new Uint8Array(await response.arrayBuffer()) };
 }
 export const readVersion = async (design: Design, version: number) => readSource(await versionFile(design, version));

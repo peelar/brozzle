@@ -87,7 +87,7 @@ const form = (
 	{ fit, plate: number }: { fit?: string | undefined; plate?: number | undefined },
 ) => {
 	const design = designs.find((design) => design.id === id);
-	if (!design) return Blank(h, "designs", "Design missing", "This design is gone.");
+	if (!design) return Blank(h, "designs", "Design missing", "It was deleted, or the link is wrong.");
 	const choices = isLocal(id) ? [] : targets;
 	const target = model.targetPrinter === null ? choices[0] : choices.find((p) => p.id === model.targetPrinter);
 	const settings = model.sliceSettings;
@@ -103,7 +103,7 @@ const form = (
 	const name = strip ? `Fit strip · ${design.name}` : design.name;
 	return h.section
 		.class("slice-form")
-		.attr("aria-label", "Prepare a print")
+		.attr("aria-label", "Slice a design")
 		.children(
 			strip
 				? h.div.children(h.h2(name), h.p.class("meta").children(`v${version.number} · ${strip.widths.join(" / ")} mm · Upright`))
@@ -211,7 +211,7 @@ const form = (
 						}),
 			})
 				.class("button primary")
-				.children(Icon(h, "slicing"), "Prepare"),
+				.children(Icon(h, "slicing"), "Slice"),
 		);
 };
 
@@ -308,7 +308,7 @@ const detail = (
 									.class("button")
 									.attr("href", AppRoute.Printer.href())
 									.children(Icon(h, "prints"), needsSetup ? "Connect a printer" : "Check printer")
-							: prepare && targets.length > 0 && h.a.class("button").attr("href", prepare).children(Icon(h, "prints"), "Prepare for printer")),
+							: prepare && targets.length > 0 && h.a.class("button").attr("href", prepare).children(Icon(h, "prints"), "Slice for printer")),
 				),
 		],
 		details: [...slicedFacts(job, filament), ["Sliced by", job.agent]],
@@ -357,7 +357,7 @@ export const slicingView = StudioDef.fragment(
 							design?.version,
 							false,
 						),
-				title: search.job ? "Print job" : "Add item",
+				title: search.job ? "Print job" : "New print",
 			}),
 			model.queueError && shown?.status !== "failed" && h.p.class("problem").attr("role", "alert").children(model.queueError),
 			shown
@@ -371,10 +371,10 @@ export const slicingView = StudioDef.fragment(
 						loading,
 					)
 				: search.job && model.queueAction?.kind === "prepare"
-					? h.p.attr("role", "status").children("Preparing print…")
+					? h.p.attr("role", "status").children("Slicing…")
 					: search.job
-						? Blank(h, "slicing", "Print job missing", "Prepare the design again to see it.", [
-								h.a.class("button").attr("href", AppRoute.Slicing.href()).children("Add item"),
+						? Blank(h, "slicing", "Print job missing", "Slice the design again to see it.", [
+								h.a.class("button").attr("href", AppRoute.Slicing.href()).children("New print"),
 							])
 						: loading
 							? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading designs" })

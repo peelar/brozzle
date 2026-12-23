@@ -6,7 +6,7 @@ self.onmessage = async ({ data }: MessageEvent<string | Uint8Array<ArrayBuffer>>
 		let gcode = data;
 		if (typeof gcode === "string") {
 			const response = await fetch(gcode);
-			if (!response.ok) throw new Error(`The G-code couldn't be loaded (${response.status}).`);
+			if (!response.ok) throw new Error(`Couldn’t load the G-code (${response.status}).`);
 			gcode = new Uint8Array(await response.arrayBuffer());
 		}
 		const layers = parseGcode(gcode);

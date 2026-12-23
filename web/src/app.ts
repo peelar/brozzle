@@ -112,7 +112,10 @@ const chatOf = (route: typeof AppRoute.Type) => (route._tag === "Chat" || route.
 const deadEnd = <M>(h: Html.H<M>) =>
 	h.main
 		.class("page")
-		.children(h.header.class("bar").children(h.h1.class("tag").children("Dead end")), Blank(h, "file", "Page missing", "This page doesn’t exist."));
+		.children(
+			h.header.class("bar").children(h.h1.class("tag").children("Dead end")),
+			Blank(h, "file", "Page missing", "It was deleted, or the link is wrong."),
+		);
 const inCloud = () => typeof document !== "undefined" && !!document.documentElement.dataset.library;
 const inDesktop = () => isDesktopAgent(globalThis.navigator?.userAgent);
 

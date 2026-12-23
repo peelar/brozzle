@@ -400,7 +400,7 @@ for (const [label, viewport, mobile] of [
 				["/designs/gone", "Design", ["Designs"]],
 				["/designs/headphone-hook/adjust?v=2", "Adjust", ["Designs", "Headphone hook v2"]],
 				["/open", "Open a design", ["Designs"]],
-				["/slicing", "Add item", ["Printing"]],
+				["/slicing", "New print", ["Printing"]],
 				["/slicing?job=c3", "Print job", ["Printing"]],
 				["/prints/jobs/41", "Print job", ["Printing"]],
 				["/prints/history/gone", "Print job", ["Printing"]],
@@ -1500,7 +1500,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByText(hint).waitFor();
 			// Drawing has the one primary: the design's own buttons step aside.
 			assert.equal(await page.locator(".design .button.primary").count(), 1);
-			for (const other of ["Download STL", "Adjust", "Prepare"]) assert.equal(await page.getByRole("link", { name: other }).count(), 0, other);
+			for (const other of ["Download STL", "Adjust", "Slice"]) assert.equal(await page.getByRole("link", { name: other }).count(), 0, other);
 			const discuss = page.getByRole("button", { name: button });
 			assert.ok(await discuss.isDisabled());
 			const { x, y, width, height } = (await pad.boundingBox())!;
@@ -1980,7 +1980,7 @@ for (const [label, viewport, mobile] of [
 			assert.match(await box.inputValue(), /Drawer divider x4/);
 			await fake("fail?path=board");
 			await page.goto(`${url}/prints`);
-			await page.getByText("couldn't be loaded").waitFor();
+			await page.getByText("Couldn’t load your prints.").waitFor();
 			await page.getByText("Other finished prints (1)").click();
 			await page.getByText("How did it turn out?").waitFor();
 			await shot("board-error");

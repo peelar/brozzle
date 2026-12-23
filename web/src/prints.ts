@@ -298,8 +298,8 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 				h.span.class("gap"),
 				h.a
 					.class("button bar-action")
-					.attrs({ href: AppRoute.Slicing.href(), "aria-label": "Add item", title: "Add item" })
-					.children(Icon(h, "plus"), h.span.class("bar-action-label").children("Add item")),
+					.attrs({ href: AppRoute.Slicing.href(), "aria-label": "New print", title: "New print" })
+					.children(Icon(h, "plus"), h.span.class("bar-action-label").children("New print")),
 			),
 		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
 		model.alerts.length > 0 &&
@@ -326,7 +326,7 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 				)
 			: AsyncResult.match(h.queries.board, {
 					onInitial: () => h.div.class("board").attrs({ "aria-busy": "true", "aria-label": "Loading prints" }),
-					onFailure: () => Failed(h, "The printer's queue couldn't be loaded.", Message.ClickedReload()),
+					onFailure: () => Failed(h, "Couldn’t load your prints.", Message.ClickedReload()),
 					onSuccess: ({ value: board }) => {
 						const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 						const finished = finishedJobs(model);
@@ -384,10 +384,10 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 		model.queueError && h.p.class("problem").attr("role", "alert").children(model.queueError),
 		AsyncResult.match(h.queries.board, {
 			onInitial: () => h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print" }),
-			onFailure: () => Failed(h, "The print job couldn't be loaded.", Message.ClickedReload()),
+			onFailure: () => Failed(h, "Couldn’t load this print job.", Message.ClickedReload()),
 			onSuccess: ({ value: board }) => {
 				const item = board.done.find((one) => one.id === id) ?? board.printing.find((one) => one.id === id) ?? board.planned.find((one) => one.id === id);
-				if (!item) return Blank(h, "prints", "Print job missing", "This print job is gone.");
+				if (!item) return Blank(h, "prints", "Print job missing", "It was deleted, or the link is wrong.");
 				const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 				const job = finishedJobs(model).get(item.id);
 				const print = job ? model.prints[job] : undefined;

@@ -64,7 +64,7 @@ it("a saved version makes one held job across retries, only on the chosen printe
 	assert.match(preview.direct!.warnings.join(" "), /thin wall.*0\.8 mm/);
 	assert.deepEqual(getFile(preview.libraryFileId!)!.facts?.warnings, preview.direct!.warnings);
 	assert.deepEqual(await preparePrint(connection, input), preview);
-	await assert.rejects(preparePrint(connection, { ...input, supports: true }), /new preview/);
+	await assert.rejects(preparePrint(connection, { ...input, supports: true }), /Slice the design again/);
 	const add = { request: crypto.randomUUID(), slice: preview.id, tray: 0 };
 	await assert.rejects(enqueuePrint(connection, { ...add, tray: 1 }), /loaded PLA/);
 	const path = pathOf(getFile(preview.libraryFileId!)!);
@@ -100,7 +100,7 @@ it("a saved version makes one held job across retries, only on the chosen printe
 		assert.deepEqual([lid.status, lid.design, lid.direct!.title], ["done", { id: "pair", version: 1, plate: 2 }, "Pair v1 · Lid"]);
 		const file = getFile(lid.libraryFileId!)!;
 		assert.deepEqual([file.name, file.facts!.source], ["pair-v1-plate-2.gcode.3mf", { design: "pair", version: 1, plate: 2 }]);
-		await assert.rejects(preparePrint(connection, { ...pair, plate: 1 }), /new preview/);
+		await assert.rejects(preparePrint(connection, { ...pair, plate: 1 }), /Slice the design again/);
 	});
 
 	const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
@@ -110,7 +110,7 @@ it("a saved version makes one held job across retries, only on the chosen printe
 		const { listDesigns } = await import("../src/designs.ts");
 		const test = await createFit({ design: "block", version: 1, parameter: "opening", widths: [12.2, 12.6, 13], height: 8, wall: 2.4 });
 		const settings = { ...input, request: crypto.randomUUID(), fit: test.id };
-		await assert.rejects(preparePrint(connection, { ...settings, request: input.request }), /new preview/);
+		await assert.rejects(preparePrint(connection, { ...settings, request: input.request }), /Slice the design again/);
 		await assert.rejects(preparePrint(connection, { ...settings, fit: "../file" }), /Invalid print settings/);
 		mkdirSync(join(folder, "v2"));
 		writeFileSync(

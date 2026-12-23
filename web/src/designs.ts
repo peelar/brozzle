@@ -553,7 +553,7 @@ const DesignPage = Html.component({
 									.class("button")
 									.attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } }))
 									.children(Icon(h, "adjust"), "Adjust"),
-							!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Prepare"),
+							!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Slice"),
 							canSend && stl,
 						),
 					h.p.class("version-note").children(version.note),
@@ -808,7 +808,7 @@ export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Set
 		openCard(h, model),
 		AsyncResult.match(h.queries.designs, {
 			onInitial: () => h.ul.class("gallery").attrs({ "aria-busy": "true", "aria-label": "Loading designs" }),
-			onFailure: () => Failed(h, "The designs couldn't be loaded.", Message.ClickedReload()),
+			onFailure: () => Failed(h, "Couldn’t load your designs.", Message.ClickedReload()),
 			onSuccess: ({ value }) =>
 				DesignGallery(h, {
 					key: String(setup?.connected),
@@ -840,7 +840,7 @@ export const designView = StudioDef.fragment(
 		const loading = () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }).children(header());
 		return AsyncResult.match(h.queries.designs, {
 			onInitial: loading,
-			onFailure: () => h.main.class("page").children(header(), Failed(h, "The design couldn't be loaded.", Message.ClickedReload())),
+			onFailure: () => h.main.class("page").children(header(), Failed(h, "Couldn’t load this design.", Message.ClickedReload())),
 			onSuccess: ({ value, waiting }) => {
 				const design = value.find((design) => design.id === id);
 				const number = design && versionOf(design, version).number;
@@ -873,7 +873,7 @@ export const designView = StudioDef.fragment(
 								Went: ({ version }) => Message.ClickedVersion({ request: { design: id, to: version } }),
 							},
 						})
-					: h.main.class("page").children(header(value), Blank(h, "designs", "Design missing", "This design is gone."));
+					: h.main.class("page").children(header(value), Blank(h, "designs", "Design missing", "It was deleted, or the link is wrong."));
 			},
 		});
 	},

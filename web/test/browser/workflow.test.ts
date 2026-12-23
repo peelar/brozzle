@@ -561,9 +561,9 @@ for (const [label, viewport, mobile] of [
 			await heading("Printing");
 			const previews = page.getByRole("list", { name: "Print previews" });
 			assert.equal(await previews.count(), 0);
-			await page.getByRole("link", { name: "Add item", exact: true }).click();
-			await heading("Add item");
-			if (!without("slicer")) await page.getByRole("region", { name: "Prepare a print" }).waitFor();
+			await page.getByRole("link", { name: "New print", exact: true }).click();
+			await heading("New print");
+			if (!without("slicer")) await page.getByRole("region", { name: "Slice a design" }).waitFor();
 			assert.equal(await previews.count(), 0);
 			await page.goto(`${url}/chats/7`);
 			await page.locator(".job-link", { hasText: "2 h 14 min, 38 g" }).click();
@@ -585,7 +585,7 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await small(), []);
 			const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "G-code" }).click()]);
 			assert.equal(download.suggestedFilename(), "headphone-hook_v3.gcode");
-			await page.getByRole("link", { name: "Prepare for printer" }).click();
+			await page.getByRole("link", { name: "Slice for printer" }).click();
 			await page.waitForURL(/slicing\?design=headphone-hook&v=3/);
 			await page.getByRole("combobox", { name: "Printer", exact: true }).waitFor();
 			assert.equal(await posts("queue/add"), 0);
@@ -607,14 +607,14 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await small(), []);
 			await shot("design-plate");
 			await page.goto(`${url}/slicing?design=cable-box&v=1&plate=2`);
-			await page.getByRole("region", { name: "Prepare a print" }).waitFor();
+			await page.getByRole("region", { name: "Slice a design" }).waitFor();
 			assert.equal(await page.getByRole("button", { name: "Lid", pressed: true }).count(), 1);
 			await page.getByRole("button", { name: "Knob" }).click();
 			await page.waitForURL(/plate=3/);
 			await shot("prepare-plate");
 			const [asked] = await Promise.all([
 				page.waitForRequest((request) => request.url().endsWith("/api/queue/prepare")),
-				page.getByRole("button", { name: "Prepare", exact: true }).click(),
+				page.getByRole("button", { name: "Slice", exact: true }).click(),
 			]);
 			assert.partialDeepStrictEqual(asked.postDataJSON(), { design: "cable-box", version: 1, plate: 3 });
 		});
@@ -799,13 +799,13 @@ for (const [label, viewport, mobile] of [
 
 		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {
 			await start("/designs/headphone-hook?v=2");
-			await page.getByRole("link", { name: "Prepare", exact: true }).click();
+			await page.getByRole("link", { name: "Slice", exact: true }).click();
 			await page.getByRole("combobox", { name: "Printer", exact: true }).selectOption("0");
 			await page.getByRole("button", { name: "Prototype" }).click();
 			await page.getByRole("button", { name: "PETG" }).click();
 			await shot("slice-form");
 			assert.deepEqual(await small(), []);
-			await page.getByRole("region", { name: "Prepare a print" }).getByRole("button", { name: "Prepare", exact: true }).click();
+			await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice", exact: true }).click();
 			await page.waitForURL(/job=/);
 			const job = page.url();
 			await visit("Designs");
@@ -816,7 +816,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByText(/Layer \d+ of \d+/).waitFor();
 			await page.getByText("AGPL-3.0-only").waitFor();
 			await shot("sliced-here");
-			await page.getByRole("link", { name: "Prepare for printer" }).click();
+			await page.getByRole("link", { name: "Slice for printer" }).click();
 			const printer = page.getByRole("combobox", { name: "Printer", exact: true });
 			assert.equal(await printer.inputValue(), "1");
 			assert.equal(await page.getByRole("combobox", { name: "Design", exact: true }).locator("option:checked").innerText(), "Headphone hook v2");
@@ -870,12 +870,12 @@ for (const [label, viewport, mobile] of [
 				await shot("alone-saved");
 				await page.reload();
 				await page.getByText("31 ×").waitFor();
-				await page.getByRole("link", { name: "Prepare", exact: true }).click();
-				await page.getByRole("region", { name: "Prepare a print" }).getByRole("button", { name: "Prepare", exact: true }).click();
+				await page.getByRole("link", { name: "Slice", exact: true }).click();
+				await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice", exact: true }).click();
 				await page.getByText("AGPL-3.0-only").waitFor();
 				assert.equal(await page.getByRole("link", { name: "Connect a printer" }).count(), 0);
 				assert.equal(await page.getByRole("button", { name: "Add to queue" }).count(), 0);
-				await page.locator(".bar").getByRole("link", { name: "Add item" }).click();
+				await page.locator(".bar").getByRole("link", { name: "New print" }).click();
 				await page.locator(".bar").getByRole("link", { name: "Wall plate", exact: true }).click();
 				await page.getByRole("heading", { name: "Wall plate" }).waitFor();
 				await page.getByRole("button", { name: "Design actions" }).click();

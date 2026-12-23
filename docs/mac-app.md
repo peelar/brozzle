@@ -15,7 +15,7 @@ The app is ad-hoc signed, not notarized by Apple. macOS checks only apps downloa
 ## First steps
 
 1. Open Brozzle and choose where the studio runs: **Use this Mac**, or [a computer that stays on](server.md), which keeps printing while the Mac is closed. There is no account to create. Sign in with ChatGPT or choose [another provider, including Claude Code](server.md#connect-an-ai), then set up a printer or skip it. You can also open a design instead.
-2. You can save designs, download an STL for your own slicer or export G-code from **Printing → Add item**. To print directly from Brozzle, [add a Bambu printer](printers.md#connect-a-printer) in the first run or under **Settings → Printer**. You still approve each print.
+2. You can save designs, download an STL for your own slicer or export G-code from **Printing → New print**. To print directly from Brozzle, [add a Bambu printer](printers.md#connect-a-printer) in the first run or under **Settings → Printer**. You still approve each print.
 3. Choose **Studio → Open Page in Browser** to work in a browser on the same Mac. To use a phone or another computer, see [Use it from another device](devices.md).
 
 ## Connect Claude Desktop

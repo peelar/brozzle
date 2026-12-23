@@ -15,7 +15,7 @@
  * border and ink shadow, so buttons side by side look the same size whatever their level; a group doesn't restyle them.
  * Each level shows when it is pointed at, focused from the keyboard and pressed, and only by colour when motion is reduced.
  * A screen, a page or the dialog or menu open over it, has one primary: the one thing to do there. A page's add action in its
- * header (.bar-action: New design, New project, Add item) is a secondary, and on a phone its icon alone, so that the page's own
+ * header (.bar-action: New design, New project, New print) is a secondary, and on a phone its icon alone, so that the page's own
  * main action, such as Connect a printer, is that primary.
  * A group (.actions) puts the primary first, then the secondaries, then text buttons; steps (.steps) put Back first and the step
  * forward last. A dialog leads with its action and ends with Cancel; a confirmation's action is .danger and names what it does.

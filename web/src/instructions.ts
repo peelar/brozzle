@@ -380,12 +380,12 @@ export const instructionsView = StudioDef.fragment((h, model: StudioModel, desig
 			.attrs({ "aria-busy": busy ? "true" : undefined, "aria-label": busy ? "Loading the instructions" : undefined })
 			.children(
 				PageHeader(h, { back, of: crumbs.design(found, guide?.version), title: "Assembly instructions" }),
-				content || (!busy && (guide ? player() : Blank(h, "file", "Instructions missing", "These instructions are gone."))),
+				content || (!busy && (guide ? player() : Blank(h, "file", "Instructions missing", "They were deleted, or the link is wrong."))),
 			);
 	};
 	return AsyncResult.match(h.queries.designs, {
 		onInitial: () => page([], false, true),
-		onFailure: () => page([], Failed(h, "The instructions couldn't be loaded.", Message.ClickedReload())),
+		onFailure: () => page([], Failed(h, "Couldn’t load these instructions.", Message.ClickedReload())),
 		onSuccess: ({ value }) => page(value, false),
 	});
 });

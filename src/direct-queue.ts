@@ -78,7 +78,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		const known = getSlices().find((s) => s.id === request);
 		if (old || known) {
 			if (old?.backend === BACKEND && old.settings === settings && known?.direct) return known;
-			throw new Refused("Prepare a new preview.");
+			throw new Refused("Slice the design again.");
 		}
 		const saved = (await listDesigns()).find((item) => item.id === design);
 		const selected = saved?.versions.find((v) => v.number === version);
@@ -130,7 +130,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 					if (progress !== preview.progress || stage !== preview.stage) void update({ progress, stage });
 				},
 			).catch((error) => {
-				throw new Refused(error instanceof Error && !("code" in error) ? error.message : "The slicer could not prepare this model.");
+				throw new Refused(error instanceof Error && !("code" in error) ? error.message : "The slicer could not slice this model.");
 			});
 			const file = addFile(`${name}.gcode.3mf`, result.file, {
 				...result.facts,
@@ -158,11 +158,11 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 function heldLocal({ fileId, sha256 }: { fileId: number; sha256: string }, printer: DirectPrinter, trayId: unknown) {
 	const file = getFile(fileId);
 	const target = ownPrinter(printer.id);
-	if (!file || file.sha256 !== sha256 || !target?.status) throw new Refused("Check the printer and prepare the print again.");
+	if (!file || file.sha256 !== sha256 || !target?.status) throw new Refused("Check the printer and slice the design again.");
 	try {
 		readChecked(file);
 	} catch {
-		throw new Refused("The library changed. Prepare the print again.");
+		throw new Refused("The library changed. Slice the design again.");
 	}
 	const wrong = misfit(file, printer.id);
 	if (wrong) throw new Refused(wrong);
@@ -182,7 +182,7 @@ export async function enqueuePrint(connection: Connection, input: unknown) {
 		const row = prepared(id);
 		const preview = getSlices().find((s) => s.id === id);
 		if (!row || row.backend !== BACKEND || !preview?.direct || preview.status !== "done" || preview.libraryFileId !== row.fileId)
-			throw new Refused("Prepare this version again for the current printer.");
+			throw new Refused("Slice this version again for the current printer.");
 		if (row.job !== null) {
 			// A crash can leave slices.json behind the committed job.
 			if (preview.direct.queueItemId !== row.job) await putSlice({ ...preview, direct: { ...preview.direct, queueItemId: row.job } });
@@ -190,7 +190,7 @@ export async function enqueuePrint(connection: Connection, input: unknown) {
 		}
 		if (row.request !== null) throw new Refused("Check the queue before trying again. The last request may have succeeded.");
 		const printer = printerFor(connection, preview.direct.printer);
-		if (printer.profile !== preview.profile || printer.name !== preview.direct.name) throw new Refused("The printer changed. Prepare it again.");
+		if (printer.profile !== preview.profile || printer.name !== preview.direct.name) throw new Refused("The printer changed. Slice the design again.");
 		const job = claimPrepared(id, request, heldLocal(row, printer, tray));
 		if (job === "duplicate") throw new Refused("This print request has already been submitted.");
 		await putSlice({ ...preview, direct: { ...preview.direct, queueItemId: job } });

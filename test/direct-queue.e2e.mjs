@@ -64,7 +64,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await shot("welcome");
 	await openMenu(page);
 	await page.getByRole("link", { name: "Printing", exact: true }).click();
-	await page.getByRole("link", { name: "Add item" }).click();
+	await page.getByRole("link", { name: "New print" }).click();
 	await page.getByRole("combobox", { name: "Printer", exact: true }).waitFor();
 	await page.goto(origin + "/designs/mounting-plate?v=1");
 	const target = page.getByRole("combobox", { name: "Printer", exact: true });
@@ -76,7 +76,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await button("Prototype").click();
 	await button("PETG").click();
 	await shot("prepare");
-	await button("Prepare").click();
+	await button("Slice").click();
 	await button("Add to queue").waitFor({ timeout: 45000 });
 	await page.getByRole("button", { name: "Layers", exact: true }).click();
 	await page.getByText(/Layer \d+ of \d+/).waitFor();

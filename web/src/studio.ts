@@ -769,7 +769,7 @@ export const slicing = ({ id, stl, settings }: OwnSlice) =>
 				try: async (signal) => {
 					const tell = (change: Partial<OwnSlice>) => void Queue.offerUnsafe(queue, Message.ProgressedSlice({ id, change }));
 					const response = await fetch(stl, { signal });
-					if (!response.ok) throw new Error("The design couldn't be loaded.");
+					if (!response.ok) throw new Error("Couldn’t load this design.");
 					const { gcode, ...result } = await slice(
 						new Uint8Array(await response.arrayBuffer()),
 						settings,
