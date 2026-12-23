@@ -15,7 +15,7 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	if (model) {
 		assert.ok(process.env.COHERE_HELPER);
 		mkdirSync(join(data, "speech"));
-		symlinkSync(model, join(data, "speech/cohere-transcribe-2.0-Q8_0.gguf"));
+		symlinkSync(model, join(data, "speech/cohere-transcribe-2.0-Q4_K_M.gguf"));
 	}
 	const key = crypto.randomUUID();
 	const calls = [];

@@ -1,5 +1,6 @@
 import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
+import { live } from "./live-dictation.ts";
 
 /** Asks the studio to load its model while the person speaks. Says whether it takes recordings. */
 async function studioReady(signal: AbortSignal) {
@@ -119,9 +120,15 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		emit(update);
 	};
 	const fail = (error: string) => end({ voice: null, error });
-	const finish = () => {
-		if (recorder?.state !== "recording" || signal.aborted) return;
-		recorder.stop();
+	/** Sends the recording to the studio in parts while it goes on. Missing where the page can't, or the Mac app does it all. */
+	let parts: Awaited<ReturnType<typeof live>> | undefined;
+	let finishing = false;
+	const finish = async () => {
+		if (recorder?.state !== "recording" || signal.aborted || finishing) return;
+		finishing = true;
+		await parts?.stop();
+		if (signal.aborted) return;
+		if (recorder.state === "recording") recorder.stop();
 		release();
 		emit({ voice: { phase: "transcribing", seconds: 0 } });
 	};
@@ -142,6 +149,13 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		if (signal.aborted) return;
 		if (!clip.size) return fail("No recording captured. Check the microphone and try again.");
 		try {
+			if (parts && (await studio)) {
+				if (signal.aborted) return;
+				emit({ voice: { phase: "transcribing", seconds: 0, where: "studio" } });
+				const text = await parts.text();
+				if (signal.aborted) return;
+				if (text) return end({ voice: null, text });
+			}
 			const decoded = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await clip.arrayBuffer());
 			if (signal.aborted) return;
 			const samples = decoded.getChannelData(0).slice();
@@ -201,11 +215,24 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				release();
 				if (!signal.aborted) void transcribe(new Blob(chunks, { type: capture.mimeType || type }));
 			};
-			capture.start();
-			prepare();
 			try {
 				audio = new AudioContext();
 				void audio.resume().catch(() => {});
+				// Loaded before the recording starts, so its first words aren't missing.
+				if (!native)
+					parts = await Promise.race([
+						live(audio, stream, async (samples) => ((await studio) ? studioTranscript(samples, signal) : undefined)).catch(() => undefined),
+						new Promise<undefined>((resolve) => setTimeout(resolve, 1500)),
+					]);
+			} catch {
+				// The whole recording still goes to the studio when it ends.
+			}
+			if (signal.aborted) return release();
+			capture.start();
+			prepare();
+			parts?.start();
+			try {
+				if (!audio) throw new Error("No Web Audio");
 				meter = waveform(node, audio, stream);
 			} catch {
 				// MediaRecorder can still work when Web Audio is unavailable.
@@ -215,7 +242,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 			emit({ voice: { phase: "recording", seconds: 0 } });
 			timer = setInterval(() => {
 				const seconds = Math.floor((Date.now() - started) / 1000);
-				if (seconds >= 120) finish();
+				if (seconds >= 120) void finish();
 				else emit({ voice: { phase: "recording", seconds } });
 			}, 1000);
 		} catch (error) {
@@ -225,7 +252,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 	node.addEventListener(
 		"click",
 		(event) => {
-			if ((event.target as Element).closest(".finish-dictation")) finish();
+			if ((event.target as Element).closest(".finish-dictation")) void finish();
 		},
 		{ signal },
 	);

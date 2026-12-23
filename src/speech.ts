@@ -9,12 +9,15 @@ import { pipeline } from "node:stream/promises";
 import { root } from "./accounts.ts";
 
 const helper = process.env.COHERE_HELPER;
-const file = "cohere-transcribe-2.0-Q8_0.gguf";
+const file = "cohere-transcribe-2.0-Q4_K_M.gguf";
 const url = "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/" + file;
-const digest = "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca";
-const size = 2_352_361_856;
+const digest = "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890";
+const size = 1_404_711_296;
 const folder = join(root, "speech");
-const model = join(folder, file);
+const current = join(folder, file);
+/** The larger file earlier versions used, about as accurate and 1.6 times slower. It works until the current one is here. */
+const previous = join(folder, "cohere-transcribe-2.0-Q8_0.gguf");
+let model = current;
 const maxSamples = 121 * 16000;
 /** Reading the model from disk added 1.7 s to a 5 s recording on a fast disk. It stays loaded this long after the last one. */
 const IDLE_MS = 10 * 60_000;
@@ -27,14 +30,18 @@ async function verified(path: string) {
 }
 
 // The model belongs to the installation. A file under its name was verified before it got that name,
-// so start-up checks only its size: hashing 2.35 GB took seconds, and phones used Whisper meanwhile.
+// so start-up checks only its size: hashing it took seconds, and phones used Whisper meanwhile.
 async function install() {
 	await mkdir(folder, { recursive: true, mode: 0o700 });
 	const pending = model + ".partial";
 	await rm(pending, { force: true });
-	if ((await stat(model).catch(() => undefined))?.size === size) return;
+	if ((await stat(current).catch(() => undefined))?.size === size) return rm(previous, { force: true });
+	if ((await stat(previous).catch(() => undefined))?.size === 2_352_361_856) {
+		model = previous;
+		ready = true;
+	}
 	const disk = await statfs(folder);
-	if (disk.bavail * disk.bsize < 3_000_000_000) throw new Error("Insufficient space");
+	if (disk.bavail * disk.bsize < 2_000_000_000) throw new Error("Insufficient space");
 	try {
 		const response = await fetch(url, { signal: AbortSignal.timeout(30 * 60_000) });
 		if (!response.ok || !response.body) throw new Error("Download failed");
@@ -44,14 +51,17 @@ async function install() {
 			async function* (source) {
 				for await (const chunk of source) {
 					bytes += chunk.length;
-					if (bytes > 2_500_000_000) throw new Error("Unexpected model size");
+					if (bytes > size) throw new Error("Unexpected model size");
 					yield chunk;
 				}
 			},
 			createWriteStream(pending, { flags: "wx", mode: 0o600 }),
 		);
 		if (!(await verified(pending))) throw new Error("Unexpected speech model");
-		await rename(pending, model);
+		await rename(pending, current);
+		// A helper that still has the previous file open keeps working until it goes idle.
+		model = current;
+		await rm(previous, { force: true });
 	} finally {
 		await rm(pending, { force: true });
 	}
@@ -64,6 +74,7 @@ export async function prepareSpeech() {
 		await install();
 		ready = true;
 	} catch {
+		if (ready) return console.warn("Couldn't download the faster dictation model. Dictation keeps using the previous one.");
 		console.warn("Server dictation unavailable. Check COHERE_HELPER, network access and free space. Browsers will use Whisper.");
 	}
 }
