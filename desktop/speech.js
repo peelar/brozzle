@@ -131,10 +131,12 @@ export function desktopSpeech(win, onStudio) {
 		if (details.isMainFrame && !details.isSameDocument) cancel();
 	});
 	contents.once("destroyed", cancel);
-	contents.ipc.on("speech:prepare", async (event) => {
-		if (!trusted(event) || downloading || existsSync(disabled) || invalid || !existsSync(model)) return;
+	contents.ipc.handle("speech:prepare", async (event) => {
+		if (!trusted(event) || downloading || existsSync(disabled) || invalid || !existsSync(model)) return false;
 		if ((await stat(model)).mtimeMs !== verified) await verify(model).catch(() => {});
-		if (!invalid) keep((engine ??= start()));
+		if (invalid) return false;
+		keep((engine ??= start()));
+		return true;
 	});
 	contents.ipc.on("speech:cancel", (event) => {
 		if (trusted(event)) cancel();

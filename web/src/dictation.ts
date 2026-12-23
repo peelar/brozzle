@@ -54,8 +54,8 @@ declare global {
 		brozzleSpeech?: {
 			transcribe(pcm: ArrayBuffer): Promise<string | null>;
 			cancel(): void;
-			/** Loads the model while the person speaks. Older Mac apps don't have it. */
-			prepare?(): void;
+			/** Loads the model while the person speaks, and says whether there is one. Older Mac apps say nothing or don't have it. */
+			prepare?(): Promise<boolean> | void;
 		};
 	}
 }
@@ -129,7 +129,7 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		emit(update);
 	};
 	const fail = (error: string) => end({ voice: null, error });
-	/** Has the recording transcribed in parts while it goes on. Missing where the page can't, or the Mac app does it all. */
+	/** Has the recording transcribed in parts while it goes on. Missing where the page can't. */
 	let parts: Awaited<ReturnType<typeof live>> | undefined;
 	let finishing = false;
 	const finish = async () => {
@@ -142,13 +142,26 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		emit({ voice: { phase: "transcribing", seconds: 0 } });
 	};
 	const native = window.brozzleSpeech;
+	/** Whether the Mac app has its model, so it can take parts. Without one it would ask to download it in the middle of a recording. */
+	let nativeReady: Promise<boolean | void> | undefined;
+	let turn: Promise<unknown> = Promise.resolve();
+	/** The Mac app refuses a second recording while it transcribes one, so each part waits for the last. */
+	const onMac = (samples: Float32Array) => {
+		const text = turn.then(async () => {
+			if (!(await nativeReady) || signal.aborted) return;
+			return (await native?.transcribe(samples.slice().buffer)) ?? undefined;
+		});
+		turn = text.catch(() => {});
+		return text;
+	};
+	if (native) signal.addEventListener("abort", () => native.cancel());
 	/** Asked once, and only when this device doesn't transcribe itself. */
 	let asked: Promise<boolean> | undefined;
 	const studio = () => (asked ??= studioReady(signal).catch(() => false));
 	let local: ReturnType<typeof whisper> | undefined;
 	// When recording starts, so whatever transcribes loads its model while the person speaks.
 	const prepare = async () => {
-		if (native) return native.prepare?.();
+		if (native) return;
 		if (await (await nano())?.ready) return;
 		if (signal.aborted || (await studio()) || signal.aborted) return;
 		local ??= whisper(signal);
@@ -158,28 +171,25 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 		if (!clip.size) return fail("No recording captured. Check the microphone and try again.");
 		try {
 			const phone = native ? undefined : await nano();
-			if (parts && (phone || (await studio()))) {
+			if (parts && (native ? await nativeReady : phone || (await studio()))) {
 				if (signal.aborted) return;
 				const show = (where: "studio" | "device", loading = false) => {
 					if (!signal.aborted) emit({ voice: { phase: "transcribing", seconds: 0, where, loading } });
 				};
-				show(phone ? "device" : "studio", phone && !phone.loaded);
+				if (!native) show(phone ? "device" : "studio", phone && !phone.loaded);
 				if (phone && !phone.loaded) void phone.ready.then(async (ready) => (ready ? show("device") : (await studio()) && show("studio")));
 				const text = await parts.text();
 				if (signal.aborted) return;
 				if (text) return end({ voice: null, text });
 				// This device heard all of it and found no words. The studio isn't sent the audio to check.
-				if (phone && text === "") return fail("No speech detected. Try again closer to the microphone.");
+				if ((native || phone) && text === "") return fail("No speech detected. Try again closer to the microphone.");
 			}
 			const decoded = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await clip.arrayBuffer());
 			if (signal.aborted) return;
 			const samples = decoded.getChannelData(0).slice();
 			if (!samples.some((sample) => Math.abs(sample) > 0.003)) return fail("No speech detected. Check your microphone.");
 			if (native) {
-				const cancel = () => native.cancel();
-				signal.addEventListener("abort", cancel);
 				const text = await native.transcribe(samples.buffer).catch(() => null);
-				signal.removeEventListener("abort", cancel);
 				if (signal.aborted) return;
 				if (text) return end({ voice: null, text });
 			} else if (await studio()) {
@@ -234,18 +244,16 @@ function capture(node: HTMLElement, emit: (update: Update) => void) {
 				audio = new AudioContext();
 				void audio.resume().catch(() => {});
 				// Loaded before the recording starts, so its first words aren't missing.
-				if (!native)
-					parts = await Promise.race([
-						live(audio, stream, async (samples) => (await onDevice(samples)) ?? ((await studio()) ? studioTranscript(samples, signal) : undefined)).catch(
-							() => undefined,
-						),
-						new Promise<undefined>((resolve) => setTimeout(resolve, 1500)),
-					]);
+				const send = native
+					? onMac
+					: async (samples: Float32Array) => (await onDevice(samples)) ?? ((await studio()) ? studioTranscript(samples, signal) : undefined);
+				parts = await Promise.race([live(audio, stream, send).catch(() => undefined), new Promise<undefined>((resolve) => setTimeout(resolve, 1500))]);
 			} catch {
-				// The whole recording still goes to the studio when it ends.
+				// The whole recording is still transcribed when it ends.
 			}
 			if (signal.aborted) return release();
 			capture.start();
+			nativeReady = Promise.resolve(native?.prepare?.()).catch(() => false);
 			void prepare();
 			parts?.start();
 			try {
