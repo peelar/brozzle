@@ -34,6 +34,7 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 	};
 	const api = createServer(async (req, res) => {
 		if (req.headers.authorization !== "Bearer " + key) return res.writeHead(401).end();
+		if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: "gpt-4.1" }] }));
 		const chunks = [];
 		for await (const chunk of req) chunks.push(chunk);
 		const body = Buffer.concat(chunks);
@@ -43,8 +44,9 @@ test("photos, files, dictation and a durable optional measurement form", { timeo
 		}
 		const input = JSON.parse(body);
 		if (!input.stream) return res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
-		calls.push(input);
-		const ask = calls.length % 2 === 1;
+		// The request that names the chat has no tools.
+		if (input.tools) calls.push(input);
+		const ask = input.tools && calls.length % 2 === 1;
 		const delta = ask
 			? {
 					role: "assistant",

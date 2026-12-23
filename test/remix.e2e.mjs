@@ -77,7 +77,7 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 	await click("Save a copy");
 	await page.waitForURL(/\/designs\/mounting-plate/);
 	const saved = page.url();
-	await page.locator(".stage-picture img").first().waitFor();
+	await page.locator(".stage canvas[data-triangles]").waitFor();
 	await proof("design-initial");
 	await page.setViewportSize({ width: 320, height: 640 });
 	await proof("design-narrow");
@@ -86,7 +86,8 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 	assert.equal(await page.getByText("Test an opening").isVisible(), false);
 	await page.locator(".geometry-checks summary").click();
 	await page.getByText("Test an opening").waitFor();
-	await page.getByRole("link", { name: "Adjust", exact: true }).click();
+	// The way back goes to an Adjust page too.
+	await page.locator("a.button", { hasText: "Adjust" }).click();
 	assert.equal(await page.getByLabel("hole2X", { exact: true }).inputValue(), "35");
 	assert.equal(await page.getByLabel("hole2Diameter", { exact: true }).inputValue(), "5");
 	await page.goto(saved);

@@ -30,7 +30,8 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 		for await (const chunk of req) body += chunk;
 		const input = JSON.parse(body);
 		if (!input.stream) return res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
-		const call = calls.shift();
+		// The request that names the chat has no tools.
+		const call = input.tools && calls.shift();
 		if (call) assert.ok(input.tools.some((tool) => tool.function.name === call[0]));
 		const delta = call
 			? {
