@@ -359,15 +359,20 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 					.children(h.span.children(p.owned && Icon(h, "check"))),
 				h.div.class("project-text").children(
 					h.strong(p.quantity + " × " + p.name),
-					p.variant && h.p(p.variant),
-					(many || p.cost) && h.p.class("meta").children([many && owner.name, p.cost && p.cost + " each"].filter(Boolean).join(" · ")),
+					(p.variant || many || p.cost) && h.p.class("meta").children([p.variant, many && owner.name, p.cost && p.cost + " each"].filter(Boolean).join(" · ")),
 					h.div.class("part-links").children(
 						[p.url, ...(p.links ?? [])].filter(Boolean).map((url, i) =>
 							h.a
 								.key(String(i))
 								.class("part-supplier")
-								.attrs({ href: url, rel: "external noopener noreferrer", target: "_blank" })
-								.children(new URL(url).hostname.replace(/^www\./, ""), " ↗"),
+								.attrs({
+									href: url,
+									title: new URL(url).hostname,
+									"aria-label": `${p.name} at ${storeName(storeKey(url))}`,
+									rel: "external noopener noreferrer",
+									target: "_blank",
+								})
+								.children(storeName(storeKey(url))),
 						),
 					),
 				),

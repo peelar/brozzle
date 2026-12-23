@@ -53,7 +53,7 @@
 	display: flex;
 	gap: clamp(8px, 3vw, 30px);
 	border-bottom: 2px solid;
-	margin-bottom: 22px;
+	margin-bottom: 14px;
 }
 .project-tabs a,
 .project-against a,
@@ -94,7 +94,7 @@
 	padding-block: 14px;
 }
 .project-row {
-	padding-block: 12px;
+	padding-block: 8px;
 	border-bottom: 1px solid var(--wall-dark);
 	gap: 6px;
 }
@@ -104,10 +104,6 @@
 }
 .project-text {
 	display: grid;
-	gap: 3px;
-}
-.project-text p {
-	font-size: 15px;
 }
 .project-text .meta {
 	font-size: 13px;
@@ -140,12 +136,17 @@
 	width: fit-content;
 }
 .shopping-filters {
-	display: grid;
-	gap: 8px;
-	margin-bottom: 12px;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 28px;
+	margin-bottom: 4px;
 }
 .shopping-filters .field {
-	max-width: 320px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	white-space: nowrap;
 }
 .shopping-stores {
 	display: flex;
@@ -414,17 +415,19 @@
 		height: 62px;
 	}
 }
+/* A finger needs 44px, the words 20. The rest reaches into the line above and the space below, where nothing is pressed. */
 .part-links {
 	display: flex;
 	flex-wrap: wrap;
-	column-gap: 14px;
+	column-gap: 10px;
 	min-width: 0;
+	margin-block: -10px;
 }
 .part-links:empty {
 	display: none;
 }
 .part-links a {
-	min-width: 0;
+	min-width: 44px;
 	max-width: 100%;
 }
 .project-fields > .text-button {
