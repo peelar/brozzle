@@ -5,7 +5,7 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { createAssistantMessageEventStream, createProvider, type AssistantMessage, type ProviderStreams, type TranscriptContext } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, createProvider, type AssistantMessage, type ImageContent, type ProviderStreams, type TranscriptContext } from "@earendil-works/pi-ai";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai/utils/transcript";
 import { defineExtension, GenerationTask, hook, type Harness } from "@earendil-works/pi-durable";
 import { DATA_DIR } from "./auth.ts";
@@ -37,12 +37,20 @@ type Studio = { chats: ReturnType<typeof createChats>; harness: Harness };
 const cwd = join(DATA_DIR, CLAUDE);
 const enabled = join(cwd, "connected");
 
+/** How many photos of earlier messages go along, and how much base64 with those of the current one. The API takes 32 MB. */
+const PHOTOS = 20;
+const PHOTO_BYTES = 20 * 1024 * 1024;
+
+type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
+const photo = ({ mimeType, data }: ImageContent): Block => ({ type: "image", source: { type: "base64", media_type: mimeType, data } });
+
 // Rebuild from the studio's active transcript, including after a restart, a reset or a provider switch.
 // No second transcript, CLI session ID or stale permissions to keep in sync.
 function input({ messages }: TranscriptContext) {
 	const sections: Record<string, string | null> = {};
-	const history: { role: string; text: string }[] = [];
-	const content: object[] = [];
+	const history: { role: string; text: string; photos?: string[] }[] = [];
+	const earlier: { entry: (typeof history)[number]; image: ImageContent }[] = [];
+	const content: Block[] = [];
 	const last = messages.findLastIndex((message) => message.role === "assistant");
 	for (const [index, message] of messages.entries()) {
 		if (message.role === "system") {
@@ -51,17 +59,32 @@ function input({ messages }: TranscriptContext) {
 		}
 		const parts = typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
 		const text = parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
+		const images = message.role === "user" ? parts.filter((part) => part.type === "image") : [];
 		if (index <= last || message.role !== "user") {
-			if (text) history.push({ role: message.role, text });
+			const entry = { role: message.role, text };
+			if (text || images.length) history.push(entry);
+			for (const image of images) earlier.push({ entry, image });
 			continue;
 		}
 		if (text) content.push({ type: "text", text });
-		for (const part of parts)
-			if (part.type === "image") content.push({ type: "image", source: { type: "base64", media_type: part.mimeType, data: part.data } });
+		content.push(...images.map(photo));
 	}
 	if (!content.length) throw new Refused("Send a message to start Claude Code.");
-	content.unshift({ type: "text", text: `Studio context: ${JSON.stringify({ sections, history })}\nCurrent request:` });
-	return JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n";
+	// The newest earlier photos that fit, each under the name its message in the history has for it.
+	let bytes = content.reduce((sum, block) => sum + (block.type === "image" ? block.source.data.length : 0), 0);
+	const shown: Block[] = [];
+	for (const [index, { entry, image }] of earlier.toReversed().entries()) {
+		bytes += image.data.length;
+		const fits = index < PHOTOS && bytes <= PHOTO_BYTES;
+		const label = fits ? `Photo ${earlier.length - index}` : "left out, too old";
+		(entry.photos ??= []).unshift(label);
+		if (fits) shown.unshift({ type: "text", text: `${label}:` }, photo(image));
+	}
+	const context = `Studio context: ${JSON.stringify({ sections, history })}`;
+	const request = shown.length
+		? [{ type: "text", text: `${context}\nPhotos from the history:` }, ...shown, { type: "text", text: "Current request:" }, ...content]
+		: [{ type: "text", text: `${context}\nCurrent request:` }, ...content];
+	return JSON.stringify({ type: "user", message: { role: "user", content: request } }) + "\n";
 }
 
 export function createClaudeProvider(studio: () => Studio, configure: () => Promise<void>) {
