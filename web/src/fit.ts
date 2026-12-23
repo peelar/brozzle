@@ -98,7 +98,7 @@ const RecordFit = Command.make(
 
 export const Fit = Html.component({
 	name: "Fit",
-	props: Schema.Struct({ test: wire<FitTest>(), latest: Schema.Number }),
+	props: Schema.Struct({ test: wire<FitTest>(), current: Schema.Number }),
 	message: Action,
 	model: Schema.Struct({
 		before: Schema.Boolean,
@@ -127,7 +127,7 @@ export const Fit = Html.component({
 		const test = model.saved ?? h.props.test;
 		const { id, design, version, widths, result, original } = test;
 		const name = fitName(test);
-		const stale = !result && h.props.latest > version;
+		const stale = !result && h.props.current !== version;
 		const selected = letters.findIndex((c) => c === (result?.choice ?? model.step));
 		const picked = letters[selected];
 		const pick = (step: typeof Step.Type) => Action.Pick({ step });
@@ -155,7 +155,7 @@ export const Fit = Html.component({
 								!!result.version && h.a.attr("href", designLink(design, result.version)).children("View v" + result.version),
 							)
 					: stale
-						? h.p("A newer version exists. Check its dimensions before testing again.")
+						? h.p(`The design is on v${h.props.current} now. Check its dimensions before testing again.`)
 						: model.pending
 							? h.p.attr("role", "status").children("Saving result…")
 							: model.step === "strip"

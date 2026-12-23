@@ -7,6 +7,7 @@ import type { Design } from "../../src/api.ts";
 import { ModelView, snapshotOf } from "./model-view.ts";
 import { post, wire } from "./studio.ts";
 import { Icon, IconButton } from "./ui.ts";
+import { versionOf } from "./versions.ts";
 
 /** How a message about a version of a design begins, so that the agent knows which one. */
 export const about = (design: Pick<Design, "id" | "name">, version: number) => `About ${design.name} v${version} (${design.id}): `;
@@ -209,7 +210,7 @@ export const ChatMarkUp = Html.component({
 	},
 	view: (h, { still, taking, sending, error }) => {
 		const { design, request, asked } = h.props;
-		const version = design.versions.find(({ number }) => number === h.props.version) ?? design.versions[0]!;
+		const version = versionOf(design, h.props.version);
 		return h.section
 			.class("chat-tool chat-markup")
 			.attrs({ "aria-label": "Mark up", "data-markup": design.id })

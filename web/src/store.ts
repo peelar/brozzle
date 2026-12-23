@@ -1,15 +1,16 @@
 // Designs kept in this browser. They look like the studio's own, with `blob:` addresses, so every view shows both.
-import type { Design, DesignVersion } from "../../src/api.ts";
+import type { Design, DesignVersion, GoRequest } from "../../src/api.ts";
+import { currentOf, goneTo } from "../../src/history.ts";
 import { designKind, type DesignSource, portable } from "../../src/portable.ts";
 import { newId } from "./insecure.ts";
 
 /** Bytes, because a private window in Safari stores no `Blob`. */
-type StoredVersion = Pick<DesignVersion, "number" | "note" | "createdAt" | "size"> & {
+type StoredVersion = Pick<DesignVersion, "number" | "from" | "note" | "createdAt" | "size"> & {
 	source: DesignSource;
 	stl: Uint8Array<ArrayBuffer>;
 	picture: Uint8Array<ArrayBuffer> | null;
 };
-type Stored = Pick<Design, "id" | "name" | "kind"> & { versions: StoredVersion[] };
+type Stored = Pick<Design, "id" | "name" | "kind" | "current" | "tip"> & { versions: StoredVersion[] };
 
 export const isLocal = (id: string) => id.startsWith("local-");
 
@@ -86,9 +87,9 @@ export async function localDesigns(): Promise<Design[]> {
 	if (typeof indexedDB === "undefined") return [];
 	const stored = await transact("readonly", (store) => done<Stored[]>(store.getAll())).catch(() => []);
 	return stored
-		.map(({ id, name, kind, versions }) => ({
+		.map(({ id, kind, versions, ...design }) => ({
+			...design,
 			id,
-			name,
 			kind: designKind(kind),
 			versions: versions
 				.map(({ source, stl, picture, ...version }): DesignVersion => {
@@ -109,6 +110,7 @@ export async function localDesigns(): Promise<Design[]> {
 export type NewLocal = {
 	design: string | null;
 	base: number | null;
+	newest: number | null;
 	anyway: boolean;
 	name: string;
 	kind: Design["kind"];
@@ -120,26 +122,42 @@ export type NewLocal = {
 };
 export class StaleLocal extends Error {}
 
-export async function saveLocal({ design, base, anyway, name, kind, ...version }: NewLocal): Promise<{ design: string; version: number }> {
+export async function saveLocal({ design, base, newest: seen, anyway, name, kind, ...version }: NewLocal): Promise<{ design: string; version: number }> {
 	// Read before the transaction, which ends by itself while something else is awaited.
 	const picture = version.picture && new Uint8Array(await version.picture.arrayBuffer());
 	return transact("readwrite", async (store) => {
 		const known = design === null ? undefined : await done<Stored | undefined>(store.get(design));
 		const newest = known?.versions.at(-1)?.number ?? 0;
-		if (known && newest !== base && !anyway) throw new StaleLocal(`v${newest} was saved since you opened v${base}.`);
+		if (known && newest !== seen && !anyway) throw new StaleLocal(`v${newest} was saved since you opened v${base}.`);
 		const id = known?.id ?? `local-${newId()}`;
 		const stored: Stored = {
 			id,
 			name,
 			kind,
+			current: newest + 1,
+			tip: newest + 1,
 			versions: [
 				...(known?.versions ?? []),
-				{ ...version, picture, source: portable(version.source), number: newest + 1, createdAt: new Date().toISOString() },
+				{
+					...version,
+					picture,
+					source: portable(version.source),
+					number: newest + 1,
+					...(known && { from: base ?? currentOf(known) }),
+					createdAt: new Date().toISOString(),
+				},
 			],
 		};
 		await done(store.put(stored));
 		return { design: id, version: newest + 1 };
 	});
 }
+
+/** Puts a design on another of its versions. The pages always name it by its number. */
+export const goLocal = ({ design: id, to }: GoRequest) =>
+	transact("readwrite", async (store) => {
+		const design = await done<Stored | undefined>(store.get(id));
+		if (design && typeof to === "number") await done(store.put({ ...design, ...goneTo(design, to) }));
+	});
 
 export const deleteLocal = (id: string) => transact("readwrite", (store) => done(store.delete(id)));

@@ -19,8 +19,8 @@ Messages may arrive from the user while you work. Take from them what changes th
 - Name each body after what it is, such as Lid, when a design has more than one. The user reads these too.
 
 # Work in versions
-The CAD program holds the last model of this chat, which may be another part, or nothing. Begin with new_design, or with open_design to change a saved one. Only when the user changed the open design by hand and wants that design changed, go on from it as it is: inspect it, and don't open it again, which would lose their changes.
-First version: the simplest shape that answers the question, quickly. After each stage, compare measured numbers (measure, body_topology, inspect.holes for bores) with the ones you expected, then look at a screenshot. Pass the user's requirements to save_version as targets and read its verification: correct unintended defects and save again, and report warnings you leave and checks that came back unknown. A pass compares CAD sizes only and says nothing about physical fit. Call save_version whenever there is something worth showing or printing; the user browses these, and may save versions too. It never overwrites, so save freely after real changes, not after every step.
+The CAD program holds the last model of this chat, which may be another part, or nothing. Begin with new_design, or with open_design to change a saved one: it opens the version the user is on, which may be older than the newest. When they ask for an earlier or later version, call go_to_version. Only when the user changed the open design by hand and wants that design changed, go on from it as it is: inspect it, and don't open it again, which would lose their changes.
+First version: the simplest shape that answers the question, quickly. After each stage, compare measured numbers (measure, body_topology, inspect.holes for bores) with the ones you expected, then look at a screenshot. Pass the user's requirements to save_version as targets and read its verification: correct unintended defects and save again, and report warnings you leave and checks that came back unknown. A pass compares CAD sizes only and says nothing about physical fit. Call save_version whenever there is something worth showing or printing; the user browses these, and may save versions too. It never overwrites: a version made from an older one leaves the later ones in place. So save freely after real changes, not after every step.
 For a mesh body, inspect it before editing. Use find_commands for mesh.convert to make an editable solid, then verify the converted geometry against the original before changing it. If conversion fails, report what could not be preserved. Never silently replace unknown features with a simpler shape.`;
 
 export const modeling = await designTools();
@@ -44,8 +44,8 @@ export const isModeling = (tool: string) => names.has(tool);
 
 /** Whether the last of these calls leave the open design changed and not saved yet. */
 export const isUnsaved = (calls: readonly { name: string; isDone: boolean }[]) => {
-	const last = calls.findLast(({ name }) => CHANGING.includes(name) || name === "save_version");
-	return last !== undefined && !(last.name === "save_version" && last.isDone);
+	const last = calls.findLast(({ name }) => CHANGING.includes(name) || ["save_version", "go_to_version"].includes(name));
+	return last !== undefined && !(!CHANGING.includes(last.name) && last.isDone);
 };
 
 /** The version a tool saved. Chats from before the agent modelled itself have a `design` call for a whole design instead. */

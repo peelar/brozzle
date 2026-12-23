@@ -13,6 +13,7 @@ import { isLocal } from "./store.ts";
 import { AppRoute, Message, Navigation, post, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { BackLink, Way, wayBack } from "./trail.ts";
 import { Blank, Failed, Icon, type IconName, Picture, size } from "./ui.ts";
+import { versionOf } from "./versions.ts";
 
 const empty: Project = { id: "", revision: 0, name: "", chats: [], designs: [], parts: [] };
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
@@ -489,7 +490,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 																h.p.class("meta").children(size(saved.size)),
 																requirement && h.p(requirement),
 																test && h.p.class("project-fit").children(fitLabel(test)),
-																design.versions[0]!.number > version && h.p.class("meta").children("v" + design.versions[0]!.number + " available"),
+																versionOf(design).number !== version && h.p.class("meta").children(`The design is on v${versionOf(design).number}`),
 															),
 													)
 											: h.span.class("project-text").children("Version unavailable"),

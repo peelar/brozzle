@@ -75,6 +75,7 @@ import {
 } from "./studio.ts";
 import { expire, post } from "./toasts.ts";
 import { follow, ReturnToDesign, wayBack, wayFrom } from "./trail.ts";
+import { GoToVersion } from "./versions.ts";
 import { Blank, Icon, type IconName, Wordmark } from "./ui.ts";
 
 const officialDesktopDownload = "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip";
@@ -353,6 +354,11 @@ const StudioNoDeps = StudioDef.make({
 		SettledDraft: ($, { chat, error }) => {
 			const next = chat === $.model.chat ? $.evolve({ changing: false }) : $;
 			return error === null ? next : next.send(ToastProvider, complain("The design stays as it was", error));
+		},
+		ClickedVersion: ($, { request }) => $.run(GoToVersion.make({ request })),
+		SettledVersion: ($, { error }) => {
+			const next = $.run(ReloadDesigns.make());
+			return error === null ? next : next.send(ToastProvider, complain("The design stays on its version", error));
 		},
 		SavedDesign: ($, { design, version }) => $.run(ReloadDesigns.make(), ReturnToDesign.make({ design, version })),
 		ReadyForSaved: ($, { design, version }) => {

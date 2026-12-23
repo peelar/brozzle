@@ -4,6 +4,7 @@ import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
 import type { Chat, Credit, Design, DirectPrinter } from "../../src/api.ts";
+import { currentOf } from "../../src/history.ts";
 import { portable } from "../../src/portable.ts";
 import { workspace } from "./account-panel.ts";
 import { Bench } from "./bench.ts";
@@ -20,6 +21,7 @@ import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { BackLink, Way, wayBack } from "./trail.ts";
+import { VersionSteps, versionOf } from "./versions.ts";
 import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, size } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
@@ -54,6 +56,8 @@ const PageEvents = UiSchema.TaggedEnum({
 	Target: { printer: Schema.Number },
 	Discussed: { text: Schema.String, files: Schema.Array(Schema.instanceOf(File)) },
 	Deleted: {},
+	/** Back, forward or picked. */
+	Went: { version: Schema.Number },
 });
 
 /** What the stage shows now: the 3D view as the person turned it, else the picture, else the first picture when there's no 3D. */
@@ -106,6 +110,8 @@ const DesignPage = Html.component({
 		back: Way,
 		/** The title of the chat it was opened from, where talking about it goes. Else it goes to a new chat. */
 		chat: Schema.optional(Schema.String),
+		/** The chat this version was made in. */
+		origin: Schema.optional(Schema.Struct({ id: Schema.String, title: Schema.String })),
 	}),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
 	model: Schema.Struct({
@@ -150,9 +156,9 @@ const DesignPage = Html.component({
 	}),
 	update: {
 		SelectedVersion: ($, { number }) =>
-			$.evolve({ menu: null }).run(
-				Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop),
-			),
+			$.evolve({ menu: null })
+				.run(Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { v: number }).pipe(Command.asNoop))
+				.emit(PageEvents.Went({ version: number })),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
 		PreviewFailed: ($, { failure }) => $.evolve({ previewFailure: failure }),
 		StillUnavailable: ($, { src }) => $.evolve({ missingStill: src, zoomed: false }),
@@ -167,7 +173,7 @@ const DesignPage = Html.component({
 		ClosedMarkUp: ($) => ($.model.marking ? $.evolve({ marking: null }).run(Forget.make({ src: $.model.marking.src })) : $.model),
 		MarkedUp: ($, { file }) => {
 			const { design, version } = $.props;
-			const number = version ?? design.versions[0]!.number;
+			const { number } = versionOf(design, version);
 			const forget = $.model.marking ? [Forget.make({ src: $.model.marking.src })] : [];
 			return $.evolve({ marking: null })
 				.run(...forget)
@@ -180,7 +186,7 @@ const DesignPage = Html.component({
 		Destinations: ($, { version, targets }) => {
 			const next = $.evolve({ finding: false, targets });
 			const { design, version: selected } = $.props;
-			if ((selected ?? design.versions[0]!.number) !== version) return next;
+			if (versionOf(design, selected).number !== version) return next;
 			if (targets.length !== 1) return next.evolve({ sending: true });
 			return next
 				.run(Navigation.Slicing.push({ search: { design: design.id, v: version } }).pipe(Command.asNoop))
@@ -199,9 +205,7 @@ const DesignPage = Html.component({
 		const { design, setup, printer } = h.props;
 		const { targets } = model;
 		const isOwn = isLocal(design.id);
-		const found = design.versions.findIndex(({ number }) => number === h.props.version);
-		const at = Math.max(found, 0);
-		const version = design.versions[at]!;
+		const version = versionOf(design, h.props.version);
 		const canSend = !isOwn && setup?.connected && workspace();
 		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number } });
 		const failure = model.previewFailure;
@@ -219,7 +223,7 @@ const DesignPage = Html.component({
 		const diagnostic = model.menu === "actions" && lastPreviewFailure();
 		const share = {
 			version: version.number,
-			origin: { id: design.id, version: version.number, name: design.name, kind: design.kind, note: version.note },
+			origin: { id: design.id, version: version.number, newest: design.versions[0]!.number, name: design.name, kind: design.kind, note: version.note },
 			source: async () => portable(await readVersion(design, version.number)),
 		};
 		const canLink = !isOwn && !!document.documentElement.dataset.workspace;
@@ -250,7 +254,11 @@ const DesignPage = Html.component({
 							h.button
 								.attrs({ type: "button", "aria-current": other === version ? "true" : undefined })
 								.on("click", PageMessage.SelectedVersion({ number: other.number }))
-								.children(h.span.class("stencil").children(`v${other.number}`), h.span(other.note), h.span.class("meta").children(date(other.createdAt))),
+								.children(
+									h.span.class("stencil").children(`v${other.number}`),
+									h.span(other.note),
+									h.span.class("meta").children(date(other.createdAt), other.number === currentOf(design) && " · Current"),
+								),
 						),
 					),
 				);
@@ -444,6 +452,7 @@ const DesignPage = Html.component({
 												),
 										}),
 							fallback && !unavailable && retryButton(),
+							VersionSteps(h, design, version.number, { onGo: (number) => PageMessage.SelectedVersion({ number }) }),
 							!unavailable &&
 								IconButton(h, {
 									icon: "markup",
@@ -501,18 +510,21 @@ const DesignPage = Html.component({
 						),
 					h.p.class("version-note").children(version.note),
 					version.credit && credit(h, version.credit),
-					h.p
-						.class("meta")
-						.children(
-							h.span(size(version.size)),
-							h.span(date(version.createdAt)),
-							!version.credit && version.author && h.span.class("design-author").children(`By ${version.author}`),
-							h.span(KIND[design.kind]),
+					h.p.class("meta").children(
+						h.span(size(version.size)),
+						h.span(date(version.createdAt)),
+						!version.credit && version.author && h.span.class("design-author").children(`By ${version.author}`),
+						h.span(KIND[design.kind]),
+						h.props.origin &&
 							h.a
-								.class("text-button source-download")
-								.attrs({ href: version.source, download: "", "aria-label": "Download source" })
-								.children(Icon(h, "code"), "Source"),
-						),
+								.class("text-button version-chat")
+								.attrs({ href: AppRoute.Chat.href({ params: { id: h.props.origin.id } }), title: "The chat it was made in" })
+								.children(Icon(h, "chat"), h.span(h.props.origin.title)),
+						h.a
+							.class("text-button source-download")
+							.attrs({ href: version.source, download: "", "aria-label": "Download source" })
+							.children(Icon(h, "code"), "Source"),
+					),
 					design.instructions
 						?.filter((guide) => guide.version === version.number)
 						.map((guide) =>
@@ -533,7 +545,7 @@ const DesignPage = Html.component({
 						),
 					design.fits
 						?.filter((f) => f.version === version.number || f.result?.version === version.number)
-						.map((test) => Fit(h, { key: test.id, props: { test, latest: design.versions[0]!.number } })),
+						.map((test) => Fit(h, { key: test.id, props: { test, current: versionOf(design).number } })),
 					version.verification ? Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number } }) : false,
 				),
 		);
@@ -624,7 +636,7 @@ const DesignGallery = Html.component({
 			designs.length || drafts.length
 				? h.ul.class("gallery").children(
 						designs.map((design) => {
-							const version = design.versions[0]!;
+							const version = versionOf(design);
 							return h.li
 								.key(design.id)
 								.children(
@@ -755,7 +767,8 @@ export const designView = StudioDef.fragment(
 			onFailure: () => h.main.class("page").children(Failed(h, "The design couldn't be loaded.", Message.ClickedReload())),
 			onSuccess: ({ value, waiting }) => {
 				const design = value.find((design) => design.id === id);
-				const number = design?.versions.find((other) => other.number === version)?.number ?? design?.versions[0]!.number;
+				const number = design && versionOf(design, version).number;
+				const origin = design && model.chats?.find((chat) => chat.id === versionOf(design, version).chat);
 				// One that was just saved is on its way.
 				if ((!design && waiting) || (view !== "show" && !setup)) return h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" });
 				const back = wayBack(
@@ -776,11 +789,20 @@ export const designView = StudioDef.fragment(
 				return design
 					? DesignPage(h, {
 							key: id,
-							props: { design, setup, printer, back, ...(version !== undefined && { version }), ...(chat && { chat: chat.title }) },
+							props: {
+								design,
+								setup,
+								printer,
+								back,
+								...(version !== undefined && { version }),
+								...(chat && { chat: chat.title }),
+								...(origin && { origin: { id: origin.id, title: origin.title } }),
+							},
 							onEmit: {
 								Target: ({ printer }) => Message.SelectedTarget({ printer }),
 								Discussed: (discussed) => Message.ClickedDiscuss({ ...discussed, ...(chat && { chat: chat.id }) }),
 								Deleted: () => Message.DeletedDesign(),
+								Went: ({ version }) => Message.ClickedVersion({ request: { design: id, to: version } }),
 							},
 						})
 					: h.main

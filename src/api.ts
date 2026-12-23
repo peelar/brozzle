@@ -306,6 +306,9 @@ export type Design = {
 	kind: DesignKind;
 	/** Newest first. Never empty. */
 	versions: DesignVersion[];
+	/** The version the person is on, and the end of the line that back and forward follow. `src/history.ts` reads both. */
+	current?: number;
+	tip?: number;
 };
 
 /** CAD dimensions in mm, before slicing. Hole centres refer to the XY plane of the saved model. */
@@ -387,6 +390,10 @@ export type DesignVersion = {
 	verification?: Verification;
 	parameters?: { name: string; value: number }[];
 	number: number;
+	/** The version it was made from. Older ones don't say, and came from the one before. */
+	from?: number;
+	/** The chat it was made in, or that the version it was made from belongs to. Null when nobody knows. */
+	chat?: string | null;
 	/** What changed, in a sentence. */
 	note: string;
 	createdAt: string;
@@ -419,11 +426,14 @@ export type Draft = {
 	/** How many shapes show the way here, the last being this one: `api/draft/<chat>/<revision>/step-<n>.stl`, from 1. */
 	steps?: number;
 	name: string;
-	/** The version it was opened from or last saved as. */
-	base: { id: string; version: number } | null;
+	/** The version it was opened from or last saved as. `newest` was the newest one then. */
+	base: { id: string; version: number; newest?: number } | null;
+	/** Whether it differs from `base`. Left out in drafts from before this was kept. */
+	unsaved?: boolean;
 	bodies: number;
 	parameters: Parameter[];
 	undo: number;
+	/** Steps the person went back through, which forward does again. */
 	redo: number;
 	/** Steps that failed to build. */
 	problems: string[];
@@ -556,7 +566,9 @@ export type DecisionRequest = { job: string; allow: boolean };
 export type StopRequest = { chat: string };
 export type ArchiveRequest = { chat: string; archived: boolean };
 export type MessageAnswer = { chat: string };
-export type DraftRequest = { chat: string; revision: number } & ({ parameters: Record<string, string> } | { step: "undo" | "redo" });
+export type DraftRequest = { chat: string; revision: number } & ({ parameters: Record<string, string> } | { step: "back" | "forward" });
+/** `POST /api/designs/go`: makes a version the one the design is on, or the one before or after it. Answers `SavedVersion`. */
+export type GoRequest = { design: string; to: number | "back" | "forward" };
 
 /** A version made in the browser. */
 export type SaveRequest = {
@@ -564,8 +576,10 @@ export type SaveRequest = {
 	request: string;
 	/** The design to add a version to. Null makes a new one. */
 	design: string | null;
-	/** The version it was made from. 409 when there is a newer one, unless `anyway`. */
+	/** The version it was made from. */
 	base: number | null;
+	/** The newest version when that was opened, by default `base`. 409 when there is a newer one, unless `anyway`. */
+	newest?: number;
 	anyway?: boolean;
 	name: string;
 	kind: Design["kind"];

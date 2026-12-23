@@ -2011,6 +2011,17 @@ code {
 .icon-button.stage-markup:active:not(:disabled) {
 	background: color-mix(in srgb, var(--ink) 18%, var(--paper));
 }
+/* Back and forward through a design's versions, on its preview. */
+.version-steps {
+	position: absolute;
+	left: 4px;
+	bottom: 4px;
+	display: flex;
+}
+.stage-view:has(> .version-steps) > .stage-retry,
+.chat-design-stage:has(> .version-steps) .stage-retry {
+	left: 104px;
+}
 .stage-view > .stage-retry {
 	position: absolute;
 	left: 10px;
@@ -2120,6 +2131,14 @@ code {
 		sans-serif;
 	color: var(--dust);
 	padding-inline: 8px;
+}
+.version-chat {
+	max-width: 100%;
+}
+.version-chat span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 button.design-version {
 	display: flex;
@@ -3623,6 +3642,9 @@ a.job-link:hover {
 	border-radius: var(--radius);
 	background: var(--slab);
 	overflow: hidden;
+}
+.chat-design-stage {
+	position: relative;
 }
 .chat-design .model-view {
 	height: clamp(240px, 46dvh, 460px);

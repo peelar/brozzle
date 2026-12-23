@@ -7,15 +7,31 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { arr, bool, int, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Draft, DraftRequest, SavedVersion } from "./api.ts";
+import type { Draft, DraftRequest, GoRequest, SavedVersion } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, openCad, run } from "./cad.ts";
-import { createQueue, DESIGNS, listDesigns, listDesignsTool, oneAtATime, readJson, versionNumbers, writeVersion } from "./designs.ts";
+import {
+	createQueue,
+	currentVersion,
+	DESIGNS,
+	findVersion,
+	listDesigns,
+	listDesignsTool,
+	moveDesign,
+	oneAtATime,
+	readJson,
+	versionFile,
+	versionNumbers,
+	writeVersion,
+} from "./designs.ts";
+import { fitParameter } from "./fit-geometry.ts";
+import { backFrom, forwardFrom } from "./history.ts";
 import { growth } from "./growth.ts";
-import { callMcp, mcpTools, type Output, type Tool } from "./mcp.ts";
+import { callMcp, mcpTools, type Output, text, type Tool } from "./mcp.ts";
 import { Refused } from "./portable.ts";
 
 export const UPLOADS = resolve(DATA_DIR, "uploads");
@@ -35,6 +51,8 @@ type Session = {
 	isWorking: boolean;
 	program?: Promise<Client>;
 	idle?: NodeJS.Timeout;
+	/** How many steps could be undone when the design was opened or saved. Unknown once its program was closed. */
+	clean?: number | undefined;
 	/** The steps of the design's history. */
 	features?: readonly unknown[] | undefined;
 	/** Done once every change so far was announced, in order. */
@@ -74,6 +92,9 @@ const announce = (session: Session, grow?: () => Promise<Buffer[]>) => {
 		for (const listener of listeners) listener(chat, shapes.length ? { ...draft, steps: shapes.length } : draft);
 	});
 };
+/** Set by the studio: chats whose open design stays as it is when the person goes to another version, such as while the agent works. */
+export const following = { isHeld: async (_chat: string): Promise<boolean> => false };
+
 export const getDraft = (chat: string): Draft | null => sessions.get(chat)?.notes.draft ?? null;
 
 const withoutSteps = (draft: Draft): Draft => ({ ...draft, undo: 0, redo: 0 });
@@ -160,6 +181,7 @@ function cad(session: Session): Promise<Client> {
 	const forget = () => {
 		if (session.program !== starting) return;
 		delete session.program;
+		delete session.clean;
 		session.notes = { ...session.notes, draft: withoutSteps(session.notes.draft) };
 		announce(session);
 	};
@@ -178,14 +200,43 @@ function cad(session: Session): Promise<Client> {
 	return starting;
 }
 
-/** Call it after every change, in turn. `isBuilding` when the change may have added steps to the design. */
-async function keep(session: Session, client: Client, base: Draft["base"] = session.notes.draft.base, isBuilding = false): Promise<void> {
+/**
+ * Call it after every change, in turn. `base` and `name` when the design was just opened or saved, `step` when the person went back
+ * or forward one step, and `isBuilding` when the change may have added steps to the design.
+ */
+async function keep(
+	session: Session,
+	client: Client,
+	{ base, name, step, isBuilding }: { base?: Draft["base"]; name?: string; step?: -1 | 1; isBuilding?: boolean } = {},
+) {
 	await run(client, "save", { path: fileOf(session.owner), overwrite: true });
-	const revision = Math.max(Date.now(), session.notes.draft.revision + 1);
+	const { draft } = session.notes;
+	const revision = Math.max(Date.now(), draft.revision + 1);
 	const before = session.features;
 	const { features, ...shape } = await inspect(client);
 	session.features = features;
-	await keepNotes(session, { draft: { revision, base, ...shape } });
+	const isSame = isDeepStrictEqual(before, features) && shape.undo === draft.undo && isDeepStrictEqual(shape.parameters, draft.parameters);
+	let unsaved = draft.unsaved;
+	if (base !== undefined) {
+		unsaved = false;
+		session.clean = shape.undo;
+	} else if (step) unsaved = shape.undo !== session.clean;
+	else if (!isSame) {
+		unsaved = true;
+		// The way back to the saved shape is gone.
+		if (session.clean !== undefined && draft.undo < session.clean) delete session.clean;
+	}
+	await keepNotes(session, {
+		draft: {
+			revision,
+			base: base === undefined ? draft.base : base,
+			...(unsaved !== undefined && { unsaved }),
+			...shape,
+			// The CAD program names a design it opens after its file here, which is the owner's.
+			name: name ?? (shape.name === String(session.owner) ? draft.name : shape.name),
+			redo: step ? draft.redo - step : isSame && base === undefined ? draft.redo : 0,
+		},
+	});
 	// Only steps added at the end show how it grew. An earlier one that changed gives a new shape at once.
 	const hasGrown = isBuilding && listeners.size > 0 && before && features && features.length > before.length + 1 && before.every((id, i) => id === features[i]);
 	announce(session, hasGrown ? await growth(FOLDER, fileOf(session.owner), before.length, features.length).catch(() => undefined) : undefined);
@@ -209,30 +260,182 @@ export async function draftFile(chat: string, revision: number, name: string): P
 	}
 }
 
+const catchUp = (chat: string) =>
+	inTurn(chat, async () => {
+		const session = sessions.get(chat);
+		const base = session?.notes.draft.base;
+		if (!session || !base || session.isWorking || session.notes.draft.unsaved !== false || session.notes.draft.redo) return;
+		if (!(await versionNumbers(base.id)).length) return;
+		const version = await currentVersion(base.id);
+		if (version === base.version) return;
+		try {
+			await openVersion(session, await cad(session), { design: base.id, version });
+			await keepNotes(session, { news: [`went on to v${version} of ${base.id}, which is open now`] });
+		} finally {
+			closeWhenIdle(session);
+		}
+	});
+
+const redone = async (session: Session, client: Client) => {
+	for (let { redo } = session.notes.draft; redo > 0; redo--) {
+		await command(client, "edit.redo", {});
+		await keep(session, client, { step: 1 });
+	}
+};
+
+/** Whether the open design has something that `base` lacks. */
+async function isUnsaved({ owner, notes: { draft } }: Session, client: Client): Promise<boolean> {
+	if (!draft.bodies || draft.unsaved === false) return false;
+	const { base } = draft;
+	if (!base || !(await versionNumbers(base.id)).includes(base.version)) return true;
+	const { parameters } = await versionFile(base.id, base.version);
+	if (!isDeepStrictEqual(parameters, draft.parameters.flatMap(fitParameter))) return true;
+	const path = join(FOLDER, `${owner}-${randomUUID()}.stl`);
+	try {
+		const { isError } = await callMcp(client, "export", { path });
+		return isError || !(await readFile(path)).equals(await readFile(join(DESIGNS, base.id, `v${base.version}`, "model.stl")));
+	} finally {
+		await rm(path, { force: true });
+	}
+}
+
+/**
+ * Before something else takes the place of the open design: keeps what isn't saved as a version ahead of the one it was
+ * made from, so that forward brings it back.
+ */
+async function keepUnsaved(session: Session, client: Client): Promise<SavedVersion | undefined> {
+	if (!(await isUnsaved(session, client))) return undefined;
+	const { base, name } = session.notes.draft;
+	const design = base && (await listDesigns()).find(({ id }) => id === base.id);
+	return oneAtATime(() =>
+		writeVersion(client, {
+			design: design?.id ?? null,
+			name: design?.name ?? (name || "Unsaved design"),
+			kind: design?.kind ?? "one-off",
+			note: "Changes that weren’t saved yet.",
+			chat: session.notes.chat,
+			isAhead: true,
+			...(design && { from: base!.version }),
+		}),
+	);
+}
+
+/** Opens a saved version in place of the open design. */
+async function openVersion(session: Session, client: Client, { design, version }: SavedVersion) {
+	await run(client, "open", { path: join(DESIGNS, design, `v${version}`, "model.sc") });
+	// Saved elsewhere at once, so that later changes never touch the file.
+	const { name } = await readJson<{ name: string }>(join(DESIGNS, design, "design.json"));
+	await keep(session, client, { base: { id: design, version, newest: (await versionNumbers(design))[0]! }, name });
+}
+
+/**
+ * Puts a design on another version. Chats that have it open go along, and what they hadn't saved is kept first.
+ * `own` is a chat whose turn it already is.
+ */
+export async function goTo(request: GoRequest, own?: Session): Promise<SavedVersion & { kept?: SavedVersion }> {
+	if (!own) return goAlong(request);
+	// Others that go somewhere at the same time leave this one out, so that no two wait for each other.
+	const { isWorking } = own;
+	own.isWorking = true;
+	try {
+		return await goAlong(request, own);
+	} finally {
+		own.isWorking = isWorking;
+	}
+}
+async function goAlong({ design, to }: GoRequest, own?: Session): Promise<SavedVersion & { kept?: SavedVersion }> {
+	const going: Session[] = [];
+	for (const session of sessions.values())
+		if (session === own || (session.notes.draft.base?.id === design && !session.isWorking && !(await following.isHeld(session.notes.chat))))
+			going.push(session);
+	/** Has the design open still, after waiting for its turn. */
+	const inOpen = (session: Session, work: () => Promise<void>) => {
+		if (session === own) return work();
+		return inTurn(session.notes.chat, async () => {
+			if (sessions.get(session.notes.chat) !== session || session.isWorking || session.notes.draft.base?.id !== design) return;
+			try {
+				await work();
+			} catch (error) {
+				// Its open design stays as it is. The person went to another version all the same.
+				console.error("An open design didn't go along to another version:", error);
+			} finally {
+				closeWhenIdle(session);
+			}
+		});
+	};
+	const kept = new Map<Session, SavedVersion | undefined>();
+	for (const session of going)
+		await inOpen(session, async () => {
+			const { draft } = session.notes;
+			if (draft.unsaved !== false || draft.redo) {
+				const client = await cad(session);
+				await redone(session, client);
+				kept.set(session, await keepUnsaved(session, client));
+			} else kept.set(session, undefined);
+		});
+	const gone = await oneAtATime(() => moveDesign(design, to));
+	for (const session of going) {
+		if (!kept.has(session)) continue;
+		await inOpen(session, async () => {
+			await openVersion(session, await cad(session), gone);
+			const saved = kept.get(session);
+			// What was changed before belongs to the version left behind.
+			const news = `went to v${gone.version} of ${design}, which is open now${saved ? `; what wasn't saved is v${saved.version}` : ""}`;
+			if (session !== own) await keepNotes(session, { news: [news] });
+		});
+	}
+	const saved = own && kept.get(own);
+	return { ...gone, ...(saved && { kept: saved }) };
+}
+
+/** The person goes back or forward on the open design: through the steps that aren't saved, then through the saved versions. */
+async function stepDraft(session: Session, step: "back" | "forward"): Promise<void> {
+	if (step !== "back" && step !== "forward") throw new Refused("Reload the page, then try again.");
+	const client = await cad(session);
+	const { base, unsaved, undo, redo } = session.notes.draft;
+	const by = step === "back" ? -1 : 1;
+	if (step === "back" ? unsaved !== false && undo > 0 : redo > 0) {
+		await command(client, step === "back" ? "edit.undo" : "edit.redo", {});
+		await keep(session, client, { step: by });
+		await keepNotes(session, { news: [...session.notes.news, `went ${step} one step`].slice(-50) });
+		return;
+	}
+	if (!base) throw new Refused(step === "back" ? "This is where the design began." : "There is nothing after this.");
+	// Without its steps, for example after a restart, what isn't saved goes in one.
+	const design = (await listDesigns()).find(({ id }) => id === base.id);
+	if (!design) throw new Refused("This design was deleted.");
+	const isLoose = step === "back" && unsaved !== false && (await isUnsaved(session, client));
+	const to = isLoose ? base.version : step === "back" ? backFrom(design, base.version) : forwardFrom(design, base.version);
+	if (to === undefined) throw new Refused(step === "back" ? "This is the first version." : "This is the last version.");
+	const gone = await goTo({ design: base.id, to }, session);
+	await keepNotes(session, { news: [`went to v${gone.version} of ${base.id}, which is open now`] });
+}
+
 /** A change the person made on the page. The agent hears of it with the next message in that chat. */
 export const changeDraft = (request: DraftRequest): Promise<void> =>
 	inTurn(request.chat, async () => {
 		const session = sessions.get(request.chat);
 		if (!session || session.isWorking || request.revision !== session.notes.draft.revision) throw new Refused("The design has changed since. Look again.");
 		try {
-			const client = await cad(session);
-			let said: string[];
-			if ("step" in request) {
-				await command(client, request.step === "undo" ? "edit.undo" : "edit.redo", {});
-				said = [`pressed ${request.step}`];
-			} else {
+			if ("step" in request) await stepDraft(session, request.step);
+			else {
+				const client = await cad(session);
 				await command(client, "parameters.change", { changes: request.parameters });
-				said = Object.entries(request.parameters).map(([name, expression]) => `set ${name} to ${expression}`);
+				const said = Object.entries(request.parameters).map(([name, expression]) => `set ${name} to ${expression}`);
+				await keep(session, client);
+				await keepNotes(session, { news: [...session.notes.news, ...said].slice(-50) });
 			}
-			await keep(session, client);
-			await keepNotes(session, { news: [...session.notes.news, ...said].slice(-50) });
 			await session.told;
 		} finally {
 			closeWhenIdle(session);
 		}
 	});
 
+/** What the person changed by hand, for the agent. A design that went on elsewhere is opened as it is now. */
 export async function takeNews(chat: string): Promise<string | undefined> {
+	const open = sessions.get(chat)?.notes.draft;
+	if (open?.base && open.unsaved === false && !(await following.isHeld(chat)))
+		await catchUp(chat).catch((error) => console.error("An open design didn't catch up:", error));
 	if (!sessions.get(chat)?.notes.news.length) return undefined;
 	return inTurn(chat, async () => {
 		const session = sessions.get(chat)!;
@@ -272,50 +475,90 @@ export async function designTools(): Promise<Tool[]> {
 		return change(owner, async (client, session) => {
 			session.features ??= (await inspect(client)).features;
 			const result = await callMcp(client, name, args, signal);
-			await keep(session, client, undefined, true);
+			await keep(session, client, { isBuilding: true });
 			return result;
 		});
 	});
 	await client.close();
-	return [...tools, listDesignsTool, newDesign, openDesign, saveVersion];
+	return [...tools, listDesignsTool, newDesign, openDesign, saveVersion, goToVersion];
 }
+
+/** Adds to what a tool answers. A program gets one object. */
+function tell(result: Output, facts: object): Output {
+	const [first, ...rest] = result.output;
+	try {
+		const value: unknown = first?.type === "text" && JSON.parse(first.text);
+		if (value && typeof value === "object" && !Array.isArray(value)) return { ...result, output: [...text({ ...facts, ...value }).output, ...rest] };
+	} catch {
+		// Too long, so it was cut.
+	}
+	return Object.keys(facts).length ? { ...result, output: [...text(facts).output, ...result.output] } : result;
+}
+const keptAs = (saved: SavedVersion | undefined) => (saved ? { unsaved_changes_kept_as: { design_id: saved.design, version: saved.version } } : {});
+/** Makes room for another design. Says for the agent what became of the open one. */
+async function replaced(session: Session, client: Client, discard: boolean | undefined): Promise<object> {
+	try {
+		return keptAs(discard ? undefined : await keepUnsaved(session, client));
+	} catch (error) {
+		if (!(error instanceof Refused)) throw error;
+		throw new Refused(
+			`The open design has unsaved changes that can't be kept as a version: ${error.message}. Repair it first, or pass discard_unsaved if the user doesn't need it.`,
+		);
+	}
+}
+const discard_unsaved = opt(bool({ description: "Drop unsaved changes that can't be kept" }));
 
 const newDesign = defineTool({
 	name: "new_design",
-	description: "Start from an empty design. The open one is discarded; save_version keeps it.",
-	parameters: obj({ name: str() }),
-	execute: ({ name }, { conversationId }) =>
+	description: "Start from an empty design. Unsaved changes of the open one are kept as a version.",
+	parameters: obj({ name: str(), discard_unsaved }),
+	execute: ({ name, discard_unsaved: discard }, { conversationId }) =>
 		change(conversationId, async (client, session) => {
+			const kept = await replaced(session, client, discard);
 			const result = await run(client, "new_design", { name });
-			await keep(session, client, null);
-			return result;
+			await keep(session, client, { base: null, name });
+			return tell(result, kept);
 		}),
 });
 
 const openDesign = defineTool({
 	name: "open_design",
 	description:
-		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. The design open now is discarded; save_version keeps it.",
+		"Open a saved design to change it, with its editable history. An attached STEP, STL or 3MF file opens as a new design without history; STL and 3MF give mesh bodies. Unsaved changes of the design open now are kept as a version. A saved change to an older version becomes a new version, and the later ones stay. To put the user on another version, use go_to_version.",
 	parameters: obj({
 		attachment: opt(str({ description: "Path of an attached file, instead of design_id" })),
 		design_id: opt(str()),
-		version: opt(int({ description: "Default: the newest" })),
+		version: opt(int({ description: "Default: the one the user is on" })),
+		discard_unsaved,
 	}),
-	execute: async ({ attachment, design_id: id, version }, { conversationId }) => {
-		if (attachment) return openFile(conversationId, attachment, null);
-		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
-		if (!found) throw new Error("There is no such design or version. list_designs names them.");
-		return openFile(conversationId, join(DESIGNS, id!, `v${found.number}`, "model.sc"), { id: id!, version: found.number });
+	execute: async ({ attachment, design_id: id, version, discard_unsaved: discard }, { conversationId }) => {
+		const found = attachment ? undefined : await findVersion(id, version);
+		if (!attachment && !found) throw new Error("There is no such design or version. list_designs names them.");
+		return change(conversationId, async (client, session) => {
+			const kept = await replaced(session, client, discard);
+			if (found) await openVersion(session, client, { design: id!, version: found.number });
+			else {
+				await run(client, "open", { path: attachment! });
+				await keep(session, client, { base: null, name: "" });
+			}
+			return tell(await callMcp(client, "inspect_design", {}), kept);
+		});
 	},
 });
 
-const openFile = (owner: ConversationId, path: string, base: Draft["base"]): Promise<Output> =>
-	change(owner, async (client, session) => {
-		await run(client, "open", { path });
-		// Saved elsewhere at once, so that later changes never touch the file.
-		await keep(session, client, base);
-		return callMcp(client, "inspect_design", {});
-	});
+const goToVersion = defineTool({
+	name: "go_to_version",
+	description:
+		"Go back or forward through the versions of a design for the user, such as when they ask for the previous one, and open that version. Every version stays. Changes, prints and the pages of the studio go on from the version the design is on. Give version or step.",
+	parameters: obj({ design_id: str(), step: opt(oneOf(["back", "forward"])), version: opt(int()) }),
+	execute: ({ design_id: design, step, version }, { conversationId }) =>
+		change(conversationId, async (client, session) => {
+			const to = version ?? step;
+			if (to === undefined) throw new Refused("Give the version, or step back or forward");
+			const gone = await goTo({ design, to }, session);
+			return tell(await callMcp(client, "inspect_design", {}), { design_id: design, version: gone.version, ...keptAs(gone.kept) });
+		}),
+});
 
 export type SaveDetails = SavedVersion & { size: number[] };
 
@@ -361,9 +604,10 @@ const saveVersion = defineTool({
 			const { base } = session.notes.draft;
 			const saved = await oneAtATime(async () => {
 				const newest = design_id ? (await versionNumbers(design_id))[0] : undefined;
-				if (base && base.id === design_id && newest !== undefined && newest > base.version && !despite_newer) {
+				const seen = base?.newest ?? base?.version;
+				if (base && base.id === design_id && newest !== undefined && newest > seen! && !despite_newer) {
 					throw new Refused(
-						`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer if yours should replace them.`,
+						`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer to go on from v${base.version} without them. v${newest} stays either way.`,
 					);
 				}
 				return writeVersion(client, {
@@ -372,11 +616,13 @@ const saveVersion = defineTool({
 					kind,
 					note,
 					targets,
+					chat: session.notes.chat,
+					...(base && base.id === design_id && { from: base.version }),
 					author: "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
 				});
 			}).finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
 			const { design, version, size, libraryFileId } = saved;
-			await keep(session, client, { id: design, version });
+			await keep(session, client, { base: { id: design, version, newest: version }, name });
 			return {
 				output: [
 					{

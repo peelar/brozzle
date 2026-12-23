@@ -8,6 +8,7 @@ import type { Design, DesignTargets, DesignVersion, FitTest, RebuildRequest, Reb
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
 import { fitParameter } from "./fit-geometry.ts";
+import { backFrom, currentOf, forwardFrom, goneTo } from "./history.ts";
 import { addFile } from "./library.ts";
 import { text } from "./mcp.ts";
 import { cleanText, designKind, portable, Refused } from "./portable.ts";
@@ -28,8 +29,11 @@ export async function readJson<T>(path: string): Promise<T> {
 	return JSON.parse(await readFile(path, "utf8")) as T;
 }
 
-type DesignFile = Pick<Design, "name" | "kind">;
-type VersionFile = Pick<DesignVersion, "number" | "note" | "author" | "credit" | "createdAt" | "size" | "libraryFileId" | "verification" | "parameters"> & {
+type DesignFile = Pick<Design, "name" | "kind" | "current" | "tip">;
+type VersionFile = Pick<
+	DesignVersion,
+	"number" | "from" | "chat" | "note" | "author" | "credit" | "createdAt" | "size" | "libraryFileId" | "verification" | "parameters"
+> & {
 	/** The browser's save it came from, so that a retry isn't a second version. */
 	request?: string;
 	/** Written atomically with the geometry, so a retry can recover a committed fit result. */
@@ -45,6 +49,21 @@ const isId = (id: string) => /^[a-z0-9][a-z0-9-]*$/.test(id);
 const folderOf = (id: string, version: number) => join(DESIGNS, id, `v${version}`);
 export const versionFile = (id: string, version: number) => readJson<VersionFile>(join(folderOf(id, version), "version.json"));
 
+const designPath = (id: string) => join(DESIGNS, id, "design.json");
+async function writeDesign(id: string, design: DesignFile) {
+	const path = designPath(id);
+	await writeFile(`${path}.tmp`, JSON.stringify(design));
+	await rename(`${path}.tmp`, path);
+}
+
+/** What back and forward follow in a design. */
+async function treeOf(id: string) {
+	const versions = await Promise.all((await versionNumbers(id)).map((number) => versionFile(id, number)));
+	return { ...(await readJson<DesignFile>(designPath(id))), versions };
+}
+/** The version a design is on. */
+export const currentVersion = async (id: string) => currentOf(await treeOf(id));
+
 export async function listDesigns(): Promise<Design[]> {
 	const designs: Design[] = [];
 	for (const id of (await readdir(DESIGNS).catch(() => [])).filter(isId)) {
@@ -58,8 +77,8 @@ export async function listDesigns(): Promise<Design[]> {
 			}),
 		);
 		if (versions.length) {
-			const { name, kind } = await readJson<DesignFile>(join(DESIGNS, id, "design.json"));
-			designs.push({ id, name, kind: designKind(kind), versions });
+			const design = await readJson<DesignFile>(designPath(id));
+			designs.push({ ...design, id, kind: designKind(design.kind), versions });
 		}
 	}
 	return designs.sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt));
@@ -80,22 +99,24 @@ export async function savedSource(filename: string, data: Buffer): Promise<Saved
 export const listDesignsTool = defineTool({
 	name: "list_designs",
 	description:
-		"List the saved designs with their versions, newest first. Includes editable lengths in mm and the latest geometry checks. The user saves versions too.",
+		"List the saved designs with their versions, newest first. current is the version the user is on, which may be older than the newest: go on from that one. Includes editable lengths in mm and its geometry checks. The user saves versions too.",
 	parameters: obj({}),
 	replay: "safe",
 	execute: async () =>
 		text(
-			(await listDesigns()).map(({ id, name, kind, versions }) => ({
-				design_id: id,
-				name,
-				kind,
-				versions: versions.map(({ number, note, size, libraryFileId, parameters, verification }, index) => ({
+			(await listDesigns()).map((design) => ({
+				design_id: design.id,
+				name: design.name,
+				kind: design.kind,
+				current: currentOf(design),
+				versions: design.versions.map(({ number, from, note, size, libraryFileId, parameters, verification }) => ({
 					number,
+					...(from !== undefined && { from }),
 					note,
 					size_mm: size,
 					library_file_id: libraryFileId,
 					parameters_mm: parameters,
-					...(index === 0 ? { verification } : {}),
+					...(number === currentOf(design) ? { verification } : {}),
 				})),
 			})),
 		),
@@ -123,11 +144,25 @@ export function createQueue() {
 /** Versions are written one at a time, so that chats and the browser can't take the same number. */
 export const oneAtATime = createQueue();
 
-type NewVersion = DesignFile & Pick<VersionFile, "note" | "author" | "credit" | "request" | "fit"> & { design: string | null; targets?: DesignTargets };
+type NewVersion = Pick<DesignFile, "name" | "kind"> &
+	Pick<VersionFile, "note" | "author" | "credit" | "request" | "fit" | "from"> & {
+		design: string | null;
+		targets?: DesignTargets;
+		/** The chat it was made in. By default that of the version it was made from. */
+		chat?: string;
+		/** Keeps the design on the version it is on, with the new one ahead of it. */
+		isAhead?: boolean;
+	};
 export type Written = SavedVersion & { size: DesignVersion["size"]; libraryFileId: number | null; verification: Verification };
 
-/** Saves the design this CAD program has open as the next version. Call it inside `oneAtATime`. */
-export async function writeVersion(client: Client, { design, name, kind, note, author, credit, request, fit, targets }: NewVersion): Promise<Written> {
+/**
+ * Saves the design this CAD program has open as a new version, made from version `from` or else the one the design is on.
+ * The design is on the new one then. Call it inside `oneAtATime`.
+ */
+export async function writeVersion(
+	client: Client,
+	{ design, name, kind, note, author, credit, request, fit, targets, from, chat, isAhead }: NewVersion,
+): Promise<Written> {
 	const extents = await measurePrintable(client);
 	const size = extents.map((mm) => Number(mm.toFixed(1))) as DesignVersion["size"];
 	const { parameters: rows, bodies } = await inspect(client);
@@ -138,8 +173,11 @@ export async function writeVersion(client: Client, { design, name, kind, note, a
 	let id = design ?? base;
 	for (let n = 2; design === null && taken.has(id); n++) id = `${base}-${n}`;
 	const number = ((await versionNumbers(id))[0] ?? 0) + 1;
-	if (number > 1) {
-		const before = await versionFile(id, number - 1);
+	const tree = design === null ? undefined : await treeOf(design);
+	if (tree) {
+		from ??= currentOf(tree);
+		const before = await versionFile(id, from);
+		chat ??= before.chat ?? undefined;
 		if (targets === undefined) targets = before.verification?.targets;
 		// A change to someone else's model is still theirs.
 		credit ??= before.credit;
@@ -158,6 +196,8 @@ export async function writeVersion(client: Client, { design, name, kind, note, a
 		verification = await verify(client, bodies, extents, targets);
 		const version: VersionFile = {
 			number,
+			...(from !== undefined && { from }),
+			chat: chat ?? null,
 			note,
 			author,
 			...(credit && { credit }),
@@ -171,7 +211,8 @@ export async function writeVersion(client: Client, { design, name, kind, note, a
 		};
 		await writeFile(join(folder, "version.json"), JSON.stringify(version));
 		await mkdir(join(DESIGNS, id), { recursive: true });
-		await writeFile(join(DESIGNS, id, "design.json"), JSON.stringify({ name, kind } satisfies DesignFile));
+		// A version it names that isn't there yet counts as the newest one.
+		await writeDesign(id, { name, kind, current: isAhead && tree ? currentOf(tree) : number, tip: number });
 		await rename(folder, folderOf(id, number));
 	} finally {
 		await rm(folder, { recursive: true, force: true });
@@ -180,6 +221,45 @@ export async function writeVersion(client: Client, { design, name, kind, note, a
 	const libraryFileId = await libraryFile(id, number).catch((error) => (console.error("The STL is not in the library yet:", error), null));
 	for (const listener of changed) listener();
 	return { design: id, version: number, size, libraryFileId, verification };
+}
+
+/** Puts a design on a version, or on the one before or after it. Call it inside `oneAtATime`. */
+export async function moveDesign(id: string, to: number | "back" | "forward"): Promise<SavedVersion> {
+	if (!isId(id) || !(await versionNumbers(id)).length) throw new Refused("This design is gone.");
+	const { versions, ...design } = await treeOf(id);
+	const tree = { ...design, versions };
+	const number = to === "back" ? backFrom(tree) : to === "forward" ? forwardFrom(tree) : to;
+	if (number === undefined) throw new Refused(to === "back" ? "This is the first version." : "This is the last version.");
+	if (!versions.some((version) => version.number === number)) throw new Refused("There is no such version.");
+	await writeDesign(id, { ...design, ...goneTo(tree, number) });
+	for (const listener of changed) listener();
+	return { design: id, version: number };
+}
+
+/**
+ * Writes down the chat of each version saved before versions kept it. `chatOf` finds it from what the chats say.
+ * A version made by hand belongs to the chat of the one before it.
+ */
+export async function findChats(chatsOf: () => Promise<ReadonlyMap<string, string>>): Promise<void> {
+	const lacking = (await listDesigns()).filter(({ versions }) => versions.some(({ chat }) => chat === undefined));
+	if (!lacking.length) return;
+	const chats = await chatsOf();
+	await oneAtATime(async () => {
+		for (const { id } of lacking) {
+			let before: string | null = null;
+			for (const number of (await versionNumbers(id)).reverse()) {
+				const version = await versionFile(id, number);
+				if (version.chat === undefined) {
+					version.chat = chats.get(`${id}/${number}`) ?? before;
+					const path = join(folderOf(id, number), "version.json");
+					await writeFile(`${path}.tmp`, JSON.stringify(version));
+					await rename(`${path}.tmp`, path);
+				}
+				before = version.chat;
+			}
+		}
+	});
+	for (const listener of changed) listener();
 }
 
 /**
@@ -204,12 +284,18 @@ export async function libraryFile(id: string, number: number): Promise<number | 
 	return addFile(`${id}-v${number}.stl`, await readFile(join(folderOf(id, number), "model.stl"))).id;
 }
 
+/** A saved version, by default the one the design is on. */
+export async function findVersion(id: unknown, version?: unknown): Promise<DesignVersion | undefined> {
+	const design = (await listDesigns()).find((design) => design.id === id);
+	return design?.versions.find(({ number }) => number === (version ?? currentOf(design)));
+}
+
 export const designFile = defineTool({
 	name: "design_file",
 	description: "Get the library file id of a saved design's STL, for slice_model. Puts it into the library if it isn't there yet.",
-	parameters: obj({ design_id: str(), version: opt(int({ description: "Default: the newest" })) }),
+	parameters: obj({ design_id: str(), version: opt(int({ description: "Default: the one the user is on" })) }),
 	execute: async ({ design_id: id, version }) => {
-		const found = (await listDesigns()).find((design) => design.id === id)?.versions.find(({ number }) => version === undefined || number === version);
+		const found = await findVersion(id, version);
 		if (!found) throw new Error("There is no such design or version. list_designs names them.");
 		return text({
 			design_id: id,
@@ -251,7 +337,7 @@ export function saveFromBrowser(save: SaveRequest): Promise<SavedVersion> {
 			for (const { number } of versions) if ((await versionFile(id, number)).request === save.request) return { design: id, version: number };
 		}
 		const newest = save.design === null ? undefined : (await versionNumbers(save.design))[0];
-		if (newest !== undefined && newest !== save.base && !save.anyway) throw new Stale(`v${newest} was saved since you opened v${save.base}.`);
+		if (newest !== undefined && newest !== (save.newest ?? save.base) && !save.anyway) throw new Stale(`v${newest} was saved since you opened v${save.base}.`);
 		return withCad(async (client, folder) => {
 			await openSource(client, folder, source);
 			const { design, version } = await writeVersion(client, {
@@ -260,6 +346,7 @@ export function saveFromBrowser(save: SaveRequest): Promise<SavedVersion> {
 				kind: designKind(save.kind),
 				note,
 				request: save.request,
+				...(save.base && { from: save.base }),
 			});
 			return { design, version };
 		});

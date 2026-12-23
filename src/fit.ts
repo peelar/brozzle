@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import type { Design, FitChoice, FitRequest, FitTest } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, run } from "./cad.ts";
-import { DESIGNS, oneAtATime, readJson, Stale, versionFile, versionNumbers, withCad, writeVersion } from "./designs.ts";
+import { currentVersion, DESIGNS, oneAtATime, readJson, Stale, versionFile, versionNumbers, withCad, writeVersion } from "./designs.ts";
 import { fitParameter } from "./fit-geometry.ts";
 import { makeStrip } from "./fit-strip.ts";
 import { cleanText, Refused } from "./portable.ts";
@@ -49,9 +49,9 @@ export async function fitParameters(design: string, version: number) {
 }
 
 async function current({ design, version }: FitRequest) {
-	const [latest] = await versionNumbers(design);
-	if (!latest) throw new Refused("Choose a saved design.");
-	if (latest !== version) throw new Stale(`Version ${latest} is now current. Review the opening there before making a new test.`);
+	if (!(await versionNumbers(design)).length) throw new Refused("Choose a saved design.");
+	const now = await currentVersion(design);
+	if (now !== version) throw new Stale(`Version ${now} is now current. Review the opening there before making a new test.`);
 }
 
 const changed = new Set<() => void>();
@@ -77,10 +77,11 @@ export async function findFit(id: string): Promise<FitTest | undefined> {
 	if (!test.result) {
 		// A successful change and its result are committed in the same version directory.
 		// That remains authoritative even if the studio stops before the index is updated.
-		const next = await versionFile(test.design, test.version + 1).catch((error) => {
-			if (!missing(error)) throw error;
-		});
-		if (next?.fit?.id === id) test.result = next.fit.result;
+		for (const number of isDesign(test.design) ? await versionNumbers(test.design) : []) {
+			if (number <= test.version) break;
+			const { fit } = await versionFile(test.design, number);
+			if (fit?.id === id) test.result = fit.result;
+		}
 	}
 	return test;
 }
@@ -175,11 +176,12 @@ export async function answerFit(input: unknown): Promise<FitTest> {
 			const { name, kind } = await readJson<Pick<Design, "name" | "kind">>(join(DESIGNS, design, "design.json"));
 			await withCad(async (client) => {
 				await applyWidth(client, test, width);
-				result.version = version + 1;
+				result.version = (await versionNumbers(design))[0]! + 1;
 				await writeVersion(client, {
 					design,
 					name,
 					kind,
+					from: version,
 					fit: { id, result },
 					note: `${test.label ?? parameter}: opening ${width} mm wide, as ${choice} on the test strip.`,
 				});

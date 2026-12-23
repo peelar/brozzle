@@ -1,9 +1,11 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { type ConversationId, defineDoc, type Harness, LiveDoc, ROOT_CONVERSATION_ID as ROOT } from "@earendil-works/pi-durable";
+import { type ConversationId, type Cursor, defineDoc, type Harness, LiveDoc, ROOT_CONVERSATION_ID as ROOT } from "@earendil-works/pi-durable";
 import type { Effort, Print } from "./api.ts";
 import { type AgentDefaults, ChatsDoc, titleOf } from "./chats.ts";
 import { CLAUDE } from "./claude.ts";
+import type { SaveDetails } from "./draft.ts";
 import { CODES_BY_NOTE } from "./library.ts";
+import { savedBy } from "./modeling.ts";
 import { PrintsDoc } from "./print-job.ts";
 
 /** Where the prints were while there was one chat. */
@@ -56,6 +58,28 @@ export async function endChoices(harness: Harness): Promise<void> {
 		const live = chat && (await harness.snapshot(LiveDoc, chat.id, context));
 		if (live?.tools?.some(({ name, status }) => name === "ask_choice" && status !== "done")) await chat!.abort(context);
 	}
+}
+
+/** The chat that saved each version, as `<design>/<number>`, from what the chats say. For versions from before they kept it. */
+export async function savedInChats(harness: Harness): Promise<ReadonlyMap<string, string>> {
+	const found = new Map<string, string>();
+	const { chats } = (await harness.snapshot(ChatsDoc, context))!;
+	for (const id of Object.keys(chats)) {
+		const chat = chats[id]!.external ? undefined : await harness.conversation(Number(id) as ConversationId, context);
+		let cursor: Cursor | undefined;
+		do {
+			const page = await chat?.entries({ order: "ascending" }, 200, cursor, context);
+			for (const { kind, data, model } of page?.items ?? []) {
+				const saves =
+					kind === "studio.saved"
+						? [data as SaveDetails]
+						: (model ?? []).map((said) => (said.role === "toolResult" && !said.isError ? savedBy(said) : undefined));
+				for (const saved of saves) if (saved) found.set(`${saved.design}/${saved.version}`, id);
+			}
+			cursor = page?.next;
+		} while (cursor);
+	}
+	return found;
 }
 
 /** Makes a chat of what was the only conversation. Prints that are on their way go on. */

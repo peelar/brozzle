@@ -106,6 +106,13 @@ for (const connected of [false, true])
 				const changed = await run('await cad.command("solid.box",{length:10,width:10,height:8});return await designs.save("Block","Updated")');
 				assert.equal(changed.version, 2);
 				assert.match(await run('return await designs.save("Block","Stale")', true, "branch"), /newer|saved after/i);
+				// An older version opened on purpose is saved without a warning, also as a design of its own.
+				await run('return await designs.open("block",1)');
+				assert.equal((await run('return await designs.save("Block","From one")')).version, 3);
+				assert.equal((await run('return await designs.save("Block copy","Apart","one-off",{new_design:true})')).design_id, "block-copy");
+				assert.equal((await run('return await designs.go("block","back")')).version, 1);
+				assert.equal((await run("return await designs.list()")).find((d: { design_id: string }) => d.design_id === "block").current, 1);
+				assert.equal((await run('return await designs.go("block",2)')).version, 2);
 				const sliced = await run(
 					'const file=await designs.file("block",1); return await slicer.slice({file_id:file.library_file_id,mode:"prototype",printer:"Bambu Lab A1 mini 0.4 nozzle",filament_presets:["Bambu PLA Basic @BBL A1M"]})',
 				);

@@ -42,6 +42,7 @@ import {
 	Wordmark,
 } from "./ui.ts";
 import { BackLink, here, wayBack } from "./trail.ts";
+import { versionOf } from "./versions.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 import { isLocal as isLocalDesign } from "./store.ts";
@@ -467,7 +468,7 @@ const assistantParts = (
 			}
 			const test = design.fits?.find((f) => f.id === visual.id);
 			return test
-				? Fit(h, { key: part.id, props: { test, latest: design.versions[0]!.number } })
+				? Fit(h, { key: part.id, props: { test, current: versionOf(design).number } })
 				: savedLink(h, { design: design.id, version: version.number, size: version.size }, chat);
 		}
 		if (part.name === "remember_preference" && !result?.isError) {
@@ -851,7 +852,7 @@ const inbox = StudioDef.fragment((h, model: StudioModel, designs: readonly Desig
 		for (const print of waiting) used.add(print.local?.source?.design);
 		const latest = designs.find(({ id }) => !used.has(id));
 		if (latest && Date.parse(latest.versions[0]!.createdAt) > (recent?.at ?? cutoff)) {
-			const version = latest.versions[0]!;
+			const version = versionOf(latest);
 			rows.push(
 				row(
 					latest.name,
@@ -1021,7 +1022,7 @@ const own = (h: H, tool: ChatTool, designs: readonly Design[]) => {
 		});
 	const design = designs.find(({ id }) => id === tool.design);
 	if (!design) return waitingFor(h, `tool-${tool.design}`);
-	const version = design.versions[0]!;
+	const version = versionOf(design);
 	return ChatMarkUp(h, {
 		key: `markup-${design.id}`,
 		props: { design, version: version.number, request: null, asked: null },
@@ -1106,7 +1107,16 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 								h.li
 									.key(card.key)
 									.class("entry assistant")
-									.children(designCard(h, card, { chat: model.chat!, openDesign, isBusy: busy, designs: loaded }), remarksOf(h, card.remarks, card.isLive)),
+									.children(
+										designCard(h, card, {
+											chat: model.chat!,
+											openDesign,
+											isBusy: busy,
+											designs: loaded,
+											onGo: (request) => Message.ClickedVersion({ request }),
+										}),
+										remarksOf(h, card.remarks, card.isLive),
+									),
 							),
 						]),
 					),
@@ -1199,7 +1209,7 @@ const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: bo
 									"markup",
 									index === 0 ? "Mark up the design" : "Mark up",
 									Message.OpenedTool({ tool: { kind: "markup", design: design.id } }),
-									`${design.name} v${design.versions[0]!.number}`,
+									`${design.name} v${versionOf(design).number}`,
 								),
 							),
 						),
@@ -1326,7 +1336,7 @@ function matches(model: StudioModel, draft: Draft, designs: readonly Design[], p
 			})),
 		...designs
 			.filter((d) => !isLocalDesign(d.id))
-			.map((d) => ({ kind: "design" as const, id: d.id, name: d.name, version: d.versions[0]!.number, detail: `Design · ${d.id}` })),
+			.map((d) => ({ kind: "design" as const, id: d.id, name: d.name, version: versionOf(d).number, detail: `Design · ${d.id}` })),
 		...projects.map((p) => ({
 			kind: "project" as const,
 			id: p.id,

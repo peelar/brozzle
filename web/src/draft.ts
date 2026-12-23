@@ -4,6 +4,7 @@ import { liveModel, ModelView, Parameters, Problems } from "./model-view.ts";
 import { AppRoute, Message, StudioDef, type StudioModel } from "./studio.ts";
 import { crumbs, PageHeader, wayBack } from "./trail.ts";
 import { Blank, Icon, IconButton } from "./ui.ts";
+import { backFrom, forwardFrom } from "../../src/history.ts";
 
 /** The last thing the agent said, so that a change can be asked for without leaving. */
 const lastWords = ({ live, entries }: StudioModel) => {
@@ -16,6 +17,11 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 	const { chat, openDesign: design, live, changing } = model;
 	const isLocked = live.busy || changing;
 	const words = lastWords(model);
+	// Back goes through the steps that aren't saved, then through the saved versions. Forward returns the same way.
+	const { base, unsaved = true, undo = 0, redo = 0 } = design ?? {};
+	const saved = AsyncResult.getOrElse(h.queries.designs, () => []).find(({ id }) => id === base?.id);
+	const canBack = (unsaved && undo > 0) || (saved && base && (unsaved || backFrom(saved, base.version) !== undefined));
+	const canForward = redo > 0 || (saved && base && !unsaved && forwardFrom(saved, base.version) !== undefined);
 	return (
 		missingChat(h, model) ||
 		withComposer(h, model, [
@@ -31,7 +37,7 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 					title: design?.name || "Open design",
 					name: !!design?.name,
 				},
-				[design?.base && h.span.class("sticker").children(`from v${design.base.version}`)],
+				[design?.base && h.span.class("sticker").children(`${design.unsaved === false ? "" : "from "}v${design.base.version}`)],
 			),
 			design === null || design.bodies === 0
 				? h.div
@@ -47,15 +53,15 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 							ModelView(h, { ...liveModel(chat!, design), busy: changing }, [
 								IconButton(h, {
 									icon: "undo",
-									label: "Undo",
-									disabled: isLocked || !design.undo,
-									onPress: Message.ChangedDraft({ change: { step: "undo" } }),
+									label: "Back",
+									disabled: isLocked || !canBack,
+									onPress: Message.ChangedDraft({ change: { step: "back" } }),
 								}),
 								IconButton(h, {
 									icon: "redo",
-									label: "Redo",
-									disabled: isLocked || !design.redo,
-									onPress: Message.ChangedDraft({ change: { step: "redo" } }),
+									label: "Forward",
+									disabled: isLocked || !canForward,
+									onPress: Message.ChangedDraft({ change: { step: "forward" } }),
 								}),
 							]),
 							h.div.class("bench-side").children(

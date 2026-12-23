@@ -10,12 +10,12 @@ import { DATA_DIR, FileCredentialStore } from "./auth.ts";
 import { hasPrinter, printerLines, UNKNOWN_PRINTER } from "./backend.ts";
 import { offerFitTest, proposeFit, showChecks } from "./visuals.ts";
 import { askDimensions, askMarkup, offerProject, REPLIES, suggestReplies } from "./asks.ts";
-import { type AgentDefaults, ChatsDoc, createChats, NameChat, nameOldChats, naming } from "./chats.ts";
+import { type AgentDefaults, ChatsDoc, createChats, listChats, NameChat, nameOldChats, naming } from "./chats.ts";
 import { claudeChat, createClaudeProvider } from "./claude.ts";
 import { type FallbackNotice, type FallbackTarget, withFallback } from "./fallback.ts";
 import { fitEffort } from "./portable.ts";
-import { listDesignsTool } from "./designs.ts";
-import { loadDrafts } from "./draft.ts";
+import { findChats, listDesignsTool } from "./designs.ts";
+import { following, loadDrafts } from "./draft.ts";
 import { fitImages, keepPictures } from "./images.ts";
 import { MemoriesDoc, preferences, rememberPreference } from "./memories.ts";
 import { inspectPrint, printHistory } from "./outcomes.ts";
@@ -41,7 +41,7 @@ import { checkAssemblyTool, listProjects, projectContext, ProjectsDoc, saveProje
 import { hasSlicer } from "./profiles.ts";
 import { cancelSleep, notifyUser, Sleep, sleep } from "./sleep.ts";
 import { readThread, searchThreads } from "./threads.ts";
-import { codePrints, endChoices, joinModels, upgrade } from "./upgrade.ts";
+import { codePrints, endChoices, joinModels, savedInChats, upgrade } from "./upgrade.ts";
 import { setWebSearchCheck, webSearch } from "./web-search.ts";
 
 const PROMPT = `You are Brozzle, the studio of one person who designs and 3D-prints things on their Bambu Lab printers.
@@ -367,7 +367,15 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	await providers.checkAll(models);
 	await Promise.race([providers.refreshModels(models), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	await chats.configure();
+	// An agent that works, or one outside the studio, would go on with a design that changed under it.
+	following.isHeld = async (id) => {
+		const graph = await harness.watchTaskGraph(context);
+		await graph.stop();
+		const chat = listChats((await harness.snapshot(ChatsDoc, context))!.chats, graph.value).find((chat) => chat.id === id);
+		return !chat || chat.busy;
+	};
 	await loadDrafts();
+	void findChats(() => savedInChats(harness)).catch((error) => console.error("Couldn't look up the chats of the saved versions:", error));
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	await endChoices(harness);

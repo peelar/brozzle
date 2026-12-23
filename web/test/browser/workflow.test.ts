@@ -313,8 +313,8 @@ for (const [label, viewport, mobile] of [
 			const canvas = await page.locator(".model-view canvas").elementHandle();
 			await page.getByRole("button", { name: "More span" }).click();
 			await page.waitForFunction(() => (document.querySelector('input[aria-label="span"]') as HTMLInputElement).value === "31");
-			await page.getByRole("button", { name: "Undo" }).click();
-			await page.getByRole("button", { name: "Redo" }).and(page.locator(":enabled")).waitFor();
+			await page.getByRole("button", { name: "Back" }).click();
+			await page.getByRole("button", { name: "Forward" }).and(page.locator(":enabled")).waitFor();
 			assert.equal(await posts("draft"), 2);
 			assert.ok(await canvas!.evaluate((canvas) => canvas.isConnected), "the view starts over on a change");
 			assert.deepEqual(await small(), []);
@@ -324,7 +324,7 @@ for (const [label, viewport, mobile] of [
 			await fake("busy?chat=7");
 			await page.getByText("Checking the spool").waitFor();
 			assert.ok(await page.getByRole("button", { name: "More span" }).isDisabled());
-			assert.ok(await page.getByRole("button", { name: "Undo" }).isDisabled());
+			assert.ok(await page.getByRole("button", { name: "Back" }).isDisabled());
 			await shot("draft");
 		});
 
@@ -370,10 +370,61 @@ for (const [label, viewport, mobile] of [
 			await model();
 			await page.getByRole("button", { name: "More span" }).click();
 			await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).click();
+			const other = { request: "from-elsewhere", design: "headphone-hook", base: 3, name: "Headphone hook", kind: "one-off", note: "Elsewhere", source: {} };
+			await fetch(`${url}/api/designs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(other) });
 			await page.locator(".popup").getByRole("button", { name: "Save" }).click();
-			await page.getByText("v3 was saved since you opened v2.").waitFor();
+			await page.getByText("v4 was saved since you opened v2.").waitFor();
 			await page.getByRole("button", { name: "Save mine on top" }).click();
+			await page.waitForURL("**/designs/headphone-hook?v=5");
+		});
+
+		it("goes back and forward through a design's versions on its page, and goes on from there", async () => {
+			await start("/designs/headphone-hook");
+			await model();
+			const step = (name: string) => page.getByRole("group", { name: "Versions" }).getByRole("button", { name });
+			assert.ok(await step("Forward").isDisabled());
+			await step("Back to v2").click();
+			await page.getByText("Wider opening for the 25 mm desk").waitFor();
+			await step("Back to v1").click();
+			await page.getByText("First shape.").waitFor();
+			assert.ok(await step("Back").isDisabled());
+			await step("Forward to v2").click();
+			await page.getByText("Wider opening for the 25 mm desk").waitFor();
+			await shot("design-back");
+			// The other pages show the version it is on now.
+			await page.goto(`${url}/designs`);
+			await page.locator(".gallery li", { hasText: "Headphone hook" }).getByText("v2").waitFor();
+			// A change is saved without a warning, and back leads to where it was made from.
+			await page.goto(`${url}/designs/headphone-hook`);
+			await page.getByRole("link", { name: "Adjust" }).click();
+			await model();
+			await page.getByRole("button", { name: "More span" }).click();
+			await page.getByRole("button", { name: "Save" }).and(page.locator(":enabled")).click();
+			await page.locator(".popup").getByRole("button", { name: "Save" }).click();
 			await page.waitForURL("**/designs/headphone-hook?v=4");
+			await step("Back to v2").waitFor();
+			await page.getByRole("button", { name: "Design version v4" }).click();
+			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: "v3" }).waitFor();
+			await shot("design-versions");
+			assert.deepEqual(await small(), []);
+		});
+
+		it("goes back and forward on the design in the chat, and its page leads to the chat", async () => {
+			await start("/chats/7");
+			const card = page.locator(".chat-design[data-open]");
+			await card.getByText("v3 · 62 × 40 × 48 mm").waitFor();
+			await card.getByRole("button", { name: "Back to v2" }).click();
+			await card.getByText("v2 · 62 × 40 × 44 mm").waitFor();
+			await shot("chat-back");
+			await card.getByRole("button", { name: "Forward to v3" }).click();
+			await card.getByText("v3 · 62 × 40 × 48 mm").waitFor();
+			await card.getByRole("button", { name: "Back to v2" }).click();
+			await card.getByText("v2 · 62 × 40 × 44 mm").click();
+			await page.waitForURL("**/designs/headphone-hook?v=2*");
+			await page.getByRole("region", { name: "Selected version" }).getByRole("link", { name: "25 mm desk" }).click();
+			await page.waitForURL("**/chats/7");
+			await fake("busy?chat=7");
+			await card.getByRole("button", { name: "Back to v1" }).and(page.locator(":disabled")).waitFor();
 		});
 
 		it("keeps the print preview of a job whose slicing left the recent list", async () => {

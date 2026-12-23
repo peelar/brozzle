@@ -133,7 +133,7 @@ test("a chat that starts after the reader went elsewhere doesn't take them there
 });
 
 const hook: Draft = { revision: 1, name: "Hook", base: null, bodies: 1, parameters: [], undo: 1, redo: 0, problems: [] };
-const undo = Message.ChangedDraft({ change: { step: "undo" } });
+const undo = Message.ChangedDraft({ change: { step: "back" } });
 
 test("the open design belongs to its chat", () => {
 	const story = start();
@@ -150,7 +150,7 @@ test("the open design belongs to its chat", () => {
 test("a change of a design that is answered after the chat was left doesn't touch the next one", () => {
 	const story = start();
 	story.send(Message.ReceivedDraft({ chat: "7", draft: hook })).send(undo);
-	story.expectExact(ChangeDraft.make({ request: { chat: "7", revision: 1, step: "undo" } })).keepPending(ChangeDraft);
+	story.expectExact(ChangeDraft.make({ request: { chat: "7", revision: 1, step: "back" } })).keepPending(ChangeDraft);
 	story
 		.send(Message.ChangedRoute({ route: route("8") }))
 		.send(Message.ReceivedDraft({ chat: "8", draft: { ...hook, revision: 2 } }))

@@ -54,7 +54,7 @@ async function open(from: From, setup: Setup): Promise<{ model: Model; origin: O
 	if (!cad) throw new Error(NO_CAD);
 	if (from === "link") {
 		const { name, kind, note, design } = await readLink(location.hash);
-		return { model: await cad.rebuild(design, {}), origin: { id: null, version: null, name, kind, note } };
+		return { model: await cad.rebuild(design, {}), origin: { id: null, version: null, newest: null, name, kind, note } };
 	}
 	if ("file" in from) {
 		const { name } = from.file;
@@ -63,17 +63,20 @@ async function open(from: From, setup: Setup): Promise<{ model: Model; origin: O
 		const source = await readSource(opened);
 		const title = name.replace(/(?:\.brozzle)?\.\w+$/, "");
 		if (source === undefined)
-			return { model: await cad.open(opened), origin: { id: null, version: null, name: title, kind: "one-off", note: `From ${name}.` } };
+			return { model: await cad.open(opened), origin: { id: null, version: null, newest: null, name: title, kind: "one-off", note: `From ${name}.` } };
 		const { design, ...share } = readShare(JSON.stringify(source));
 		const isShare = Object.hasOwn(source as object, "brozzle");
 		return {
 			model: await cad.rebuild(design, {}),
-			origin: { id: null, version: null, name: isShare ? share.name : title, kind: share.kind, note: share.note },
+			origin: { id: null, version: null, newest: null, name: isShare ? share.name : title, kind: share.kind, note: share.note },
 		};
 	}
 	const { id, name, kind, versions } = from.design;
 	const version = versions.find(({ number }) => number === from.version)!;
-	return { model: await cad.open(await versionFile(from.design, version.number)), origin: { id, version: version.number, name, kind, note: version.note } };
+	return {
+		model: await cad.open(await versionFile(from.design, version.number)),
+		origin: { id, version: version.number, newest: versions[0]!.number, name, kind, note: version.note },
+	};
 }
 
 const Open = Command.make("Open", { args: { from: wire<From>(), setup: wire<Setup>() } }, ({ from, setup }) =>

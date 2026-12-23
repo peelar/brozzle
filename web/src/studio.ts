@@ -21,6 +21,7 @@ import type {
 	DirectPrinter,
 	Draft as OpenDesign,
 	DraftRequest,
+	GoRequest,
 	Engines,
 	Events,
 	Health,
@@ -235,7 +236,7 @@ const StudioModel = Schema.Struct({
 });
 export type StudioModel = typeof StudioModel.Type;
 
-export type DraftChange = { parameters: Record<string, string> } | { step: "undo" | "redo" };
+export type DraftChange = { parameters: Record<string, string> } | { step: "back" | "forward" };
 
 export const Message = UiSchema.TaggedEnum({
 	ChangedRoute: { route: AppRoute, back: Schema.optional(Back) },
@@ -269,6 +270,8 @@ export const Message = UiSchema.TaggedEnum({
 		stl: Schema.String,
 	},
 	ProgressedSlice: { id: Schema.String, change: wire<Partial<OwnSlice>>() },
+	ClickedVersion: { request: wire<GoRequest>() },
+	SettledVersion: { error: Schema.NullOr(Schema.String) },
 	SavedDesign: { design: Schema.String, version: Schema.Number },
 	/** The saved version can take over the page that shows. */
 	ReadyForSaved: { design: Schema.String, version: Schema.Number },

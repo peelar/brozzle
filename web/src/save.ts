@@ -13,8 +13,8 @@ import { Conflict, post, wire } from "./studio.ts";
 import { Icon } from "./ui.ts";
 import { copy, newId } from "./insecure.ts";
 
-/** What is being worked on. Without an id it isn't saved anywhere yet. */
-export type Origin = { id: string | null; version: number | null; name: string; kind: Design["kind"]; note: string };
+/** What is being worked on. Without an id it isn't saved anywhere yet. `newest` was the design's newest version when it was opened. */
+export type Origin = { id: string | null; version: number | null; newest: number | null; name: string; kind: Design["kind"]; note: string };
 export type Current = () => Promise<Pick<Model, "source" | "stl">>;
 
 type Place = "studio" | "browser";
@@ -44,8 +44,17 @@ type Job = { current: Current; origin: Origin; place: Place; name: string; note:
 async function save({ current, origin, place, name, note, request, anyway }: Job): Promise<SavedVersion> {
 	const { source, stl } = await current();
 	const isSamePlace = origin.id !== null && isLocal(origin.id) === (place === "browser");
-	const target = { design: isSamePlace ? origin.id : null, base: isSamePlace ? origin.version : null, anyway, name, kind: origin.kind, note };
-	if (place === "studio") return post<SavedVersion>("designs", { ...target, request, source: portable(source) } satisfies SaveRequest);
+	const target = {
+		design: isSamePlace ? origin.id : null,
+		base: isSamePlace ? origin.version : null,
+		newest: isSamePlace ? origin.newest : null,
+		anyway,
+		name,
+		kind: origin.kind,
+		note,
+	};
+	if (place === "studio")
+		return post<SavedVersion>("designs", { ...target, newest: target.newest ?? 0, request, source: portable(source) } satisfies SaveRequest);
 	return saveLocal({ ...target, source, stl, size: sizeOf(stl), picture: await pictureOf(stl) });
 }
 

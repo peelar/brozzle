@@ -36,7 +36,7 @@ await cad.screenshot({view:"iso"})
 return {volume, saved:await designs.save("Sample", "Parametric block")}
 ```
 
-Await one operation at a time. Return compact JSON. Screenshots arrive as MCP image blocks. Use `cad.inspect()` and `cad.topology()` to choose features. For another iteration, reopen the saved version with `await designs.open("sample",1)` or keep using the current document. Saving appends a version. If another client saved first, read `designs.versions("sample")`, open the latest and reapply the intended change. Avoid overwriting someone else's edits.
+Await one operation at a time. Return compact JSON. Screenshots arrive as MCP image blocks. Use `cad.inspect()` and `cad.topology()` to choose features. For another iteration, reopen the saved version with `await designs.open("sample",1)` or keep using the current document. Without a number it opens the version the user is on, which `designs.list()` calls `current`. Saving appends a version, also from an older one, and the design is on the new one then. `await designs.save("Sample copy","Apart","one-off",{new_design:true})` makes a design of its own. When the user asks for an earlier or later version, `await designs.go("sample","back")` puts them on it. It takes `"back"`, `"forward"` or a number, and every version stays. If another client saved first, read `designs.versions("sample")`, open the latest and reapply the intended change. Avoid overwriting someone else's edits.
 
 Use `cad.batch(steps,{dry_run:true})` to evaluate a change and roll it back. To estimate material without writing a library file, run this against the sample document with the local slicer installed.
 
