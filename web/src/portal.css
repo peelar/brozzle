@@ -1,6 +1,6 @@
 @import "./buttons.css";
 @import "./settings.css";
-@import "./preflight.css";
+@import "./warnings.css";
 @import "./camera.css";
 
 /* The app's tokens, for these pages when they stand alone. In the app's settings they come from its page. */
@@ -441,7 +441,7 @@ header > .back + a {
 	margin-right: auto;
 }
 header .icon,
-.preflight .icon {
+.warnings .icon {
 	flex: none;
 	width: 22px;
 	height: 22px;

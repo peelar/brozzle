@@ -12,7 +12,7 @@ import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { BackLink, wayBack } from "./trail.ts";
-import { Blank, duration, Icon, Preflight, weight } from "./ui.ts";
+import { Blank, duration, Icon, Warnings, weight } from "./ui.ts";
 import { newId } from "./insecure.ts";
 
 type H = Html.H<typeof Message.Type>;
@@ -262,7 +262,7 @@ const detail = (
 			["Printer", direct?.name],
 		],
 		next: [
-			Preflight(h, job.warnings),
+			Warnings(h, job.warnings),
 			job.gcode &&
 				!queued &&
 				trays.length > 1 &&

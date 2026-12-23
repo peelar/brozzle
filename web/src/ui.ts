@@ -173,12 +173,19 @@ export const turned = (rotation?: readonly number[]) => {
 	return turns.length ? `Turned ${turns.join(", then ")}` : undefined;
 };
 
-export const Preflight = <M>(h: Html.H<M>, warnings?: readonly string[]) =>
-	!!warnings?.length &&
-	h.div.class("preflight").children(
-		h.strong(Icon(h, "alert"), "Before you print"),
-		warnings.map((warning) => h.p(warning)),
+/** What may go wrong with a print, before it starts: how much there is to know, and all of it once opened. */
+export const Warnings = <M>(h: Html.H<M>, warnings: readonly string[] = [], ignoresFilamentCheck = false) => {
+	const all = ignoresFilamentCheck ? [...warnings, "Filament check is off. This starts even if the spool is wrong or runs out."] : warnings;
+	return (
+		all.length > 0 &&
+		h.details
+			.class("warnings")
+			.children(
+				h.summary.class("text-button").children(Icon(h, "alert"), `Warnings (${all.length})`),
+				h.ul(all.map((warning) => h.li.key(warning).children(warning))),
+			)
 	);
+};
 
 /**
  * A file's name, which wraps between its parts, before an underscore or a dot, rather than after a hyphen inside one.

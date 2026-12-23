@@ -430,8 +430,21 @@ for (const [label, viewport, mobile] of [
 		it("sends one approval for two taps and follows the print", async () => {
 			await start("/chats/7", "reset?overhang");
 			const card = page.locator(".approval");
-			await card.getByText(/The overhang may sag/).waitFor();
-			await card.getByText(/Filament check is off/).waitFor();
+			// The warnings take a line until they are opened, and say how many there are.
+			const warnings = card.getByText("Warnings (2)");
+			const [overhang, filament] = [card.getByText(/The overhang may sag/), card.getByText(/Filament check is off/)];
+			await warnings.waitFor();
+			assert.ok((await overhang.isHidden()) && (await filament.isHidden()));
+			await card.locator(".primary").scrollIntoViewIfNeeded();
+			await scrollTo(1e6);
+			await warnings.click();
+			await overhang.waitFor();
+			await filament.waitFor();
+			// Opened at the end of the chat, they leave the buttons in sight.
+			await page.waitForTimeout(400);
+			const [answer, view] = [(await card.locator(".primary").boundingBox())!, (await page.locator(".log").boundingBox())!];
+			assert.ok(answer.y + answer.height <= view.y + view.height);
+			assert.equal(await page.locator(".latest").count(), 0);
 			const settings = card.getByText("Print settings");
 			const orientation = card.getByText("Turned 90° about X");
 			assert.ok(await orientation.isHidden());
@@ -453,9 +466,9 @@ for (const [label, viewport, mobile] of [
 			await shot("approval-tapped");
 			const height = () => page.locator(".approval").evaluate((card) => (card as HTMLElement).offsetHeight);
 			await page.getByText("Starting").first().waitFor();
-			assert.equal(await card.locator(".preflight").count(), 0);
+			assert.equal(await warnings.count(), 0);
 			// Once answered, the card in the chat is compact. The job's page keeps the facts.
-			assert.equal(await card.locator("dl, .warning").count(), 0);
+			assert.equal(await card.locator("dl").count(), 0);
 			await card.getByRole("link", { name: "Open print job: Headphone hook v3" }).waitFor();
 			const before = await height();
 			await page.getByText("Sending to the printer").waitFor();
@@ -473,7 +486,7 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL(`${url}/chats/7`);
 			await card.getByText("Finished printing").waitFor();
 			assert.equal(await height(), finished);
-			assert.equal(await card.locator("dl, .warning").count(), 0);
+			assert.equal(await card.locator("dl").count(), 0);
 			assert.equal((await log()).filter((line) => line === "POST /api/decisions").length, 1);
 		});
 

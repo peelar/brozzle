@@ -32,11 +32,11 @@ import {
 	IconButton,
 	IconLink,
 	type IconName,
-	Preflight,
 	PrintNote,
 	turned,
 	size,
 	plannedPause,
+	Warnings,
 	weight,
 	Wordmark,
 } from "./ui.ts";
@@ -87,9 +87,10 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 					entry.top = isNear() ? undefined : last;
 				};
 				const onTouch = () => void (touched = performance.now());
-				// Something the reader opens grows downwards, away from the button they pressed.
+				// Something the reader opens grows downwards, away from the button they pressed. A print's warnings
+				// grow upwards instead, which keeps the answer to it in sight below them.
 				const onClick = ({ target }: MouseEvent) => {
-					if ((target as Element).closest("[aria-expanded], summary, .outcome button")) following = false;
+					if ((target as Element).closest("[aria-expanded], :not(.warnings) > summary, .outcome button")) following = false;
 				};
 				const observer = new ResizeObserver(() => {
 					if (place !== undefined) {
@@ -574,20 +575,11 @@ const answer = (h: H, job: string, print: Print, isAnswered: boolean) => {
 	);
 };
 
-/** What a person should know before the print starts, or while it runs. */
-const cautions = (h: H, { facts, status, warnings }: Print) => {
-	const isAsking = status === "awaiting_approval";
-	return [
-		isAsking && Preflight(h, warnings),
-		// Before the approval the print would start now, so the clock time counts from now.
-		...(facts.pauses ?? []).map(({ layer, minutes, reason }) =>
-			h.p.class("approval-pause").children(Icon(h, "pause"), plannedPause(layer, isAsking ? Date.now() + minutes * 60_000 : null, reason)),
-		),
-		isAsking &&
-			facts.ignoresFilamentCheck &&
-			h.p.class("warning").children(Icon(h, "alert"), "Filament check is off. This starts even if the spool is wrong or runs out."),
-	];
-};
+/** Where the print will pause for the person. Before the approval it would start now, so the clock time counts from now. */
+const pauses = (h: H, { facts, status }: Print) =>
+	(facts.pauses ?? []).map(({ layer, minutes, reason }) =>
+		h.p.class("approval-pause").children(Icon(h, "pause"), plannedPause(layer, status === "awaiting_approval" ? Date.now() + minutes * 60_000 : null, reason)),
+	);
 
 const sticker = (h: H, print: Print) =>
 	h.span
@@ -655,7 +647,8 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 							print.camera && LiveCamera(h, print.camera, facts.printer, "Build plate · Live"),
 						),
 				),
-				...cautions(h, print),
+				...pauses(h, print),
+				Warnings(h, print.warnings, facts.ignoresFilamentCheck),
 			],
 			answer(h, job, print, isAnswered),
 		);
@@ -676,14 +669,21 @@ const printJob = (h: H, job: string, print: Print, model: StudioModel, designs: 
 		gcode: file?.gcode,
 		state: status,
 		status: sticker(h, print),
-		news: isAsking ? [] : [reply, ...(status === "done" ? [] : cautions(h, print))],
+		news: isAsking ? [] : [reply, ...(status === "done" ? [] : pauses(h, print))],
 		essentials: [
 			["Time", time],
 			["Weight", grams],
 			["Filament", facts.filament],
 			["Printer", facts.printer],
 		],
-		next: isAsking ? [...cautions(h, print), camera && LiveCamera(h, camera, facts.printer, "The plate now, live"), reply] : [],
+		next: isAsking
+			? [
+					...pauses(h, print),
+					Warnings(h, print.warnings, facts.ignoresFilamentCheck),
+					camera && LiveCamera(h, camera, facts.printer, "The plate now, live"),
+					reply,
+				]
+			: [],
 		details: [
 			["Layer height", facts.layer],
 			["Build plate", facts.plate],

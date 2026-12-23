@@ -1,6 +1,6 @@
 @import "./buttons.css";
 @import "./settings.css";
-@import "./preflight.css";
+@import "./warnings.css";
 @import "./camera.css";
 @import "./remix.css";
 @import "./projects.css";
@@ -2473,7 +2473,7 @@ button.design-version[aria-expanded="true"] {
 	line-height: 1.3;
 	font-variant-numeric: tabular-nums;
 }
-.print-about :is(.live-camera, .warning, .preflight, .approval-pause, .actions) {
+.print-about :is(.live-camera, .approval-pause, .actions) {
 	margin: 0;
 }
 .print-about .actions {
