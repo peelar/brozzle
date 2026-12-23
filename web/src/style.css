@@ -7,6 +7,7 @@
 @import "./photo.css";
 @import "./visuals.css";
 @import "./printer-setup.css";
+@import "./poster.css";
 @import "@fontsource/sedgwick-ave-display/latin-400.css";
 @import "@fontsource/bungee/latin-400.css";
 @import "@fontsource/space-mono/latin-400.css";
@@ -179,9 +180,6 @@ code {
 .icon-fill {
 	fill: currentColor;
 	stroke: none;
-}
-.side a[data-active] .icon-tint {
-	fill-opacity: 0.28;
 }
 .stop .icon {
 	color: var(--red);
@@ -512,10 +510,41 @@ code {
 	background: rgb(241 238 228 / 0.1);
 	color: var(--paper);
 }
+/* Chalk drawings with one face filled, and the stroke of the logo under where you are. */
+.side nav[aria-label="Views"] .icon {
+	flex: none;
+	width: 30px;
+	height: 30px;
+	margin-left: -4px;
+	color: var(--paper);
+	stroke-width: 1.7;
+}
+.side nav[aria-label="Views"] .icon-tint {
+	fill: var(--secondary);
+	fill-opacity: 1;
+}
 .side a[data-active] {
+	color: var(--accent);
+	font-weight: 750;
+}
+.side nav[aria-label="Views"] a[data-active] .icon-tint {
+	fill: var(--accent);
+}
+.side a[data-active] .label {
+	position: relative;
+}
+.side a[data-active] .label::after {
+	content: "";
+	position: absolute;
+	inset: auto -10% -10px -4%;
+	height: 6px;
 	background: var(--accent);
-	color: var(--ink);
-	box-shadow: inset 0 1px 0 rgb(241 238 228 / 0.09);
+	clip-path: polygon(0 61%, 25% 19%, 82% 0, 100% 38%, 62% 51%, 7% 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.side a[data-active] .label::after {
+		animation: write-on 260ms ease-out;
+	}
 }
 .badge {
 	margin-left: auto;
@@ -531,7 +560,15 @@ code {
 	box-shadow: 1px 2px 0 rgb(0 0 0 / 0.45);
 }
 .side-chats .eyebrow {
-	font-weight: 400;
+	font: 400 24px/1.2 var(--marker);
+	letter-spacing: 0;
+	text-transform: none;
+	color: var(--paper);
+	rotate: -4deg;
+	transform-origin: left;
+}
+.side-chats .eyebrow::before {
+	display: none;
 }
 .side .chat-list {
 	display: grid;
@@ -3219,7 +3256,7 @@ button.design-version[aria-expanded="true"] {
 :root :is(.prose a, .picture-link, .column h2 span, .column-picker [data-pressed] .stencil) {
 	color: var(--chalk);
 }
-:root :is(.prompt, .starters .button, .inbox-list, .bubble, .approval:not(.approval-pending), .picture, .column-picker, .popup) {
+:root :is(.prompt, .starters .button, .bubble, .approval:not(.approval-pending), .picture, .column-picker, .popup) {
 	border: 2px solid var(--ink);
 	box-shadow: 3px 4px var(--ink);
 }
@@ -3369,90 +3406,6 @@ main[aria-busy="true"] > .bar:only-child {
 	align-items: center;
 	gap: 16px;
 	animation: view-in 360ms ease-out;
-}
-.welcome.inbox {
-	grid-template-columns: minmax(0, 1fr);
-	gap: 16px;
-}
-.inbox > .tag {
-	font-size: clamp(21px, 3vw, 26px);
-}
-.inbox-list {
-	background: var(--paper);
-	border-radius: var(--radius);
-}
-.inbox-row {
-	display: grid;
-	grid-template-columns: auto minmax(0, 1fr) auto auto;
-	align-items: center;
-	gap: 12px;
-	padding: 12px 16px;
-	min-height: 66px;
-	color: var(--ink);
-	text-decoration: none;
-	line-height: 1.3;
-}
-.inbox-row + .inbox-row {
-	border-top: 1px solid var(--wall-dark);
-}
-.inbox-row:is(:hover, :focus-visible) {
-	background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-.inbox-row > .icon:first-child {
-	width: 32px;
-	height: 32px;
-	padding: 6px;
-	background: var(--accent);
-	border-radius: 5px;
-}
-.inbox-row:is([data-icon="pause"], [data-icon="alert"]) > .icon:first-child {
-	background: var(--secondary);
-}
-.inbox-row:is([data-icon="designs"], [data-icon="clock"]) > .icon:first-child {
-	background: color-mix(in srgb, var(--green) 35%, white);
-}
-.inbox-row :is(strong, small) {
-	display: block;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.inbox-row small,
-.inbox-status {
-	font-size: 14px;
-	color: var(--dust);
-}
-.inbox-row:is([data-icon="pause"], [data-icon="alert"]) .inbox-status {
-	color: var(--red);
-}
-@media (max-width: 699px) {
-	.inbox-row {
-		grid-template-columns: auto minmax(0, 1fr) auto;
-		gap: 0 10px;
-		padding: 10px;
-	}
-	.inbox-row .icon {
-		grid-row: 1 / 3;
-	}
-	.inbox-row .icon:last-child {
-		grid-column: 3;
-	}
-	.inbox-row small {
-		display: none;
-	}
-	.inbox-status {
-		grid-column: 2;
-	}
-}
-@media (max-height: 620px) {
-	.welcome.inbox {
-		gap: 14px;
-		padding-block: 0;
-	}
-	.inbox-row {
-		min-height: 52px;
-		padding-block: 6px;
-	}
 }
 .intro {
 	text-align: center;

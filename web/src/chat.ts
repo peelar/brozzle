@@ -19,14 +19,13 @@ import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry
 import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
 import { designOf, printSubject, refOf, subjectOf } from "../../src/design-name.ts";
-import { isDeclined, printName } from "./printing.ts";
+import { isDeclined } from "./printing.ts";
 import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
 import { AppRoute, type ChatTool, CHIP, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import {
 	Blank,
 	clock,
-	date,
 	DesignPicture,
 	duration,
 	FileName,
@@ -44,6 +43,7 @@ import {
 } from "./ui.ts";
 import { Crumbs, crumbs, here, PageHeader, wayBack } from "./trail.ts";
 import { versionOf } from "./versions.ts";
+import { poster } from "./poster.ts";
 import { Specimen } from "./specimen.ts";
 import { newId } from "./insecure.ts";
 import { isLocal as isLocalDesign } from "./store.ts";
@@ -849,66 +849,6 @@ const providerNotice = (h: H) =>
 			h.a.class("text-button").attr("href", AppRoute.Agents.href()).children("Connect a provider"),
 		);
 
-const inbox = StudioDef.fragment((h, model: StudioModel, designs: readonly Design[]) => {
-	const board = AsyncResult.getOrElse(h.queries.board, () => null);
-	const waiting = awaiting(model);
-	const chats = (model.chats ?? []).filter(({ id, archived }) => !archived && !waiting.some(({ chat }) => chat === id));
-	const row = (title: string, status: string, detail: string, icon: IconName, href: string) =>
-		h.a
-			.class("inbox-row")
-			.attrs({ href, title, "data-icon": icon })
-			.on("click", () => (href === AppRoute.Prints.href() ? Message.ToggledColumn({ column: "printing" }) : undefined))
-			.children(Icon(h, icon), h.span.children(h.strong(title), h.small(detail)), h.span.class("inbox-status").children(status), Icon(h, "next"));
-	const alerts = model.alerts.filter(({ state }) => state === "open");
-	const rows = alerts.map(({ job, why }) => row(job, "Check print", why, "alert", AppRoute.Prints.href()));
-	const printing = board?.printing ?? [];
-	for (const item of printing.toSorted((a, b) => Number(!!b.halted) - Number(!!a.halted))) {
-		if (alerts.some(({ printer, job }) => printer === item.printer && job === item.title)) continue;
-		const error = item.halted === "error";
-		const state = error ? "Error" : item.halted ? "Paused" : "Printing";
-		const progress = item.progress === null ? state : `${state} at ${item.progress}%`;
-		rows.push(
-			row(
-				printName(item, designs),
-				progress,
-				[item.printer, item.note].filter(Boolean).join(" · "),
-				error ? "alert" : item.halted ? "pause" : "prints",
-				AppRoute.Prints.href(),
-			),
-		);
-	}
-	for (const chat of chats) {
-		if (chat.busy) rows.push(row(chat.title, "On it", date(chat.at), "chat", AppRoute.Chat.href({ params: { id: chat.id } })));
-		if (rows.length >= 3) break;
-	}
-	// Both lists are newest first. Show only the most recent thing to return to this week.
-	if (rows.length < 3) {
-		const cutoff = Date.now() - 7 * 86_400_000;
-		const recent = chats.find(({ busy, at }) => !busy && at >= cutoff);
-		const used = new Set([...printing, ...(board?.planned ?? [])].map((item) => item.design?.id));
-		for (const print of waiting) used.add(print.local?.source?.design);
-		const latest = designs.find(({ id }) => !used.has(id));
-		if (latest && Date.parse(latest.versions[0]!.createdAt) > (recent?.at ?? cutoff)) {
-			const version = versionOf(latest);
-			rows.push(
-				row(
-					latest.name,
-					"Design ready",
-					`v${version.number} · ${version.note}`,
-					"designs",
-					AppRoute.Design.href({ params: { id: latest.id }, search: { v: version.number } }),
-				),
-			);
-		} else if (recent) rows.push(row(recent.title, "Left off here", date(recent.at), "clock", AppRoute.Chat.href({ params: { id: recent.id } })));
-	}
-	return rows.length
-		? h.section
-				.class("welcome inbox")
-				.attr("aria-labelledby", "inbox-title")
-				.children(h.h2.class("tag").attr("id", "inbox-title").children("On the bench"), h.div.class("inbox-list").children(rows.slice(0, 3)))
-		: undefined;
-});
-
 const welcome = StudioDef.fragment((h, model: StudioModel, designs: readonly Design[]) => {
 	const onboarding = firstRun(model, h.queries.designs) === true;
 	const { account, connection, mcpChosen } = model;
@@ -932,7 +872,7 @@ const welcome = StudioDef.fragment((h, model: StudioModel, designs: readonly Des
 			);
 	}
 	if (model.chat === null) {
-		const activity = inbox(h, model, designs);
+		const activity = poster(h, model, designs);
 		if (activity) return activity;
 	}
 	return h.div.class("welcome").children(

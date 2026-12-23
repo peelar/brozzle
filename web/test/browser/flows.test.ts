@@ -267,6 +267,9 @@ for (const [label, viewport, mobile] of [
 			await page.goto(url);
 			const inbox = page.getByRole("region", { name: "On the bench" });
 			await inbox.getByText("Paused at 62%").waitFor();
+			// The print leads with its real shape, and says what it waits for.
+			await inbox.locator(".poster-part[data-drawn]").waitFor();
+			await inbox.getByText("Put the magnets in, then Resume").waitFor();
 			assert.equal(await page.locator(".lettering").count(), 0);
 			assert.equal(await page.locator(".notice").innerText(), "Headphone hook needs your OK");
 			await inbox.getByText("Left off here").waitFor();

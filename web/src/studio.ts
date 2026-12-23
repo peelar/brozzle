@@ -790,6 +790,21 @@ export const isNewChat = ({ _tag }: typeof AppRoute.Type) => _tag === "NewChat" 
 export const isRunning = (prints: StudioModel["prints"]) =>
 	Object.values(prints).some(({ status }) => status === "starting" || status === "waiting" || status === "printing");
 
+/** How long a print that ended stays on the bench, unless its outcome is recorded before. */
+export const FRESH = 6 * 3_600_000;
+/** Whether the page shows prints now. */
+export const needsBoard = ({ route, prints, account, connection }: StudioModel) => {
+	if (route._tag === "Prints" || route._tag === "PrintRecord" || isRunning(prints)) return true;
+	if (!isNewChat(route) || !account?.signedIn) return false;
+	// Include jobs started at the printer, without polling the board in a quiet studio.
+	return (
+		!!connection?.printers.some(({ job }) => job) ||
+		Object.values(prints).some(
+			({ status, finished }) => status === "awaiting_approval" || (finished && !finished.outcome && Date.now() - Date.parse(finished.at) < FRESH),
+		)
+	);
+};
+
 /** The archived chat a toast's Undo brings back. `n` counts the presses, so a second one for the same chat is new. */
 export const Undo = Schema.NullOr(Schema.Struct({ chat: Schema.String, n: Schema.Number }));
 
@@ -825,14 +840,7 @@ export const StudioDef = Html.component({
 		},
 		board: {
 			query: Prints,
-			args: ({ model }) => {
-				if (model.route._tag === "Prints" || model.route._tag === "PrintRecord" || isRunning(model.prints)) return {};
-				if (!isNewChat(model.route) || !model.account?.signedIn) return undefined;
-				// Include jobs started at the printer, without polling the board in a quiet studio.
-				return model.connection?.printers.some(({ job }) => job) || Object.values(model.prints).some(({ status }) => status === "awaiting_approval")
-					? {}
-					: undefined;
-			},
+			args: ({ model }) => (needsBoard(model) ? {} : undefined),
 			restore: false,
 		},
 	},

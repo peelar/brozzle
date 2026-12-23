@@ -74,7 +74,7 @@ function headers(path: string, caching: string, policy = path.endsWith("/sw.js")
 }
 
 export function sendFile(response: ServerResponse, path: string, data: Buffer, caching: string): void {
-	response.writeHead(200, headers(path, caching)).end(data);
+	response.writeHead(200, { ...headers(path, caching), "Content-Length": data.length }).end(data);
 }
 
 export async function installed(): Promise<Engines> {
