@@ -103,7 +103,9 @@ test("from pairing and code mode to a human approval and a shared copy", { timeo
 	};
 	const parts = await run(`
 		await cad.newDesign("Workbench clamp – adjustable mounting plate");
-		await cad.command("solid.box",{length:20,width:20,height:5});
+		await cad.command("parameters.change",{name:"plateWidth",value:"20 mm"});
+		await cad.command("parameters.change",{name:"plate_length",value:"2 * plateWidth - 20 mm"});
+		await cad.command("solid.box",{length:"plate_length",width:"plateWidth",height:5});
 		const volume=(await cad.measure()).total.volume_mm3;
 		await cad.screenshot({view:"iso"});
 		return {volume};
@@ -127,6 +129,15 @@ test("from pairing and code mode to a human approval and a shared copy", { timeo
 	const sharing = page.getByRole("dialog", { name: "Share" });
 	await sharing.getByRole("button", { name: "Create link" }).click();
 	const url = await sharing.getByRole("link", { name: "All versions", exact: true }).getAttribute("href");
+	// A link to one version lists its sizes, with a formula in words.
+	const links = (data) => page.request.post(origin + "/links", { headers: { origin }, data });
+	const { id: single } = await (await links({ design: "workbench-clamp-adjustable-mounting-plate", version: 1, days: 1 })).json();
+	const visitor = await browser.newPage();
+	await visitor.goto(origin + "/s/" + single);
+	await visitor.locator(".row").first().waitFor();
+	assert.deepEqual(await visitor.locator(".row").allTextContents(), ["plate width20 mm", "plate length2 * plate width - 20 mm"]);
+	await visitor.close();
+	await links({ revoke: single });
 	await other.goto(origin + url);
 	// A visitor who opens the link has nothing to go back to.
 	await other.getByText("Sign in to save a copy").waitFor();

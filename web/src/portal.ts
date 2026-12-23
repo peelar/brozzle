@@ -2,7 +2,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import type { Print } from "../../src/api.ts";
-import { cadWords } from "../../src/design-name.ts";
+import { cadWords, wordedCheck } from "../../src/design-name.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
 import { LiveCamera } from "./camera.ts";
 import { IconLink, plannedPause, turned, Warnings } from "./ui.ts";
@@ -35,9 +35,12 @@ const base = "/shared/" + id;
  * site's pages, so a share link opened fresh has none. Their addresses are hidden by the studio's no-referrer policy, so Back goes back in history.
  */
 const cameFromStudio = "navigation" in globalThis && (navigation.currentEntry?.index ?? 0) > 0;
+/** A size as SolidCraft saves it. A plain number gets its unit, and a formula such as `2 * wallThickness` reads as words. */
+const sizeText = ({ expr, unit = "" }: { expr: string; unit?: string }) =>
+	/^\s*-?[\d.]+\s*$/.test(expr) ? `${expr.trim()} ${unit}`.trim() : wordedCheck(expr);
 type Review = Print & { name: string; picture: string | null };
 type Shared = { name: string } & (
-	| { kind: "version"; version: number; size: number[]; parameters: { name: string; expression?: string; value: string | number; model?: boolean }[] }
+	| { kind: "version"; version: number; size: number[]; parameters: { name: string; expr: string; unit?: string; model?: boolean }[] }
 	| { kind: "design"; design: string; versions: { number: number; size: number[] }[] }
 	| {
 			kind: "project";
@@ -203,9 +206,7 @@ function shared(h: H, item: Shared, signedIn: boolean, busy: boolean) {
 		h.small("SHARED DESIGN · V" + item.version),
 		h.h1(item.name),
 		preview(base, item.size),
-		item.parameters
-			.filter((p) => !p.model)
-			.map((p) => h.div.class("row").children(h.span.class("parameter-name").children(cadWords(p.name)), String(p.expression ?? p.value ?? ""))),
+		item.parameters.filter((p) => !p.model).map((p) => h.div.class("row").children(h.span.class("parameter-name").children(cadWords(p.name)), sizeText(p))),
 		files(base),
 	);
 }
