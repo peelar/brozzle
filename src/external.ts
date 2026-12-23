@@ -17,7 +17,7 @@ import type { createChats } from "./chats.ts";
 import { modeling } from "./designer.ts";
 import { DESIGNS, listDesigns, withCad } from "./designs.ts";
 import { copyDraft, getDraft, openDraft, restDraft } from "./draft.ts";
-import { execute } from "./execute.ts";
+import { CHAT_PROGRAM_MS, execute } from "./execute.ts";
 import type { AgentAccess } from "./gateway.ts";
 import { createUpload, importDesign, type ImportInput } from "./imports.ts";
 import { printerMethods } from "./lan-tools.ts";
@@ -406,7 +406,7 @@ export async function serveMcp(
 			return value;
 		};
 		try {
-			const result = await execute(agent.id, document, request, code, methods, dispatch, cancel);
+			const result = await execute(agent.id, document, request, code, methods, dispatch, cancel, chat && CHAT_PROGRAM_MS);
 			return { output: [...text(result).output, ...images], isError: false };
 		} finally {
 			if (opened) restDraft(owner.id);

@@ -65,6 +65,8 @@ if (brozzle && name) {
     method: 'POST',
     headers: { authorization: 'Bearer ' + process.env.BROZZLE_MCP_TOKEN, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: JSON.parse(params) } }),
+    // How long the CLI waits for a server without or with its own limit, twenty times faster.
+    signal: AbortSignal.timeout(Math.max(60_000, brozzle.timeout ?? 0) / 20),
   });
   result = (await response.json()).result.content[0].text;
   send({ type: 'stream_event', event: { delta: { type: 'text_delta', text: result } } });
@@ -105,4 +107,15 @@ it("Claude still sees the photos of earlier messages, the newest when there are 
 	const run = chatRuns().at(-1)!;
 	assert.deepEqual(photosOf(run), many.slice(-20));
 	assert.deepEqual(run.content.at(-1), { type: "text", text: "Which one is best?" });
+});
+
+it("a program may run for ten minutes, as in other chats", async (t) => {
+	// Limits pass a hundred times faster: two minutes in 1.2 s, ten in 6 s.
+	const timeout = AbortSignal.timeout.bind(AbortSignal);
+	t.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms / 100));
+	const chat = await studio.chats.start("slow", "Slow", false);
+	const start = Date.now();
+	const code = "while (true) {}";
+	assert.match(await say(chat, `call execute ${JSON.stringify({ request_id: crypto.randomUUID(), code })}`), /Program timed out/);
+	assert.ok(Date.now() - start > 5_000, `stopped after ${(Date.now() - start) / 10} s`);
 });

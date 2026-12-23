@@ -6,6 +6,8 @@ import { spawnWorker } from "./runtime.ts";
 
 let database: DatabaseSync | undefined;
 const running = new Set<string>();
+/** How long a program of a studio chat may run. Comparing slices of one part can take minutes. */
+export const CHAT_PROGRAM_MS = 10 * 60_000;
 
 // Reserve the invocation before any side effects. An interrupted request is never replayed implicitly.
 export async function execute(

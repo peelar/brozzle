@@ -11,6 +11,7 @@ import { defineExtension, GenerationTask, hook, type Harness } from "@earendil-w
 import { DATA_DIR } from "./auth.ts";
 import type { createChats } from "./chats.ts";
 import { claudeEnv, createClaudeSetup } from "./claude-setup.ts";
+import { CHAT_PROGRAM_MS } from "./execute.ts";
 import { serveMcp } from "./external.ts";
 import { preferences } from "./memories.ts";
 import { modelRecommendation } from "./model-recommendations.ts";
@@ -150,7 +151,13 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 				await once(server, "listening");
 				const address = server.address();
 				if (!address || typeof address === "string") throw new Error("Studio tools unavailable");
-				const brozzle = { type: "http", url: `http://127.0.0.1:${address.port}/mcp`, headers: { Authorization: "Bearer ${BROZZLE_MCP_TOKEN}" } };
+				const brozzle = {
+					type: "http",
+					url: `http://127.0.0.1:${address.port}/mcp`,
+					headers: { Authorization: "Bearer ${BROZZLE_MCP_TOKEN}" },
+					// Without it the CLI gives up on a tool after 60 s. The program's own limit comes first, so Claude learns why it stopped.
+					timeout: CHAT_PROGRAM_MS + 60_000,
+				};
 				const args = [
 					"--print",
 					"--verbose",

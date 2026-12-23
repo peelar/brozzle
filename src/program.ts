@@ -2,7 +2,7 @@ import { withAbortSignal } from "@earendil-works/chord/context";
 import { defineTool, type EntryRecord } from "@earendil-works/pi-durable";
 import { compile, obj, str } from "@earendil-works/pi-schema";
 import type { Visual } from "./api.ts";
-import { execute } from "./execute.ts";
+import { CHAT_PROGRAM_MS, execute } from "./execute.ts";
 import { text, unpack, type Output, type Tool } from "./mcp.ts";
 
 // Never derive cards from the program's return value: it can omit a real save or invent one.
@@ -82,7 +82,7 @@ export function programTools(methods: Tool[]) {
 						names,
 						dispatch,
 						context.abortSignal ?? new AbortController().signal,
-						10 * 60_000,
+						CHAT_PROGRAM_MS,
 					);
 					return { output: [...text(value).output, ...images], isError: false, details: { cards } };
 				} catch (error) {
