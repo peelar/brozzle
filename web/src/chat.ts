@@ -73,8 +73,11 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 				let reported: boolean | undefined;
 				let last = 0;
 				let touched = -Infinity;
+				/** Runs while something the reader opened slides open. Its first pixels still leave the end near. */
+				let opening: ReturnType<typeof setTimeout> | undefined;
 				const isNear = () => node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_BOTTOM;
 				const follow = (next: boolean) => {
+					if (next && opening) return;
 					following = next;
 					if (reported !== next) Queue.offerUnsafe(queue, (reported = next));
 				};
@@ -93,7 +96,14 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 				// Something the reader opens grows downwards, away from the button they pressed. A print's warnings
 				// grow upwards instead, which keeps the answer to it in sight below them.
 				const onClick = ({ target }: MouseEvent) => {
-					if ((target as Element).closest("[aria-expanded], :not(.warnings) > summary, .outcome button")) following = false;
+					if ((target as Element).closest("[aria-expanded], :not(.warnings) > summary, .outcome button")) {
+						following = false;
+						clearTimeout(opening);
+						opening = setTimeout(() => {
+							opening = undefined;
+							follow(isNear());
+						}, 500);
+					}
 				};
 				const observer = new ResizeObserver(() => {
 					if (place !== undefined) {
@@ -108,6 +118,7 @@ const FollowEnd = Mount.makeStream("FollowEnd", {}, (node: HTMLElement) =>
 				node.addEventListener("click", onClick);
 				for (const type of HANDS) node.addEventListener(type, onTouch, { passive: true });
 				return () => {
+					clearTimeout(opening);
 					observer.disconnect();
 					node.removeEventListener("scroll", onScroll);
 					node.removeEventListener("click", onClick);
