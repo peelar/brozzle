@@ -4,11 +4,12 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Design, Parameter, SavedVersion } from "../../src/api.ts";
 import type { MeshReport, RemixPreview } from "../../src/remix-types.ts";
-import { base64, cadFor, type Model, type ModelFile, MODEL_FILES, readSource, versionFile } from "./cad.ts";
+import { base64, cadFor, type Model, type ModelFile, MODEL_FILES, platesOf, readSource, versionFile } from "./cad.ts";
 import { newId } from "./insecure.ts";
 import { ModelView, Parameters, Problems } from "./model-view.ts";
 import { type Origin, SaveDialog, ShareDialog } from "./save.ts";
 import { readLink } from "./share.ts";
+import { splitPlates } from "../../src/plates.ts";
 import { readShare } from "../../src/portable.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, post, type Setup, wire } from "./studio.ts";
@@ -53,8 +54,8 @@ async function open(from: From, setup: Setup): Promise<{ model: Model; origin: O
 	const cad = cadFor(setup);
 	if (!cad) throw new Error(NO_CAD);
 	if (from === "link") {
-		const { name, kind, note, design } = await readLink(location.hash);
-		return { model: await cad.rebuild(design, {}), origin: { id: null, version: null, newest: null, name, kind, note } };
+		const { name, kind, note, design, plates } = await readLink(location.hash);
+		return { model: await cad.rebuild(design, {}), origin: { id: null, version: null, newest: null, name, kind, note, plates } };
 	}
 	if ("file" in from) {
 		const { name } = from.file;
@@ -63,19 +64,22 @@ async function open(from: From, setup: Setup): Promise<{ model: Model; origin: O
 		const source = await readSource(opened);
 		const title = name.replace(/(?:\.brozzle)?\.\w+$/, "");
 		if (source === undefined)
-			return { model: await cad.open(opened), origin: { id: null, version: null, newest: null, name: title, kind: "one-off", note: `From ${name}.` } };
+			return {
+				model: await cad.open(opened),
+				origin: { id: null, version: null, newest: null, name: title, kind: "one-off", note: `From ${name}.`, plates: await platesOf(opened) },
+			};
 		const { design, ...share } = readShare(JSON.stringify(source));
 		const isShare = Object.hasOwn(source as object, "brozzle");
 		return {
 			model: await cad.rebuild(design, {}),
-			origin: { id: null, version: null, newest: null, name: isShare ? share.name : title, kind: share.kind, note: share.note },
+			origin: { id: null, version: null, newest: null, name: isShare ? share.name : title, kind: share.kind, note: share.note, plates: share.plates },
 		};
 	}
 	const { id, name, kind, versions } = from.design;
 	const version = versions.find(({ number }) => number === from.version)!;
 	return {
 		model: await cad.open(await versionFile(from.design, version.number)),
-		origin: { id, version: version.number, newest: versions[0]!.number, name, kind, note: version.note },
+		origin: { id, version: version.number, newest: versions[0]!.number, name, kind, note: version.note, plates: version.plates },
 	};
 }
 
@@ -85,7 +89,9 @@ const Open = Command.make("Open", { args: { from: wire<From>(), setup: wire<Setu
 			const [{ model, origin }, mesh] = await Promise.all([open(from, setup), inspect(from, setup)]);
 			const key = keyOf(from);
 			const kept = key ? (JSON.parse(sessionStorage.getItem(key) ?? "null") as Steps | null) : null;
-			return { shown: show(model), origin, steps: kept, mesh };
+			// Only the plates that its parts lie on.
+			const plates = splitPlates(model.stl, origin.plates ?? []);
+			return { shown: show(model), origin: { ...origin, plates }, steps: kept, mesh };
 		},
 		catch: (error) => (error as Error).message,
 	}).pipe(Effect.match({ onSuccess: (opened) => BenchMessage.Opened(opened), onFailure: (reason) => BenchMessage.FailedOpen({ reason }) })),
@@ -259,6 +265,9 @@ export const Bench = Html.component({
 									{ disabled: false, onChange: (change) => BenchMessage.Changed({ change }) },
 								),
 							shown && shown.parameters.length === 0 && h.p("This design has no named dimensions."),
+							origin?.id === null &&
+								!!origin.plates?.length &&
+								h.p(`It has ${origin.plates.length} plates: ${origin.plates.map(({ name }) => name).join(", ")}. Save it to print them one at a time.`),
 							// A plain shape has no dimensions to change, but still scales as a whole, and a plate's holes still move.
 							design &&
 								shown?.parameters.length === 0 &&

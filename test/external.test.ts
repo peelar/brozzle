@@ -9,7 +9,9 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { BED_FILE, PLATES_FILE } from "../src/plates.ts";
 import { hasSlicer } from "../src/profiles.ts";
+import { zipFiles } from "../src/zip.ts";
 import { until } from "./driver.ts";
 import { createPrinter } from "./printer.ts";
 
@@ -209,6 +211,29 @@ for (const connected of [false, true])
 		},
 	);
 
+/** A tray and a lid on two plates of a P1S, side by side as Bambu Studio lays them out. */
+function twoPlates() {
+	const box = (id: number, [width, depth, height]: [number, number, number]) => {
+		const corners = [0, height].flatMap((z) =>
+			[`0" y="0`, `${width}" y="0`, `${width}" y="${depth}`, `0" y="${depth}`].map((xy) => `<vertex x="${xy}" z="${z}"/>`),
+		);
+		const faces = ["021", "032", "456", "467", "015", "054", "126", "165", "237", "276", "304", "347"];
+		const triangles = faces.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`);
+		return `<object id="${id}" type="model"><mesh><vertices>${corners.join("")}</vertices><triangles>${triangles.join("")}</triangles></mesh></object>`;
+	};
+	const plate = (id: number, name: string) =>
+		`<plate><metadata key="plater_name" value="${name}"/><model_instance><metadata key="object_id" value="${id}"/></model_instance></plate>`;
+	return zipFiles({
+		"[Content_Types].xml":
+			'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>',
+		"_rels/.rels":
+			'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="r1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
+		"3D/3dmodel.model": `<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${box(1, [40, 40, 10])}${box(2, [20, 20, 30])}</resources><build><item objectid="1"/><item objectid="2" transform="1 0 0 0 1 0 0 0 1 307.2 0 0"/></build></model>`,
+		[PLATES_FILE]: `<config>${plate(1, "Tray")}${plate(2, "Lid")}</config>`,
+		[BED_FILE]: JSON.stringify({ printable_area: ["0x0", "256x0", "256x256", "0x256"] }),
+	});
+}
+
 test("MCP workspace access is opt-in, keeps chat links private and cannot choose a fit or start a print", { skip: !hasCad, timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "mcp-projects-"));
 	const child = fork(new URL("../src/server.ts", import.meta.url), [], {
@@ -357,4 +382,42 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 		/isn't a STEP/,
 	);
 	assert.equal((await run("return await designs.list()")).filter((d: { design_id: string }) => d.design_id.startsWith("bracket")).length, 1);
+
+	// A project with several plates stays one design, whose plates are files of their own.
+	const seedling = { file_name: "seedling.3mf", request_id: crypto.randomUUID(), content_base64: twoPlates().toString("base64") };
+	const { plates, ...pair } = await call("import_design", seedling);
+	assert.deepEqual([pair.design_id, pair.size_mm], ["seedling", [327.2, 40, 30]]);
+	const named = (list: { plate: number; name: string; size_mm: number[] }[]) => list.map(({ plate, name, size_mm }) => [plate, name, size_mm]);
+	const expected = [
+		[1, "Tray", [40, 40, 10]],
+		[2, "Lid", [20, 20, 30]],
+	];
+	assert.deepEqual(named(plates), expected);
+	const file = await run("return await designs.file('seedling')");
+	assert.deepEqual([file.library_file_id, named(file.plates)], [null, expected]);
+	// A changed version keeps them.
+	await run("await designs.open('seedling'); return await designs.save('Seedling', 'Same again')");
+	const [again] = (await run("return await designs.versions('seedling')")) as { number: number; plates: { name: string }[] }[];
+	assert.deepEqual([again!.number, again!.plates.map(({ name }) => name)], [2, ["Tray", "Lid"]]);
+	// So do one made from an older version, though the newest has none, and changes kept when going to another version.
+	await call("import_design", { ...imported, request_id: crypto.randomUUID(), design: "seedling" });
+	await run(
+		"await designs.go('seedling', 'back'); await cad.command('solid.box', { length: 10, width: 10, height: 20 }); return await designs.go('seedling', 1)",
+	);
+	await run("return await designs.save('Seedling', 'From the first')");
+	const versions = (await run("return await designs.versions('seedling')")) as {
+		number: number;
+		from?: number;
+		plates?: { name: string; size: number[] }[];
+	}[];
+	assert.deepEqual(
+		versions.map(({ number, from, plates }) => [number, from, plates?.map(({ size }) => size[2])]),
+		[
+			[5, 1, [10, 30]],
+			[4, 2, [20, 30]],
+			[3, 2, undefined],
+			[2, 1, [10, 30]],
+			[1, undefined, [10, 30]],
+		],
+	);
 });

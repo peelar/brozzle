@@ -39,7 +39,8 @@ import { board } from "./board.ts";
 import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { answerFit, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { printSubject } from "./design-name.ts";
-import { createQueue, deleteDesign, DESIGNS, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
+import { sliceDesign } from "./lan-tools.ts";
+import { createQueue, deleteDesign, DESIGNS, listDesigns, onDesignsChanged, platesIn, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, goTo, onDraftChanged, type SaveDetails, takeNews, UPLOADS } from "./draft.ts";
 import { liveStill, readPhoto } from "./camera.ts";
 import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
@@ -164,7 +165,7 @@ function namedSlice(id: string, text: string): string {
 	const made = JSON.parse(text) as { name?: string };
 	const slice = made.name ? undefined : getSlices().find((other) => other.id === id);
 	if (!slice) return text;
-	return JSON.stringify({ ...made, name: slice.file, design: slice.design && { design_id: slice.design.id, version: slice.design.version } });
+	return JSON.stringify({ ...made, name: slice.file, design: slice.design && sliceDesign(slice.design) });
 }
 
 type Live = {
@@ -503,7 +504,12 @@ async function messageReferences(keys: FormDataEntryValue[], notes: string[]) {
 			if (!design || !version) throw new BadRequest("That design version is no longer available. Remove it and try again.");
 			add(
 				{ kind, id, name: design.name, version: version.number },
-				{ size_mm: version.size, note: version.note.slice(0, 800), parameters_mm: version.parameters?.slice(0, 30) },
+				{
+					size_mm: version.size,
+					note: version.note.slice(0, 800),
+					parameters_mm: version.parameters?.slice(0, 30),
+					...(version.plates && { plates: version.plates.map(({ number, name, size }) => ({ plate: number, name, size_mm: size })) }),
+				},
 			);
 		} else {
 			const stored = (await harness.snapshot(ProjectsDoc, context))!.projects.find((item) => item.id === id);
@@ -561,7 +567,16 @@ async function message(form: FormData): Promise<MessageAnswer> {
 		if (![".stl", ".step", ".stp", ".3mf"].includes(extension)) throw new BadRequest(`${file.name}: attach a picture, CAD model or text reference.`);
 		const path = join(UPLOADS, `${randomUUID()}${extension}`);
 		await mkdir(UPLOADS, { recursive: true });
-		await writeFile(path, new Uint8Array(await file.arrayBuffer()));
+		const data = Buffer.from(await file.arrayBuffer());
+		await writeFile(path, data);
+		const plates = platesIn(file.name, data);
+		if (plates.length) {
+			const names = JSON.stringify(plates.map(({ number, name }) => ({ plate: number, name })));
+			notes.push(
+				`Attached model ${JSON.stringify(file.name)}: ${path} for open_design. It has several plates, which print one at a time: ${names}. To print or slice it, open it and save it with save_version, which gives each plate its own library file id.`,
+			);
+			continue;
+		}
 		const library = hasPrinter() ? `library file ${await keepFile(file)} for slicing, ` : "";
 		notes.push(`Attached model ${JSON.stringify(file.name)}: ${library}${path} for changing it.`);
 	}
@@ -703,7 +718,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	const found = entry ? await chatPicture(Number(entry), Number(index)) : undefined;
 	if (found) return void response.writeHead(200, { "Content-Type": found.mimeType, "Cache-Control": FOREVER }).end(found.data);
 
-	const [, design] = /^\/api\/designs\/([a-z0-9-]+\/v\d+\/(?:[a-z]+\.png|model\.(?:stl|sc)))$/.exec(pathname) ?? [];
+	const [, design] = /^\/api\/designs\/([a-z0-9-]+\/v\d+\/(?:[a-z]+\.png|plate-\d+\.(?:png|stl)|model\.(?:stl|sc)))$/.exec(pathname) ?? [];
 	const [, chat, revision, draft] = /^\/api\/draft\/(\d+)\/(\d+)\/(model\.(?:stl|json)|preview\.png)$/.exec(pathname) ?? [];
 	const [, grownIn, grownTo, step] = /^\/api\/draft\/(\d+)\/(\d+)\/step-(\d+)\.stl$/.exec(pathname) ?? [];
 	const grown = step && draftStep(grownIn!, Number(grownTo), Number(step));

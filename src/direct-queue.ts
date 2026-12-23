@@ -2,8 +2,9 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Connection, DirectPrinter, Mode, Slice } from "./api.ts";
+import type { Connection, DesignRef, DirectPrinter, Mode, Slice } from "./api.ts";
 import { printerCapabilities } from "./capabilities.ts";
+import { fileNameOf, subjectOf } from "./design-name.ts";
 import { createQueue, DESIGNS, listDesigns } from "./designs.ts";
 import { fitStl, getFit } from "./fit.ts";
 import { filamentProblem, misfit } from "./lan-print.ts";
@@ -44,12 +45,13 @@ const serial = createQueue();
 
 export async function preparePrint(connection: Connection, input: unknown): Promise<Slice> {
 	if (!input || typeof input !== "object") throw new Refused("Choose a design and printer.");
-	const { request, design, version, printer, mode, filament, supports, fit } = input as Record<string, unknown>;
+	const { request, design, version, plate, printer, mode, filament, supports, fit } = input as Record<string, unknown>;
 	if (
 		!isRequest(request) ||
 		typeof design !== "string" ||
 		typeof version !== "number" ||
 		!Number.isSafeInteger(version) ||
+		(plate !== undefined && (!Number.isSafeInteger(plate) || fit !== undefined)) ||
 		(fit !== undefined && !isRequest(fit)) ||
 		typeof mode !== "string" ||
 		!Object.hasOwn(MODES, mode) ||
@@ -60,7 +62,17 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 	const target = printerFor(connection, printer);
 	const preset = PROFILES[target.profile]!.filaments[filament as Filament];
 	if (!preset) throw new Refused("Choose a material supported by this printer.");
-	const settings = JSON.stringify([design, version, target.id, target.profile, mode, filament, supports, ...(fit ? [fit] : [])]);
+	const settings = JSON.stringify([
+		design,
+		version,
+		target.id,
+		target.profile,
+		mode,
+		filament,
+		supports,
+		...(fit ? [fit] : []),
+		...(plate === undefined ? [] : [{ plate }]),
+	]);
 	return serial(async () => {
 		const old = prepared(request);
 		const known = getSlices().find((s) => s.id === request);
@@ -71,17 +83,20 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		const saved = (await listDesigns()).find((item) => item.id === design);
 		const selected = saved?.versions.find((v) => v.number === version);
 		if (!saved || !selected) throw new Refused("Choose a saved design version.");
+		const ref: DesignRef = { id: design, version, ...(plate !== undefined && { plate: plate as number }) };
+		const part = plate === undefined ? selected : selected.plates?.find(({ number }) => number === plate);
+		if (!part || (selected.plates && !fit && plate === undefined)) throw new Refused("Choose a plate of this design.");
 		const strip = fit ? await getFit(fit) : undefined;
 		if (strip && (strip.design !== design || strip.version !== version)) throw new Refused("Choose a test from this design version.");
-		const name = `${design}-v${version}` + (strip ? `-fit-${strip.id.slice(0, 8)}` : "");
-		const title = strip ? `Fit strip · ${saved.name} v${version} · ${strip.widths.join(" / ")} mm` : `${saved.name} v${version}`;
+		const name = fileNameOf(ref) + (strip ? `-fit-${strip.id.slice(0, 8)}` : "");
+		const title = strip ? `Fit strip · ${saved.name} v${version} · ${strip.widths.join(" / ")} mm` : subjectOf(name, ref, [saved]).name;
 		const direct = { title, printer: target.id, name: target.name, material: filament as Filament, warnings: [] };
 		let preview: Slice = {
 			id: request,
 			chat: "",
 			...(strip && { fit: strip.id }),
 			file: `${name}.stl`,
-			design: { id: design, version },
+			design: ref,
 			mode: mode as Mode,
 			profile: target.profile,
 			filament: preset,
@@ -96,7 +111,9 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		};
 		const update = (changes: Partial<Slice>) => putSlice((preview = { ...preview, ...changes }));
 		try {
-			const model = strip ? await fitStl(strip.id) : await readFile(join(DESIGNS, design, `v${version}`, "model.stl"));
+			const model = strip
+				? await fitStl(strip.id)
+				: await readFile(join(DESIGNS, design, `v${version}`, ref.plate === undefined ? "model.stl" : `plate-${ref.plate}.stl`));
 			await putSlice(preview);
 			const result = await slice(
 				model,
@@ -106,7 +123,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 					mode: preview.mode,
 					filament: preset,
 					plate: "Textured PEI Plate",
-					verification: strip ? undefined : selected.verification,
+					verification: strip ? undefined : part.verification,
 					settings: { enable_support: supports ? "1" : "0" },
 				},
 				(progress, stage) => {
@@ -115,7 +132,11 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 			).catch((error) => {
 				throw new Refused(error instanceof Error && !("code" in error) ? error.message : "The slicer could not prepare this model.");
 			});
-			const file = addFile(`${name}.gcode.3mf`, result.file, { ...result.facts, mode: preview.mode, ...(!strip && { source: { design, version } }) });
+			const file = addFile(`${name}.gcode.3mf`, result.file, {
+				...result.facts,
+				mode: preview.mode,
+				...(!strip && { source: { design, version, ...(ref.plate !== undefined && { plate: ref.plate }) } }),
+			});
 			keepPrepared({ slice: request, backend: BACKEND, settings, fileId: file.id, sha256: digest(result.file) });
 			await update({
 				status: "done",

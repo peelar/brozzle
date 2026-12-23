@@ -390,15 +390,16 @@ const StudioNoDeps = StudioDef.make({
 			return next;
 		},
 		SelectedSliceDesign: ($, { design }) => $.run(Navigation.Slicing.replace({ search: { design } }).pipe(Command.asNoop)),
-		ClickedSlice: ($, { id, design, version, name, stl, fit }) =>
+		SelectedSlicePlate: ($, { design, version, plate }) => $.run(Navigation.Slicing.replace({ search: { design, v: version, plate } }).pipe(Command.asNoop)),
+		ClickedSlice: ($, { id, design, title, stl, fit }) =>
 			$.evolve({
 				targetPrinter: null,
 				ownSlices: (slices) => [
 					{
 						id,
 						...(fit && { fit }),
-						design: { id: design, version },
-						name,
+						design,
+						title,
 						stl,
 						settings: $.model.sliceSettings,
 						status: "slicing",
@@ -733,11 +734,11 @@ const StudioNoDeps = StudioDef.make({
 					const { route } = model;
 					switch (route._tag) {
 						case "Design":
-							return designView(h, model, "show", route.params.id, route.search.v, setup, false);
+							return designView(h, model, "show", route.params.id, route.search, setup, false);
 						case "Adjust":
-							return designView(h, model, "adjust", route.params.id, route.search.v, setup, false);
+							return designView(h, model, "adjust", route.params.id, route.search, setup, false);
 						case "Editor":
-							return designView(h, model, "editor", route.params.id, route.search.v, setup, false);
+							return designView(h, model, "editor", route.params.id, route.search, setup, false);
 						case "Slicing":
 							return slicingPage(route.search);
 						case "BrowserPrinter":
@@ -792,13 +793,13 @@ const StudioNoDeps = StudioDef.make({
 						model,
 						"show",
 						params.id,
-						search.v,
+						search,
 						setup,
 						printer,
 						model.chats?.find(({ id }) => id === search.chat),
 					),
-				Adjust: ({ params, search }) => designView(h, model, "adjust", params.id, search.v, setup, printer),
-				Editor: ({ params, search }) => designView(h, model, "editor", params.id, search.v, setup, printer),
+				Adjust: ({ params, search }) => designView(h, model, "adjust", params.id, search, setup, printer),
+				Editor: ({ params, search }) => designView(h, model, "editor", params.id, search, setup, printer),
 				Instructions: ({ params }) => instructionsView(h, model, params.id, params.guide),
 				Draft: () => draftView(h, model),
 				Open: open,

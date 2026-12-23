@@ -3,11 +3,12 @@ import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { Alert, BoardItem, Design, Print, Printer } from "../../src/api.ts";
+import { refOf, subjectOf } from "../../src/design-name.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { LiveCamera } from "./camera.ts";
 import { outcomeCard, outcomeLabels, recordOutcomeCard } from "./outcome.ts";
 import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
-import { needsAttention, printName, printerStatus, statusLabel } from "./printing.ts";
+import { needsAttention, printName, printPicture, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
 import { BackLink, wayBack } from "./trail.ts";
 import { Blank, date, duration, Failed, Icon, IconButton, Picture, PrintNote, plannedPause, weight } from "./ui.ts";
@@ -33,7 +34,8 @@ const STATE = {
 
 const discuss = (h: H, text: string) => IconButton(h, { icon: "chat", label: "Discuss in chat", onPress: Message.ClickedDiscuss({ text }) });
 
-const designHref = (design: NonNullable<BoardItem["design"]>) => AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } });
+const designHref = (design: NonNullable<BoardItem["design"]>) =>
+	AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version, plate: design.plate } });
 /** A job opens its own record when available; otherwise open the design it came from. */
 const title = (h: H, text: string, design: BoardItem["design"], record?: string) =>
 	h.h3.children(
@@ -67,8 +69,6 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 	const print = job ? model.prints[job] : undefined;
 	const outcome = job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item);
 	const savedOutcome = print ? print.finished?.outcome : item.record?.outcome;
-	const design = item.design && designs.find((d) => d.id === item.design?.id);
-	const version = design?.versions.find((v) => v.number === item.design?.version);
 	const queueItemId = Number(item.id.replace(/^queue-/, ""));
 	const reviewing = model.queueAction?.kind === "review" && model.queueAction.queueItemId === queueItemId;
 	const name = printName(item, designs);
@@ -78,7 +78,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 		.key(item.id)
 		.class("item")
 		.children(
-			Picture(h, item.picture ?? version?.pictures[0]),
+			Picture(h, printPicture(item, designs)),
 			h.div.class("item-text").children(
 				!older && heading,
 				h.p.class("meta").children(
@@ -179,7 +179,7 @@ const pastPrints = StudioDef.fragment((h, model: StudioModel) => {
 				return h.li
 					.key(job)
 					.children(
-						title(h, facts.file, local?.source ? { id: local.source.design, version: local.source.version } : null),
+						title(h, facts.file, local?.source ? refOf(local.source) : null),
 						h.p.class("meta").children([facts.printer, local?.material ?? facts.filament, date(finished!.at)].join(" · ")),
 						feedback(h, model, job, print),
 					);
@@ -394,21 +394,20 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 				const job = finishedJobs(model).get(item.id);
 				const print = job ? model.prints[job] : undefined;
 				const { record, design } = item;
-				const version = designs.find((d) => d.id === design?.id)?.versions.find((v) => v.number === design?.version);
+				const subject = subjectOf(
+					item.title,
+					design,
+					AsyncResult.getOrElse(h.queries.designs, () => null),
+				);
 				const photo = record && item.picture;
 				// The design's picture opens it, unless the photo of the print or nothing stands in its place.
-				const opens = version && (photo || !version.pictures[0]) ? design : null;
+				const opens = photo || subject.picture === null ? subject.design : null;
 				const file = slicedFile(model, item.fileId ?? print?.local?.fileId, item.sliced);
 				const isOpening = model.queueAction?.kind === "reprint";
 				return printPage(h, {
 					id: item.id,
 					label: printName(item, designs),
-					subject: {
-						name: printName(item, designs),
-						design: version ? design : null,
-						picture: (!record && item.picture) || (version?.pictures[0] ?? null),
-						isDeleted: !!design && !version && AsyncResult.isSuccess(h.queries.designs),
-					},
+					subject: { ...subject, name: printName(item, designs), picture: (!record && item.picture) || subject.picture },
 					isLoading: AsyncResult.isInitial(h.queries.designs),
 					photo,
 					gcode: file?.gcode,

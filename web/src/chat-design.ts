@@ -248,7 +248,7 @@ export const designCard = <M>(
 			: "Live"
 		: isDeleted
 			? "Its design was deleted."
-			: `v${saved!.version} · ${size(saved!.size)}`;
+			: `v${saved!.version} · ${version?.plates ? `${version.plates.length} plates` : size(saved!.size)}`;
 	const still = subject?.picture ?? picture ?? null;
 	const words = h.span.class("job-link-text").children(h.strong(name), h.span.class("meta").children(meta));
 	const isLarge = isOpen && !isDeleted;

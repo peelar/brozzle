@@ -17,7 +17,7 @@ import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboa
 import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, MessageReference, Project, Print, Slice } from "../../src/api.ts";
 import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
-import { designOf, printSubject, subjectOf } from "../../src/design-name.ts";
+import { designOf, printSubject, refOf, subjectOf } from "../../src/design-name.ts";
 import { isDeclined, printName } from "./printing.ts";
 import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
@@ -349,13 +349,15 @@ const jobLink = (h: H, { icon, title, meta, href, picture }: { icon: IconName; t
 		);
 
 /** The design page sends talk about it back to `chat`. */
-const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["saved"]>, chat: string | null) =>
-	jobLink(h, {
+const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["saved"]>, chat: string | null, designs: readonly Design[]) => {
+	const plates = designs.find(({ id }) => id === design)?.versions.find(({ number }) => number === v)?.plates;
+	return jobLink(h, {
 		icon: "designs",
 		title: `Saved v${v}`,
-		meta: size(mm),
+		meta: plates ? `${plates.length} plates` : size(mm),
 		href: AppRoute.Design.href({ params: { id: design }, search: { v, ...(chat !== null && { chat }) } }),
 	});
+};
 
 const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: string | null, designs: readonly Design[]) => {
 	if (!result) return false;
@@ -377,8 +379,8 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: str
 	const href = AppRoute.Slicing.href({ search: { job: id } });
 	if (typeof made.name !== "string") return jobLink(h, { icon: "slicing", title: "Sliced", meta: cost, href });
 	// Results from before they said which design it was are told by the file's name.
-	const from = made.design as { design_id: string; version: number } | null | undefined;
-	const subject = subjectOf(made.name, from === undefined ? designOf(made.name, designs) : from && { id: from.design_id, version: from.version }, designs);
+	const from = made.design as { design_id: string; version: number; plate?: number } | null | undefined;
+	const subject = subjectOf(made.name, from === undefined ? designOf(made.name, designs) : from && refOf({ ...from, design: from.design_id }), designs);
 	return jobLink(h, { icon: "slicing", title: subject.name, meta: `Sliced · ${cost}`, href, picture: subject.picture });
 };
 
@@ -494,7 +496,7 @@ const assistantParts = (
 			const test = design.fits?.find((f) => f.id === visual.id);
 			return test
 				? Fit(h, { key: part.id, props: { test, current: versionOf(design).number } })
-				: savedLink(h, { design: design.id, version: version.number, size: version.size }, chat);
+				: savedLink(h, { design: design.id, version: version.number, size: version.size }, chat, designs);
 		}
 		if (part.name === "remember_preference" && !result?.isError) {
 			return (

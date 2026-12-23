@@ -227,7 +227,14 @@ async function summarize(project: Project, prints: Parameters<typeof printsOf>[0
 				...(saved && { size_mm: saved.size }),
 				...(requirement && { must: requirement }),
 				// Machine completion is not fit: only `result` is the owner's verdict.
-				print: last ? { version: last.version, state: last.state, ...(last.outcome && { result: last.outcome.result, note: last.outcome.note }) } : "none",
+				print: last
+					? {
+							version: last.version,
+							...(last.plate !== undefined && { design_plate: last.plate }),
+							state: last.state,
+							...(last.outcome && { result: last.outcome.result, note: last.outcome.note }),
+						}
+					: "none",
 			};
 		}),
 	);

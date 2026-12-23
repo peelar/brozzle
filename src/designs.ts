@@ -4,18 +4,35 @@ import { extname, join, resolve } from "node:path";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Design, DesignTargets, DesignVersion, FitTest, RebuildRequest, Rebuilt, SavedVersion, SaveRequest, Verification } from "./api.ts";
+import type {
+	Design,
+	DesignRef,
+	DesignTargets,
+	DesignVersion,
+	FitTest,
+	Plate,
+	PlateArea,
+	RebuildRequest,
+	Rebuilt,
+	SavedVersion,
+	SaveRequest,
+	Verification,
+} from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, measurePrintable, openCad, run } from "./cad.ts";
+import { fileNameOf } from "./design-name.ts";
 import { fitParameter } from "./fit-geometry.ts";
 import { backFrom, currentOf, forwardFrom, goneTo } from "./history.ts";
 import { addFile } from "./library.ts";
 import { text } from "./mcp.ts";
+import { BED_FILE, checkPlates, PLATES_FILE, readPlates, splitPlates } from "./plates.ts";
 import { cleanText, designKind, portable, Refused } from "./portable.ts";
 import { hasOwnPrinters } from "./printers.ts";
 import { verify } from "./verification.ts";
+import { unzip, zipEntries } from "./zip.ts";
 
-// designs/<id>/design.json and designs/<id>/v<number>/{version.json, model.sc, model.stl, <view>.png}
+// designs/<id>/design.json and designs/<id>/v<number>/{version.json, model.sc, model.stl, <view>.png}, with
+// plate-<number>.{stl,png} for each of several plates
 export const DESIGNS = resolve(DATA_DIR, "designs");
 const VIEWS = ["iso", "front", "right", "top", "back", "bottom"];
 
@@ -36,6 +53,7 @@ type VersionFile = Pick<
 > & {
 	/** The browser's save it came from, so that a retry isn't a second version. */
 	request?: string;
+	plates?: Omit<Plate, "picture" | "stl">[];
 	/** Written atomically with the geometry, so a retry can recover a committed fit result. */
 	fit?: { id: string; result: NonNullable<FitTest["result"]> };
 };
@@ -76,10 +94,18 @@ export async function listDesigns(): Promise<Design[]> {
 		const versions = await Promise.all(
 			(await versionNumbers(id)).map(async (number) => {
 				const url = `api/designs/${id}/v${number}`;
-				const { request: _request, fit: _fit, ...version } = await versionFile(id, number);
+				const { request: _request, fit: _fit, plates, ...version } = await versionFile(id, number);
 				// An id saved here before named a file in Bambuddy's library, which the studio no longer uses.
 				version.libraryFileId = null;
-				return { ...version, pictures: VIEWS.map((view) => `${url}/${view}.png`), stl: `${url}/model.stl`, source: `${url}/model.sc` };
+				return {
+					...version,
+					...(plates && {
+						plates: plates.map((plate) => ({ ...plate, picture: `${url}/plate-${plate.number}.png`, stl: `${url}/plate-${plate.number}.stl` })),
+					}),
+					pictures: VIEWS.map((view) => `${url}/${view}.png`),
+					stl: `${url}/model.stl`,
+					source: `${url}/model.sc`,
+				};
 			}),
 		);
 		if (versions.length) {
@@ -92,11 +118,12 @@ export async function listDesigns(): Promise<Design[]> {
 
 /** An attachment can have the name of a saved STL. Only credit that version if the geometry file matches. */
 export async function savedSource(filename: string, data: Buffer): Promise<SavedVersion | undefined> {
-	const [, design, number] = /^(.+)-v([1-9]\d*)\.stl$/.exec(filename) ?? [];
+	const [, design, number, plate] = /^(.+)-v([1-9]\d*)(?:-plate-([1-9]\d*))?\.stl$/.exec(filename) ?? [];
 	if (!design || !isId(design)) return;
 	const version = Number(number);
 	try {
-		if (data.equals(await readFile(join(folderOf(design, version), "model.stl")))) return { design, version };
+		if (data.equals(await readFile(join(folderOf(design, version), plate ? `plate-${plate}.stl` : "model.stl"))))
+			return { design, version, ...(plate && { plate: Number(plate) }) };
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 	}
@@ -105,7 +132,7 @@ export async function savedSource(filename: string, data: Buffer): Promise<Saved
 export const listDesignsTool = defineTool({
 	name: "list_designs",
 	description:
-		"List the saved designs with their versions, newest first. current is the version the user is on, which may be older than the newest: go on from that one. Includes editable lengths in mm and its geometry checks. The user saves versions too.",
+		"List the saved designs with their versions, newest first. current is the version the user is on, which may be older than the newest: go on from that one. Includes editable lengths in mm, the plates of a version that prints on several, and its geometry checks. The user saves versions too.",
 	parameters: obj({}),
 	replay: "safe",
 	execute: async () =>
@@ -115,11 +142,12 @@ export const listDesignsTool = defineTool({
 				name: design.name,
 				kind: design.kind,
 				current: currentOf(design),
-				versions: design.versions.map(({ number, from, note, size, libraryFileId, parameters, verification }) => ({
+				versions: design.versions.map(({ number, from, note, size, plates, libraryFileId, parameters, verification }) => ({
 					number,
 					...(from !== undefined && { from }),
 					note,
 					size_mm: size,
+					...(plates && { plates: plates.map(({ number, name, size }) => ({ plate: number, name, size_mm: size })) }),
 					library_file_id: libraryFileId,
 					parameters_mm: parameters,
 					...(number === currentOf(design) ? { verification } : {}),
@@ -158,8 +186,10 @@ type NewVersion = Pick<DesignFile, "name" | "kind"> &
 		chat?: string;
 		/** Keeps the design on the version it is on, with the new one ahead of it. */
 		isAhead?: boolean;
+		/** By default those of the version it was made from. */
+		plates?: PlateArea[];
 	};
-export type Written = SavedVersion & { size: DesignVersion["size"]; libraryFileId: number | null; verification: Verification };
+export type Written = SavedVersion & { size: DesignVersion["size"]; library: InLibrary; verification: Verification };
 
 /**
  * Saves the design this CAD program has open as a new version, made from version `from` or else the one the design is on.
@@ -167,7 +197,7 @@ export type Written = SavedVersion & { size: DesignVersion["size"]; libraryFileI
  */
 export async function writeVersion(
 	client: Client,
-	{ design, name, kind, note, author, credit, request, fit, targets, from, chat, isAhead }: NewVersion,
+	{ design, name, kind, note, author, credit, request, fit, targets, from, chat, isAhead, plates }: NewVersion,
 ): Promise<Written> {
 	const extents = await measurePrintable(client);
 	const size = extents.map((mm) => Number(mm.toFixed(1))) as DesignVersion["size"];
@@ -187,6 +217,7 @@ export async function writeVersion(
 		if (targets === undefined) targets = before.verification?.targets;
 		// A change to someone else's model is still theirs.
 		credit ??= before.credit;
+		plates ??= before.plates;
 	}
 
 	// Written aside first, so that a crash leaves no half version.
@@ -200,6 +231,7 @@ export async function writeVersion(
 			await run(client, "screenshot", { view, source: "model", grid: false, width: 1200, height: 900, path: join(folder, `${view}.png`) });
 		}
 		verification = await verify(client, bodies, extents, targets);
+		const printed = await writePlates(folder, plates ?? []);
 		const version: VersionFile = {
 			number,
 			...(from !== undefined && { from }),
@@ -209,6 +241,7 @@ export async function writeVersion(
 			...(credit && { credit }),
 			createdAt: new Date().toISOString(),
 			size,
+			...(printed.length && { plates: printed }),
 			libraryFileId: null,
 			verification,
 			parameters,
@@ -224,9 +257,11 @@ export async function writeVersion(
 		await rm(folder, { recursive: true, force: true });
 	}
 	// The version is safe by now.
-	const libraryFileId = await libraryFile(id, number).catch((error) => (console.error("The STL is not in the library yet:", error), null));
+	const library = await libraryFiles(id, number).catch(
+		(error): InLibrary => (console.error("The STL is not in the library yet:", error), { library_file_id: null }),
+	);
 	for (const listener of changed) listener();
-	return { design: id, version: number, size, libraryFileId, verification };
+	return { design: id, version: number, size, library, verification };
 }
 
 /** Puts a design on a version, or on the one before or after it. Call it inside `oneAtATime`. */
@@ -268,6 +303,41 @@ export async function findChats(chatsOf: () => Promise<ReadonlyMap<string, strin
 	for (const listener of changed) listener();
 }
 
+/** Cuts each plate out of the version in `folder`, with a picture and geometry checks of its own. */
+async function writePlates(folder: string, areas: readonly PlateArea[]): Promise<NonNullable<VersionFile["plates"]>> {
+	const split = areas.length ? splitPlates(await readFile(join(folder, "model.stl")), areas) : [];
+	if (!split.length) return [];
+	return withCad(async (client) => {
+		const plates: NonNullable<VersionFile["plates"]> = [];
+		for (const { mesh, ...plate } of split) {
+			const path = (extension: string) => join(folder, `plate-${plate.number}.${extension}`);
+			await writeFile(path("stl"), mesh);
+			await run(client, "open", { path: path("stl") });
+			await run(client, "screenshot", { view: "iso", source: "model", grid: false, width: 1200, height: 900, path: path("png") });
+			plates.push({ ...plate, verification: await verify(client, 1, plate.size) });
+		}
+		return plates;
+	});
+}
+
+/** The plates of a model file, when it is a 3MF with several. */
+export function platesIn(name: string, file: Buffer): PlateArea[] {
+	if (!/\.3mf$/i.test(name)) return [];
+	try {
+		const entries = zipEntries(file);
+		const read = (path: string) => {
+			const entry = entries.find((entry) => entry.name === path);
+			return entry && unzip(entry, MAX_SETTINGS).toString("utf8");
+		};
+		return readPlates(read(PLATES_FILE), read(BED_FILE));
+	} catch {
+		// SolidCraft says what is wrong with a damaged file.
+		return [];
+	}
+}
+/** The settings in a 3MF are far smaller. */
+const MAX_SETTINGS = 16 * 1024 * 1024;
+
 /**
  * Removes every version of a design. Its empty folder stays, so a new design never takes the id
  * that old share links, fit tests and print cards name. Prints keep their own sliced files.
@@ -284,10 +354,35 @@ export function deleteDesign(id: unknown): Promise<void> {
 	});
 }
 
-/** The STL of a saved version in the studio's library, for slicing. Null without a printer, which has no library. */
-export async function libraryFile(id: string, number: number): Promise<number | null> {
-	if (!hasOwnPrinters()) return null;
-	return addFile(`${id}-v${number}.stl`, await readFile(join(folderOf(id, number), "model.stl"))).id;
+/** The files to slice, as the agent reads them. A version with plates has one for each and none for the whole, which no printer could take. */
+export type InLibrary = { library_file_id: number | null; plates?: { plate: number; name: string; size_mm: number[]; library_file_id: number | null }[] };
+
+/** Puts the STL of a saved version, or of each of its plates, into the studio's library. */
+export async function addToLibrary(id: string, version: number): Promise<InLibrary> {
+	const add = async (ref: DesignRef, file: string) => addFile(`${fileNameOf(ref)}.stl`, await readFile(join(folderOf(id, version), file))).id;
+	const { plates } = await versionFile(id, version);
+	if (!plates) return { library_file_id: await add({ id, version }, "model.stl") };
+	return {
+		library_file_id: null,
+		plates: await Promise.all(
+			plates.map(async ({ number, name, size }) => ({
+				plate: number,
+				name,
+				size_mm: size,
+				library_file_id: await add({ id, version, plate: number }, `plate-${number}.stl`),
+			})),
+		),
+	};
+}
+
+/** Like `addToLibrary`, but without a printer there is no library, and every id is null. */
+async function libraryFiles(id: string, version: number): Promise<InLibrary> {
+	if (hasOwnPrinters()) return addToLibrary(id, version);
+	const { plates } = await versionFile(id, version);
+	return {
+		library_file_id: null,
+		...(plates && { plates: plates.map(({ number, name, size }) => ({ plate: number, name, size_mm: size, library_file_id: null })) }),
+	};
 }
 
 /** A saved version, by default the one the design is on. */
@@ -298,7 +393,8 @@ export async function findVersion(id: unknown, version?: unknown): Promise<Desig
 
 export const designFile = defineTool({
 	name: "design_file",
-	description: "Get the library file id of a saved design's STL, for slice_model. Puts it into the library if it isn't there yet.",
+	description:
+		"Get the library file id of a saved design's STL, for slice_model. Puts it into the library if it isn't there yet. A design with plates has one id for each plate instead.",
 	parameters: obj({ design_id: str(), version: opt(int({ description: "Default: the one the user is on" })) }),
 	execute: async ({ design_id: id, version }) => {
 		const found = await findVersion(id, version);
@@ -309,7 +405,7 @@ export const designFile = defineTool({
 			note: found.note,
 			size_mm: found.size,
 			verification: found.verification,
-			library_file_id: await libraryFile(id, found.number),
+			...(await libraryFiles(id, found.number)),
 		});
 	},
 });
@@ -353,6 +449,7 @@ export function saveFromBrowser(save: SaveRequest): Promise<SavedVersion> {
 				note,
 				request: save.request,
 				...(save.base && { from: save.base }),
+				...(save.plates && { plates: checkPlates(save.plates) }),
 			});
 			return { design, version };
 		});

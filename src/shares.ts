@@ -114,10 +114,10 @@ export async function shares(
 			return;
 		}
 		const name = row.kind === "version" ? String(row.title) : await designName(owner, design);
-		const share = makeShare(name, "one-off", "", await source(folder));
+		const saved = await versionOf(owner, design, version);
+		const share = makeShare(name, "one-off", "", await source(folder), saved.plates);
 		if (file) return json(res, share);
-		const { size } = await versionOf(owner, design, version);
-		json(res, { kind: "version", name, version, size, parameters: share.design.params ?? [] });
+		json(res, { kind: "version", name, version, size: saved.size, parameters: share.design.params ?? [] });
 	} catch {
 		missing();
 	}

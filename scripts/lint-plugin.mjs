@@ -9,6 +9,7 @@ const shared = new Set([
 	"src/fit-geometry.ts",
 	"src/history.ts",
 	"src/pieces.ts",
+	"src/plates.ts",
 	"src/portable.ts",
 	"src/presets.ts",
 	"src/project.ts",

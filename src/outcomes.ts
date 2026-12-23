@@ -63,7 +63,11 @@ export function previousProblem(
 	for (const [job_id, { finished, facts, local, queueItemId }] of Object.entries(prints)) {
 		if (!finished?.outcome || (latest && finished.at <= latest.at)) continue;
 		if (local?.material !== material || local.nozzle !== nozzle || facts.plate !== plate) continue;
-		if (fileId !== local.fileId && !(source && local.source?.design === source.design && local.source.version === source.version)) continue;
+		if (
+			fileId !== local.fileId &&
+			!(source && local.source?.design === source.design && local.source.version === source.version && local.source.plate === source.plate)
+		)
+			continue;
 		if (getJob(queueItemId)?.printerId !== printerId) continue;
 		latest = { job_id, at: finished.at, outcome: finished.outcome };
 	}
@@ -77,7 +81,8 @@ export function forReview(print: Print, prints: Record<string, Print>): Print {
 	const previous = job && previousProblem(prints, job.printerId, print.facts.plate, print.local);
 	if (!previous) return print;
 	const { result, note } = previous.outcome;
-	const part = print.local.source ? `v${print.local.source.version}` : "this slice";
+	const { source } = print.local;
+	const part = source ? `v${source.version}${source.plate === undefined ? "" : ` plate ${source.plate}`}` : "this slice";
 	const warning = `You marked ${part} as ${result === "failed" ? "failed" : "needing changes"} on this printer with ${print.local.material}.${note ? ` “${note}”` : " Check what changed before retrying."}`;
 	return { ...print, warnings: [...(print.warnings ?? []), warning] };
 }
@@ -189,7 +194,7 @@ function settingsOf(fileId: number | undefined) {
 export const recallPrints = defineTool({
 	name: "recall_prints",
 	description:
-		"Compare up to ten finished prints of a saved design across versions, including verified slice settings. Machine completion does not prove fit. Only studio chats can see owner ratings and physical fit evidence, with memories on.",
+		"Compare up to ten finished prints of a saved design across versions, including verified slice settings. design_plate is the one plate printed of a design that has several; plate is the build plate. Machine completion does not prove fit. Only studio chats can see owner ratings and physical fit evidence, with memories on.",
 	parameters: obj({ design_id: str({ minLength: 1, maxLength: 100 }) }),
 	replay: "safe",
 	execute: async ({ design_id }, tool, context) => {
@@ -209,6 +214,7 @@ export const recallPrints = defineTool({
 						job_id: entry.job_id,
 						at: entry.at,
 						version: entry.source.version,
+						...(entry.source.plate !== undefined && { design_plate: entry.source.plate }),
 						state: entry.state,
 						printer: entry.printer,
 						filament: entry.filament,

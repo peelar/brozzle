@@ -527,6 +527,31 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await posts("decisions"), 0);
 		});
 
+		it("shows, sends and prepares one plate of a design that has several", async () => {
+			await start("/designs/cable-box");
+			const plates = page.getByRole("group", { name: "Plates" }).getByRole("button");
+			await page.getByText("3 plates", { exact: true }).waitFor();
+			assert.deepEqual(await plates.allInnerTexts(), ["All plates", "Box", "Lid", "Knob"]);
+			await shot("design-plates");
+			await plates.nth(2).click();
+			await page.waitForURL(/plate=2/);
+			await page.getByText("50 × 40 × 15 mm").waitFor();
+			assert.match((await page.getByRole("link", { name: "Download STL" }).getAttribute("href"))!, /plate-2\.stl$/);
+			assert.deepEqual(await small(), []);
+			await shot("design-plate");
+			await page.goto(`${url}/slicing?design=cable-box&v=1&plate=2`);
+			await page.getByRole("region", { name: "Prepare a print" }).waitFor();
+			assert.equal(await page.getByRole("button", { name: "Lid", pressed: true }).count(), 1);
+			await page.getByRole("button", { name: "Knob" }).click();
+			await page.waitForURL(/plate=3/);
+			await shot("prepare-plate");
+			const [asked] = await Promise.all([
+				page.waitForRequest((request) => request.url().endsWith("/api/queue/prepare")),
+				page.getByRole("button", { name: "Prepare", exact: true }).click(),
+			]);
+			assert.partialDeepStrictEqual(asked.postDataJSON(), { design: "cable-box", version: 1, plate: 3 });
+		});
+
 		it("shares a design as a link that opens with its dimensions", async () => {
 			await start("/designs/headphone-hook");
 			await page.evaluate(() =>

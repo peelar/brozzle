@@ -1363,6 +1363,8 @@ code {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
+	/* A picture made in the browser is transparent, and the icon would show through. */
+	background: inherit;
 }
 .design-picture img[data-broken] {
 	visibility: hidden;
@@ -2118,6 +2120,41 @@ code {
 .thumb-3d .stencil {
 	font-size: 12px;
 	line-height: 1;
+}
+/* The plates of a design that prints on several. On a phone they scroll sideways, so that the way on stays in view. */
+.plate-strip {
+	display: flex;
+	gap: 6px;
+	min-width: 0;
+	padding-bottom: 12px;
+	overflow-x: auto;
+}
+.plate-tile {
+	display: grid;
+	flex: 0 0 104px;
+	align-content: start;
+	gap: 4px;
+	min-height: 44px;
+	padding: 4px;
+	border: 2px solid transparent;
+	border-radius: 7px;
+	font-size: 14px;
+	line-height: 1.25;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.plate-tile .design-picture {
+	width: 100%;
+}
+.plate-tile:hover {
+	background: var(--wall-dark);
+}
+.plate-tile[aria-pressed="true"] {
+	border-color: var(--ink);
+}
+.slice-form .plate-strip {
+	flex-wrap: wrap;
+	padding: 0;
 }
 .version {
 	padding: 6px 0 18px;
@@ -2898,6 +2935,9 @@ button.design-version[aria-expanded="true"] {
 		grid-row: 2;
 		grid-column: 2;
 		margin-left: 0;
+	}
+	.plate-strip {
+		flex-wrap: wrap;
 	}
 	.board {
 		display: grid;

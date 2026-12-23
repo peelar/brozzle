@@ -1,5 +1,5 @@
 // Designs kept in this browser. They look like the studio's own, with `blob:` addresses, so every view shows both.
-import type { Design, DesignVersion, GoRequest } from "../../src/api.ts";
+import type { Design, DesignVersion, GoRequest, Plate } from "../../src/api.ts";
 import { currentOf, goneTo } from "../../src/history.ts";
 import { designKind, type DesignSource, portable } from "../../src/portable.ts";
 import { newId } from "./insecure.ts";
@@ -9,6 +9,7 @@ type StoredVersion = Pick<DesignVersion, "number" | "from" | "note" | "createdAt
 	source: DesignSource;
 	stl: Uint8Array<ArrayBuffer>;
 	picture: Uint8Array<ArrayBuffer> | null;
+	plates?: (Omit<Plate, "stl" | "picture"> & Pick<StoredVersion, "stl" | "picture">)[];
 };
 type Stored = Pick<Design, "id" | "name" | "kind" | "current" | "tip"> & { versions: StoredVersion[] };
 
@@ -92,12 +93,20 @@ export async function localDesigns(): Promise<Design[]> {
 			id,
 			kind: designKind(kind),
 			versions: versions
-				.map(({ source, stl, picture, ...version }): DesignVersion => {
+				.map(({ source, stl, picture, plates, ...version }): DesignVersion => {
 					const key = `${id}/${version.number}`;
+					const stlAt = (key: string, stl: StoredVersion["stl"]) => address(`${key}.stl`, () => new Blob([stl], { type: "model/stl" }));
+					const pictureAt = (key: string, picture: Uint8Array<ArrayBuffer>) => address(`${key}.png`, () => new Blob([picture], { type: "image/png" }));
 					return {
 						...version,
-						pictures: picture ? [address(`${key}.png`, () => new Blob([picture], { type: "image/png" }))] : [],
-						stl: address(`${key}.stl`, () => new Blob([stl], { type: "model/stl" })),
+						...(plates && {
+							plates: plates.map(({ stl, picture, ...plate }) => {
+								const own = `${key}/plate-${plate.number}`;
+								return { ...plate, stl: stlAt(own, stl), picture: picture && pictureAt(own, picture) };
+							}),
+						}),
+						pictures: picture ? [pictureAt(key, picture)] : [],
+						stl: stlAt(key, stl),
 						source: address(`${key}.json`, () => new Blob([JSON.stringify(source)], { type: "application/json" })),
 						libraryFileId: null,
 					};
@@ -107,24 +116,17 @@ export async function localDesigns(): Promise<Design[]> {
 		.sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt));
 }
 
-export type NewLocal = {
+export type NewLocal = Pick<StoredVersion, "note" | "source" | "stl" | "size" | "picture" | "plates"> & {
 	design: string | null;
 	base: number | null;
 	newest: number | null;
 	anyway: boolean;
 	name: string;
 	kind: Design["kind"];
-	note: string;
-	source: DesignSource;
-	stl: Uint8Array<ArrayBuffer>;
-	size: DesignVersion["size"];
-	picture: Blob | null;
 };
 export class StaleLocal extends Error {}
 
 export async function saveLocal({ design, base, newest: seen, anyway, name, kind, ...version }: NewLocal): Promise<{ design: string; version: number }> {
-	// Read before the transaction, which ends by itself while something else is awaited.
-	const picture = version.picture && new Uint8Array(await version.picture.arrayBuffer());
 	return transact("readwrite", async (store) => {
 		const known = design === null ? undefined : await done<Stored | undefined>(store.get(design));
 		const newest = known?.versions.at(-1)?.number ?? 0;
@@ -140,7 +142,6 @@ export async function saveLocal({ design, base, newest: seen, anyway, name, kind
 				...(known?.versions ?? []),
 				{
 					...version,
-					picture,
 					source: portable(version.source),
 					number: newest + 1,
 					...(known && { from: base ?? currentOf(known) }),

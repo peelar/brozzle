@@ -99,7 +99,7 @@ export const gcodeLink = (h: H, gcode: string, name: string) =>
 export const printPage = (
 	h: H,
 	{
-		subject: { name, design, picture, isDeleted },
+		subject: { name, plate, design, picture, isDeleted },
 		...print
 	}: {
 		id: string;
@@ -123,6 +123,8 @@ export const printPage = (
 ) => {
 	const { photo = null, gcode = null } = print;
 	const details = facts(h, "print-details", print.details);
+	// The plate has its own line here, so the title is the design's.
+	const title = plate && name.endsWith(` · ${plate}`) ? name.slice(0, -` · ${plate}`.length) : name;
 	return h.section
 		.key(print.id)
 		.class("print-page")
@@ -133,12 +135,25 @@ export const printPage = (
 				: (photo !== null || picture !== null || gcode !== null) &&
 						Look(h, {
 							key: print.id,
-							props: { name, photo, picture, href: design && AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version } }), gcode },
+							props: {
+								name,
+								photo,
+								picture,
+								href: design && AppRoute.Design.href({ params: { id: design.id }, search: { v: design.version, plate: design.plate } }),
+								gcode,
+							},
 						}),
 			h.div
 				.class("print-about")
 				.children(
-					h.header.children(h.div.children(h.h2(name), isDeleted && h.p.class("meta").children("Its design was deleted.")), print.status),
+					h.header.children(
+						h.div.children(
+							h.h2(title),
+							plate && h.p.class("meta").children(/^Plate \d+$/.test(plate) ? plate : `Plate: ${plate}`),
+							isDeleted && h.p.class("meta").children("Its design was deleted."),
+						),
+						print.status,
+					),
 					print.news,
 					facts(h, "print-essentials", print.essentials),
 					print.next,

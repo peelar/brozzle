@@ -84,6 +84,25 @@ it("a saved version makes one held job across retries, only on the chosen printe
 	assert.equal(board([]).planned.find(({ id }) => id === `queue-${first.queueItemId}`)?.fileId, preview.libraryFileId);
 	assert.equal(JSON.parse(readFileSync(join(data, "slices.json"), "utf8"))[0].direct.queueItemId, first.queueItemId);
 
+	await t.test("a design with several plates prints one plate at a time", async () => {
+		const folder = join(data, "designs", "pair");
+		mkdirSync(join(folder, "v1"), { recursive: true });
+		writeFileSync(join(folder, "design.json"), JSON.stringify({ name: "Pair", kind: "one-off" }));
+		const plates = ["Tray", "Lid"].map((name, index) => ({ number: index + 1, name, area: [index * 307.2, 0, index * 307.2 + 256, 256], size: [20, 20, 5] }));
+		const version = { number: 1, note: "", createdAt: new Date().toISOString(), size: [327.2, 20, 5], libraryFileId: null, plates };
+		writeFileSync(join(folder, "v1", "version.json"), JSON.stringify(version));
+		copyFileSync("web/verify/fixtures/block.stl", join(folder, "v1", "plate-2.stl"));
+		const pair = { ...input, design: "pair", request: crypto.randomUUID() };
+		await assert.rejects(preparePrint(connection, pair), /Choose a plate/);
+		await assert.rejects(preparePrint(connection, { ...pair, plate: 3 }), /Choose a plate/);
+		await assert.rejects(preparePrint(connection, { ...input, request: crypto.randomUUID(), plate: 1 }), /Choose a plate/);
+		const lid = await preparePrint(connection, { ...pair, plate: 2 });
+		assert.deepEqual([lid.status, lid.design, lid.direct!.title], ["done", { id: "pair", version: 1, plate: 2 }, "Pair v1 · Lid"]);
+		const file = getFile(lid.libraryFileId!)!;
+		assert.deepEqual([file.name, file.facts!.source], ["pair-v1-plate-2.gcode.3mf", { design: "pair", version: 1, plate: 2 }]);
+		await assert.rejects(preparePrint(connection, { ...pair, plate: 1 }), /new preview/);
+	});
+
 	const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 	await t.test("a fit strip is a distinct, held print tied to its source version", { skip: !hasCad }, async () => {
 		const { createFit } = await import("../src/fit.ts");

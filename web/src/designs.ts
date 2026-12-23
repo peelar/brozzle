@@ -4,6 +4,7 @@ import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
 import type { Chat, Credit, Design, DirectPrinter } from "../../src/api.ts";
+import { fileNameOf } from "../../src/design-name.ts";
 import { currentOf } from "../../src/history.ts";
 import { portable } from "../../src/portable.ts";
 import { workspace } from "./account-panel.ts";
@@ -22,7 +23,7 @@ import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { BackLink, Way, wayBack } from "./trail.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
-import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, size } from "./ui.ts";
+import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, size } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 
@@ -33,6 +34,8 @@ const PageMessage = UiSchema.TaggedEnum({
 	SelectedVersion: { number: Schema.Number },
 	/** Gone to, so the design is on it. */
 	WentToVersion: { number: Schema.Number },
+	/** Undefined shows all of them side by side. */
+	SelectedPlate: { plate: Schema.UndefinedOr(Schema.Number) },
 	/** Null is the model in 3D. */
 	SelectedPicture: { index: Schema.NullOr(Schema.Number) },
 	PreviewFailed: { failure: PreviewFailure },
@@ -105,11 +108,16 @@ const FindDestinations = Command.make("FindDestinations", { args: { version: Sch
 
 const showVersion = (id: string, v: number) => Router.patchSearch(AppRoute, AppRoute.Design({ params: { id }, search: {} }), { v }).pipe(Command.asNoop);
 
+const plateOf = ({ design, version, plate }: { design: Design; version?: number | undefined; plate?: number | undefined }) =>
+	versionOf(design, version).plates?.find(({ number }) => number === plate);
+
 const DesignPage = Html.component({
 	name: "DesignPage",
 	props: Schema.Struct({
 		design: wire<Design>(),
 		version: Schema.optional(Schema.Number),
+		/** The number of the plate that shows, instead of all of them. */
+		plate: Schema.optional(Schema.Number),
 		setup: Schema.UndefinedOr(wire<Setup>()),
 		printer: Schema.Boolean,
 		back: Way,
@@ -162,6 +170,10 @@ const DesignPage = Html.component({
 	update: {
 		SelectedVersion: ($, { number }) => $.evolve({ menu: null }).run(showVersion($.props.design.id, number)),
 		WentToVersion: ($, { number }) => $.run(showVersion($.props.design.id, number)).emit(PageEvents.Went({ version: number })),
+		SelectedPlate: ($, { plate }) =>
+			$.evolve({ picture: null, zoomed: false }).run(
+				Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { plate }).pipe(Command.asNoop),
+			),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
 		PreviewFailed: ($, { failure }) => $.evolve({ previewFailure: failure }),
 		StillUnavailable: ($, { src }) => $.evolve({ missingStill: src, zoomed: false }),
@@ -180,7 +192,7 @@ const DesignPage = Html.component({
 			const forget = $.model.marking ? [Forget.make({ src: $.model.marking.src })] : [];
 			return $.evolve({ marking: null })
 				.run(...forget)
-				.emit(PageEvents.Discussed({ text: about(design, number), files: [file] }));
+				.emit(PageEvents.Discussed({ text: about(design, number, plateOf($.props)), files: [file] }));
 		},
 		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
 		// The dialogs stand outside the menu, so the menu can close behind them.
@@ -192,7 +204,7 @@ const DesignPage = Html.component({
 			if (versionOf(design, selected).number !== version) return next;
 			if (targets.length !== 1) return next.evolve({ sending: true });
 			return next
-				.run(Navigation.Slicing.push({ search: { design: design.id, v: version } }).pipe(Command.asNoop))
+				.run(Navigation.Slicing.push({ search: { design: design.id, v: version, plate: plateOf($.props)?.number } }).pipe(Command.asNoop))
 				.emit(PageEvents.Target({ printer: targets[0]!.id }));
 		},
 		SelectTarget: ($, { printer }) => $.evolve({ sending: false }).emit(PageEvents.Target({ printer })),
@@ -209,16 +221,20 @@ const DesignPage = Html.component({
 		const { targets } = model;
 		const isOwn = isLocal(design.id);
 		const version = versionOf(design, h.props.version);
+		const plate = plateOf(h.props);
+		// What the stage, the file and the checks are of.
+		const part = plate ? { ...plate, pictures: plate.picture === null ? [] : [plate.picture] } : version;
+		const title = `${design.name} v${version.number}${plate ? ` · ${plate.name}` : ""}`;
 		const canSend = !isOwn && setup?.connected && workspace();
-		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number } });
+		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number, plate: plate?.number } });
 		const failure = model.previewFailure;
-		const failed = failure !== null && (failure.stl === null || failure.stl === version.stl);
+		const failed = failure !== null && (failure.stl === null || failure.stl === part.stl);
 		const fallback = model.picture === null && failed;
 		const selected = model.picture ?? (fallback ? 0 : null);
-		const index = selected === null ? null : Math.min(selected, version.pictures.length - 1);
-		const picture = index === null ? undefined : version.pictures[index];
+		const index = selected === null ? null : Math.min(selected, part.pictures.length - 1);
+		const picture = index === null ? undefined : part.pictures[index];
 		const unavailable = fallback && (!picture || model.missingStill === picture);
-		const retry = PageMessage.RetriedPreview({ stl: version.stl });
+		const retry = PageMessage.RetriedPreview({ stl: part.stl });
 		const retryButton = () =>
 			Button(h, { onPress: retry, props: { disabled: model.reloading } })
 				.class("text-button stage-retry")
@@ -226,17 +242,25 @@ const DesignPage = Html.component({
 		const diagnostic = model.menu === "actions" && lastPreviewFailure();
 		const share = {
 			version: version.number,
-			origin: { id: design.id, version: version.number, newest: design.versions[0]!.number, name: design.name, kind: design.kind, note: version.note },
+			origin: {
+				id: design.id,
+				version: version.number,
+				newest: design.versions[0]!.number,
+				name: design.name,
+				kind: design.kind,
+				note: version.note,
+				plates: version.plates,
+			},
 			source: async () => portable(await readVersion(design, version.number)),
 		};
 		const canLink = !isOwn && !!document.documentElement.dataset.workspace;
 		const stl = h.a
 			.class("button", !canSend && "primary")
-			.attrs({ href: version.stl, download: "", "aria-label": "Download STL" })
+			.attrs({ href: part.stl, download: "", "aria-label": "Download STL" })
 			.children(Icon(h, "download"), "STL");
 		const actions = () => [
 			!isOwn &&
-				Button(h, { onPress: PageMessage.Asked({ text: about(design, version.number) }) })
+				Button(h, { onPress: PageMessage.Asked({ text: about(design, version.number, plate) }) })
 					.class("design-action")
 					.children(Icon(h, "chat"), h.props.chat === undefined ? "Discuss in a new chat" : "Discuss in the chat"),
 			Button(h, { onPress: PageMessage.RequestedShare({ open: true }) })
@@ -364,7 +388,7 @@ const DesignPage = Html.component({
 						dialog.viewport(h.div.class("viewport")).children(
 							dialog.popup(h.div.class("popup", "send-popup")).children(
 								dialog.title(h.h2.class("tag")).children("Send to printer"),
-								dialog.description(h.p.class("meta")).children(design.name, " · v" + version.number),
+								dialog.description(h.p.class("meta")).children(title),
 								targets.map((target) =>
 									h.a
 										.key(String(target.id))
@@ -398,7 +422,7 @@ const DesignPage = Html.component({
 							key: model.marking.src,
 							props: {
 								still: model.marking,
-								name: `${design.id}-v${version.number}-marked.png`,
+								name: `${fileNameOf({ id: design.id, version: version.number, ...(plate && { plate: plate.number }) })}-marked.png`,
 								hint: `Draw on it with a finger or the mouse, then say what you mean ${h.props.chat === undefined ? "in a new chat." : `back in “${h.props.chat}”`}`,
 								action: h.props.chat === undefined ? "Discuss in a new chat" : "Add to the chat",
 							},
@@ -411,10 +435,10 @@ const DesignPage = Html.component({
 									? ModelView(
 											h,
 											{
-												stl: version.stl,
-												view: design.id,
-												label: `${design.name} v${version.number} in 3D`,
-												fresh: model.fresh === version.stl,
+												stl: part.stl,
+												view: plate ? `${design.id}/plate-${plate.number}` : design.id,
+												label: `${title} in 3D`,
+												fresh: model.fresh === part.stl,
 												onFailed: (failure) => PageMessage.PreviewFailed({ failure }),
 											},
 											[],
@@ -446,7 +470,7 @@ const DesignPage = Html.component({
 																	dialog
 																		.popup(h.div.class("zoom"))
 																		.children(
-																			dialog.title(h.h2.class("hidden")).children(`${design.name} v${version.number}`),
+																			dialog.title(h.h2.class("hidden")).children(title),
 																			Picture(h, picture),
 																			dialog.close(h.button.class("icon-button").attr("aria-label", "Close")).children(Icon(h, "close")),
 																		),
@@ -464,7 +488,7 @@ const DesignPage = Html.component({
 								IconButton(h, {
 									icon: "markup",
 									label: "Mark up",
-									onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: version.pictures[0] ?? null }),
+									onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: part.pictures[0] ?? null }),
 								}).class("stage-markup"),
 						),
 				h.div.class("thumbs").children(
@@ -479,13 +503,13 @@ const DesignPage = Html.component({
 						})
 						.on("click", failed ? retry : PageMessage.SelectedPicture({ index: null }))
 						.children(Icon(h, "designs"), h.span.class("stencil").children("3D")),
-					version.pictures.map((src, i) =>
+					part.pictures.map((src, i) =>
 						h.button
 							.key(`${i}`)
 							.class("thumb")
 							.attrs({
 								type: "button",
-								"aria-label": `View ${i + 1} of ${version.pictures.length}`,
+								"aria-label": `View ${i + 1} of ${part.pictures.length}`,
 								"aria-pressed": `${i === index && !unavailable}`,
 								disabled: model.marking ? "" : undefined,
 							})
@@ -498,6 +522,7 @@ const DesignPage = Html.component({
 				.class("version")
 				.attr("aria-label", "Selected version")
 				.children(
+					version.plates && !model.marking && PlateStrip(h, version, plate?.number, (plate) => PageMessage.SelectedPlate({ plate }), true),
 					// The primary first: sending when a printer takes it, else the file. Marking up has its own.
 					!model.marking &&
 						h.div.class("next-steps").children(
@@ -518,7 +543,8 @@ const DesignPage = Html.component({
 					h.p.class("version-note").children(version.note),
 					version.credit && credit(h, version.credit),
 					h.p.class("meta").children(
-						h.span(size(version.size)),
+						plate && h.span(plate.name),
+						h.span(version.plates && !plate ? `${version.plates.length} plates` : size(part.size)),
 						h.span(date(version.createdAt)),
 						!version.credit && version.author && h.span.class("design-author").children(`By ${version.author}`),
 						h.span(KIND[design.kind]),
@@ -553,7 +579,7 @@ const DesignPage = Html.component({
 					design.fits
 						?.filter((f) => f.version === version.number || f.result?.version === version.number)
 						.map((test) => Fit(h, { key: test.id, props: { test, current: versionOf(design).number } })),
-					version.verification ? Checks(h, { key: version.stl, props: { report: version.verification, stl: version.stl, version: version.number } }) : false,
+					part.verification ? Checks(h, { key: part.stl, props: { report: part.verification, stl: part.stl, version: version.number } }) : false,
 				),
 		);
 	},
@@ -764,7 +790,7 @@ export const designView = StudioDef.fragment(
 		model: StudioModel,
 		view: "show" | "adjust" | "editor",
 		id: string,
-		version: number | undefined,
+		{ v: version, plate }: { v?: number | undefined; plate?: number | undefined },
 		setup: Setup | undefined,
 		printer: boolean,
 		chat?: Chat,
@@ -802,6 +828,7 @@ export const designView = StudioDef.fragment(
 								printer,
 								back,
 								...(version !== undefined && { version }),
+								...(plate !== undefined && { plate }),
 								...(chat && { chat: chat.title }),
 								...(origin && { origin: { id: origin.id, title: origin.title } }),
 							},

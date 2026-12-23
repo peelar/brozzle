@@ -9,9 +9,9 @@ import { finished, pipeline } from "node:stream/promises";
 import { DATA_DIR } from "./auth.ts";
 import { run } from "./cad.ts";
 import type { Design } from "./api.ts";
-import { listDesigns, oneAtATime, openSource, readJson, versionFile, withCad, writeVersion } from "./designs.ts";
+import { type InLibrary, listDesigns, oneAtATime, openSource, platesIn, readJson, versionFile, withCad, writeVersion } from "./designs.ts";
 import { callMcp } from "./mcp.ts";
-import { cleanText, designKind, type DesignKind, MAX_SOURCE, MAX_UPLOAD, portable, readShare, Refused } from "./portable.ts";
+import { cleanText, designKind, MAX_SOURCE, MAX_UPLOAD, portable, readShare, Refused, type Share } from "./portable.ts";
 import { unzip, zipEntries } from "./zip.ts";
 
 /** What fits in one MCP request, as base64 under the gateway's 1 MB limit. */
@@ -131,7 +131,7 @@ export type ImportInput = {
 	kind?: string;
 };
 
-type Imported = { design_id: string; version: number; name: string; size_mm?: number[] };
+type Imported = { design_id: string; version: number; name: string; size_mm?: number[]; plates?: InLibrary["plates"] };
 
 /** The version an earlier import with this request saved, so that a retry answers it instead of saving the file again. */
 async function earlier(designs: Design[], request: string): Promise<Imported | undefined> {
@@ -177,7 +177,7 @@ async function save(designs: Design[], bytes: Buffer, input: Details): Promise<I
 	if (input.design !== undefined && !target) throw new Refused(`There is no design ${input.design}. designs.list() names them.`);
 
 	let source: object | undefined;
-	let share: { name: string; kind: DesignKind; note: string } | undefined;
+	let share: Share | undefined;
 	if (format === "json" || format === "sc") {
 		if (bytes.length > MAX_SOURCE) throw new Refused("A design file can be up to 16 MB.");
 		let text = bytes.toString("utf8");
@@ -217,7 +217,16 @@ async function save(designs: Design[], bytes: Buffer, input: Details): Promise<I
 			source = portable(await readJson(exported));
 		}
 		await openSource(client, folder, source);
-		return writeVersion(client, { design: target?.id ?? null, name, kind, note, request, author: input.author });
+		return writeVersion(client, {
+			design: target?.id ?? null,
+			name,
+			kind,
+			note,
+			request,
+			author: input.author,
+			plates: share?.plates ?? platesIn(fileName, bytes),
+		});
 	});
-	return { design_id: saved.design, version: saved.version, name, size_mm: saved.size };
+	const { plates } = saved.library;
+	return { design_id: saved.design, version: saved.version, name, size_mm: saved.size, ...(plates && { plates }) };
 }

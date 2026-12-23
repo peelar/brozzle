@@ -3,14 +3,15 @@ import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Canvas, Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { Design } from "../../src/api.ts";
+import type { Design, PlateArea } from "../../src/api.ts";
 import { ModelView, snapshotOf } from "./model-view.ts";
 import { post, wire } from "./studio.ts";
 import { Icon, IconButton } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
 /** How a message about a version of a design begins, so that the agent knows which one. */
-export const about = (design: Pick<Design, "id" | "name">, version: number) => `About ${design.name} v${version} (${design.id}): `;
+export const about = (design: Pick<Design, "id" | "name">, version: number, plate?: PlateArea) =>
+	`About ${design.name} v${version}${plate ? ` · ${plate.name}` : ""} (${design.id}${plate ? `, plate ${plate.number}` : ""}): `;
 
 const Stroke = Schema.Array(Canvas.Point);
 type Stroke = typeof Stroke.Type;

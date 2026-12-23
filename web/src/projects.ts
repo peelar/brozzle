@@ -106,6 +106,12 @@ function listText({ shown, stores }: ReturnType<typeof shopping>, store: string 
 
 /** How a piece stands, from its prints: the owner's word where there is one, since only they know whether it worked. */
 function stateOf(print: PiecePrint | undefined, earlier: PiecePrint | undefined): { text: string; state: string } | undefined {
+	// One plate says nothing about the others.
+	if (print?.plate !== undefined) {
+		const { plate, ...rest } = print;
+		const { text, state } = stateOf(rest, undefined)!;
+		return { text: `Plate ${plate}: ${text[0]!.toLowerCase()}${text.slice(1)}`, state };
+	}
 	if (print?.state === "printing") return { text: "Printing", state: "printing" };
 	if (print?.outcome)
 		return {
@@ -114,7 +120,7 @@ function stateOf(print: PiecePrint | undefined, earlier: PiecePrint | undefined)
 			failed: { text: "Didn’t work", state: "failed" },
 		}[print.outcome.result];
 	if (print) return print.state === "completed" ? { text: "Printed", state: "completed" } : { text: "Print failed", state: "failed" };
-	return earlier && { text: `v${earlier.version} printed`, state: "held" };
+	return earlier && { text: `v${earlier.version}${earlier.plate === undefined ? "" : ` plate ${earlier.plate}`} printed`, state: "held" };
 }
 
 const Page = UiSchema.TaggedEnum({

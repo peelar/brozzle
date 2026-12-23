@@ -2,7 +2,8 @@ import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button, Dialog, ToggleGroup } from "effect/ui/kit";
-import type { Design, SavedVersion, SaveRequest } from "../../src/api.ts";
+import type { Design, PlateArea, SavedVersion, SaveRequest } from "../../src/api.ts";
+import { areasOf, splitPlates } from "../../src/plates.ts";
 import { type DesignSource, makeShare, portable } from "../../src/portable.ts";
 import type { Model } from "./cad.ts";
 import { pictureOf } from "./model-view.ts";
@@ -14,11 +15,20 @@ import { Icon } from "./ui.ts";
 import { copy, newId } from "./insecure.ts";
 
 /** What is being worked on. Without an id it isn't saved anywhere yet. `newest` was the design's newest version when it was opened. */
-export type Origin = { id: string | null; version: number | null; newest: number | null; name: string; kind: Design["kind"]; note: string };
+export type Origin = {
+	id: string | null;
+	version: number | null;
+	newest: number | null;
+	name: string;
+	kind: Design["kind"];
+	note: string;
+	plates?: readonly PlateArea[] | undefined;
+};
 export type Current = () => Promise<Pick<Model, "source" | "stl">>;
 
 type Place = "studio" | "browser";
 
+const bytesOf = async (picture: Blob | null) => picture && new Uint8Array(await picture.arrayBuffer());
 const sizeOf = (stl: Uint8Array): [number, number, number] => {
 	const corners = stlCorners(stl);
 	return [0, 1, 2].map((axis) => {
@@ -54,8 +64,17 @@ async function save({ current, origin, place, name, note, request, anyway }: Job
 		note,
 	};
 	if (place === "studio")
-		return post<SavedVersion>("designs", { ...target, newest: target.newest ?? 0, request, source: portable(source) } satisfies SaveRequest);
-	return saveLocal({ ...target, source, stl, size: sizeOf(stl), picture: await pictureOf(stl) });
+		return post<SavedVersion>("designs", {
+			...target,
+			newest: target.newest ?? 0,
+			request,
+			source: portable(source),
+			plates: areasOf(origin.plates),
+		} satisfies SaveRequest);
+	const plates = [];
+	// One at a time: each picture takes a 3D view of its own.
+	for (const { mesh, ...plate } of splitPlates(stl, origin.plates ?? [])) plates.push({ ...plate, stl: mesh, picture: await bytesOf(await pictureOf(mesh)) });
+	return saveLocal({ ...target, source, stl, size: sizeOf(stl), picture: await bytesOf(await pictureOf(stl)), ...(plates.length && { plates }) });
 }
 
 const Save = Command.make("Save", { args: { job: wire<Job>() } }, ({ job }) =>
@@ -182,10 +201,10 @@ const ShareMessage = UiSchema.TaggedEnum({
 	Copied: { ok: Schema.Boolean },
 });
 
-const MakeShare = Command.make("MakeShare", { args: { origin: wire<Origin>(), source: wire<Source>() } }, ({ origin: { name, kind, note }, source }) =>
+const MakeShare = Command.make("MakeShare", { args: { origin: wire<Origin>(), source: wire<Source>() } }, ({ origin: { name, kind, note, plates }, source }) =>
 	Effect.tryPromise({
 		try: async () => {
-			const share = makeShare(name, kind, note, await source());
+			const share = makeShare(name, kind, note, await source(), plates);
 			const file = shareFile(share);
 			return { link: (await shareLink(share, "/open")) ?? null, file, url: URL.createObjectURL(file) };
 		},
