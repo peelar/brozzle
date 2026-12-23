@@ -17,7 +17,7 @@ import { effortName, fitEffort, recommendedAgentModels } from "../../src/portabl
 import { awaiting } from "./chats.ts";
 import { designOf, printSubject, subjectOf } from "../../src/design-name.ts";
 import { isDeclined, printName } from "./printing.ts";
-import { designLead, printPreview } from "./slicing-page.ts";
+import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, type ChatTool, CHIP, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -542,29 +542,11 @@ const PRINT_STATUS = {
 	done: "Closed",
 } as const;
 
-/**
- * The design it would print comes first. In a chat, a job shows all its facts only while it asks. Once answered, it is
- * compact and links to its page, which has them.
- */
-const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[] | null, isAnswered: boolean, onJobPage = false) => {
-	const { facts, status, note, code, progress } = print;
-	const subject = printSubject(print, designs);
-	const { name, picture } = subject;
-	const declined = isDeclined(print);
-	const href = AppRoute.PrintJob.href({ params: { id: job } });
-	const isAsking = status === "awaiting_approval";
-	const isCompact = !isAsking && !onJobPage;
-	const pendingInChat = isAsking && !onJobPage;
-	const fact = (label: string, value: string) => h.div(h.dt(label), h.dd(value));
-	const time = facts.minutes === null ? "Unknown" : duration(facts.minutes);
-	const grams = facts.grams === null ? "Unknown" : weight(facts.grams);
-	const orientation = turned(facts.rotation);
-	const sticker = h.span
-		.class("sticker")
-		.attr("role", "status")
-		.children(declined ? "Declined" : PRINT_STATUS[status]);
-	const foot = h.div.class("approval-foot").children(
-		isAsking
+/** The buttons while it asks, on its card and its page. Afterwards how the print goes or went. */
+const answer = (h: H, job: string, print: Print, isAnswered: boolean) => {
+	const { status, note, code, progress } = print;
+	return h.div.class("approval-foot").children(
+		status === "awaiting_approval"
 			? [
 					Button(h, { onPress: Message.ClickedDecision({ job, allow: true }), props: { disabled: isAnswered } })
 						.class("button primary")
@@ -579,7 +561,7 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 					view: (bar) =>
 						status === "done"
 							? h.p(
-									declined ? "Nothing was printed. It stayed in the queue." : PrintNote(h, note, code),
+									isDeclined(print) ? "Nothing was printed. It stayed in the queue." : PrintNote(h, note, code),
 									code && h.span(" ", h.a.attr("href", AppRoute.Printer.href()).children("Test control in Settings")),
 								)
 							: bar
@@ -590,37 +572,59 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 									),
 				}),
 	);
+};
+
+/** What a person should know before the print starts, or while it runs. */
+const cautions = (h: H, { facts, status, warnings }: Print) => {
+	const isAsking = status === "awaiting_approval";
+	return [
+		isAsking && Preflight(h, warnings),
+		// Before the approval the print would start now, so the clock time counts from now.
+		...(facts.pauses ?? []).map(({ layer, minutes, reason }) =>
+			h.p.class("approval-pause").children(Icon(h, "pause"), plannedPause(layer, isAsking ? Date.now() + minutes * 60_000 : null, reason)),
+		),
+		isAsking &&
+			facts.ignoresFilamentCheck &&
+			h.p.class("warning").children(Icon(h, "alert"), "Filament check is off. This starts even if the spool is wrong or runs out."),
+	];
+};
+
+const sticker = (h: H, print: Print) =>
+	h.span
+		.class("sticker")
+		.attr("role", "status")
+		.children(isDeclined(print) ? "Declined" : PRINT_STATUS[print.status]);
+
+const estimates = ({ facts }: Print) => ({
+	time: facts.minutes === null ? "Unknown" : duration(facts.minutes),
+	grams: facts.grams === null ? "Unknown" : weight(facts.grams),
+});
+
+/** A job in its chat shows its facts only while it asks. Once answered, it is compact and links to its page, which has them. */
+const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[] | null, isAnswered: boolean) => {
+	const { facts, status } = print;
+	const { name, picture, isDeleted } = printSubject(print, designs);
+	const href = AppRoute.PrintJob.href({ params: { id: job } });
+	const isAsking = status === "awaiting_approval";
+	const fact = (label: string, value: string) => h.div(h.dt(label), h.dd(value));
+	const { time, grams } = estimates(print);
+	const orientation = turned(facts.rotation);
 	return h.section
 		.key(job)
-		.class("approval", !onJobPage && "approval-linked", isCompact && "approval-compact", pendingInChat && "approval-pending")
+		.class("approval approval-linked", isAsking ? "approval-pending" : "approval-compact")
 		.attrs({ "aria-label": `Print ${name}`, "data-status": status })
 		.children(
-			onJobPage
-				? designLead(h, subject, [sticker])
-				: h.header(
-						isCompact && DesignPicture(h, picture, "prints"),
-						h.h2(
-							h.a
-								.class("approval-job-link")
-								.attrs({ href, "aria-label": `Open print job: ${name}` })
-								.children(isAsking ? "Print this?" : name, Icon(h, "next")),
-						),
-						isCompact && sticker,
-					),
-			!isAsking && foot,
-			onJobPage &&
-				h.dl(
-					fact("Time", time),
-					fact("Weight", grams),
-					fact("Layer", facts.layer),
-					fact("Printer", facts.printer),
-					fact("Filament", facts.filament),
-					fact("Build plate", facts.plate),
-					orientation && fact("Orientation", orientation),
-					h.div.class("approval-source").children(h.dt("File"), h.dd(FileName(h, facts.file))),
+			h.header(
+				!isAsking && DesignPicture(h, picture, "prints"),
+				h.h2(
+					h.a
+						.class("approval-job-link")
+						.attrs({ href, "aria-label": `Open print job: ${name}` })
+						.children(isAsking ? "Print this?" : name, Icon(h, "next")),
 				),
-			onJobPage && isAsking && print.camera && LiveCamera(h, print.camera, facts.printer, "The plate now, live"),
-			pendingInChat &&
+				!isAsking && sticker(h, print),
+			),
+			isAsking && [
 				h.div.children(
 					// It stays in sight while the rest of the card scrolls, since the chat opens at the buttons.
 					h.a
@@ -628,7 +632,7 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 						.attrs({ href, tabindex: "-1" })
 						.children(
 							DesignPicture(h, picture, "prints"),
-							h.span.children(h.strong(name), subject.isDeleted && h.span.class("meta").children("Its design was deleted.")),
+							h.span.children(h.strong(name), isDeleted && h.span.class("meta").children("Its design was deleted.")),
 						),
 					h.div
 						.class("approval-details")
@@ -651,43 +655,64 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 							print.camera && LiveCamera(h, print.camera, facts.printer, "Build plate · Live"),
 						),
 				),
-			isAsking && Preflight(h, print.warnings),
-			// Before the approval the print would start now, so the clock time counts from now.
-			!isCompact &&
-				!declined &&
-				facts.pauses?.map(({ layer, minutes, reason }) =>
-					h.p.class("approval-pause").children(Icon(h, "pause"), plannedPause(layer, isAsking ? Date.now() + minutes * 60_000 : null, reason)),
-				),
-			!isCompact &&
-				!declined &&
-				facts.ignoresFilamentCheck &&
-				h.p.class("warning").children(Icon(h, "alert"), "Filament check is off. This starts even if the spool is wrong or runs out."),
-			isAsking && foot,
+				...cautions(h, print),
+			],
+			answer(h, job, print, isAnswered),
 		);
+};
+
+const printJob = (h: H, job: string, print: Print, model: StudioModel, designs: readonly Design[] | null, isLoading: boolean) => {
+	const { facts, status, local, camera } = print;
+	const subject = printSubject(print, designs);
+	const isAsking = status === "awaiting_approval";
+	const { time, grams } = estimates(print);
+	const file = slicedFile(model, local?.fileId, { ...(local?.mode && { mode: local.mode }), filament: facts.filament });
+	const reply = answer(h, job, print, model.decided.includes(job));
+	return printPage(h, {
+		id: job,
+		label: `Print ${subject.name}`,
+		subject,
+		isLoading,
+		gcode: file?.gcode,
+		state: status,
+		status: sticker(h, print),
+		news: isAsking ? [] : [reply, ...(status === "done" ? [] : cautions(h, print))],
+		essentials: [
+			["Time", time],
+			["Weight", grams],
+			["Filament", facts.filament],
+			["Printer", facts.printer],
+		],
+		next: isAsking ? [...cautions(h, print), camera && LiveCamera(h, camera, facts.printer, "The plate now, live"), reply] : [],
+		details: [
+			["Layer height", facts.layer],
+			["Build plate", facts.plate],
+			["Orientation", turned(facts.rotation)],
+			...slicedFacts(file?.sliced, facts.filament),
+			["File", FileName(h, facts.file)],
+		],
+		foot: file && gcodeLink(h, file.gcode, facts.file).class("text-button"),
+	});
 };
 
 export const printJobView = StudioDef.fragment((h, model: StudioModel, job: string) => {
 	const print = model.prints[job];
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => null);
-	return h.main.class("page print-job").children(
-		h.header
-			.class("bar")
-			.children(
-				BackLink(h, wayBack(model, designs ?? [], print ? AppRoute.Chat({ params: { id: print.chat } }) : AppRoute.Prints())),
-				h.h1.class("tag").children("Print job"),
-			),
-		print
-			? [
-					approvalCard(h, job, print, designs, model.decided.includes(job), true),
-					printPreview(h, model, print.local?.fileId, print.facts.file, {
-						...(print.local?.mode && { mode: print.local.mode }),
-						filament: print.facts.filament,
-					}),
-				]
-			: model.chats === null
-				? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print job" })
-				: Blank(h, "prints", "Print job unavailable", "This job is no longer available."),
-	);
+	return h.main
+		.class("page")
+		.children(
+			h.header
+				.class("bar")
+				.children(
+					BackLink(h, wayBack(model, designs ?? [], print ? AppRoute.Chat({ params: { id: print.chat } }) : AppRoute.Prints())),
+					h.h1.class("tag").children("Print job"),
+				),
+			print
+				? printJob(h, job, print, model, designs, AsyncResult.isInitial(h.queries.designs))
+				: model.chats === null
+					? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print job" })
+					: Blank(h, "prints", "Print job unavailable", "This job is no longer available."),
+		);
 });
 
 /** Open prints of this chat, and those answered on this page until the next message. */

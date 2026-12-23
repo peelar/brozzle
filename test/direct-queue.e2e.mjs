@@ -78,6 +78,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await shot("prepare");
 	await button("Prepare").click();
 	await button("Add to queue").waitFor({ timeout: 45000 });
+	await page.getByRole("button", { name: "Layers", exact: true }).click();
 	await page.getByText(/Layer \d+ of \d+/).waitFor();
 	await shot("preview");
 	const board = async () => (await (await page.request.get(origin + "/api/board")).json()).planned;

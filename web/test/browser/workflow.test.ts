@@ -204,6 +204,7 @@ for (const [label, viewport, mobile] of [
 			await shot("job-slicing");
 			await fake("finish-slice");
 			await page.getByText("24 min", { exact: true }).waitFor();
+			await page.getByRole("button", { name: "Layers", exact: true }).click();
 			await page.getByText("Layer 11 of 20").waitFor();
 			await page.getByText("2 prints need your OK").click();
 
@@ -219,13 +220,14 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await posts("stop"), 0);
 			assert.equal(await posts("decisions"), 0);
 			await page.locator(".job-link", { hasText: "24 min, 6.2 g" }).click();
-			await page.locator(".slice-detail", { hasText: "Cable hook v1" }).waitFor();
+			await page.locator(".print-page", { hasText: "Cable hook v1" }).waitFor();
 			await page.goBack();
 			const approval = page.getByRole("region", { name: "Print Cable hook v1" });
 			await approval.click({ position: { x: 20, y: 100 } });
 			await page.waitForURL("**/prints/jobs/42");
 			await approval.getByRole("heading", { name: "Cable hook v1" }).waitFor();
 			assert.equal(await approval.getByRole("link", { name: "Open design: Cable hook v1" }).getAttribute("href"), "/designs/cable-hook?v=1");
+			await page.getByRole("button", { name: "Layers", exact: true }).click();
 			await page.getByText("Layer 11 of 20").waitFor();
 			const gcode = page.getByRole("link", { name: "G-code", exact: true });
 			assert.equal(await gcode.getAttribute("href"), "api/gcode/91");
@@ -370,16 +372,16 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("keeps the print preview of a job whose slicing left the recent list", async () => {
-			const preview = page.getByRole("region", { name: "Slicing and preview" });
+			const preview = page.locator(".print-page");
 			for (const [path, file, settings] of [
 				["/prints/history/queue-19", 1_000_019, /Standard.*Bambu PLA Basic @BBL P1S.*Bambu Lab P1S 0\.4 nozzle/],
 				["/prints/jobs/41", 82, /PLA Basic, Jade White/],
 			] as const) {
 				await start(path, "older-slices");
+				await page.getByRole("button", { name: "Layers", exact: true }).click();
 				await preview.getByText("Layer 11 of 20").waitFor();
 				assert.match((await preview.textContent())!, settings);
 				assert.equal(await preview.getByRole("link", { name: "G-code", exact: true }).getAttribute("href"), `api/gcode/${file}`);
-				await preview.scrollIntoViewIfNeeded();
 				await shot(`older-job-${file}`);
 			}
 		});
@@ -412,10 +414,18 @@ for (const [label, viewport, mobile] of [
 			await page.goto(`${url}/chats/7`);
 			await page.locator(".job-link", { hasText: "2 h 14 min, 38 g" }).click();
 			await page.waitForURL("**/slicing?job=c3");
+			// The design comes first. Its layers keep their place while the design shows again.
+			await page.getByRole("link", { name: "Open design: Headphone hook v3" }).waitFor();
+			assert.equal(await page.getByRole("slider", { name: "Layer" }).count(), 0);
+			await page.getByRole("button", { name: "Layers", exact: true }).click();
 			await page.getByText("Layer 11 of 20").waitFor();
 			const lines = () => page.locator(".layers canvas").getAttribute("data-lines");
 			assert.ok(Number(await lines()) > 0);
 			await page.getByRole("slider", { name: "Layer" }).fill("0");
+			await page.getByText("Layer 1 of 20").waitFor();
+			await page.getByRole("button", { name: "Design", exact: true }).click();
+			await page.getByText("Layer 1 of 20").waitFor({ state: "hidden" });
+			await page.getByRole("button", { name: "Layers", exact: true }).click();
 			await page.getByText("Layer 1 of 20").waitFor();
 			await shot("slicing");
 			assert.deepEqual(await small(), []);
@@ -545,7 +555,8 @@ for (const [label, viewport, mobile] of [
 			await heading("Designs");
 			await page.goBack();
 			await page.waitForURL(job);
-			await page.getByText(/Layer \d+ of \d+/).waitFor({ timeout: 60_000 });
+			await page.getByRole("button", { name: "Layers", exact: true }).click({ timeout: 60_000 });
+			await page.getByText(/Layer \d+ of \d+/).waitFor();
 			await page.getByText("AGPL-3.0-only").waitFor();
 			await shot("sliced-here");
 			await page.getByRole("link", { name: "Prepare for printer" }).click();

@@ -419,7 +419,7 @@ for (const [label, viewport, mobile] of [
 				await shot("board-" + result);
 				if (result === "unconfirmed") {
 					await page.locator(".item", { has: guide }).getByRole("heading").getByRole("link").click();
-					await page.locator(".print-record").getByText(advice).waitFor();
+					await page.locator(".print-page").getByText(advice).waitFor();
 					await page.getByText("Estimate", { exact: true }).waitFor();
 					await page.waitForTimeout(300);
 					await shot("record-" + result);
@@ -468,8 +468,7 @@ for (const [label, viewport, mobile] of [
 			const finished = await height();
 			await card.click();
 			await page.waitForURL("**/prints/jobs/41");
-			await card.getByText("Turned 90° about X").waitFor();
-			await card.getByText(/Filament check is off/).waitFor();
+			await page.locator(".print-page").getByText("Turned 90° about X").waitFor();
 			await arrow().click();
 			await page.waitForURL(`${url}/chats/7`);
 			await card.getByText("Finished printing").waitFor();
@@ -498,10 +497,12 @@ for (const [label, viewport, mobile] of [
 			await card.getByText("It stayed in the queue").waitFor();
 			await page.locator(".entry.event", { hasText: "It stays in the queue until you approve it" }).getByRole("link", { name: "Headphone hook v3" }).click();
 			await page.waitForURL("**/prints/jobs/41");
+			const job = page.locator(".print-page");
 			const design = page.getByRole("link", { name: "Open design: Headphone hook v3" });
 			assert.ok(await loaded(design.locator("img")));
-			assert.ok((await design.boundingBox())!.y < (await card.getByText("2 h 14 min").boundingBox())!.y);
-			assert.equal(await card.getByText("Filament check is off").count(), 0);
+			// Side by side on a desktop.
+			if (mobile) assert.ok((await design.boundingBox())!.y < (await job.getByText("2 h 14 min").boundingBox())!.y);
+			assert.equal(await job.getByText("Filament check is off").count(), 0);
 			await design.click();
 			await page.waitForURL("**/designs/headphone-hook?v=3");
 			await arrow().click();
@@ -515,8 +516,8 @@ for (const [label, viewport, mobile] of [
 			await page.unroute("**/api/pictures/**");
 			await page.route("**/api/designs", (route) => route.fulfill({ json: [] }));
 			await page.goto(`${url}/prints/jobs/41`);
-			await card.getByText("Its design was deleted.").waitFor();
-			await card.getByRole("heading", { name: "Headphone hook v3" }).waitFor();
+			await job.getByText("Its design was deleted.").waitFor();
+			await job.getByRole("heading", { name: "Headphone hook v3" }).waitFor();
 			assert.equal(await design.count(), 0);
 			await page.getByText("Layer 11 of 20").waitFor();
 			await page.unroute("**/api/designs");
@@ -1352,7 +1353,7 @@ for (const [label, viewport, mobile] of [
 				// At its start, as Latest may lie over its middle.
 				await card.getByRole("link", { name: /^Open print job/ }).click({ position: { x: 10, y: 10 } });
 				await page.waitForURL("**/prints/jobs/41");
-				await card.locator("dl").waitFor();
+				await page.locator(".print-page").waitFor();
 				await leave();
 				await page.waitForURL(`${url}/chats/7`);
 				await card.waitFor();

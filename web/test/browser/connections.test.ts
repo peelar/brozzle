@@ -716,6 +716,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("region", { name: "Prepare a print" }).waitFor();
 			await shot("add-item-no-printer");
 			await page.goto(`${url}/slicing?job=c3`);
+			await page.getByRole("button", { name: "Layers", exact: true }).click();
 			await page.getByText("Layer 11 of 20").waitFor();
 			await link("G-code").waitFor();
 			await link("Connect a printer").waitFor();
