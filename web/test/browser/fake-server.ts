@@ -394,6 +394,7 @@ const board = (): Board => ({
 		{
 			id: "queue-21",
 			fileId: 82,
+			sliced: { mode: "standard", filament: "Bambu PLA Basic @BBL P1S", profile: "Bambu Lab P1S 0.4 nozzle" },
 			title: "Headphone hook",
 			printer: "P1S",
 			state: "held",
@@ -441,6 +442,7 @@ const board = (): Board => ({
 		{
 			id: "queue-19",
 			fileId: 1_000_019,
+			sliced: { mode: "standard", filament: "Bambu PLA Basic @BBL P1S", profile: "Bambu Lab P1S 0.4 nozzle" },
 			title: "Cable clip",
 			printer: "P1S",
 			state: "completed",
@@ -1011,6 +1013,10 @@ const server = createServer(async (request, response) => {
 		case "/fake/finish-slice":
 			s.finishSlice?.();
 			delete s.finishSlice;
+			return json(200, {});
+		/** Fifty newer slicings pushed these out of the recent list. */
+		case "/fake/older-slices":
+			s.slices = [];
 			return json(200, {});
 		case "/fake/drop":
 			disconnect();

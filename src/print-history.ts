@@ -4,7 +4,7 @@
 import type { BoardItem, Design, PrintOutcome } from "./api.ts";
 import { takePhoto } from "./camera.ts";
 import { designOf, Stale } from "./designs.ts";
-import { getFile } from "./library.ts";
+import { getFile, slicedOf } from "./library.ts";
 import { Refused } from "./portable.ts";
 import { endedRecords, getRecord, noteOutcome, notePhoto, onPrintEvent, type PrintRecord } from "./print-lifecycle.ts";
 import { errorCode } from "./printers.ts";
@@ -42,7 +42,7 @@ export function historyItems(designs: Design[]): BoardItem[] {
 		const minutes = Math.round((Date.parse(record.endedAt!) - Date.parse(record.startedAt)) / 60_000);
 		return {
 			id: record.jobId === null ? `record-${record.id}` : `queue-${record.jobId}`,
-			...(file && { fileId: file.id }),
+			...(file && slicedOf(file)),
 			title,
 			printer: record.printerName,
 			state: record.state as Exclude<PrintRecord["state"], "printing">,

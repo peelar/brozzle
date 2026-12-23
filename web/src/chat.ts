@@ -638,7 +638,13 @@ export const printJobView = StudioDef.fragment((h, model: StudioModel, job: stri
 			h.h1.class("tag").children("Print job"),
 		),
 		print
-			? [approvalCard(h, job, print, model.decided.includes(job), true), printPreview(h, model, print.local?.fileId, print.facts.file)]
+			? [
+					approvalCard(h, job, print, model.decided.includes(job), true),
+					printPreview(h, model, print.local?.fileId, print.facts.file, {
+						...(print.local?.mode && { mode: print.local.mode }),
+						filament: print.facts.filament,
+					}),
+				]
 			: model.chats === null
 				? h.div.attrs({ "aria-busy": "true", "aria-label": "Loading the print job" })
 				: Blank(h, "prints", "Print job unavailable", "This job is no longer available."),

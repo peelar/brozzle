@@ -64,6 +64,7 @@ import { alertPicture, dismiss, isWatching, onAlertsChanged, openAlerts, pause, 
 import { askModel, watchPrints } from "./watcher.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
+import { getFile } from "./library.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
 import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
@@ -720,9 +721,9 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	const exported = draft && (await draftFile(chat!, Number(revision), draft));
 	if (exported) return sendFile(response, draft, exported, FOREVER);
 	const [, sliced] = /^\/api\/gcode\/(\d+)$/.exec(pathname) ?? [];
-	// Only what was sliced here, not the rest of the library.
-	const slice = sliced && getSlices().find(({ libraryFileId }) => libraryFileId === Number(sliced));
-	if (slice) return sendFile(response, `${slice.file.replace(/(?:\.gcode)?\.\w+$/, "")}.gcode`, await gcode(Number(sliced)), FOREVER);
+	// Only what was sliced here, however long ago, not the rest of the library.
+	const file = sliced ? getFile(Number(sliced)) : undefined;
+	if (file?.facts) return sendFile(response, `${file.name.replace(/(?:\.gcode)?\.\w+$/, "")}.gcode`, await gcode(file.id), FOREVER);
 	if (design) {
 		const data = await readFile(join(DESIGNS, design)).catch(() => undefined);
 		if (data) return sendFile(response, design, data, FOREVER);

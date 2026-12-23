@@ -1,7 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
-import type { Design, DirectPrinter, Mode, Slice } from "../../src/api.ts";
+import type { Design, DirectPrinter, Mode, Slice, Sliced } from "../../src/api.ts";
 import { printerStatus } from "./printing.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { Compare } from "./compare.ts";
@@ -304,9 +304,9 @@ const detail = (h: H, job: Job, { engines, connected }: Setup, model: StudioMode
 		);
 };
 
-/** Only show the G-code for the file actually attached to the print. */
-export const printPreview = (h: H, model: StudioModel, fileId: number | undefined, name: string) => {
-	const slice = fileId !== undefined ? model.slices.find(({ libraryFileId }) => libraryFileId === fileId) : undefined;
+/** Only show the G-code for the file actually attached to the print. `sliced` is for one that left the recent slicings. */
+export const printPreview = (h: H, model: StudioModel, fileId: number | undefined, name: string, sliced: Sliced | undefined) => {
+	const slice = fileId !== undefined ? (model.slices.find(({ libraryFileId }) => libraryFileId === fileId) ?? sliced) : undefined;
 	if (!slice) return false;
 	const gcode = `api/gcode/${fileId}`;
 	return h.section
@@ -314,7 +314,7 @@ export const printPreview = (h: H, model: StudioModel, fileId: number | undefine
 		.attr("aria-label", "Slicing and preview")
 		.children(
 			h.h2("Slicing and preview"),
-			h.p.class("meta").children(h.span(modeName(slice.mode)), h.span(slice.filament), h.span(slice.profile)),
+			h.p.class("meta").children(slice.mode && h.span(modeName(slice.mode)), h.span(slice.filament), slice.profile && h.span(slice.profile)),
 			Layers(h, { key: gcode, props: { gcode } }),
 			h.div.class("actions").children(
 				h.a

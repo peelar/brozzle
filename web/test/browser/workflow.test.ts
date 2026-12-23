@@ -368,6 +368,21 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL("**/designs/headphone-hook?v=4");
 		});
 
+		it("keeps the print preview of a job whose slicing left the recent list", async () => {
+			const preview = page.getByRole("region", { name: "Slicing and preview" });
+			for (const [path, file, settings] of [
+				["/prints/history/queue-19", 1_000_019, /Standard.*Bambu PLA Basic @BBL P1S.*Bambu Lab P1S 0\.4 nozzle/],
+				["/prints/jobs/41", 82, /PLA Basic, Jade White/],
+			] as const) {
+				await start(path, "older-slices");
+				await preview.getByText("Layer 11 of 20").waitFor();
+				assert.match((await preview.textContent())!, settings);
+				assert.equal(await preview.getByRole("link", { name: "G-code", exact: true }).getAttribute("href"), `api/gcode/${file}`);
+				await preview.scrollIntoViewIfNeeded();
+				await shot(`older-job-${file}`);
+			}
+		});
+
 		it("opens the same version for printer preparation from an older preview", async () => {
 			await start("/prints");
 			await page

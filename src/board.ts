@@ -1,6 +1,6 @@
 import type { Board, BoardItem, Design, Printer } from "./api.ts";
 import { designOf } from "./designs.ts";
-import { getFile, type Job, type LibraryFile, listJobs, listPauses } from "./library.ts";
+import { getFile, type Job, type LibraryFile, listJobs, listPauses, slicedOf } from "./library.ts";
 import { minutesTo, plannedPause, printOf, waitingNote } from "./pauses.ts";
 import { historyItems } from "./print-history.ts";
 import { currentPrint, type PrintRecord } from "./print-lifecycle.ts";
@@ -63,7 +63,7 @@ export function board(designs: Design[]): Board {
 		const status = printer?.status;
 		return {
 			id: `queue-${job.id}`,
-			...(file && { fileId: file.id }),
+			...(file && slicedOf(file)),
 			title: file?.name ?? `Queue item ${job.id}`,
 			printer: job.printerName,
 			state: job.state === "sending" ? "printing" : job.state,

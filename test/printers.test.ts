@@ -266,7 +266,9 @@ describe("the studio's own printers", () => {
 		setJob(ended, "1", "unknown", "Not clear whether it started");
 		claimJob(printing, "2");
 		setJob(printing, "2", "printing");
-		writeFileSync(join(data, "slices.json"), JSON.stringify([{ id: "a", file: "hook-v1.stl", status: "done", libraryFileId: file.id }]));
+		// Its slicing left the recent list long ago.
+		writeFileSync(join(data, "slices.json"), "[]");
+		const model = addFile("cube.stl", Buffer.from("solid"));
 		await start();
 		await until(({ step }) => step === "ready");
 		const test = await fetch(STUDIO + "/api/printer-setup/test", {
@@ -295,7 +297,9 @@ describe("the studio's own printers", () => {
 		);
 		await printer.say({ gcode_state: "IDLE", subtask_name: "" });
 		assert.equal(await (await fetch(`${STUDIO}/api/gcode/${file.id}`)).text(), "G28");
-		assert.equal((await fetch(`${STUDIO}/api/gcode/${file.id + 1}`)).status, 404);
+		for (const id of [model.id, model.id + 1]) assert.equal((await fetch(`${STUDIO}/api/gcode/${id}`)).status, 404);
+		for (const { fileId, sliced } of [...board.planned, ...board.printing, ...board.done.filter(({ record }) => !record)])
+			assert.deepEqual([fileId, sliced], [file.id, { filament: file.facts!.filament, profile: `${file.facts!.model} ${file.facts!.nozzle} nozzle` }]);
 
 		const form = new FormData();
 		form.set("id", crypto.randomUUID());

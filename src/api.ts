@@ -465,11 +465,16 @@ export type Board = {
 	done: BoardItem[];
 };
 
+/** The settings of a sliced file. A file from before the mode was kept has none. */
+export type Sliced = { mode?: Mode; filament: string; profile?: string };
+
 export type BoardItem = {
 	/** Queue item, record, or the printer of a print it didn't get from here, for example `queue-12`, `record-3` or `printer-1`. */
 	id: string;
 	/** The library file this job uses, when the studio still has it. */
 	fileId?: number;
+	/** How that file was sliced. It stays when the slicing has left the recent list. */
+	sliced?: Sliced;
 	title: string;
 	printer: string | null;
 	state: "held" | "queued" | "printing" | "completed" | "failed" | "cancelled" | "skipped" | "unknown";

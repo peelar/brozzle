@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Mode, SavedVersion } from "./api.ts";
+import type { Mode, SavedVersion, Sliced } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import type { PrintFacts } from "./slicer.ts";
 import { unzip, zipEntries } from "./zip.ts";
@@ -99,6 +99,11 @@ export function getFile(id: number): LibraryFile | undefined {
 	const row = database().prepare("SELECT * FROM files WHERE id = ?").get(id) as FileRow | undefined;
 	return row && readFile(row);
 }
+/** What a job's page says of its file. A model that wasn't sliced has nothing. */
+export const slicedOf = ({ id, facts }: LibraryFile): { fileId: number; sliced?: Sliced } => ({
+	fileId: id,
+	...(facts && { sliced: { ...(facts.mode && { mode: facts.mode }), filament: facts.filament, profile: `${facts.model} ${facts.nozzle} nozzle` } }),
+});
 export const listFiles = (): LibraryFile[] => (database().prepare("SELECT * FROM files ORDER BY id DESC LIMIT 200").all() as FileRow[]).map(readFile);
 
 /** Reads a file and makes sure that it is still the one that was kept. */

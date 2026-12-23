@@ -437,7 +437,7 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 									.children("Open design"),
 						),
 					item.record?.canReprint && h.p.class("meta").children("Reprint opens the approval card for the same file. Nothing prints until you approve it."),
-					printPreview(h, model, item.fileId ?? print?.local?.fileId, item.title),
+					printPreview(h, model, item.fileId ?? print?.local?.fileId, item.title, item.sliced),
 				);
 			},
 		}),
