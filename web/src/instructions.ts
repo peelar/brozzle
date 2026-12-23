@@ -1,11 +1,11 @@
 // The cover shows every part, each step brings its parts in, and the end shows the finished object.
-import { Effect, Queue, Schema, Stream } from "effect";
+import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
-import type { Instructions, Side } from "../../src/api.ts";
+import type { Design, Instructions, Side } from "../../src/api.ts";
 import { AppRoute, Message, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { BackLink, wayBack } from "./trail.ts";
+import { crumbs, PageHeader, wayBack } from "./trail.ts";
 import { Blank, Failed, Icon, IconButton } from "./ui.ts";
 
 export const instructionsLink = (design: string, id: string) => AppRoute.Instructions.href({ params: { id: design, guide: id } });
@@ -258,28 +258,26 @@ const Player = Html.component({
 	},
 });
 
-export const instructionsView = StudioDef.fragment((h, model: StudioModel, design: string, id: string) =>
-	AsyncResult.match(h.queries.designs, {
-		onInitial: () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the instructions" }),
-		onFailure: () => h.main.class("page").children(Failed(h, "The instructions couldn't be loaded.", Message.ClickedReload())),
-		onSuccess: ({ value }) => {
-			const found = value.find((d) => d.id === design);
-			const guide = found?.instructions?.find((g) => g.id === id);
-			const page = AppRoute.Design({ params: { id: design }, search: guide ? { v: guide.version } : {} });
-			return h.main
-				.class("page instructions")
-				.children(
-					h.header
-						.class("bar")
-						.children(
-							BackLink(h, wayBack(model, value, page)),
-							h.h1.attr("title", guide?.title ?? "").children(guide?.title ?? "Instructions"),
-							guide && h.span.class("design-version").children(`v${guide.version}`),
-						),
-					guide
-						? Player(h, { key: guide.id, props: { guide, back: AppRoute.print(page) } })
-						: Blank(h, "file", "Instructions missing", "These instructions are gone."),
-				);
-		},
-	}),
-);
+export const instructionsView = StudioDef.fragment((h, model: StudioModel, design: string, id: string) => {
+	const page = (designs: readonly Design[], content: View.Content<typeof Message.Type, Scope.Scope> | false, busy = false) => {
+		const found = designs.find((d) => d.id === design);
+		const guide = found?.instructions?.find((g) => g.id === id);
+		const parent = found ? AppRoute.Design({ params: { id: design }, search: { v: guide?.version } }) : AppRoute.Designs();
+		return h.main
+			.class("page instructions")
+			.attrs({ "aria-busy": busy ? "true" : undefined, "aria-label": busy ? "Loading the instructions" : undefined })
+			.children(
+				PageHeader(h, { back: wayBack(model, designs, parent), of: crumbs.design(found, guide?.version), title: "Assembly instructions" }),
+				content ||
+					(!busy &&
+						(guide
+							? Player(h, { key: guide.id, props: { guide, back: AppRoute.print(parent) } })
+							: Blank(h, "file", "Instructions missing", "These instructions are gone."))),
+			);
+	};
+	return AsyncResult.match(h.queries.designs, {
+		onInitial: () => page([], false, true),
+		onFailure: () => page([], Failed(h, "The instructions couldn't be loaded.", Message.ClickedReload())),
+		onSuccess: ({ value }) => page(value, false),
+	});
+});

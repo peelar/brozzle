@@ -7,7 +7,7 @@ import type { SavedVersion } from "../../src/api.ts";
 import type { Hole, MeshReport, RemixPreview, RemixRequest, RemixSave } from "../../src/remix-types.ts";
 import { newId } from "./insecure.ts";
 import { AppRoute, Message, post, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { BackLink, wayBack } from "./trail.ts";
+import { crumbs, PageHeader, wayBack } from "./trail.ts";
 import { Blank, size } from "./ui.ts";
 
 // Use the recognised outline and measured centres. The dashed circle marks the old position.
@@ -230,7 +230,7 @@ const Editor = Html.component({
 								),
 						),
 						h.div.class("remix-controls").children(
-							h.h2.class("tag").children(mesh.title),
+							h.h2(mesh.title),
 							h.p
 								.class("meta")
 								.children(
@@ -327,19 +327,18 @@ const Editor = Html.component({
 	},
 });
 
-export const remixPage = StudioDef.fragment((h, model: StudioModel, connected: boolean | undefined, design?: string, version?: number) =>
-	h.main.class("page remix").children(
-		h.header.class("bar").children(
-			BackLink(
-				h,
-				wayBack(
-					model,
-					AsyncResult.getOrElse(h.queries.designs, () => []),
-					design && version ? AppRoute.Design({ params: { id: design }, search: { v: version } }) : AppRoute.Designs(),
-				),
+export const remixPage = StudioDef.fragment((h, model: StudioModel, connected: boolean | undefined, design?: string, version?: number) => {
+	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
+	const parent = design && version ? AppRoute.Design({ params: { id: design }, search: { v: version } }) : AppRoute.Designs();
+	return h.main.class("page remix").children(
+		PageHeader(h, {
+			back: wayBack(model, designs, parent),
+			of: crumbs.design(
+				designs.find(({ id }) => id === design),
+				version,
 			),
-			h.h1.class("tag").children("Scale or move a hole"),
-		),
+			title: "Scale or move a hole",
+		}),
 		connected === undefined
 			? false
 			: !connected
@@ -347,5 +346,5 @@ export const remixPage = StudioDef.fragment((h, model: StudioModel, connected: b
 				: !design || !version
 					? Blank(h, "adjust", "No design chosen", "Open a design, then choose Adjust.")
 					: Editor(h, { key: design + "/" + version, props: { design, version }, onEmit: { Saved: (saved) => Message.SavedDesign(saved) } }),
-	),
-);
+	);
+});

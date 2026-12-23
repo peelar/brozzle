@@ -1,10 +1,10 @@
 // The pages this tab went through, one per history entry, so that a page's back arrow is the browser's own Back.
 import { Effect, Option, Schema } from "effect";
-import { Command, Mount, Router } from "effect/ui";
+import { Command, Mount, Router, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { Design } from "../../src/api.ts";
 import { AppRoute, isNewChat, Message, type StudioModel } from "./studio.ts";
-import { IconLink } from "./ui.ts";
+import { Icon, IconLink } from "./ui.ts";
 
 type AnyRoute = typeof AppRoute.Type;
 /** A history entry. `top` is where its chat was left, unless that was the end. */
@@ -86,7 +86,7 @@ const NAMES: Partial<Record<AnyRoute["_tag"], string>> = {
 	Remix: "Scale or move a hole",
 	Designs: "All designs",
 	Adjust: "Adjust",
-	Instructions: "Instructions",
+	Instructions: "Assembly instructions",
 	Editor: "SolidCraft",
 	Open: "Open a design",
 	PrintJob: "Print job",
@@ -141,6 +141,54 @@ export const BackLink = <M>(h: Html.H<M>, { label, href, by }: Way) => {
 	const link = IconLink(h, { icon: "back", label, href });
 	return by === undefined ? link : link.onMount(StepBack({ by }));
 };
+
+/** A page that another belongs to. */
+type Crumb = { label: string; href: string };
+export const crumbs = {
+	/** A version of a design. Without a studio there is no page of all designs. */
+	design: (design: Pick<Design, "id" | "name"> | undefined, version: number | undefined, connected = true): Crumb[] => [
+		...(connected ? [{ label: "Designs", href: AppRoute.Designs.href() }] : []),
+		...(design
+			? [{ label: `${design.name}${version ? ` v${version}` : ""}`, href: AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }) }]
+			: []),
+	],
+	chat: (id: string, chats: StudioModel["chats"]): Crumb[] => [
+		{ label: chats?.find((chat) => chat.id === id)?.title || "Chat", href: AppRoute.Chat.href({ params: { id } }) },
+	],
+};
+
+/**
+ * The header of a page that sits under another: the arrow back to where the person came from, what the page belongs to,
+ * outermost first, and its title. A `name` is a title that a person gave, and stands as they wrote it.
+ */
+export const PageHeader = <M, C extends View.Children<M> = []>(
+	h: Html.H<M>,
+	{ back, of, title, name = false }: { back: Way; of: readonly Crumb[]; title: string; name?: boolean },
+	actions?: C,
+) =>
+	h.header
+		.key("bar")
+		.class("bar")
+		.children(
+			BackLink(h, back),
+			h.div.class("bar-title").children(
+				h.nav.attr("aria-label", "Breadcrumb").children(
+					h.ol.class("crumbs").children(
+						of.map(({ label, href }, index) => {
+							// The page the arrow returns to is the same one, with the chat it was opened from and the place it was left at.
+							const isBack = back.by !== undefined && pathOf(back.href) === pathOf(href);
+							const link = h.a.attrs({ href: isBack ? back.href : href, title: label }).children(h.span(label));
+							return h.li.key(href).children(index > 0 && Icon(h, "next"), isBack ? link.onMount(StepBack({ by: back.by! })) : link);
+						}),
+					),
+				),
+				h.h1
+					.class(!name && "tag")
+					.attr("title", title)
+					.children(title),
+			),
+			actions,
+		);
 
 /** Before a version saved from a page of its design shows: goes back to the design's page if it was opened there, so that Back then leaves the design. */
 export const ReturnToDesign = Command.make("ReturnToDesign", { args: { design: Schema.String, version: Schema.Number } }, ({ design, version }) =>

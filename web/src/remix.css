@@ -21,9 +21,10 @@
 	height: clamp(228px, 34dvh, 430px);
 	min-height: 0;
 }
-.remix-root .tag {
+.remix-root h2 {
 	overflow-wrap: anywhere;
-	font-size: 19px;
+	font-size: 21px;
+	font-weight: 750;
 }
 .remix-row {
 	display: grid;
