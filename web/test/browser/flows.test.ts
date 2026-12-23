@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Locator, type Page } from "playwright";
 import { close, open } from "./fake-server.ts";
-import { launch, openMenu, reportPicker } from "./launch.ts";
+import { isWebkit, launch, openMenu, reportPicker } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 let browser: Browser;
@@ -135,6 +135,8 @@ for (const [label, viewport, mobile] of [
 			assert.ok(overflow <= 0, `the page scrolls by ${overflow}`);
 			await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) });
 		}
+		/** For tests of the page around SolidCraft. Leaving while its 249 MB start fails the download, and holds WebKit on Linux up for 20 seconds. */
+		const withoutSolidCraft = () => page.route("**/engines/solidcraft/**", (route) => route.fulfill({ contentType: "text/html", body: "" }));
 		const arrow = () => page.locator(".bar .back");
 		const top = () => page.locator(".log").evaluate((log) => Math.round(log.scrollTop));
 		/** Scrolls the chat as a finger does. */
@@ -354,6 +356,7 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("says what a page belongs to, and leads there without losing the chat it was opened from", async () => {
+			await withoutSolidCraft();
 			const crumbs = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link");
 			const guide = `/designs/cable-box/instructions/${"c".repeat(32)}`;
 			for (const [path, title, places] of [
@@ -810,6 +813,8 @@ for (const [label, viewport, mobile] of [
 				const now = (await canvas.boundingBox())!;
 				return (await page.screenshot({ clip: { x: now.x + 60, y: now.y + height / 2 - 60, width: width - 120, height: 120 } })).toString("base64");
 			};
+			// Turning and scrolling need a real finger, which Playwright has in Chromium only.
+			if (mobile && isWebkit) return;
 			const still = await pixels();
 			const before = await top();
 			if (mobile) {
@@ -1012,9 +1017,13 @@ for (const [label, viewport, mobile] of [
 			if (mobile) {
 				// A phone has no hover: a finger pulls the row to the left.
 				const { x, y, width, height } = (await row.boundingBox())!;
-				const cdp = await page.context().newCDPSession(page);
-				const touch = (type: "touchStart" | "touchMove" | "touchEnd", dx = 0) =>
-					cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: x + width - 20 - dx, y: y + height / 2 }] });
+				// Playwright has a real finger in Chromium only. In WebKit the page is told of one.
+				const cdp = isWebkit ? null : await page.context().newCDPSession(page);
+				const touch = async (type: "touchStart" | "touchMove" | "touchEnd", dx = 0) => {
+					const at = { x: x + width - 20 - dx, y: y + height / 2 };
+					if (cdp) await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [at] });
+					else await row.dispatchEvent(type.toLowerCase(), { touches: type === "touchEnd" ? [] : [{ identifier: 0, clientX: at.x, clientY: at.y }] });
+				};
 				await touch("touchStart");
 				for (let dx = 10; dx <= 160; dx += 10) await touch("touchMove", dx);
 				await touch("touchEnd");
@@ -1947,6 +1956,7 @@ for (const [label, viewport, mobile] of [
 
 		// The page rules in docs/development.md, on every page and the menus and dialogs that open on them.
 		it("follows the page rules on every page", async () => {
+			await withoutSolidCraft();
 			const wrong: string[] = [];
 			for (const state of RULED) {
 				const [where, ...presses] = state.replace(/^(empty|alone):/, "").split("|");
