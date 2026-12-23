@@ -577,6 +577,12 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 											pieces.length > 1 && ` · ${guide.name}`,
 										),
 								),
+							// Only the owner says whether it went together.
+							guide.result &&
+								h.span
+									.class("sticker")
+									.attr("data-state", guide.result.result === "worked" ? "completed" : "held")
+									.children(guide.result.result === "worked" ? "Built" : "Needs a change"),
 							Icon(h, "next"),
 						),
 				parts.length > 0 &&

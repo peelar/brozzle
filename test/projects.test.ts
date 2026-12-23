@@ -178,12 +178,19 @@ test("a project's chat starts from the project, and what it saves and learns sta
 	const kept = await read(id);
 	assert.deepEqual([kept.name, kept.brief, kept.notes?.length], ["Housing", "A housing for the display.", 1]);
 
+	// Instructions belong to a design, and the project's chats hear of them with its piece.
+	const { bodies } = JSON.parse((await use("design_bodies", { design: "lid", version: 2 })).text) as { bodies: { name: string }[] };
+	const step = { title: "Set it down", text: "", parts: bodies.map(({ name }) => ({ body: name })), uses: [{ name: "M3 screw", count: 2 }] };
+	const guide = await use("make_instructions", { design: "lid", version: 2, title: "Lid", steps: [step] });
+	assert.equal(guide.isError, false, guide.text);
+
 	await ask("say", { text: "Hello" });
 	const { agent } = await ask<{ agent: string }>("prompts");
 	for (const told of [
 		"A housing for the display.",
 		'"name":"Box","version":1,"held_at_this_version":true',
 		'"name":"Lid","version":2,',
+		'"instructions":{"steps":1,"version":2}',
 		"The display is 62 mm wide.",
 	])
 		assert.ok(agent.includes(told), told);

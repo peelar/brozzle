@@ -1,5 +1,6 @@
-// The parts of assembly instructions in 3D. Each part is the body CAD exported where it sits assembled. A step brings
-// its parts in from their side, the parts before it stay, and the ones after it are hidden. One finger turns it.
+// The parts of assembly instructions in 3D. Each part is the body CAD exported where it sits assembled, or the box of a
+// bought part. A step brings its parts in from their side, the parts before it stay, and the ones after it are hidden.
+// One finger turns it.
 import {
 	AmbientLight,
 	Box3,
@@ -49,6 +50,8 @@ export function createStepsViewer(canvas: HTMLCanvasElement, guide: Instructions
 	scene.add(new AmbientLight(0xffffff, 1.5), camera);
 
 	const placed = new MeshStandardMaterial({ color: "#d8d2c2", roughness: 0.8, metalness: 0 });
+	// A bought part is only its box, so it stays darker than what was printed.
+	const bought = new MeshStandardMaterial({ color: "#9b9587", roughness: 0.8, metalness: 0 });
 	const current = new MeshStandardMaterial({ color: color("--accent"), roughness: 0.72, metalness: 0 });
 	const edges = new LineBasicMaterial({ color: color("--ink"), transparent: true, opacity: 0.5 });
 	const parts = stls.map((stl) => {
@@ -118,7 +121,7 @@ export function createStepsViewer(canvas: HTMLCanvasElement, guide: Instructions
 				for (const index of members) {
 					const mesh = parts[index]!;
 					mesh.visible = i <= step;
-					mesh.material = i === step ? current : placed;
+					mesh.material = i === step ? current : guide.parts[index]!.need === undefined ? placed : bought;
 					mesh.position.set(0, 0, 0);
 				}
 			}
@@ -149,7 +152,7 @@ export function createStepsViewer(canvas: HTMLCanvasElement, guide: Instructions
 				mesh.geometry.dispose();
 				for (const child of mesh.children) (child as LineSegments).geometry.dispose();
 			}
-			for (const material of [placed, current, edges, grid.material]) material.dispose();
+			for (const material of [placed, bought, current, edges, grid.material]) material.dispose();
 			grid.geometry.dispose();
 			renderer.dispose();
 		},

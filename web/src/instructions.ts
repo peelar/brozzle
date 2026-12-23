@@ -1,20 +1,37 @@
-// The cover shows every part, each step brings its parts in, and the end shows the finished object.
+// The cover lists what it takes, each step brings its parts in, and the end shows the finished object and asks how it went.
 import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
-import type { Design, Instructions, Side } from "../../src/api.ts";
+import type { Design, Instructions, Project, Side } from "../../src/api.ts";
 import { wordedCheck } from "../../src/design-name.ts";
-import { AppRoute, Message, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { printsOf, standing } from "../../src/pieces.ts";
+import { fitName } from "./fit.ts";
+import { assemblyCard } from "./outcome.ts";
+import { AppRoute, Message, post, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { crumbs, PageHeader, wayBack } from "./trail.ts";
 import { Blank, Failed, Icon, IconButton } from "./ui.ts";
+import { versionOf } from "./versions.ts";
 
 export const instructionsLink = (design: string, id: string) => AppRoute.Instructions.href({ params: { id: design, guide: id } });
 
 /** Which way the arrow beside a part's name turns, from the `down` icon. */
 const ARROW: Record<Side, number> = { top: 0, bottom: 180, left: -90, right: 90, front: 180, back: 0 };
 const Position = { at: Schema.Number };
-const Action = UiSchema.TaggedEnum({ Go: Position, Replay: {} });
+const Action = UiSchema.TaggedEnum({
+	Go: Position,
+	Replay: {},
+	/** A bought part of the project is in the house, or isn't after all. */
+	Own: { part: Schema.String },
+	Owned: { error: Schema.String },
+	Discuss: { text: Schema.String },
+});
+const Events = UiSchema.TaggedEnum({ Discuss: { text: Schema.String } });
+const Own = Command.make("OwnPart", { args: { project: wire<Project>(), part: Schema.String }, group: ["part"] }, ({ project }) =>
+	Effect.tryPromise({ try: (signal) => post("projects", project, signal), catch: (error) => (error as Error).message }).pipe(
+		Effect.match({ onSuccess: () => Action.Owned({ error: "" }), onFailure: (error) => Action.Owned({ error }) }),
+	),
+);
 const RememberStep = Command.make("RememberStep", { args: Position }, ({ at }) =>
 	Effect.sync(() => {
 		const url = new URL(location.href);
@@ -127,14 +144,26 @@ const position = (guide: Instructions, at: number) => Math.max(0, Math.min(Math.
 const go = (at: number) => Action.Go({ at });
 const Player = Html.component({
 	name: "Instructions",
-	props: Schema.Struct({ guide: wire<Instructions>(), back: Schema.String }),
-	model: Schema.Struct({ ...Position, replay: Schema.Number }),
+	props: Schema.Struct({
+		guide: wire<Instructions>(),
+		back: Schema.Struct({ href: Schema.String, label: Schema.String }),
+		/** The project the design is a piece of. It names the bought parts and knows which are in the house. */
+		project: wire<Project | undefined>(),
+		/** How the printed parts stand, in a word or two. */
+		printed: Schema.String,
+		/** The version the design is on, when these were made for another. */
+		on: Schema.UndefinedOr(Schema.Number),
+		/** What goes into an opening of the design that nobody has tried yet. */
+		untested: Schema.UndefinedOr(Schema.String),
+	}),
+	model: Schema.Struct({ ...Position, replay: Schema.Number, error: Schema.String }),
 	message: Action,
+	events: Events,
 	restore: false,
 }).make({
 	init: ($) => {
 		const at = position($.props.guide, Number(new URLSearchParams(globalThis.location?.search).get("step")) || 0);
-		return $.set({ at, replay: 0 }).run(RememberStep.make({ at }));
+		return $.set({ at, replay: 0, error: "" }).run(RememberStep.make({ at }));
 	},
 	update: {
 		Go: ($, action) => {
@@ -142,6 +171,14 @@ const Player = Html.component({
 			return at === $.model.at ? $.model : $.evolve({ at }).run(RememberStep.make({ at }));
 		},
 		Replay: ($) => ($.props.guide.steps[$.model.at - 1] ? $.evolve({ replay: $.model.replay + 1 }) : $.model),
+		Own: ($, { part }) => {
+			const project = structuredClone($.props.project!);
+			const found = project.parts.find(({ id }) => id === part)!;
+			found.owned = !found.owned;
+			return $.evolve({ error: "" }).run(Own.make({ project, part }));
+		},
+		Owned: ($, { error }) => $.evolve({ error }),
+		Discuss: ($, { text }) => $.emit(Events.Discuss({ text })),
 	},
 	subscriptions: ({ model: { at }, props: { guide } }) => [
 		HtmlSubscription.onDocument(
@@ -157,12 +194,30 @@ const Player = Html.component({
 			{ preventDefault: true },
 		),
 	],
-	view: (h, { at, replay }) => {
-		const { guide, back } = h.props;
-		const { parts, steps } = guide;
+	view: (h, { at, replay, error }) => {
+		const { guide, back, project, printed, on, untested } = h.props;
+		const { parts, steps, needs = [] } = guide;
 		const total = steps.length,
 			end = at === total + 1;
 		const current = steps[at - 1];
+		const bodies = parts.filter((part) => part.need === undefined);
+		const amount = (count: number, name: string) => (count > 1 ? `${count} × ${name}` : name);
+		const need = ({ name, quantity, tool }: (typeof needs)[number]) => {
+			// A bought part goes by the name the project gives it.
+			const part = tool ? undefined : project?.parts.find((one) => one.name.toLowerCase() === name.toLowerCase());
+			return h.li.key("need " + name).children(
+				part
+					? h.button
+							.class("icon-button", "part-state")
+							.disabled(h.isRunning(Own, { part: part.id }))
+							.on("click", () => Action.Own({ part: part.id }))
+							.attrs({ "aria-pressed": part.owned ? "true" : "false", "aria-label": "Owned · " + name, title: part.owned ? "Mark as needed" : "Mark as owned" })
+							.children(h.span.children(part.owned && Icon(h, "check")))
+					: Icon(h, tool ? "tool" : "plug"),
+				h.strong(amount(quantity, name)),
+				part && !part.owned && h.span.class("meta").children("To buy"),
+			);
+		};
 		const row = (i: number, title: string, body: View.Children<typeof Action.Type, never>, warning?: string) => {
 			const done = i > 0 && i < at;
 			return h.li
@@ -197,7 +252,9 @@ const Player = Html.component({
 							.class("sticker assembly-guide-sticker")
 							.attr("data-state", end ? "completed" : "failed")
 							.children(end ? "Built" : "Check fit"),
-					h.div.class("model-tools").children(current?.from && IconButton(h, { label: "Replay", icon: "reload", onPress: Action.Replay() })),
+					h.div
+						.class("model-tools")
+						.children(current?.from && current.parts.length > 0 && IconButton(h, { label: "Replay", icon: "reload", onPress: Action.Replay() })),
 				),
 				h.nav
 					.class("assembly-guide-rail")
@@ -220,17 +277,35 @@ const Player = Html.component({
 					.onMount(FollowStep({ at }).pipe(Mount.map(go)))
 					.children(
 						row(0, guide.title, [
-							h.p(`${parts.length} ${parts.length === 1 ? "part" : "parts"} · ${total} ${total === 1 ? "step" : "steps"}. Check that every part is printed.`),
-							h.p.class("assembly-guide-parts").children(parts.map(({ name }) => h.span.class("assembly-guide-chip placed").children(wordedCheck(name)))),
+							// What it takes: the printed parts with how they stand, then what is bought and the tools.
+							h.ul
+								.class("assembly-needs")
+								.children(
+									h.li
+										.key("printed")
+										.children(
+											Icon(h, "prints"),
+											h.strong(`${bodies.length} printed ${bodies.length === 1 ? "part" : "parts"}`),
+											h.span.class("meta").children(printed),
+											h.span
+												.class("assembly-guide-parts")
+												.children(bodies.map(({ name }) => h.span.class("assembly-guide-chip placed").children(wordedCheck(name)))),
+										),
+									needs.map(need),
+								),
+							untested && h.p.class("warning").children(Icon(h, "alert"), h.span(`Nobody has tried how the ${untested} fits yet. Try one first.`)),
+							on !== undefined && h.p.class("meta").children(`Made for v${guide.version}. The design is on v${on}.`),
+							error && h.p.class("note-error").attr("role", "alert").children(error),
 						]),
-						steps.map(({ title, text, parts: indexes, from, warning }, i) =>
+						steps.map(({ title, text, parts: indexes, uses = [], from, warning }, i) =>
 							row(
 								i + 1,
 								title,
 								[
 									text && h.p(text),
 									h.p.class("assembly-guide-parts").children(
-										indexes.map((index) => h.span.class("assembly-guide-chip").children(wordedCheck(parts[index]!.name))),
+										indexes.map((index) => parts[index]!.need === undefined && h.span.class("assembly-guide-chip").children(wordedCheck(parts[index]!.name))),
+										uses.map(({ need, count }) => h.span.class("assembly-guide-chip bought").children(amount(count, needs[need]!.name))),
 										from && h.span.class("assembly-guide-side").children(Icon(h, "down").style({ rotate: `${ARROW[from]}deg` }), `from the ${from}`),
 									),
 									warning && h.p.class("warning").children(Icon(h, "alert"), h.span(warning)),
@@ -238,7 +313,7 @@ const Player = Html.component({
 								warning,
 							),
 						),
-						row(total + 1, "Built", [h.p(`All ${parts.length} parts are in place. Check the fit on the printed parts.`)]),
+						row(total + 1, "Built", [h.p("Everything is in place."), assemblyCard(h, guide, (text) => Action.Discuss({ text }))]),
 					),
 				h.footer.class("assembly-guide-nav steps").children(
 					current &&
@@ -248,7 +323,7 @@ const Player = Html.component({
 							.children("Back"),
 					end && h.button.class("text-button").on("click", go(0)).children("Start over"),
 					end
-						? h.a.class("button primary").attr("href", back).children("Back to the design")
+						? h.a.class("button primary").attr("href", back.href).children(back.label)
 						: h.button
 								.key("next")
 								.class("button primary")
@@ -260,20 +335,40 @@ const Player = Html.component({
 });
 
 export const instructionsView = StudioDef.fragment((h, model: StudioModel, design: string, id: string) => {
+	// The instructions belong to their design. A project it is a piece of names the bought parts and knows which are there.
+	const project = AsyncResult.getOrElse(h.queries.projects, () => []).find(({ designs }) => designs.some((piece) => piece.design === design));
 	const page = (designs: readonly Design[], content: View.Content<typeof Message.Type, Scope.Scope> | false, busy = false) => {
 		const found = designs.find((d) => d.id === design);
 		const guide = found?.instructions?.find((g) => g.id === id);
 		const parent = found ? AppRoute.Design({ params: { id: design }, search: { v: guide?.version } }) : AppRoute.Designs();
+		const back = wayBack(model, designs, parent);
+		const player = () => {
+			const { print, earlier } = standing(printsOf(model.prints, design), guide!.version);
+			const on = versionOf(found!).number;
+			const fit = project?.designs.find((piece) => piece.design === design)?.fit;
+			const test = found!.fits?.find((one) => one.id === fit);
+			// Opened from its project, it ends there.
+			const fromProject = project && back.href.split("?")[0] === AppRoute.Project.href({ params: { id: project.id }, search: {} });
+			return Player(h, {
+				key: guide!.id,
+				props: {
+					guide: guide!,
+					back: fromProject ? { href: back.href, label: "Back to the project" } : { href: AppRoute.print(parent), label: "Back to the design" },
+					project,
+					printed:
+						print?.state === "printing" ? "Printing" : print?.state === "completed" ? "Printed" : earlier ? `v${earlier.version} printed` : "Not printed",
+					on: on === guide!.version ? undefined : on,
+					untested: test && !test.result ? fitName(test) : undefined,
+				},
+				onEmit: { Discuss: ({ text }) => Message.ClickedDiscuss({ text, project: project?.id }) },
+			});
+		};
 		return h.main
 			.class("page instructions")
 			.attrs({ "aria-busy": busy ? "true" : undefined, "aria-label": busy ? "Loading the instructions" : undefined })
 			.children(
-				PageHeader(h, { back: wayBack(model, designs, parent), of: crumbs.design(found, guide?.version), title: "Assembly instructions" }),
-				content ||
-					(!busy &&
-						(guide
-							? Player(h, { key: guide.id, props: { guide, back: AppRoute.print(parent) } })
-							: Blank(h, "file", "Instructions missing", "These instructions are gone."))),
+				PageHeader(h, { back, of: crumbs.design(found, guide?.version), title: "Assembly instructions" }),
+				content || (!busy && (guide ? player() : Blank(h, "file", "Instructions missing", "These instructions are gone."))),
 			);
 	};
 	return AsyncResult.match(h.queries.designs, {

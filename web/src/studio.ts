@@ -326,7 +326,14 @@ export const Message = UiSchema.TaggedEnum({
 	/** What a tool made goes into the message, and `tool` stays open. */
 	MadeWithTool: { text: Schema.String, files: Files },
 	/** Starts a message in `chat`, else in a new one, with what to attach. */
-	ClickedDiscuss: { text: Schema.String, files: Schema.optional(Files), chat: Schema.optional(Schema.String), pickPhotos: Schema.optional(Schema.Boolean) },
+	/** Without a chat it starts a new one, in `project` when there is one. */
+	ClickedDiscuss: {
+		text: Schema.String,
+		files: Schema.optional(Files),
+		chat: Schema.optional(Schema.String),
+		project: Schema.optional(Schema.String),
+		pickPhotos: Schema.optional(Schema.Boolean),
+	},
 	ClickedNewDesign: {},
 	ClickedReload: {},
 	ToggledColumn: { column: wire<Column>() },
@@ -788,7 +795,7 @@ export const StudioDef = Html.component({
 		projects: {
 			query: Projects,
 			// A chat's header names its project.
-			args: ({ model }) => (model.picker || ["Projects", "Project", "ProjectChat", "Chat"].includes(model.route._tag) ? {} : undefined),
+			args: ({ model }) => (model.picker || ["Projects", "Project", "ProjectChat", "Chat", "Instructions"].includes(model.route._tag) ? {} : undefined),
 			restore: false,
 		},
 		designs: { query: Designs, args: () => ({}), restore: false },

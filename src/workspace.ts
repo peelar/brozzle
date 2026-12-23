@@ -54,7 +54,7 @@ import { addDevice, publicKey, removeDevices } from "./push.ts";
 import { alertPicture, dismiss, isWatching, onAlertsChanged, openAlerts, pause, setWatching } from "./alerts.ts";
 import { askModel, watchPrints } from "./watcher.ts";
 import { receiveUpload } from "./imports.ts";
-import { instructionPart, listInstructions, onInstructionsChanged } from "./instructions.ts";
+import { instructionPart, listInstructions, onInstructionsChanged, recordAssembly } from "./instructions.ts";
 import { getFile } from "./library.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
@@ -771,6 +771,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return answerOffer(await body.json().catch(() => null));
 		case "/api/fits/result":
 			return answerFit(await body.json().catch(() => null));
+		case "/api/instructions/result":
+			return recordAssembly(await body.json().catch(() => null));
 		case "/api/dimensions":
 			return answerDimensions(await body.json());
 		case "/api/decisions":
@@ -924,6 +926,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (
 		url.pathname === "/api/memories" ||
 		url.pathname === "/api/outcomes" ||
+		url.pathname === "/api/instructions/result" ||
 		url.pathname.startsWith("/api/fits") ||
 		url.pathname.startsWith("/api/notifications")
 	) {
