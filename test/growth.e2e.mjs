@@ -20,6 +20,9 @@ const steps = [
 	],
 	["batch", { commands: [...windows, box([12, 18, -1], 56, 20, 6, "cut"), box([0, 46, 4], 80, 4, 8, "join")] }],
 	["save_version", { name: "Desk holder", kind: "one-off", note: "First shape." }],
+	// It corrects itself, which is still the same request.
+	["batch", { commands: [box([0, 0, 48], 80, 4, 6, "join")] }],
+	["save_version", { design_id: "desk-holder", name: "Desk holder", kind: "one-off", note: "Higher back." }],
 ];
 
 test("a design grows on the page as it was built", { timeout: 90000 }, async (t) => {
@@ -41,7 +44,7 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 					role: "assistant",
 					tool_calls: [{ index: 0, id: "call_" + left.length, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }],
 				}
-			: { role: "assistant", content: "The holder is 80 × 50 × 48 mm and prints flat." };
+			: { role: "assistant", content: "The holder is 80 × 50 × 54 mm and prints flat." };
 		res.writeHead(200, { "Content-Type": "text/event-stream" });
 		res.end("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] }) + "\n\ndata: [DONE]\n\n");
 	});
@@ -108,9 +111,16 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 	await both("1,2,3,4", "-1");
 	showFirst.resolve();
 	await both("1,2,3,4,1,2,3,4,5", "-2");
+	await phone.evaluate(() => (window.first = document.querySelector(".chat-design canvas")));
 	showAll.resolve();
-	await phone.getByText("The holder is 80 × 50 × 48 mm and prints flat.", { exact: true }).waitFor();
-	assert.equal(await phone.locator(".live-model").count(), 0);
+	await phone.getByText("The holder is 80 × 50 × 54 mm and prints flat.", { exact: true }).waitFor();
+	// The view it grew in became the design, with the correction in it.
+	const card = phone.locator(".chat-design");
+	await card.getByText("v2 · 80 × 50 × 54 mm").waitFor();
+	assert.equal(await card.count(), 1);
+	assert.ok(await phone.evaluate(() => document.querySelector(".chat-design canvas") === window.first));
+	assert.equal(await phone.locator(".pictures img").count(), 0);
+	await proof(phone, "phone-3");
 	// Opening the page later shows the design as it is.
 	await desktop.reload();
 	await desktop.locator("canvas[data-triangles]").waitFor();
