@@ -1126,6 +1126,38 @@ const server = createServer(async (request, response) => {
 			all();
 			return json(200, {});
 		}
+		/** Requests that each ended in a design: the agent corrected the hook twice on its own, and the box has an assembly and a project. `?times` repeats them. */
+		case "/fake/requests": {
+			const push = (entry: Record<string, unknown>) => chat!.entries.push({ id: id(), ...entry } as ChatEntry);
+			const did = (text: string, name: string, result: object) => {
+				const call = id();
+				push({ type: "assistant", parts: [...(text ? [{ type: "text", text }] : []), { type: "call", id: call, name, args: {} }] });
+				push({ type: "result", callId: call, text: "", isError: false, pictures: [], ...result });
+			};
+			const saves = (design: string, version: number) => {
+				const { size, pictures } = s.designs.find(({ id }) => id === design)!.versions.find(({ number }) => number === version)!;
+				did("", "save_version", { pictures: [pictures[0]!], saved: { design, version, size } });
+			};
+			const asks = (text: string) => push({ type: "user", text, files: [], pictures: [] });
+			for (let time = 0; time < Number(searchParams.get("times") ?? 1); time++) {
+				asks("A box for my cables, with a lid.");
+				did("A box with a lid that clicks on.", "batch", {});
+				saves("cable-box", 1);
+				did("", "make_instructions", { visual: { kind: "instructions", design: "cable-box", version: 1, id: "c".repeat(32) } });
+				did("", "save_project", { visual: { kind: "project", id: "lamp", revision: 1, name: "Desk lamp" } });
+				push({ type: "assistant", parts: [{ type: "text", text: "The box holds six cables." }] });
+				asks("Now a hook for my headphones.");
+				did("A hook for a 25 mm desk.", "batch", {});
+				saves("headphone-hook", 1);
+				did("The first check flagged a tight opening. I’ll widen it.", "batch", {});
+				saves("headphone-hook", 2);
+				did("The lip is still thin, so I’ll make it 4 mm.", "batch", {});
+				saves("headphone-hook", 3);
+				push({ type: "assistant", parts: [{ type: "text", text: "The hook slides over the desk and prints on its side." }] });
+			}
+			all();
+			return json(200, {});
+		}
 		case "/api/events": {
 			if (failsNow("events")) return void response.writeHead(502).end();
 			response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }).write("retry: 300\n\n");

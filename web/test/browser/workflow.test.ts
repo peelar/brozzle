@@ -176,11 +176,11 @@ for (const [label, viewport, mobile] of [
 				return seen;
 			});
 			await page.locator(".send").click();
-			await page.locator(".live-model .job-link", { hasText: "Live" }).waitFor();
+			await page.locator(".chat-design .job-link", { hasText: "Live, 2 dimensions" }).waitFor();
 			const chat = page.url();
 			assert.match(chat, /\/chats\/\d+$/);
 			// The design came in one go. It is shown in the chat as it was built.
-			await page.locator('.live-model canvas[data-step="3"]').waitFor();
+			await page.locator('.chat-design canvas[data-step="3"]').waitFor();
 			assert.deepEqual(await steps.jsonValue(), ["1", "2", "3"]);
 			if (mobile) assert.equal(await page.locator(".menu-button").getAttribute("aria-label"), "Menu");
 			await shot("job-designing");
@@ -209,11 +209,14 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("2 prints need your OK").click();
 
 			await page.waitForURL(chat);
-			await page.locator(".job-link", { hasText: "Saved v1" }).waitFor();
+			await page.locator(".chat-design .job-link", { hasText: "v1 · 40 × 20 × 4 mm" }).waitFor();
 			await page.locator(".job-link", { hasText: "24 min, 6.2 g" }).waitFor();
 			assert.equal(await box.inputValue(), "and make it blue");
 			await page.getByRole("region", { name: "Print Cable hook v1" }).getByRole("button", { name: "Plate is clear, print it" }).waitFor();
 			assert.equal(await cards().count(), 1);
+			// The large design above the card doesn't push its buttons out of sight.
+			const [button, log] = await Promise.all([cards().locator(".primary").boundingBox(), page.locator(".log").boundingBox()]);
+			assert.ok(button!.y >= log!.y && button!.y + button!.height <= log!.y + log!.height);
 			await shot("job-approval");
 			// Looking around started nothing, stopped nothing and approved nothing.
 			assert.equal(await posts("messages"), 1);

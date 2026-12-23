@@ -69,7 +69,7 @@ const TakeStill = Command.make(
 		),
 );
 
-const ReloadPreview = Command.make("ReloadPreview", {}, () =>
+export const ReloadPreview = Command.make("ReloadPreview", {}, () =>
 	Effect.promise(async (cancelled) => {
 		// Vite adds these links for lazy chunks and their dependencies. Safari can keep a failed load even across a reload.
 		const urls = [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')].map(({ href }) => href);

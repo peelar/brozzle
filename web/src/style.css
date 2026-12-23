@@ -3389,8 +3389,9 @@ button.design-version[aria-expanded="true"] {
 .model-view canvas:active {
 	cursor: grabbing;
 }
-.model-view[data-still] canvas {
-	pointer-events: none;
+/* The 3D controls set `none` on the canvas itself. A sideways swipe still turns the model, and two fingers zoom. */
+.model-view[data-inline] canvas {
+	touch-action: pan-y !important;
 }
 .model-view .spinner {
 	position: absolute;
@@ -3556,28 +3557,69 @@ button.design-version[aria-expanded="true"] {
 a.job-link:hover {
 	background: var(--wall-dark);
 }
-.live-model {
-	position: relative;
+.chat-design {
 	border: 1.5px solid var(--line);
 	border-radius: var(--radius);
 	background: var(--slab);
 	overflow: hidden;
 }
-.live-model .model-view {
-	height: clamp(200px, 34dvh, 340px);
+.chat-design .model-view {
+	height: clamp(240px, 46dvh, 460px);
 	min-height: 0;
 	border: 0;
+	border-bottom: 1.5px solid var(--line);
 	border-radius: 0;
 }
-.live-model .job-link {
+.chat-design .job-link {
 	border: 0;
-	border-top: 1.5px solid var(--line);
 	border-radius: 0;
 }
-.live-model .job-link::after {
-	content: "";
+.chat-design-still {
+	display: grid;
+	place-content: center;
+	justify-items: center;
+}
+.chat-design-still img {
 	position: absolute;
 	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+.chat-design-still .stage-retry {
+	position: absolute;
+	left: 10px;
+	bottom: 10px;
+	padding-inline: 12px;
+	border-radius: var(--radius);
+	background: var(--paper);
+	color: var(--ink);
+}
+/* What goes with the design, such as its assembly, in the design's own frame. */
+.chat-design-extra {
+	display: flex;
+	align-items: center;
+	gap: 4px 10px;
+	min-height: 44px;
+	padding: 4px 12px;
+	border-top: 1px solid var(--line);
+	font-size: 15px;
+	text-decoration: none;
+}
+.chat-design-extra .meta {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.chat-design-extra:hover {
+	background: var(--wall-dark);
+}
+.remarks {
+	color: var(--dust);
+	font-size: 15px;
+}
+.remarks > div {
+	padding: 4px 0 8px;
 }
 .job-link-text {
 	display: grid;

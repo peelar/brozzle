@@ -154,7 +154,7 @@ export const ModelView = <M, C extends View.Children<M>>(
 		busy = false,
 		point,
 		steps,
-		isStill = false,
+		isInline = false,
 		fresh = false,
 		onFailed,
 	}: {
@@ -165,8 +165,8 @@ export const ModelView = <M, C extends View.Children<M>>(
 		busy?: boolean;
 		/** Set for a design that is being made, also when it is empty: the camera then makes room as it grows. */
 		steps?: readonly string[];
-		/** A picture that can't be turned, such as one inside a link. */
-		isStill?: boolean;
+		/** Among text that scrolls: a swipe up or down, and the wheel, scroll the page past it. */
+		isInline?: boolean;
 		fresh?: boolean;
 		onFailed?: (failure: PreviewFailure) => M;
 	},
@@ -174,11 +174,11 @@ export const ModelView = <M, C extends View.Children<M>>(
 ) =>
 	h.div
 		.class("model-view")
-		.attrs({ "aria-busy": busy ? "true" : undefined, "data-still": isStill ? "" : undefined })
+		.attrs({ "aria-busy": busy ? "true" : undefined, "data-inline": isInline ? "" : undefined })
 		.children(
 			stl !== null &&
 				h.canvas
-					.attrs({ role: "img", "aria-label": label, tabindex: isStill ? undefined : "0" })
+					.attrs({ role: "img", "aria-label": label, tabindex: "0" })
 					.onMount(
 						ShowModel({ stl, view, fresh, ...(point && { point }), ...(steps && { steps }) }).pipe(
 							Mount.map((failure) => (onFailed ? onFailed(failure) : Component.noop)),
