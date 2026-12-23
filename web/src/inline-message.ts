@@ -45,12 +45,16 @@ export const EditMessage = Mount.makeStream("EditMessage", { args: { draft: wire
 	Stream.callback<typeof Message.Type>((queue) =>
 		Effect.gen(function* () {
 			const known = new Map<string, MessageReference>();
+			// The draft that came last, then what was typed since. Each comes back as the draft, perhaps after more letters.
+			// Its list of references tells it from another with the same text, as after deleting a letter.
+			let drafts: Pick<Draft, "text" | "references">[] = [];
 			const controller = new AbortController();
 			const { signal } = controller;
 			const input = () => {
 				const range = document.createRange();
 				range.selectNodeContents(box);
 				const draft = read(range.cloneContents(), known);
+				drafts.push(draft);
 				const selection = window.getSelection();
 				if (selection?.focusNode && box.contains(selection.focusNode)) range.setEnd(selection.focusNode, selection.focusOffset);
 				Queue.offerUnsafe(queue, Message.UpdatedText({ ...draft, caret: read(range.cloneContents(), known).text.length }));
@@ -70,15 +74,11 @@ export const EditMessage = Mount.makeStream("EditMessage", { args: { draft: wire
 			);
 			yield* Effect.addFinalizer(() => Effect.sync(() => controller.abort()));
 			const render = ({ draft }: { draft: Draft }) => {
+				const typed = drafts.findIndex(({ text, references }) => text === draft.text && references === draft.references);
+				if (typed >= 0) return void drafts.splice(0, typed);
+				drafts = [draft];
 				const range = document.createRange();
 				range.selectNodeContents(box);
-				const current = read(range.cloneContents(), known);
-				if (
-					current.text === draft.text &&
-					current.references.length === draft.references.length &&
-					current.references.every((r, i) => referenceKey(r) === referenceKey(draft.references[i]!))
-				)
-					return;
 				known.clear();
 				for (const item of draft.references) known.set(referenceKey(item), item);
 				const source = document.createRange();

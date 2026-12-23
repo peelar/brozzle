@@ -533,8 +533,13 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("option", { name: /Headphone hook v3/ }).waitFor();
 			await box.press("Enter");
 			await page.getByRole("button", { name: "Remove Headphone hook v3" }).waitFor();
-			await page.keyboard.type(" with");
-			assert.equal(await box.textContent(), "Compare @Headphone hook v3 with");
+			// On a slow machine the draft comes back only after more letters were typed, and must not replace them.
+			const cdp = isWebkit ? null : await page.context().newCDPSession(page);
+			await cdp?.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+			await page.keyboard.type(" with the older one and tell me");
+			await cdp?.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+			await page.waitForTimeout(300);
+			assert.equal(await box.textContent(), "Compare @Headphone hook v3 with the older one and tell me");
 			await page.getByRole("button", { name: "Add", exact: true }).click();
 			await page.getByRole("button", { name: /^Reference/ }).click();
 			await page.getByRole("option", { name: /Desk lamp/ }).click();
