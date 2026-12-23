@@ -47,7 +47,7 @@ import { board } from "./board.ts";
 import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { design, type DesignDetails } from "./designer.ts";
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
-import { deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
+import { createQueue, deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
 import { liveStill, readPhoto } from "./camera.ts";
 import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
@@ -70,6 +70,7 @@ import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./proj
 import { EFFORTS, Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
+import { showFiles, withoutFiles } from "./reply-files.ts";
 import { getSlices, onSlicesChanged } from "./slices.ts";
 import { FOREVER, sendFile, serveWeb } from "./web.ts";
 import { closeDiagnostics } from "./diagnostics.ts";
@@ -264,6 +265,20 @@ function progressOf(callId: string, { conversation, entries, docs }: Conversatio
 	return { callId, step: drafted?.name ?? live?.tools?.find(({ status }) => status !== "done")?.name ?? null, picture: pictures.at(-1) ?? null };
 }
 
+/** The answers among `entries` that have words, with the pictures they show. */
+async function answersOf(entries: readonly EntryRecord[]): Promise<Map<EntryRecord["id"], ChatEntry>> {
+	const answers = new Map<EntryRecord["id"], ChatEntry>();
+	for (const entry of entries) {
+		const shown = chatEntry(entry);
+		if (shown?.type !== "assistant") continue;
+		const parts = await Promise.all(
+			shown.parts.map(async (part) => (part.type === "text" ? { ...part, text: await showFiles(harness, entry, part.text) } : part)),
+		);
+		answers.set(entry.id, { ...shown, parts });
+	}
+	return answers;
+}
+
 type Send = <Name extends keyof Events>(name: Name, data: Events[Name]) => void;
 
 async function showChat(chat: Conversation, send: Send): Promise<() => void> {
@@ -286,7 +301,7 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 				const next = progressOf(callId, value);
 				if (followed?.id !== id || isDeepStrictEqual(next, progress)) return;
 				progress = next;
-				sendChat(view.value);
+				void sendChat(view.value);
 			};
 			show(watch.value);
 			watch.start(async (call) => {
@@ -296,9 +311,13 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 	};
 
 	const sent = new Set<string>();
-	const sendChat = ({ entries, docs }: ConversationView) => {
+	/** Finding the pictures an answer names takes a moment, and what comes after it must not overtake it. */
+	const inTurn = createQueue();
+	const sendChat = (view: ConversationView) => inTurn(() => tell(view));
+	const tell = async ({ entries, docs }: ConversationView) => {
 		const added = entries.filter(({ id }) => !sent.has(String(id)));
 		for (const { id } of added) sent.add(String(id));
+		const answers = await answersOf(added);
 		const live = liveOf(docs);
 		const inbox = docs["pi.inbox"] as unknown as { items: { entry?: { kind?: string; data?: MessageData } }[] } | undefined;
 		const agentDoc = docs["pi.agent"] as unknown as { model?: { provider?: string } } | undefined;
@@ -338,7 +357,7 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 						},
 					];
 				}
-				const shown = chatEntry(entry);
+				const shown = answers.get(entry.id) ?? chatEntry(entry);
 				if (!shown) return [];
 				const cards = programCards(entry);
 				if (!cards.length) return [shown];
@@ -360,7 +379,7 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 					})),
 				];
 			}),
-			draft: assistantParts(live?.generation?.message?.content ?? []),
+			draft: assistantParts(live?.generation?.message?.content ?? []).map((part) => (part.type === "text" ? { ...part, text: withoutFiles(part.text) } : part)),
 			busy: live?.run !== undefined,
 			...(progress ? { progress } : {}),
 			...(failure ? { failure } : {}),
@@ -370,11 +389,11 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 	};
 	const show = (value: ConversationView) => {
 		follow(designing(value.docs));
-		sendChat(value);
+		return sendChat(value);
 	};
-	show(view.value);
+	await show(view.value);
 	view.start(async (call) => {
-		if (call.kind === "value") show(call.value);
+		if (call.kind === "value") await show(call.value);
 	});
 	return () => {
 		closed = true;
