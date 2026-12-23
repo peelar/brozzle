@@ -2931,7 +2931,8 @@ button.design-version[aria-expanded="true"] {
 	}
 	.page.design {
 		display: grid;
-		grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+		/* Wide enough for the three buttons of a version. */
+		grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr);
 		grid-template-rows: auto 1fr;
 		align-items: start;
 		column-gap: 32px;
@@ -3648,6 +3649,8 @@ main[aria-busy="true"] > .bar:only-child {
 }
 .next-steps .button {
 	flex: 1;
+	/* Equal widths, unless a label needs more. */
+	min-width: min-content;
 	padding-inline: 4px;
 	gap: 5px;
 	font-size: 15px;
