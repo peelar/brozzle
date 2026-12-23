@@ -3,6 +3,7 @@
 // One picture is the average of many quick ones. Each has the lamp and the sky's light at another place, so shadows get
 // soft and corners dark, and moves the lens a little, which smooths edges and puts the far end of the table out of focus.
 import {
+	AmbientLight,
 	Box3,
 	BufferAttribute,
 	BufferGeometry,
@@ -25,7 +26,6 @@ import {
 	PCFShadowMap,
 	PerspectiveCamera,
 	PlaneGeometry,
-	PMREMGenerator,
 	RepeatWrapping,
 	Scene as World,
 	ShaderMaterial,
@@ -38,7 +38,6 @@ import {
 	WebGLRenderTarget,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Scene } from "../../src/api.ts";
@@ -53,7 +52,7 @@ const ENOUGH = 24;
 const PATIENCE = 6_000;
 /** The usual layer height in mm. Lines finer than a pixel fade out, as they do in a photo. */
 const LAYER = 0.2;
-const FINISH = { plastic: { roughness: 0.42, metalness: 0 }, paper: { roughness: 0.95, metalness: 0 }, metal: { roughness: 0.3, metalness: 1 } };
+const FINISH = { plastic: { roughness: 0.42, metalness: 0 }, paper: { roughness: 0.95, metalness: 0 }, metal: { roughness: 0.3, metalness: 0.7 } };
 
 const random = (seed: number) => () => {
 	seed = (seed + 0x6d2b79f5) | 0;
@@ -243,7 +242,7 @@ function pencil(): Group {
 		group.add(mesh);
 	};
 	add(-87.5, -80, 3.3, 3.3, 24, "#d98a85", 0.9);
-	add(-80, -70, 3.6, 3.6, 24, "#c9c3b4", 0.3, 1);
+	add(-80, -70, 3.6, 3.6, 24, "#c9c3b4", 0.3, 0.7);
 	add(-70, 66, 3.9, 3.9, 6, "#2f5d50", 0.35);
 	add(66, 82, 3.6, 0.9, 24, "#dcb88a", 0.8);
 	add(82, 87.5, 0.9, 0.15, 12, "#3a3937", 0.4);
@@ -351,14 +350,9 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 		mesh.receiveShadow = true;
 	});
 
-	// Reflections come from a room. The light from all around has shadows of its own, so the room adds only a little.
-	const maker = new PMREMGenerator(renderer);
-	const room = new RoomEnvironment();
-	const environment = maker.fromScene(room, 0.03).texture;
-	room.dispose();
-	maker.dispose();
-	world.environment = environment;
-	world.environmentIntensity = 0.3;
+	// A little light from everywhere. Reflections are of the lamp and the sky, which move all over: a room to reflect takes
+	// a slow device longer to prepare than the first picture, and the page's other 3D views wait for it.
+	world.add(new AmbientLight("#ffffff", 0.9));
 	world.background = new Color("#cfc9bd");
 
 	const subject = placed.clone().union(new Box3().setFromObject(known));
@@ -558,7 +552,7 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 				// Freeing it waits for what is still queued, and so would the page.
 				if (fence && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return void setTimeout(free, 100);
 				dispose(world);
-				for (const thing of [environment, shot, sum, adding, showing, quad.geometry, lamp, sky]) thing.dispose();
+				for (const thing of [shot, sum, adding, showing, quad.geometry, lamp, sky]) thing.dispose();
 				renderer.dispose();
 				// A browser keeps only a few 3D views open at once, so it goes now and not when memory runs short.
 				renderer.forceContextLoss();
