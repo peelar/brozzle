@@ -139,7 +139,7 @@ If you installed Claude Code from a terminal and the check can’t find it, chec
 
 The Docker image doesn’t ship Claude Code. Run [the installer](#install-it-with-one-command) again on an existing Docker studio to add the `studio-home` named volume at `/home/node` before installing the CLI. If you write your own Compose file, add that mount yourself. The volume holds the CLI and its sign-in across container replacements, separately from `/data`. Studio exports don’t include it; sign in again when moving to a new studio.
 
-Claude Code receives the chat’s text history, its newest 20 photos, text references and studio tool results. Brozzle keeps the conversation and gives the CLI only Brozzle’s tools. To edit an existing CAD file, import it into Designs first. Claude Code designs directly in chat, without a separate Design or Fallback model. Only you can start a print. For the automatic print watcher, choose another image-capable provider as the Conversation default and select Claude Code in individual chats.
+Claude Code receives the chat’s text history, its newest 20 photos, text references and studio tool results. Brozzle keeps the conversation and gives the CLI only Brozzle’s tools. To edit an existing CAD file, import it into Designs first. Claude Code designs directly in chat, without a separate Design or Fallback model. Only you can start a print. It can’t check the [print watcher](printers.md#the-print-watcher)’s pictures, so that needs another connected provider.
 
 Choose **Continue with ChatGPT** in the first chat or in **Settings → Agents**. The first sign-in adds Brozzle to the apps in your ChatGPT account. ChatGPT sends you back to an address on `127.0.0.1`, which reaches Brozzle only when it runs on the computer with your browser. Otherwise that last page can't load: copy its full address, paste it into Brozzle and select **Finish sign-in**. Wait for **ChatGPT connected** before continuing. See and limit what Brozzle uses of your plan, or disconnect it, in [ChatGPT's settings](https://chatgpt.com/settings/usage).
 
@@ -153,7 +153,7 @@ A key for OpenAI goes to its Responses API. For another OpenAI-compatible provid
 
 For **OpenRouter** or **OpenCode Zen**, select the provider in the list and enter an [OpenRouter key](https://openrouter.ai/settings/keys) or [OpenCode Console key](https://opencode.ai/console/models). Zen needs Models read permission to list models and inference access to use them. **Check and save** reads the catalog without running a model. Model usage is billed separately from ChatGPT.
 
-Brozzle lists supported chat models with tools from your account, marks models that don’t take images as **Text only**, and leaves reasoning at the provider’s default for OpenRouter. Choose an image-capable Conversation model to use the print watcher.
+Brozzle lists supported chat models with tools from your account, marks models that don’t take images as **Text only**, and leaves reasoning at the provider’s default for OpenRouter. The print watcher uses the Conversation default, or another model that takes images when that one can’t.
 
 If `OPENAI_BASE_URL` already points to OpenRouter, the **OpenAI compatible** connection still uses its saved key, model picks and billing route. Adding the **OpenRouter** connection does not move anything, and disconnecting it does not touch the compatible key. To move over, connect **OpenRouter** and choose its models before changing or removing the compatible slot.
 

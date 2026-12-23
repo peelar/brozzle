@@ -40,7 +40,7 @@ export type Alert = {
 	state: "open" | "paused";
 };
 
-/** `GET /api/notifications`. `watching` is the print watcher's setting; it only looks while `connected` to an AI. */
+/** `GET /api/notifications`. `watching` is the print watcher's setting; it only looks while `connected` to an AI that can. */
 export type NotificationSettings = { publicKey: string; watching: boolean; connected: boolean };
 
 /** `GET /api/health`. An address that answers anything else is the web app without a studio behind it. */

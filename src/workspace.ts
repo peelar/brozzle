@@ -82,7 +82,7 @@ const MAX_BODY = 100 * 1024 * 1024;
 const setupPrinter = printerSetup(refreshPrinters);
 // Brozzle no longer downloads from MakerWorld, so the Bambu Lab sign-in an earlier version kept for it goes.
 await rm(join(DATA_DIR, "makerworld.json"), { force: true });
-const { harness, chats, models, providers, claude, choices, chatModel, clearCooldown } = await openStudio();
+const { harness, chats, models, providers, claude, choices, chatModel, watcherModel, clearCooldown } = await openStudio();
 
 /** A change of model or effort, checked against what the connected providers offer. */
 async function agentChange(input: unknown): Promise<AgentChange> {
@@ -104,13 +104,7 @@ async function agentChange(input: unknown): Promise<AgentChange> {
 const browserId = (request: IncomingMessage) => String(request.headers["x-brozzle-session"] ?? "");
 followPrinters();
 // Only while an AI provider is connected: the watcher asks it about each picture.
-watchPrints(
-	askModel(models, async () => {
-		const active = await chatModel();
-		return active.provider === CLAUDE ? undefined : models.getModel(active.provider, active.modelId);
-	}),
-	() => isWatching() && providers.connected().some((p) => p.id !== CLAUDE),
-);
+watchPrints(askModel(models, watcherModel), () => isWatching() && providers.connected().some((p) => p.id !== CLAUDE));
 void harness.closed.then(async (end) => {
 	console.error("The agent stopped:", end);
 	await closeDiagnostics();
@@ -687,7 +681,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		return json(response, 200, {
 			publicKey: publicKey(),
 			watching: isWatching(),
-			connected: providers.isSignedIn() && (await chatModel()).provider !== CLAUDE,
+			connected: !!(await watcherModel()),
 		} satisfies NotificationSettings);
 	const alert = /^\/api\/alerts\/([a-f0-9-]{36})\.jpg$/.exec(pathname)?.[1];
 	if (alert) {

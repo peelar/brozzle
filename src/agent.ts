@@ -351,6 +351,16 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	};
 	/** The pi-ai model ref of chats that keep the defaults, for what isn't in a chat, such as the print watcher's pictures. */
 	const chatModel = async () => providers.modelRef((await choices()).chat);
+	/** Who looks at the print watcher's pictures: the Conversation default, or another connected model when that one can't. */
+	const watcherModel = async () => {
+		const doc = (await harness.snapshot(ChatsDoc, context))!;
+		const connected = new Set(providers.connected().map(({ id }) => id));
+		const able = providers.offered(models).filter(({ provider, textOnly }) => connected.has(provider) && provider !== CLAUDE && !textOnly);
+		const pick = findModel(able, chosen(doc, "chat")) ?? findModel(able, providers.builtIn().chat) ?? able.find((model) => model.recommendation) ?? able[0];
+		if (!pick) return undefined;
+		const ref = providers.modelRef({ provider: pick.provider, model: pick.id });
+		return models.getModel(ref.provider, ref.modelId);
+	};
 
 	await providers.checkAll(models);
 	await Promise.race([providers.refreshModels(models), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
@@ -359,7 +369,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
 	harness.resume();
-	return { harness, chats, models, providers, claude, choices, chatModel, clearCooldown: fallback.clearCooldown };
+	return { harness, chats, models, providers, claude, choices, chatModel, watcherModel, clearCooldown: fallback.clearCooldown };
 }
 
 /** A check already in progress may have read the old printer list. */

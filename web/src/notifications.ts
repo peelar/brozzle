@@ -204,7 +204,12 @@ export const Watching = Html.component({
 				),
 				h.p.class("meta").children("Your AI checks P1 and A1 camera images for failures. It sends a photo alert and never pauses or changes a print."),
 				h.p.class("meta").children("Each check uses one image request on your AI plan: every minute for the first two layers, then every 5 minutes."),
-				settings && !settings.connected && h.p.class("meta").attr("role", "status").children("Connect an AI under Agents to start watching."),
+				settings &&
+					!settings.connected &&
+					h.p
+						.class("meta")
+						.attr("role", "status")
+						.children("Connect ChatGPT or an API key under Agents to start watching. Claude Code can’t check camera images."),
 				error && h.p.class("problem").attr("role", "status").children(error),
 			),
 });

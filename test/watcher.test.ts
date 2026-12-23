@@ -1,10 +1,16 @@
 // The print watcher against a simulated printer, camera and push service, with a scripted model that sees what a test
 // frame says it shows. No real printer, model or push service is involved.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
-import type { Alert } from "../src/api.ts";
+import type { Alert, NotificationSettings } from "../src/api.ts";
+import { access } from "./access.ts";
 import { createStudio, until } from "./driver.ts";
 import { createPrinter, type Simulated } from "./printer.ts";
 import { createPushService } from "./push-service.ts";
@@ -113,4 +119,70 @@ describe("the print watcher only looks, and only a person pauses", () => {
 		assert.deepEqual(await watched(), { alerts: [], looks: 0 });
 		assert.deepEqual(printer.commands, []);
 	});
+});
+
+it("goes on watching with another connected AI when Claude Code is the Conversation default", async (t) => {
+	const data = mkdtempSync(join(tmpdir(), "watch-claude-"));
+	mkdirSync(join(data, ".local/bin"), { recursive: true });
+	writeFileSync(join(data, ".local/bin/claude"), `#!${process.execPath}\nif (process.argv[2] === "auth") console.log('{"loggedIn":true}')\n`, { mode: 0o700 });
+	let looks = 0;
+	const ai = createServer(async (request, response) => {
+		let body = "";
+		for await (const chunk of request) body += chunk;
+		if (request.url === "/v1/models") return response.end(JSON.stringify({ data: [{ id: "gpt-4.1" }] }));
+		if (body.includes("image_url")) looks++;
+		const content = '{"problem":"none","sure":true,"why":""}';
+		if (!JSON.parse(body).stream) return response.end(JSON.stringify({ choices: [{ message: { content } }] }));
+		response.writeHead(200, { "content-type": "text/event-stream" });
+		response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+	});
+	const free = createServer().listen(0, "127.0.0.1");
+	await Promise.all([once(ai.listen(0, "127.0.0.1"), "listening"), once(free, "listening")]);
+	const port = (free.address() as AddressInfo).port;
+	await new Promise((resolve) => free.close(resolve));
+	const origin = `http://127.0.0.1:${port}`;
+	const printer = await createPrinter("01P00A000000007");
+	writeFileSync(join(data, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "P1S", ...printer.address }] }), { mode: 0o600 });
+	const server = fork(new URL("workspace-server.ts", import.meta.url), {
+		env: {
+			...process.env,
+			HOME: data,
+			CLAUDE_HOST_HOME: data,
+			DATA_DIR: data,
+			PORT: String(port),
+			ORIGIN: origin,
+			WATCH_EARLY_MS: "300",
+			WATCH_MS: "300",
+			OPENAI_BASE_URL: `http://127.0.0.1:${(ai.address() as AddressInfo).port}/v1`,
+		},
+	});
+	t.after(async () => {
+		const gone = once(server, "exit");
+		server.kill();
+		await Promise.all([gone, printer.close()]);
+		ai.closeAllConnections();
+		ai.close();
+		rmSync(data, { recursive: true, force: true });
+	});
+	const settings = async (): Promise<NotificationSettings> => (await fetch(`${origin}/api/notifications`)).json();
+	await until("the studio answers", () => settings().catch(() => undefined), 30);
+	const post = async (route: string, body: object) => assert.equal((await access(origin, route, body)).status, 200, route);
+	const looked = async () => {
+		const before = looks;
+		await until("the watcher looked twice more", async () => looks >= before + 2);
+	};
+	await post("/api/token", { provider: "openai-api", key: "test-key" });
+	await post("/api/claude-code", { action: "connect" });
+	await until("the studio sees the printer", async () => (await (await fetch(`${origin}/api/queue/printers`)).json()) as unknown);
+	await printer.say({ gcode_state: "RUNNING", subtask_id: "5", subtask_name: "brozzle-5-hook.gcode.3mf", layer_num: 1 });
+	await looked();
+
+	await post("/api/chat-model", { chat: { provider: "claude-code", model: "sonnet" } });
+	assert.equal((await settings()).connected, true);
+	await looked();
+
+	// Claude Code alone can't look, and the settings say so.
+	await post("/api/disconnect", { provider: "openai-api" });
+	assert.deepEqual({ ...(await settings()), publicKey: "" }, { publicKey: "", watching: true, connected: false });
+	assert.deepEqual(printer.commands, []);
 });
