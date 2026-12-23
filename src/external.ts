@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { withAbortSignal } from "@earendil-works/chord/context";
 import { compile, obj } from "@earendil-works/pi-schema";
-import { defineTool, type Conversation, type Harness, type ToolExecutionApi } from "@earendil-works/pi-durable";
+import { defineTool, type Conversation, type Harness, type JsonObject, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -220,6 +220,7 @@ async function invoke(tool: Capability, args: object, owner: Conversation, image
 		agentName: agent,
 		commit: owner.commit.bind(owner),
 		snapshot: harness.snapshot.bind(harness),
+		now: Date.now,
 	} as unknown as ToolExecutionApi;
 	const result = (await programOutput.run(true, () => tool.execute(args, api, withAbortSignal(signal, context)))) as Output;
 	return unpack(result, images);
@@ -251,6 +252,8 @@ export async function serveMcp(
 	chats: ReturnType<typeof createChats>,
 	harness: Harness,
 	chat?: Conversation,
+	/** What a studio chat adds to the tools for its design. `ask` takes a question to the person, which ends the turn. */
+	own?: { tools: readonly Capability[]; ask(name: string, args: JsonObject): Output | undefined },
 ) {
 	const agent: AgentAccess = chat
 		? { id: `chat-${chat.id}`, name: "Claude Code", workspace: true, print: true }
@@ -414,7 +417,10 @@ export async function serveMcp(
 	};
 
 	const server = new Server({ name: "brozzle", version: "2.0.0" }, { capabilities: { tools: {} }, instructions });
-	const toolsForKey = catalog.filter((t) => (agent.print || t.name !== "request_print") && (!chat || !["upload_url", "import_design"].includes(t.name)));
+	const toolsForKey: Tool[] = [
+		...catalog.filter((t) => (agent.print || t.name !== "request_print") && (!chat || !["upload_url", "import_design"].includes(t.name))),
+		...(own?.tools ?? []).map(({ name, description, parameters }) => ({ name, description, inputSchema: parameters as Tool["inputSchema"] })),
+	];
 	server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsForKey }));
 	const stop = new AbortController();
 	server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
@@ -429,7 +435,16 @@ export async function serveMcp(
 			}
 			const signal = AbortSignal.any([stop.signal, extra.signal]);
 			let result: Output;
-			if (params.name === "search") result = await search(String(args.query));
+			const tool = own?.tools.find((t) => t.name === params.name);
+			if (chat && tool) {
+				const asked = own?.ask(tool.name, args as JsonObject);
+				if (asked) return { content: asked.output, isError: asked.isError };
+				result = text(await invoke(tool, args, chat, [], signal, agent.name, harness));
+				// The transcript shows the call as it shows one of another provider's.
+				const [said] = result.output;
+				const data = { name: tool.name, args: args as JsonObject, text: said?.type === "text" ? said.text : "" };
+				await chat.commit((tx) => tx.appendEntry(chat.id, { kind: "studio.called", data }), context);
+			} else if (params.name === "search") result = await search(String(args.query));
 			else if (params.name === "upload_url") result = text(createUpload(agent.id, origin));
 			else if (params.name === "import_design") {
 				const saved = await importDesign(agent, args as ImportInput);

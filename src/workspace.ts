@@ -315,6 +315,14 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 		const update: ChatUpdate = {
 			...(ask && { ask }),
 			entries: added.flatMap((entry): ChatEntry[] => {
+				if (entry.kind === "studio.called") {
+					const id = String(entry.id);
+					const { name, args, text } = entry.data as { name: string; args: unknown; text: string };
+					return [
+						{ id, type: "assistant", parts: [{ type: "call", name, id, args }] },
+						{ id: `${id}-result`, type: "result", callId: id, text, isError: false, pictures: [] },
+					];
+				}
 				if (entry.kind === "studio.saved") {
 					const id = String(entry.id);
 					const saved = entry.data as NonNullable<DesignDetails["saved"]>;

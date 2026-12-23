@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
-import type { Conversation } from "@earendil-works/pi-durable";
+import { type Conversation, LiveDoc, type TaskId } from "@earendil-works/pi-durable";
+import { until } from "./driver.ts";
 
 type Block = { type: "text"; text: string } | { type: "image"; source: { data: string } };
 /** One run of the CLI: whether it had the studio's tools, and what it was asked. */
@@ -23,13 +24,16 @@ const runs = () =>
 const chatRuns = () => runs().filter(({ tools }) => tools);
 const photosOf = ({ content }: Run) => content.flatMap((block) => (block.type === "image" ? [block.source.data] : []));
 
-async function say(chat: Conversation, text: string, images: string[] = []) {
+async function begin(chat: Conversation, text: string, images: string[] = []) {
 	await studio.chats.send(chat, {
 		type: "input",
 		requestId: crypto.randomUUID(),
 		content: [{ type: "text", text }, ...images.map((data) => ({ type: "image" as const, data, mimeType: "image/png" }))],
 		entry: { kind: "studio.message", data: { text, files: [] } },
 	});
+}
+async function say(chat: Conversation, text: string, images: string[] = []) {
+	await begin(chat, text, images);
 	await chat.waitForIdle(context);
 	return answer(chat);
 }
@@ -40,8 +44,20 @@ async function answer(chat: Conversation) {
 	return message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
 }
 
+/** The question the chat waits on, as the page gets it. */
+const card = (chat: Conversation) =>
+	until("the card shows", async () => {
+		const live = (await studio.harness.snapshot(LiveDoc, chat.id, context)) as { tools?: { name: string; details?: { task?: string } }[] } | undefined;
+		return live?.tools?.find(({ details }) => details?.task) as { name: string; details: { task: TaskId } } | undefined;
+	});
+const called = async (chat: Conversation) =>
+	(await chat.entries({}, 100, undefined, context)).items
+		.filter(({ kind }) => kind === "studio.called")
+		.map(({ data }) => data as { name: string; args: unknown; text: string });
+
 before(async () => {
 	process.env.DATA_DIR = process.env.HOME = data;
+	process.env.SLEEP_MINUTE_MS = "1000";
 	const bin = join(data, ".local/bin");
 	mkdirSync(bin, { recursive: true });
 	// "call <tool> <json>" calls a tool of the studio and answers with its result. Anything else is answered "Done."
@@ -68,7 +84,9 @@ if (brozzle && name) {
     // How long the CLI waits for a server without or with its own limit, twenty times faster.
     signal: AbortSignal.timeout(Math.max(60_000, brozzle.timeout ?? 0) / 20),
   });
-  result = (await response.json()).result.content[0].text;
+  const answer = (await response.json()).result;
+  if (name.startsWith('ask_') && !answer.isError) await new Promise(() => setInterval(() => {}, 1000)); // The studio ends the turn.
+  result = answer.content[0].text;
   send({ type: 'stream_event', event: { delta: { type: 'text_delta', text: result } } });
 }
 send({ type: 'result', subtype: 'success', result });
@@ -118,4 +136,61 @@ it("a program may run for ten minutes, as in other chats", async (t) => {
 	const code = "while (true) {}";
 	assert.match(await say(chat, `call execute ${JSON.stringify({ request_id: crypto.randomUUID(), code })}`), /Program timed out/);
 	assert.ok(Date.now() - start > 5_000, `stopped after ${(Date.now() - start) / 10} s`);
+});
+
+it("Claude asks on the same cards as other chats, and the answer starts its next turn", async () => {
+	const { Choice, Drawing } = await import("../src/asks.ts");
+	const chat = await studio.chats.start("asks", "Asks", false);
+	const question = { question: "Which finish?", options: ["Matte", "Glossy"] };
+	await begin(chat, `call ask_choice ${JSON.stringify(question)}`);
+	const choice = await card(chat);
+	assert.deepEqual({ ...choice.details, task: "" }, { ...question, task: "" });
+	// Nothing keeps running while it waits, so another chat can use Claude and a restart loses nothing.
+	const before = chatRuns().length;
+	assert.equal(await studio.harness.signal(choice.details.task, Choice, "choice", { index: 1 }, context), "delivered");
+	await chat.waitForIdle(context);
+	assert.equal(await answer(chat), "Done.");
+	const run = chatRuns()[before]!;
+	assert.deepEqual(run.content.at(-1), { type: "text", text: `You asked ${JSON.stringify({ ask_choice: question })}. The user chose B: Glossy` });
+	assert.match(JSON.stringify(run.content[0]), /Which finish.*Go on with the request/, "the request it was for is in the history");
+
+	// A drawing stays visible in later turns, as a photo does.
+	mkdirSync(join(data, "designs/hook/v1"), { recursive: true });
+	writeFileSync(join(data, "designs/hook/design.json"), JSON.stringify({ name: "Hook", kind: "one-off" }));
+	const version = { number: 1, note: "", createdAt: new Date().toISOString(), size: [1, 1, 1], libraryFileId: null };
+	writeFileSync(join(data, "designs/hook/v1/version.json"), JSON.stringify(version));
+	await begin(chat, `call ask_markup ${JSON.stringify({ design: "hook", version: 1, request: "Draw where it is tight" })}`);
+	const { details } = await card(chat);
+	const drawing = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+	await studio.harness.signal(details.task, Drawing, "markup", { skip: false, data: drawing, mimeType: "image/png" }, context);
+	await chat.waitForIdle(context);
+	assert.equal(photosOf(chatRuns().at(-1)!).length, 1);
+	await say(chat, "Try again");
+	assert.equal(photosOf(chatRuns().at(-1)!).length, 1);
+
+	assert.match(await say(chat, 'call ask_choice {"question":"Which?"}'), /Invalid argument/, "a question it got wrong comes straight back");
+});
+
+it("Claude offers next steps, and comes back to a chat by itself", async () => {
+	const chat = await studio.chats.start("next", "Next", false);
+	const replies = ["Slice the stand"];
+	await say(chat, `call suggest_replies ${JSON.stringify({ replies })}`);
+	assert.deepEqual(
+		(await called(chat)).map(({ name, args }) => [name, args]),
+		[["suggest_replies", { replies }]],
+	);
+	assert.match(await say(chat, 'call sleep {"note":"Look"}'), /Give one of minutes or at/);
+	assert.equal((await called(chat)).length, 1, "a call that failed leaves nothing in the chat");
+
+	await say(chat, 'call sleep {"minutes":1,"note":"Look at the brim"}');
+	assert.equal(JSON.parse((await called(chat)).find(({ name }) => name === "sleep")!.text).note, "Look at the brim");
+	const run = await until("Claude is woken", async () =>
+		chatRuns().find(({ content }) => /Studio event.*Look at the brim/s.test(JSON.stringify(content.at(-1)))),
+	);
+	assert.match(JSON.stringify(run.content[0]), /Current request/);
+	await chat.waitForIdle(context);
+
+	assert.match(await say(chat, 'call notify_user {"title":"Brim lifts","body":"Look at it"}'), /No phone or browser has notifications on/);
+	await say(chat, 'call sleep {"minutes":60,"note":"Later"}');
+	assert.match(await say(chat, "call cancel_sleep {}"), /Cancelled/);
 });

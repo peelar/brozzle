@@ -234,7 +234,7 @@ const {content}=JSON.parse(input).message;
 if(content.at(-1).text==='Make a block') {
  const call=async (method,params)=> (await fetch(url,{method:'POST',headers:{authorization:'Bearer '+process.env.BROZZLE_MCP_TOKEN, 'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})).json();
  const tools=(await call('tools/list',{})).result.tools.map(t=>t.name);
- assert.deepEqual(tools.sort(),['execute','request_print','search']);
+ assert.deepEqual(tools.sort(),['ask_choice','ask_dimensions','ask_markup','cancel_sleep','execute','notify_user','request_print','search','sleep','suggest_replies']);
  const code='await cad.newDesign("Block");await cad.command("solid.box",{length:23,width:16,height:5});const saved=await designs.save("Block","Initial");const [{trays}]=await printers.status();return await printers.prepare({file_id:saved.library_file_id,mode:"prototype",tray_id:trays[0].tray_id,filament_presets:[trays[0].preset]})';
  const {result}=await call('tools/call',{name:'execute',arguments:{request_id:crypto.randomUUID(),code}});
  if(result.isError) {send({type:'result',subtype:'success',result:result.content[0].text});process.exit(0)}
