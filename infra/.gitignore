@@ -1,8 +1,6 @@
 node_modules/
-.alchemy/
+.wrangler/
 .env*
-.cf/
-.cloudflare/
 public/
 manifest.json
 .web/

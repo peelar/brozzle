@@ -1,0 +1,12 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	// Visitors' designs belong to the site's address, so keep this name. The custom domain is attached in Cloudflare and
+	// stays attached as long as no `routes` are listed here.
+	"name": "brozzle-studio",
+	"main": "worker.ts",
+	"compatibility_date": "2026-11-17",
+	"workers_dev": true,
+	"preview_urls": true,
+	"assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+	"observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": true } },
+}
