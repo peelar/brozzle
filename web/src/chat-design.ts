@@ -3,19 +3,21 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { ChatEntry, Design, Draft, GoRequest, Visual } from "../../src/api.ts";
+import type { ChatEntry, Design, Draft, GoRequest, Scene, Visual } from "../../src/api.ts";
 import { subjectOf } from "../../src/design-name.ts";
 import { ReloadPreview } from "./designs.ts";
 import { instructionsLink } from "./instructions.ts";
 import { liveModel, ModelView, PreviewFailure } from "./model-view.ts";
 import { projectLink } from "./project-editor.ts";
-import { AppRoute, type Result } from "./studio.ts";
-import { DesignPicture, Icon, size } from "./ui.ts";
+import { sceneFacts, SceneView, SceneWarnings } from "./scene.ts";
+import { AppRoute, type Result, wire } from "./studio.ts";
+import { DesignPicture, Icon, IconButton, size } from "./ui.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
 
 type Saved = NonNullable<Result["saved"]>;
 type Guide = Extract<Visual, { kind: "instructions" }>;
 type ProjectSave = Extract<Visual, { kind: "project" }>;
+type InUse = Extract<Visual, { kind: "scene" }>;
 
 export type DesignCard = {
 	/** The same from the first shape to the last save, so that the 3D view and its camera stay. */
@@ -30,6 +32,8 @@ export type DesignCard = {
 	remarks: string[];
 	guides: Guide[];
 	projects: ProjectSave[];
+	/** The picture in use that the request asked for. */
+	inUse?: InUse;
 };
 export type DesignCards = {
 	/** By the entry they follow. */
@@ -141,6 +145,14 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null): 
 			}
 			if (call && (entry.visual?.kind === "instructions" || entry.visual?.kind === "project"))
 				visuals.push({ index: at, call: entry.callId, visual: entry.visual });
+			if (call && entry.visual?.kind === "scene") {
+				const { visual } = entry;
+				// A picture is asked for on its own too. The design then moves to that answer, in one large card as ever.
+				newest = works.find((work) => work.saved?.design === visual.design) ?? add(at);
+				newest.saved ??= { design: visual.design, version: visual.version, size: [] };
+				newest.inUse = visual;
+				take(at, entry.callId);
+			}
 			if (isWish(call?.name, entry)) begin(entry.id, index);
 		}
 		// News, such as a finished print, may also come while the agent works, and then it goes on with the same request.
@@ -175,9 +187,13 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null): 
 	return { after, taken };
 }
 
-const ViewMessage = UiSchema.TaggedEnum({ Failed: { failure: PreviewFailure }, Retried: { stl: Schema.String } });
+const ViewMessage = UiSchema.TaggedEnum({
+	Failed: { failure: PreviewFailure },
+	Retried: { stl: Schema.String },
+	Switched: { inUse: Schema.Boolean },
+});
 
-/** The design in 3D, or its picture and a way to try again. */
+/** The design in 3D, or its picture and a way to try again. With a `scene` it also shows in use. */
 const DesignView = Html.component({
 	name: "DesignView",
 	props: Schema.Struct({
@@ -185,31 +201,64 @@ const DesignView = Html.component({
 		steps: Schema.optional(Schema.Array(Schema.String)),
 		label: Schema.String,
 		still: Schema.NullOr(Schema.String),
+		scene: Schema.optional(wire<Scene>()),
+		/** Starts with the scene, because the request asked for it. */
+		inUse: Schema.Boolean,
 	}),
-	model: Schema.Struct({ failure: Schema.NullOr(PreviewFailure), fresh: Schema.NullOr(Schema.String), reloading: Schema.Boolean }),
+	model: Schema.Struct({
+		failure: Schema.NullOr(PreviewFailure),
+		fresh: Schema.NullOr(Schema.String),
+		reloading: Schema.Boolean,
+		/** What the person switched to. */
+		inUse: Schema.NullOr(Schema.Boolean),
+	}),
 	message: ViewMessage,
 	restore: false,
 }).make({
-	init: () => ({ failure: null, fresh: null, reloading: false }),
+	init: () => ({ failure: null, fresh: null, reloading: false, inUse: null }),
 	update: {
 		Failed: ($, { failure }) => $.evolve({ failure }),
+		Switched: ($, { inUse }) => $.evolve({ inUse }),
 		Retried: ($, { stl }) =>
 			$.model.failure?.reason === "viewer" ? $.evolve({ reloading: true }).run(ReloadPreview.make()) : $.evolve({ failure: null, fresh: stl }),
 	},
-	view: (h, { failure, fresh, reloading }) => {
-		const { stl, steps, label, still } = h.props;
-		if (stl === null || !failure || (failure.stl !== null && failure.stl !== stl))
-			return ModelView(
-				h,
-				{ stl, view: "chat", label, isInline: true, fresh: fresh === stl, ...(steps && { steps }), onFailed: (failure) => ViewMessage.Failed({ failure }) },
-				[],
-			);
-		return h.div.class("model-view chat-design-still").children(
-			h.p.attr("role", "status").children("3D preview unavailable."),
-			still !== null && h.img.key(still).attrs({ src: still, alt: label }),
-			Button(h, { onPress: ViewMessage.Retried({ stl }), props: { disabled: reloading } })
-				.class("text-button stage-retry")
-				.children("Retry 3D"),
+	view: (h, { failure, fresh, reloading, inUse: chosen }) => {
+		const { stl, steps, label, still, scene } = h.props;
+		const inUse = !!scene && (chosen ?? h.props.inUse);
+		const isShown = stl === null || !failure || (failure.stl !== null && failure.stl !== stl);
+		return h.div.attr("data-scene", scene ? "" : undefined).children(
+			inUse
+				? SceneView(h, scene, { label: label.replace(/in 3D$/, "in use"), still: true })
+				: isShown
+					? ModelView(
+							h,
+							{
+								stl,
+								view: "chat",
+								label,
+								isInline: true,
+								fresh: fresh === stl,
+								...(steps && { steps }),
+								onFailed: (failure) => ViewMessage.Failed({ failure }),
+							},
+							[],
+						).key("3d")
+					: h.div
+							.key("still")
+							.class("model-view chat-design-still")
+							.children(
+								h.p.attr("role", "status").children("3D preview unavailable."),
+								still !== null && h.img.key(still).attrs({ src: still, alt: label }),
+								Button(h, { onPress: ViewMessage.Retried({ stl }), props: { disabled: reloading } })
+									.class("text-button stage-retry")
+									.children("Retry 3D"),
+							),
+			scene &&
+				IconButton(h, {
+					icon: inUse ? "designs" : "photo",
+					label: inUse ? "Show in 3D" : "Show in use",
+					onPress: ViewMessage.Switched({ inUse: !inUse }),
+				}).class("stage-markup"),
 		);
 	},
 });
@@ -217,7 +266,7 @@ const DesignView = Html.component({
 /** `openDesign` is what the chat has open, and `designs` is null until they are loaded. */
 export const designCard = <M>(
 	h: Html.H<M>,
-	{ saved: made, picture, isLive, isOpen, guides, projects }: DesignCard,
+	{ saved: made, picture, isLive, isOpen, guides, projects, inUse }: DesignCard,
 	{
 		chat,
 		openDesign,
@@ -248,10 +297,16 @@ export const designCard = <M>(
 			: "Live"
 		: isDeleted
 			? "Its design was deleted."
-			: `v${saved!.version} · ${version?.plates ? `${version.plates.length} plates` : size(saved!.size)}`;
+			: [`v${saved!.version}`, version?.plates ? `${version.plates.length} plates` : (version ?? saved!).size.length > 0 && size((version ?? saved!).size)]
+					.filter(Boolean)
+					.join(" · ");
 	const still = subject?.picture ?? picture ?? null;
 	const words = h.span.class("job-link-text").children(h.strong(name), h.span.class("meta").children(meta));
 	const isLarge = isOpen && !isDeleted;
+	const scenes = (!isDeleted && design && design.scenes) || [];
+	// Always of the version that shows: another one may have another shape.
+	const scene = isLarge && !live ? scenes.find((scene) => scene.version === saved?.version) : undefined;
+	const pictured = scene ?? scenes.find(({ id }) => id === inUse?.id);
 	const extra = (key: string, href: string, title: string, meta: string) =>
 		h.a.key(key).class("chat-design-extra").attr("href", href).children(h.span(title), h.span.class("meta").children(meta), Icon(h, "next"));
 	return h.section
@@ -267,6 +322,8 @@ export const designCard = <M>(
 							...(live && model && { steps: model.steps }),
 							label: `${name} in 3D`,
 							still: live ? `api/draft/${chat}/${live.revision}/preview.png` : still,
+							...(scene && { scene }),
+							inUse: !!inUse,
 						},
 					}),
 					listed && on && VersionSteps(h, listed, on.number, { disabled: isBusy, onGo: (number) => onGo({ design: listed.id, to: number }) }),
@@ -282,6 +339,14 @@ export const designCard = <M>(
 								: AppRoute.Design.href({ params: { id: saved!.design }, search: { v: saved!.version, chat } }),
 						)
 						.children(isLarge ? Icon(h, "designs") : DesignPicture(h, still), words, Icon(h, "next")),
+			scene && h.div.class("chat-design-scene").children(h.p.class("meta").children(sceneFacts(scene)), SceneWarnings(h, scene)),
+			pictured &&
+				extra(
+					"in-use",
+					AppRoute.Design.href({ params: { id: pictured.design }, search: { v: pictured.version, chat, view: "use" } }),
+					"In use",
+					scene ? "Look around" : `Illustration of v${pictured.version}`,
+				),
 			!isDeleted &&
 				guides.map(({ id, design, version }) => {
 					const steps = designs?.find((d) => d.id === design)?.instructions?.find((guide) => guide.id === id)?.steps.length;

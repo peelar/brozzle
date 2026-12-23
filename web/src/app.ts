@@ -803,6 +803,7 @@ const StudioNoDeps = StudioDef.make({
 						setup,
 						printer,
 						model.chats?.find(({ id }) => id === search.chat),
+						search.view === "use",
 					),
 				Adjust: ({ params, search }) => designView(h, model, "adjust", params.id, search, setup, printer),
 				Editor: ({ params, search }) => designView(h, model, "editor", params.id, search, setup, printer),

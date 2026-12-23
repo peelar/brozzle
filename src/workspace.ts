@@ -10,7 +10,7 @@ import { type Conversation, type ConversationView, type EntryRecord, type InputS
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { printerSetup } from "./printer-setup.ts";
-import { programCards } from "./program.ts";
+import { agentPictures, programCards } from "./program.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
 import { CHATGPT_PROVIDER, OPENAI_API_PROVIDER } from "./providers.ts";
 import type {
@@ -33,6 +33,7 @@ import type {
 	RebuildRequest,
 	SaveRequest,
 	StopRequest,
+	Visual,
 } from "./api.ts";
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { board } from "./board.ts";
@@ -56,6 +57,7 @@ import { alertPicture, dismiss, isWatching, onAlertsChanged, openAlerts, pause, 
 import { askModel, watchPrints } from "./watcher.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged, recordAssembly } from "./instructions.ts";
+import { listScenes, onScenesChanged, scenePart } from "./scenes.ts";
 import { getFile } from "./library.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
@@ -128,8 +130,9 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	const { kind } = entry;
 	const id = String(entry.id);
 	const message = entry.model?.[0];
+	const unseen = agentPictures(entry);
 	const pictures = Array.isArray(message?.content)
-		? message.content.flatMap((part, index) => (part.type === "image" ? [`api/images/${id}/${index}`] : []))
+		? message.content.flatMap((part, index) => (part.type === "image" && !unseen.includes(index) ? [`api/images/${id}/${index}`] : []))
 		: [];
 	if (kind === "studio.message") return { id, type: "user", ...(entry.data as MessageData), pictures };
 	if (kind === "studio.event") return { id, type: "event", ...(entry.data as { text: string; job?: string; wake?: boolean }) };
@@ -311,10 +314,10 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 			entries: added.flatMap((entry): ChatEntry[] => {
 				if (entry.kind === "studio.called") {
 					const id = String(entry.id);
-					const { name, args, text } = entry.data as { name: string; args: unknown; text: string };
+					const { name, args, text, visual } = entry.data as { name: string; args: unknown; text: string; visual?: Visual };
 					return [
 						{ id, type: "assistant", parts: [{ type: "call", name, id, args }] },
-						{ id: `${id}-result`, type: "result", callId: id, text, isError: false, pictures: [] },
+						{ id: `${id}-result`, type: "result", callId: id, text, ...(visual && { visual }), isError: false, pictures: [] },
 					];
 				}
 				if (entry.kind === "studio.saved") {
@@ -436,6 +439,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 	untilClosed(() => clearInterval(ping));
 	untilClosed(onFitsChanged(() => send("designs", null)));
 	untilClosed(onInstructionsChanged(() => send("designs", null)));
+	untilClosed(onScenesChanged(() => send("designs", null)));
 	untilClosed(onDesignsChanged(() => send("designs", null)));
 	untilClosed(providers.onChange(() => send("account", accountView())));
 	untilClosed(onConnectionChanged(() => send("connection", getConnection())));
@@ -645,14 +649,17 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (pathname === "/api/projects") return json(response, 200, await Promise.all((await harness.snapshot(ProjectsDoc, context))!.projects.map(current)));
 	if (pathname === "/api/memories") return json(response, 200, await harness.snapshot(MemoriesDoc, context));
 	if (pathname === "/api/designs") {
-		const [designs, fits, instructions] = await Promise.all([listDesigns(), listFits(), listInstructions()]);
+		const [designs, fits, instructions, scenes] = await Promise.all([listDesigns(), listFits(), listInstructions(), listScenes()]);
 		const byDesign = Map.groupBy(fits, (fit) => fit.design);
 		const guides = Map.groupBy(instructions, (guide) => guide.design);
+		const inUse = Map.groupBy(scenes, (scene) => scene.design);
 		for (const design of designs) {
 			const tests = byDesign.get(design.id);
 			if (tests) design.fits = tests;
 			const steps = guides.get(design.id);
 			if (steps) design.instructions = steps;
+			const pictures = inUse.get(design.id);
+			if (pictures) design.scenes = pictures;
 		}
 		return json(response, 200, designs);
 	}
@@ -662,6 +669,11 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (strip) return sendFile(response, "strip.stl", await fitStl(strip[1]!), FOREVER);
 	const part = /^\/api\/instructions\/([a-f0-9]{32})\/(\d{1,3})\.stl$/.exec(pathname);
 	if (part) return sendFile(response, "part.stl", await instructionPart(part[1]!, Number(part[2])), FOREVER);
+	const scene = /^\/api\/scenes\/([a-f0-9]{32})\/(\d{1,2})\.stl$/.exec(pathname);
+	if (scene) {
+		const body = await scenePart(scene[1]!, Number(scene[2]));
+		return body ? sendFile(response, "part.stl", body, FOREVER) : json(response, 404, { error: "No such part." });
+	}
 	const printId = /^\/api\/prints\/([a-f0-9-]{36})$/.exec(pathname)?.[1];
 	if (printId) {
 		const { prints } = (await harness.snapshot(PrintsDoc, context))!;

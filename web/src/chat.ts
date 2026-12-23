@@ -281,6 +281,7 @@ const TOOLS: Record<string, { doing: string; stopped: string }> = {
 	search_threads: { doing: "Searching past chats", stopped: "Couldn’t search past chats." },
 	read_thread: { doing: "Reading a past chat", stopped: "Couldn’t read that chat." },
 	make_instructions: { doing: "Making instructions", stopped: "The instructions stopped before they were finished." },
+	show_in_use: { doing: "Setting the scene", stopped: "The picture stopped before it was finished." },
 	check_assembly: { doing: "Checking the fit", stopped: "The fit check stopped before it finished." },
 	note_project: { doing: "Noting it in the project", stopped: "The note wasn’t kept." },
 	inspect_mesh: { doing: "Inspecting the model", stopped: "Inspecting the model stopped before it finished." },

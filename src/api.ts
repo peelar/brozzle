@@ -195,7 +195,8 @@ export type Visual =
 	| { kind: "project"; id: string; revision: number; name: string; assembly?: { pin: string; version: number; review: number; unknown: number } }
 	| { kind: "checks"; design: string; version: number }
 	| { kind: "fit"; design: string; version: number; id: string }
-	| { kind: "instructions"; design: string; version: number; id: string };
+	| { kind: "instructions"; design: string; version: number; id: string }
+	| { kind: "scene"; design: string; version: number; id: string };
 
 /** Pictures are URLs relative to the page. */
 export type ChatEntry =
@@ -316,6 +317,8 @@ export type Design = {
 	fits?: FitTest[];
 	/** Newest first. */
 	instructions?: Instructions[];
+	/** Newest first. */
+	scenes?: Scene[];
 	/** Folder name; stable. */
 	id: string;
 	name: string;
@@ -398,6 +401,35 @@ export type Instructions = {
 	result?: { result: "worked" | "change"; note: string; at: string };
 	/** A version saved later that these couldn't be made for again, and why. */
 	stale?: { version: number; reason: string };
+};
+
+/** What a saved version looks like in use. The page draws it from the saved shapes. Places and sizes are in mm. */
+export type Scene = {
+	id: string;
+	design: string;
+	version: number;
+	createdAt: string;
+	setting: "table" | "wall";
+	/** The everyday object drawn beside it at its real size. */
+	beside: "pencil" | "mug" | "switch";
+	/** Degrees about X, then Y, then Z, from how it is printed to how it is used. */
+	stands: [number, number, number];
+	/** Each body where it sits in use, before `stands`: `api/scenes/<id>/<index>.stl`. `layers` is the way it was printed up. */
+	printed: { name: string; color: string; layers: [number, number, number] }[];
+	/** What the user adds, not printed. `at` is the centre of the underside of each, before `stands`. */
+	bought: {
+		name: string;
+		shape: "box" | "cylinder" | "keycap";
+		size: [number, number, number];
+		radius?: number;
+		color: string;
+		finish?: "plastic" | "paper" | "metal";
+		at: [number, number, number][];
+		turn?: [number, number, number];
+		labels?: string[];
+	}[];
+	/** What CAD found wrong with where the bought parts sit, in sentences. */
+	warnings: string[];
 };
 
 /** Where a design made by someone else comes from, kept with each of its versions. */
