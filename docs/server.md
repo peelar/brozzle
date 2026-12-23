@@ -129,7 +129,7 @@ In **Settings → Agents**, connect **ChatGPT**, **Claude Code**, **OpenRouter**
 
 Choose **Connect** next to **Claude Code**. Brozzle checks for Claude Code and its sign-in on the studio you’re connected to, even if you opened it in the Mac app. If you’re already signed in, choose **Connect** once more. If the studio can’t find Claude Code, **Install Claude Code** downloads and verifies the official CLI from Anthropic. Nothing downloads until you choose that button.
 
-Then choose **Open Claude** and sign in. On the studio’s own computer, Brozzle connects when Claude is done. From a phone or another computer, Claude shows a one-time code: copy it, come back and paste it. A sign-in waits ten minutes, also if you leave the page. **Other ways to sign in** has Anthropic Console and single sign-on. You can then choose Sonnet, Opus or Haiku in a chat or set the default under **Conversation**. Model availability and billing follow your Claude account.
+Then choose **Open Claude** and sign in. On the studio’s own computer, Brozzle connects when Claude is done. From a phone or another computer, Claude shows a one-time code: copy it, come back and paste it. A sign-in waits ten minutes, also if you leave the page. **Other ways to sign in** has Anthropic Console and single sign-on. You can then choose Sonnet, Opus or Haiku in a chat or set the **Default** under **Models**. Model availability and billing follow your Claude account.
 
 The studio runs Claude Code’s own `claude auth login`. Brozzle shows its link and passes your code to it, over HTTPS or on localhost only. Claude Code exchanges the code and keeps the sign-in; Brozzle never saves or logs either. Anthropic’s [rules for third-party apps](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) don’t say whether passing on the code is allowed. To avoid it, run `claude auth login` as the studio user, or `docker exec -it brozzle claude auth login` on the Docker host. Then choose **I’ve signed in there** under **Other ways to sign in**.
 
@@ -153,7 +153,7 @@ A key for OpenAI goes to its Responses API. For another OpenAI-compatible provid
 
 For **OpenRouter** or **OpenCode Zen**, select the provider in the list and enter an [OpenRouter key](https://openrouter.ai/settings/keys) or [OpenCode Console key](https://opencode.ai/console/models). Zen needs Models read permission to list models and inference access to use them. **Check and save** reads the catalog without running a model. Model usage is billed separately from ChatGPT.
 
-Brozzle lists supported chat models with tools from your account, marks models that don’t take images as **Text only**, and leaves reasoning at the provider’s default for OpenRouter. The print watcher uses the **Chat and design** default, or another model that takes images when that one can’t.
+Brozzle lists supported chat models with tools from your account, marks models that don’t take images as **Text only**, and leaves reasoning at the provider’s default for OpenRouter. The print watcher uses the **Default** model, or another model that takes images when that one can’t.
 
 If `OPENAI_BASE_URL` already points to OpenRouter, the **OpenAI compatible** connection still uses its saved key, model picks and billing route. Adding the **OpenRouter** connection does not move anything, and disconnecting it does not touch the compatible key. To move over, connect **OpenRouter** and choose its models before changing or removing the compatible slot.
 
@@ -163,7 +163,7 @@ Neither is needed when [your own AI client](agents.md) does the thinking over MC
 
 ### Models, effort and fallback
 
-Once at least one provider is connected, **Settings → Agents → Models** lists the models from every connected provider. Choose the **Chat and design** model and effort that chats start with, and an optional **Fallback** model and effort. The model you chat with also models your parts, so choose one that designs well. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models Brozzle can set offer it. Until you choose, chats run `AGENT_MODEL` at medium effort on ChatGPT, or `OPENAI_MODEL` with the OpenAI-compatible key ([Settings](settings.md)). If only OpenRouter is connected, they start with the first eligible model by name.
+Once at least one provider is connected, **Settings → Agents → Models** lists the models from every connected provider. Choose the **Default** model and effort that chats start with, and an optional **Fallback** model and effort. The model you chat with also models your parts, so choose one that designs well. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models Brozzle can set offer it. Until you choose, chats run `AGENT_MODEL` at medium effort on ChatGPT, or `OPENAI_MODEL` with the OpenAI-compatible key ([Settings](settings.md)). If only OpenRouter is connected, they start with the first eligible model by name.
 
 Brozzle used to have a separate **Design** model. A studio from then starts its chats with that one instead of its **Conversation** model, unless that was Claude Code. A model you picked in a chat stays.
 

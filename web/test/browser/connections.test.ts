@@ -537,7 +537,7 @@ for (const [label, viewport, mobile] of [
 		it("opens one provider at a time and keeps the model choices in place", async () => {
 			await account({ signedIn: true });
 			await page.goto(`${url}/agents?workspace`);
-			const model = page.getByRole("combobox", { name: "Chat and design", exact: true });
+			const model = page.getByRole("combobox", { name: "Default", exact: true });
 			await model.selectOption("chatgpt/gpt-6.2-sol");
 			const api = page.getByRole("button", { name: /Other OpenAI API compatible/ });
 			assert.equal(await page.locator(".provider-list").getByRole("button").count(), 1);

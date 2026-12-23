@@ -121,7 +121,7 @@ export const Models = Html.component({
 			const modelName = model?.name ?? current?.model ?? "None";
 			const currentLabel = current && !hasChoice ? `${role}-current-model` : undefined;
 			const multiProvider = new Set(available.map((m) => m.provider)).size > 1;
-			const label = role === "chat" ? "Chat and design" : "Fallback";
+			const label = role === "chat" ? "Default" : "Fallback";
 			return h.div
 				.key(role)
 				.class("agent-pick")
@@ -174,11 +174,7 @@ export const Models = Html.component({
 					.children(
 						h.div
 							.class("settings-heading")
-							.children(
-								h.h2("Default models"),
-								h.p.attr("role", "status").children(saved && "Saved."),
-								submit(h, "Save", busy || !edits(choices, picks), false),
-							),
+							.children(h.h2("Models"), h.p.attr("role", "status").children(saved && "Saved."), submit(h, "Save", busy || !edits(choices, picks), false)),
 						pickable("chat"),
 						pickable("fallback"),
 						!recommended.length && h.p("No recommended models are available from your connected providers."),

@@ -58,7 +58,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	const primary = ["Devices", "Agents", "Printer"];
 	await more.waitFor();
 	assert.deepEqual(await tabs.getByRole("link").allTextContents(), primary);
-	const model = page.getByRole("combobox", { name: "Chat and design", exact: true });
+	const model = page.getByRole("combobox", { name: "Default", exact: true });
 	// The studio, and this browser joined to it with its sign-out. Alone, it is offered another device.
 	const devices = page.getByRole("region", { name: "Devices" });
 	await devices.getByText("In the Brozzle app on this Mac", { exact: true }).waitFor();
@@ -84,7 +84,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await page.waitForURL(origin + "/agents");
 	await model.waitFor();
 	assert.equal(await headingLeft("Providers"), inset);
-	assert.equal(await headingLeft("Default models"), inset);
+	assert.equal(await headingLeft("Models"), inset);
 	await button("ChatGPT Connected").click();
 	await page.getByRole("region", { name: "ChatGPT" }).getByRole("button", { name: "Disconnect", exact: true }).waitFor();
 	await button("Use another account").waitFor();
