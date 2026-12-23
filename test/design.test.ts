@@ -1,17 +1,21 @@
-// The design helper, with a scripted model, in a studio without a printer. Needs solidcraft-cli.
+// Designing in a chat, with a scripted model, in a studio without a printer. Needs solidcraft-cli.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readdirSync, renameSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { Design, Draft } from "../src/api.ts";
 import { createStudio, until } from "./driver.ts";
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
+/** One pixel, as a PNG. */
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 type Result = { text: string; isError: boolean };
 
-describe("a design is made by a helper of the agent, without a printer", { skip: !hasCad && "solidcraft-cli is not installed" }, () => {
+describe("the agent designs in its chat, without a printer", { skip: !hasCad && "solidcraft-cli is not installed" }, () => {
 	let studio: ReturnType<typeof createStudio>;
 	const open = () => studio.open({});
-	const isWorking = async () => (await studio.ask<number>("working")) > 0;
+	const isBusy = async () => (await studio.ask<{ busy: boolean }[]>("chats")).some(({ busy }) => busy);
 
 	beforeEach(async () => {
 		studio = createStudio();
@@ -21,28 +25,13 @@ describe("a design is made by a helper of the agent, without a printer", { skip:
 
 	it("has the printer's tools only with a printer", async () => {
 		const tools = await studio.ask<string[]>("tools");
-		for (const name of ["design", "search", "execute"]) assert.ok(tools.includes(name), name);
+		for (const name of ["new_design", "batch", "save_version", "search", "execute"]) assert.ok(tools.includes(name), name);
 		for (const name of ["add_to_queue", "slice_model", "request_print"]) assert.ok(!tools.includes(name), name);
 		const index = await studio.ask<Result>("use", { tool: "search", args: { query: "api" } });
 		assert.match(index.text, /studio.list_designs/);
 		assert.doesNotMatch(index.text, /add_to_queue|slice_model|request_print/);
 		const denied = await studio.ask<Result>("use", { tool: "execute", args: { code: "return await studio.add_to_queue({library_file_id:1})" } });
 		assert.equal(denied.isError, true);
-	});
-
-	it("gives the helper's answer to the agent", async () => {
-		assert.equal(await studio.ask("say", { text: "design a hook" }), "done");
-		const [result] = await studio.ask<Result[]>("results");
-		assert.match(result!.text, /Task 1 is done/);
-		assert.match(result!.text, /What the user wrote:/);
-		assert.equal(result!.isError, false);
-	});
-
-	it("designs with the model chosen in Settings from the next design on", async () => {
-		await studio.ask("say", { text: "design a hook" });
-		await studio.ask("choose", { designerModel: "gpt-6.2-sol" });
-		await studio.ask("say", { text: "design a shelf" });
-		assert.deepEqual([...new Set(await studio.ask<string[]>("designedWith"))], ["gpt-6.3-astra", "gpt-6.2-sol"]);
 	});
 
 	it("shows a design that came in one go as it was built", async () => {
@@ -62,49 +51,54 @@ describe("a design is made by a helper of the agent, without a printer", { skip:
 		assert.equal((await studio.ask<Draft>("draft")).steps, undefined);
 	});
 
-	it("goes on with the same helper after a crash", async () => {
+	it("stops when told to, and designs again", async () => {
 		await studio.ask("begin", { text: "design a hook" });
-		await until("the helper works", isWorking);
+		await until("it works", isBusy);
+		await studio.ask("stop");
+		assert.equal(await isBusy(), false);
+		assert.equal(await studio.ask("say", { text: "design box 20" }), "done");
+		assert.equal((await studio.ask<Design[]>("saved")).length, 1);
+	});
+
+	it("takes over the open design and the design model of a studio with a separate designer", async () => {
+		await studio.ask("say", { text: "design box 20" });
+		const before = await studio.ask<Draft>("draft");
+		const chat = await studio.ask<string>("chat");
+		await studio.ask("age", { defaults: { chatModel: "gpt-6-luna", chatEffort: "low", designerModel: "gpt-6.2-sol" } });
+		await studio.kill();
+		// The designer's conversation came after the chat's.
+		const folder = join(studio.data, "draft");
+		for (const type of ["sc", "json"]) renameSync(join(folder, `${chat}.${type}`), join(folder, `999.${type}`));
+		await open();
+		assert.deepEqual(await studio.ask("defaults"), { chatModel: "gpt-6.2-sol", namedOld: true, joinedModels: true });
+		assert.equal((await studio.ask<Draft>("draft")).revision, before.revision);
+		await studio.ask("say", { text: "design copy" });
+		const copy = (await studio.ask<Design[]>("saved")).find(({ name }) => name === "Copy");
+		assert.deepEqual(copy?.versions[0]?.size, [20, 20, 5]);
+		assert.ok(readdirSync(folder).every((name) => name.startsWith(`${chat}.`)));
+	});
+
+	it("still sees the user's pictures once a long chat was summarized, until a new topic", async () => {
+		const pictures = () => studio.ask<string[]>("pictures");
+		const long = "word ".repeat(20_000);
+		await studio.ask("say", { text: "my sketch", picture: PIXEL });
+		await studio.ask("say", { text: long });
+		await studio.ask("summarize");
+		await studio.ask("say", { text: "go on" });
+		assert.deepEqual(await pictures(), [PIXEL]);
+		// A second summary replaces the first, and a restart forgets what was looked up.
+		await studio.ask("say", { text: long });
+		await studio.ask("summarize");
 		await studio.kill();
 		await open();
-		await studio.ask("idle");
-		const results = await studio.ask<Result[]>("results");
-		assert.equal(results.length, 1);
-		assert.match(results[0]!.text, /Task 1 is done/);
-		assert.equal((await studio.ask<string[]>("designs")).length, 1);
-	});
-
-	it("stops the helper with the agent", async () => {
-		await studio.ask("begin", { text: "design a hook" });
-		await until("the helper works", isWorking);
-		await studio.ask("stop");
-		assert.equal(await isWorking(), false);
-		assert.equal((await studio.ask<Result[]>("results"))[0]?.isError, true);
-		assert.equal(await studio.ask("say", { text: "design a clip" }), "done");
-	});
-
-	it("remembers the last task only when told to, and only within a chat", async () => {
-		const tasks = async () => (await studio.ask<Result[]>("results")).map(({ text }) => /Task (\d)/.exec(text)?.[1]);
-		await studio.ask("say", { text: "design a hook" });
-		await studio.ask("say", { text: "more: design a wider hook" });
-		await studio.ask("say", { text: "design a clip" });
+		await studio.ask("say", { text: "go on" });
+		assert.deepEqual(await pictures(), [PIXEL]);
 		await studio.ask("reset");
-		await studio.ask("say", { text: "more: design a box" });
-		assert.deepEqual(await tasks(), ["1", "2", "1", "1"]);
-		const { text } = (await studio.ask<Result[]>("results"))[1]!;
-		assert.match(text, /wider hook/);
-		assert.doesNotMatch(text, /design a hook/);
+		await studio.ask("say", { text: "something else" });
+		assert.deepEqual(await pictures(), []);
 	});
 
-	it("knows nothing of the designs in another chat", async () => {
-		await studio.ask("say", { text: "design a hook" });
-		await studio.ask("say", { chat: "second", text: "more: design a clip" });
-		const [result] = await studio.ask<Result[]>("results", { chat: "second" });
-		assert.match(result!.text, /Task 1 is done/);
-		assert.doesNotMatch(result!.text, /hook/);
-	});
-
-	it("keeps the design of a chat open, for the next designer of that chat only", async () => {
+	it("keeps the design of a chat open, for that chat only", async () => {
 		const draft = (chat = "first") => studio.ask<Draft | null>("draft", { chat });
 		assert.equal(await draft(), null);
 		await studio.ask("say", { text: "design box 20" });

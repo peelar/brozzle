@@ -351,7 +351,7 @@ export const NewFit = Html.component({
 						.on("submit", () => Create.Submit())
 						.children(
 							h.h2.class("tag").children("Test an opening"),
-							lengths?.length === 0 && h.p("This needs a named width between 2 and 60 mm. Ask the designer to add one."),
+							lengths?.length === 0 && h.p("This needs a named width between 2 and 60 mm. Ask Brozzle in the chat to add one."),
 							!!lengths?.length && [
 								h.p("Choose the width of a rectangular opening in an upright wall. All sizes in mm."),
 								h.label.class("field").children(

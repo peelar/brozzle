@@ -281,7 +281,7 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		name,
 		auth: "cli",
 		// It runs whole chats with its own tools, so it takes no part in another model's.
-		supports: { design: false, fallback: false, watching: false, webSearch: false },
+		supports: { fallback: false, watching: false, webSearch: false },
 		extensions: [claudeChat],
 		redactErrors: false,
 		register(target) {
@@ -314,7 +314,7 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		busy: () => false,
 		setup,
 		models: () => (connected ? models.map((model) => ({ ...model, recommendation: modelRecommendation(CLAUDE, model.id) })) : []),
-		defaults: () => ({ chat: { provider: CLAUDE, model: "sonnet", effort: "medium" }, designer: { provider: "", model: "", effort: "off" } }),
+		defaults: () => ({ provider: CLAUDE, model: "sonnet", effort: "medium" }),
 		modelRef: (modelId) => ({ provider: CLAUDE, modelId }),
 		ownsPiProvider: (id) => id === CLAUDE,
 		piProviderIds: () => [CLAUDE],

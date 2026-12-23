@@ -527,16 +527,14 @@ for (const [label, viewport, mobile] of [
 			await start("/chats/5");
 			await fake("design?chat=5");
 			await page.getByText("Designing…").waitFor();
-			await fake("design?chat=5&step=measure&picture=a");
-			await page.locator(".entries .pictures img").waitFor();
-			assert.equal(await page.locator(".entries .pictures img").count(), 1);
+			assert.equal(await page.locator(".entries .pictures img").count(), 0);
 			await page.waitForTimeout(300);
 			await shot("designing");
 			await fake("design?chat=5&done");
 			await page.getByText("Designing…").waitFor({ state: "detached" });
 			await page.locator(".job-link").filter({ hasText: "Saved v3" }).waitFor();
 			assert.ok((await page.locator(".pictures img").last().getAttribute("src"))!.endsWith("/b"));
-			assert.equal(await page.getByText("Created and saved").count(), 0);
+			assert.equal(await page.getByText("design_id").count(), 0);
 			await page.waitForTimeout(300);
 			await shot("designed");
 			// The picture opens larger in the page, not in another window: the Mac app would send that to the browser.
@@ -578,7 +576,7 @@ for (const [label, viewport, mobile] of [
 			await page.waitForTimeout(300);
 			await shot("design-stopped");
 			await stopped.getByRole("button", { name: "Details" }).click();
-			await stopped.getByText("Tool design was aborted", { exact: false }).waitFor();
+			await stopped.getByText("Tool batch was aborted", { exact: false }).waitFor();
 			await shot("design-stopped-details");
 			// The way on is the message box, as after any answer.
 			assert.ok(await box.isEditable());

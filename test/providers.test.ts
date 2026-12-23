@@ -145,7 +145,7 @@ test("connected providers expose separate routes and disconnect independently", 
 		registry.activeProviders().map((p) => p.name),
 		["ChatGPT", "OpenAI compatible", "OpenRouter"],
 	);
-	assert.equal(registry.builtIn().chat.provider, CHATGPT_PROVIDER);
+	assert.equal(registry.builtIn().provider, CHATGPT_PROVIDER);
 	const routerModels = registry.offered(models).filter((m) => m.provider === OPENROUTER_PROVIDER);
 	assert.deepEqual(routerModels.map((m) => m.id).sort(), ["google/gemini-4-neon", "gpt-6.2-sol", "test/text-only"]);
 	const gemini = routerModels.find((m) => m.id === "google/gemini-4-neon")!;
@@ -156,8 +156,8 @@ test("connected providers expose separate routes and disconnect independently", 
 	assert.equal((await models.getAuth(routerRef.provider))?.auth.apiKey, "router-test-key");
 	await assert.rejects(openRouter.connectKey!("echoed-replacement", models), /^(?!.*echoed-replacement).*OpenRouter/);
 	await zen.connectKey!("zen-test-key", models);
-	assert.equal(zen.defaults().designer.model, "gpt-6-luna");
-	assert.equal(registry.builtIn().chat.provider, CHATGPT_PROVIDER);
+	assert.equal(zen.defaults().model, "gpt-6-luna");
+	assert.equal(registry.builtIn().provider, CHATGPT_PROVIDER);
 	const zenModels = registry.offered(models).filter((m) => m.provider === "opencode");
 	assert.equal(zenModels.length, 3);
 	assert.equal(zenModels.find((m) => m.id === "claude-sonnet-5-5")?.recommendation?.caption, "For everyday designs");

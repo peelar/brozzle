@@ -1,5 +1,5 @@
-// How a design grew. The designer sends many steps at once, so the page would see the part jump to its end. A second
-// CAD program goes through the same steps on a copy, and the designer doesn't wait for it.
+// How a design grew. The agent sends many steps at once, so the page would see the part jump to its end. A second
+// CAD program goes through the same steps on a copy, and the agent doesn't wait for it.
 import { randomUUID } from "node:crypto";
 import { copyFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";

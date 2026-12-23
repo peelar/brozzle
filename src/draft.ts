@@ -1,7 +1,8 @@
-// The designs that are open, the designer's tools for them, and what the page shows of them.
+// The designs that are open, the agent's tools for them, and what the page shows of them.
 //
-// Each designer has a CAD program of its own, so several chats can have something designed at once. A chat keeps the
-// design of its last designer open. The person may change it by hand, and the next designer there goes on from it.
+// Each chat has a CAD program of its own, so several can have something designed at once. A chat keeps its design open.
+// The person may change it by hand, and the agent goes on from it. The owner of a design is the conversation that
+// models it: the chat itself, or for one from before the agent modelled itself, a separate designer's.
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -18,19 +19,19 @@ import { callMcp, mcpTools, type Output, type Tool } from "./mcp.ts";
 import { Refused } from "./portable.ts";
 
 export const UPLOADS = resolve(DATA_DIR, "uploads");
-/** `<designer>.sc` is saved after every change, since the CAD program keeps the design in memory only. */
+/** `<owner>.sc` is saved after every change, since the CAD program keeps the design in memory only. */
 const FOLDER = resolve(DATA_DIR, "draft");
-const fileOf = (designer: ConversationId) => join(FOLDER, `${designer}.sc`);
-const notesFileOf = (designer: ConversationId) => join(FOLDER, `${designer}.json`);
+const fileOf = (owner: ConversationId) => join(FOLDER, `${owner}.sc`);
+const notesFileOf = (owner: ConversationId) => join(FOLDER, `${owner}.json`);
 /** A CAD program nobody uses is closed after this. The design stays open, without its undo steps. */
 const IDLE = 10 * 60_000;
 
 /** What the design file doesn't say. `news` is what the person changed that the agent hasn't heard of. */
 type Notes = { chat: string; news: string[]; draft: Draft };
 type Session = {
-	designer: ConversationId;
+	owner: ConversationId;
 	notes: Notes;
-	/** The designer works, so the person may not change the design. */
+	/** The agent works on it, so the person may not change it. */
 	isWorking: boolean;
 	program?: Promise<Client>;
 	idle?: NodeJS.Timeout;
@@ -80,13 +81,13 @@ const withoutSteps = (draft: Draft): Draft => ({ ...draft, undo: 0, redo: 0 });
 /** Call it in turn. */
 async function keepNotes(session: Session, change: Partial<Notes>): Promise<void> {
 	session.notes = { ...session.notes, ...change };
-	const path = notesFileOf(session.designer);
+	const path = notesFileOf(session.owner);
 	await writeFile(`${path}.tmp`, JSON.stringify(session.notes));
 	await rename(`${path}.tmp`, path);
 }
 
-async function remove(designer: ConversationId): Promise<void> {
-	for (const path of [fileOf(designer), notesFileOf(designer)]) await rm(path, { force: true });
+async function remove(owner: ConversationId): Promise<void> {
+	for (const path of [fileOf(owner), notesFileOf(owner)]) await rm(path, { force: true });
 }
 
 export async function loadDrafts(): Promise<void> {
@@ -95,43 +96,43 @@ export async function loadDrafts(): Promise<void> {
 	for (const name of names) {
 		const [, id] = /^(\d+)\.json$/.exec(name) ?? [];
 		if (!id) continue;
-		const designer = Number(id) as ConversationId;
+		const owner = Number(id) as ConversationId;
 		const notes = await readJson<Notes>(join(FOLDER, name));
-		known.add(designer);
-		// Ids ascend, so the highest one is the last designer.
-		if (designer < (sessions.get(notes.chat)?.designer ?? 0)) continue;
-		sessions.set(notes.chat, { designer, notes: { ...notes, draft: withoutSteps(notes.draft) }, isWorking: false, ...untold() });
+		known.add(owner);
+		// Ids ascend, so the highest one was the last.
+		if (owner < (sessions.get(notes.chat)?.owner ?? 0)) continue;
+		sessions.set(notes.chat, { owner, notes: { ...notes, draft: withoutSteps(notes.draft) }, isWorking: false, ...untold() });
 	}
 	// Before per-chat notes, a designer could leave just a .sc file for crash recovery.
-	for (const { designer } of sessions.values()) known.delete(designer);
-	for (const designer of known) await remove(designer);
+	for (const { owner } of sessions.values()) known.delete(owner);
+	for (const owner of known) await remove(owner);
 }
 
-/** Gives a designer the design that is open in its chat. One that goes on after a restart finds its own. */
-export const openDraft = (chat: string, designer: ConversationId) =>
+/** Gives `owner` the design that is open in its chat. */
+export const openDraft = (chat: string, owner: ConversationId) =>
 	inTurn(chat, async () => {
 		const before = sessions.get(chat);
-		if (before?.designer === designer) {
+		if (before?.owner === owner) {
 			before.isWorking = true;
 			return;
 		}
 		await mkdir(FOLDER, { recursive: true });
 		if (before) {
 			await closeProgram(before);
-			if (existsSync(fileOf(before.designer))) await copyFile(fileOf(before.designer), fileOf(designer));
+			if (existsSync(fileOf(before.owner))) await copyFile(fileOf(before.owner), fileOf(owner));
 		}
 		// The revision starts at the time, so that a number isn't used again after a restart.
 		const empty: Notes = { chat, news: [], draft: { revision: Date.now(), name: "", base: null, bodies: 0, parameters: [], undo: 0, redo: 0, problems: [] } };
 		const notes = before ? { ...before.notes, draft: withoutSteps(before.notes.draft) } : empty;
-		const session: Session = { designer, notes, isWorking: true, ...untold() };
+		const session: Session = { owner, notes, isWorking: true, ...untold() };
 		await keepNotes(session, {});
 		sessions.set(chat, session);
-		if (before) await remove(before.designer);
+		if (before) await remove(before.owner);
 	});
 
-/** The designer is done. Its design stays open for the person. */
-export function restDraft(designer: ConversationId): void {
-	const session = [...sessions.values()].find((session) => session.designer === designer);
+/** The agent is done for now. The design stays open for the person. */
+export function restDraft(owner: ConversationId): void {
+	const session = [...sessions.values()].find((session) => session.owner === owner);
 	if (!session) return;
 	session.isWorking = false;
 	closeWhenIdle(session);
@@ -165,7 +166,7 @@ function cad(session: Session): Promise<Client> {
 	const starting: Promise<Client> = (async () => {
 		const client = await startProgram(forget);
 		try {
-			if (existsSync(fileOf(session.designer))) await run(client, "open", { path: fileOf(session.designer) });
+			if (existsSync(fileOf(session.owner))) await run(client, "open", { path: fileOf(session.owner) });
 			return client;
 		} catch (error) {
 			await client.close();
@@ -179,7 +180,7 @@ function cad(session: Session): Promise<Client> {
 
 /** Call it after every change, in turn. `isBuilding` when the change may have added steps to the design. */
 async function keep(session: Session, client: Client, base: Draft["base"] = session.notes.draft.base, isBuilding = false): Promise<void> {
-	await run(client, "save", { path: fileOf(session.designer), overwrite: true });
+	await run(client, "save", { path: fileOf(session.owner), overwrite: true });
 	const revision = Math.max(Date.now(), session.notes.draft.revision + 1);
 	const before = session.features;
 	const { features, ...shape } = await inspect(client);
@@ -187,7 +188,7 @@ async function keep(session: Session, client: Client, base: Draft["base"] = sess
 	await keepNotes(session, { draft: { revision, base, ...shape } });
 	// Only steps added at the end show how it grew. An earlier one that changed gives a new shape at once.
 	const hasGrown = isBuilding && listeners.size > 0 && before && features && features.length > before.length + 1 && before.every((id, i) => id === features[i]);
-	announce(session, hasGrown ? await growth(FOLDER, fileOf(session.designer), before.length, features.length).catch(() => undefined) : undefined);
+	announce(session, hasGrown ? await growth(FOLDER, fileOf(session.owner), before.length, features.length).catch(() => undefined) : undefined);
 }
 
 export const draftStep = (chat: string, revision: number, step: number): Buffer | undefined => sessions.get(chat)?.grown.get(revision)?.[step - 1];
@@ -246,29 +247,29 @@ export async function takeNews(chat: string): Promise<string | undefined> {
 const CAD_TOOLS = ["find_commands", "call_command", "batch", "inspect_design", "measure", "body_topology", "screenshot", "skill_reference"];
 const CHANGING = new Set(["call_command", "batch"]);
 
-/** The design a designer has open. Throws once another designer took over in its chat. */
-function sessionOf(designer: ConversationId): Session {
-	const session = [...sessions.values()].find((session) => session.designer === designer);
+/** The design `owner` has open. Throws once another one took over in its chat. */
+function sessionOf(owner: ConversationId): Session {
+	const session = [...sessions.values()].find((session) => session.owner === owner);
 	if (!session) throw new Error("This design is no longer open");
 	return session;
 }
 
-const change = <T>(designer: ConversationId, work: (client: Client, session: Session) => Promise<T>): Promise<T> =>
-	inTurn(sessionOf(designer).notes.chat, async () => {
-		// The turn may come after another designer took over.
-		const session = sessionOf(designer);
+const change = <T>(owner: ConversationId, work: (client: Client, session: Session) => Promise<T>): Promise<T> =>
+	inTurn(sessionOf(owner).notes.chat, async () => {
+		// The turn may come after another one took over.
+		const session = sessionOf(owner);
 		return work(await cad(session), session);
 	});
 
 /** Without SolidCraft the studio still runs, without modelling. `brozzle status` says it is missing. */
 export async function designTools(): Promise<Tool[]> {
 	const client = await startProgram().catch((error: Error) => {
-		console.error(`SolidCraft didn't start (${error.message}), so the designer can't model. Install solidcraft-cli 0.63.0, or set SOLIDCRAFT.`);
+		console.error(`SolidCraft didn't start (${error.message}), so the agent can't model. Install solidcraft-cli 0.63.0, or set SOLIDCRAFT.`);
 	});
 	if (!client) return [listDesignsTool];
-	const tools = await mcpTools(client, CAD_TOOLS, async (name, args, signal, designer) => {
-		if (!CHANGING.has(name)) return callMcp(await cad(sessionOf(designer)), name, args, signal);
-		return change(designer, async (client, session) => {
+	const tools = await mcpTools(client, CAD_TOOLS, async (name, args, signal, owner) => {
+		if (!CHANGING.has(name)) return callMcp(await cad(sessionOf(owner)), name, args, signal);
+		return change(owner, async (client, session) => {
 			session.features ??= (await inspect(client)).features;
 			const result = await callMcp(client, name, args, signal);
 			await keep(session, client, undefined, true);
@@ -308,8 +309,8 @@ const openDesign = defineTool({
 	},
 });
 
-const openFile = (designer: ConversationId, path: string, base: Draft["base"]): Promise<Output> =>
-	change(designer, async (client, session) => {
+const openFile = (owner: ConversationId, path: string, base: Draft["base"]): Promise<Output> =>
+	change(owner, async (client, session) => {
 		await run(client, "open", { path });
 		// Saved elsewhere at once, so that later changes never touch the file.
 		await keep(session, client, base);
@@ -373,7 +374,7 @@ const saveVersion = defineTool({
 					targets,
 					author: "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
 				});
-			}).finally(() => run(client, "save", { path: fileOf(session.designer), overwrite: true }));
+			}).finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
 			const { design, version, size, libraryFileId } = saved;
 			await keep(session, client, { id: design, version });
 			return {
@@ -390,8 +391,8 @@ const saveVersion = defineTool({
 });
 
 /** Scratch calculations work on a copy of the last checkpoint. They never enter the undo history. */
-export async function copyDraft(designer: ConversationId, target: string) {
-	const file = fileOf(designer);
+export async function copyDraft(owner: ConversationId, target: string) {
+	const file = fileOf(owner);
 	if (!existsSync(file)) return false;
 	await copyFile(file, target);
 	return true;

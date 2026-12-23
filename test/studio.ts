@@ -23,43 +23,39 @@ import { dismiss, isWatching, openAlerts, pause, setWatching } from "../src/aler
 import { askModel, WATCHER_PROMPT, watchPrints } from "../src/watcher.ts";
 
 type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
-const AGENT = "gpt-6.2-sol";
-const DESIGNER = "gpt-6.3-astra";
+const AGENT = "gpt-6.3-astra";
 
 const call = (name: string, args: object) => fauxAssistantMessage(fauxToolCall(name, args as never), { stopReason: "toolUse" });
 
-/** "use a_tool {...}" calls a tool. "print 7" asks for a print, "design a hook" for a design, and "more: ..." for a design that goes on from the last one. */
+/** "use a_tool {...}" calls a tool, "print 7" asks for a print, and "design ..." models something. */
 function agent(messages: Messages) {
-	const last = messages.findLast(({ role }) => role === "user" || role === "toolResult");
-	const said = last?.role === "user" ? JSON.stringify(last.content) : "";
-	const [content] = (last?.role === "user" && Array.isArray(last.content) ? last.content : []) as { text?: string }[];
-	const [, tool, args] = /^use (\w+) (.*)$/s.exec((typeof last?.content === "string" ? last.content : content?.text) ?? "") ?? [];
-	if (last?.role === "user" && tool) return call(tool, JSON.parse(args!));
+	const asked = messages.findLastIndex(({ role }) => role === "user");
+	const { content } = messages[asked]!;
+	const said = JSON.stringify(content);
+	const [first] = (Array.isArray(content) ? content : []) as { text?: string }[];
+	const results = messages.slice(asked + 1).filter(({ role }) => role === "toolResult");
+	if (/design /.test(said)) return design(said, results.filter(({ isError }) => !isError).length);
+	if (results.length) return fauxAssistantMessage("Done.");
+	const [, tool, args] = /^use (\w+) (.*)$/s.exec((typeof content === "string" ? content : first?.text) ?? "") ?? [];
+	if (tool) return call(tool, JSON.parse(args!));
 	const [, id] = /print (\d+)/.exec(said) ?? [];
-	if (id) return call("request_print", { queue_item_id: Number(id) });
-	const [, more, task] = /(more: )?(design [\w ]+)/.exec(said) ?? [];
-	return task ? call("design", { task, follow_up: more !== undefined }) : fauxAssistantMessage("Done.");
+	return id ? call("request_print", { queue_item_id: Number(id) }) : fauxAssistantMessage("Done.");
 }
 
-/** "design copy" saves what is open already. "design box 20" saves a 20 mm box in as many steps as it takes. "design tower" sends three boxes and a sketch at once, then changes the first one's size. Anything else uses one tool, then takes its time, and says how many tasks it knows of. */
-async function designer(messages: Messages) {
-	// The chat's earlier messages come along, so this one goes first.
-	if (/design copy/.test(JSON.stringify(messages))) {
-		return messages.some(({ role }) => role === "toolResult")
-			? fauxAssistantMessage("Saved.")
-			: call("save_version", { name: "Copy", kind: "one-off", note: "As it was." });
-	}
-	const [, box] = /design box (\d+)/.exec(JSON.stringify(messages)) ?? [];
+/** "design copy" saves what is open already. "design box 20" saves a 20 mm box in as many steps as it takes. "design tower" sends three boxes and a sketch at once, then changes the first one's size. Anything else uses one tool, then takes its time. */
+async function design(said: string, done: number) {
+	const [, box] = /design box (\d+)/.exec(said) ?? [];
+	await new Promise((resolve) => setTimeout(resolve, box ? 300 : 0));
+	if (/design copy/.test(said)) return [call("save_version", { name: "Copy", kind: "one-off", note: "As it was." })][done] ?? fauxAssistantMessage("Saved.");
 	if (box) {
 		const steps = [
 			call("new_design", { name: `Box ${box}` }),
 			call("call_command", { id: "solid.box", params: { length: Number(box), width: Number(box), height: 5 } }),
 			call("save_version", { name: "Box", kind: "one-off", note: "A box." }),
 		];
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		return steps[messages.filter(({ role, isError }) => role === "toolResult" && !isError).length] ?? fauxAssistantMessage("Saved.");
+		return steps[done] ?? fauxAssistantMessage("Saved.");
 	}
-	if (/design tower/.test(JSON.stringify(messages))) {
+	if (/design tower/.test(said)) {
 		const box = (z: number, operation?: string) => ({
 			command: "solid.box",
 			params: { corner: [0, 0, z], length: z ? 10 : "base", width: 10, height: 5, ...(operation && { operation }) },
@@ -77,12 +73,11 @@ async function designer(messages: Messages) {
 			}),
 			call("call_command", { id: "parameters.change", params: { name: "base", value: "30 mm" } }),
 		];
-		return steps[messages.filter(({ role }) => role === "toolResult").length] ?? fauxAssistantMessage("Built.");
+		return steps[done] ?? fauxAssistantMessage("Built.");
 	}
-	const tasks = messages.filter(({ role, content }) => role === "user" && /design /.test(JSON.stringify(content)));
-	if (messages.at(-1)?.role === "user") return call("list_designs", {});
+	if (!done) return call("list_designs", {});
 	await new Promise((resolve) => setTimeout(resolve, 1000));
-	return fauxAssistantMessage(`Task ${tasks.length} is done. ${JSON.stringify(tasks.at(-1)?.content)}`);
+	return fauxAssistantMessage("Designed.");
 }
 
 /** Names a chat "Named <its first word>". "flaky" gets no name the first time, and "unnamed" never does. */
@@ -94,10 +89,9 @@ async function namer(messages: Messages) {
 	return fauxAssistantMessage(`"**Named** ${/first_message\W+(\w+)/.exec(said)?.[1]}."`);
 }
 
-const prompts: Record<string, string> = {};
-/** The model of each turn of the designer, oldest first. */
-const designedWith: string[] = [];
-const faux = fauxProvider({ provider: "openai", models: [{ id: AGENT }, { id: DESIGNER }] });
+/** What the agent was told in its newest request. */
+let request: { prompt: string; pictures: string[] } = { prompt: "", pictures: [] };
+const faux = fauxProvider({ provider: "openai", models: [{ id: AGENT, input: ["text", "image"] }] });
 /** How many pictures the print watcher asked the model about. */
 let looks = 0;
 /** The watcher's model sees what a test camera frame says it shows, in its JPEG comment. */
@@ -112,14 +106,14 @@ function watcher(messages: Messages) {
 	);
 }
 faux.setResponses(
-	Array.from({ length: 2000 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, model: { id: string }) => {
+	Array.from({ length: 2000 }, () => ({ messages }: { messages: Messages }) => {
 		const prompt = getCurrentSystemPrompt(messages);
 		if (prompt === WATCHER_PROMPT) return watcher(messages);
 		if (prompt === NAMING) return namer(messages);
-		const designing = prompt.includes("You design parts");
-		prompts[designing ? "designer" : "agent"] = prompt;
-		if (designing) designedWith.push(model.id);
-		return designing ? designer(messages) : agent(messages);
+		if (prompt.includes("context summarization assistant")) return fauxAssistantMessage("They talked.");
+		const parts = messages.flatMap(({ role, content }) => (role === "user" && Array.isArray(content) ? (content as { type: string; data: string }[]) : []));
+		request = { prompt, pictures: parts.flatMap(({ type, data }) => (type === "image" ? [data] : [])) };
+		return agent(messages);
 	}) as never,
 );
 const models = createModels();
@@ -161,6 +155,8 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		);
 	const read = async () => (await chat.entries({}, 200, undefined, context)).items;
 	const commands: Record<string, () => Promise<unknown>> = {
+		/** Has everything but the newest messages of a long chat replaced by a summary. */
+		summarize: async () => void (await harness.waitForTask(await chat.compact(undefined, context), context)),
 		say: async () => (await (await harness.submission(await say(args.text), context))!.wait(context)).status,
 		begin: async () => {
 			await say(args.text);
@@ -171,21 +167,25 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		chat: async () => String(chat.id),
 		archive: () => chats.archive(chat, true),
 		chats: async () => listChats((await harness.snapshot(ChatsDoc, context))!.chats, (await harness.watchTaskGraph(context)).value),
-		/** Makes the chats and prints as they were before the studio kept track of which have a name, with `titles` for some, and codes. */
+		/** Makes the chats and prints as they were before the studio kept track of which have a name, with `titles` for some, codes, and `defaults` with a model of its own for design. */
 		age: () =>
 			harness.commit(async (tx) => {
 				const doc = await tx.doc(ChatsDoc);
 				delete doc.namedOld;
+				delete doc.joinedModels;
+				Object.assign(doc, args.defaults);
 				for (const [id, chat] of Object.entries(doc.chats)) {
 					delete chat.naming;
 					chat.title = args.titles?.[id] ?? chat.title;
 				}
 				for (const print of Object.values((await tx.doc(PrintsDoc)).prints)) delete print.code;
 			}, context),
-		prompts: async () => prompts,
-		designedWith: async () => designedWith,
-		/** Saves models as Settings does. */
-		choose: () => chats.configure(args),
+		prompts: async () => ({ agent: request.prompt }),
+		pictures: async () => request.pictures,
+		defaults: async () => {
+			const { chats: _, ...defaults } = (await harness.snapshot(ChatsDoc, context))!;
+			return defaults;
+		},
 		memories: async () => {
 			if (args.action) await harness.commit(async (tx) => changeMemories(await tx.doc(MemoriesDoc), args), context);
 			return harness.snapshot(MemoriesDoc, context);
@@ -213,17 +213,10 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		events: async () => (await read()).filter(({ kind }) => kind === "studio.event").map(({ data }) => (data as { text: string }).text),
 		/** What the agent was told with each event, which may be more than the person is shown. */
 		heard: async () => (await read()).filter(({ kind }) => kind === "studio.event").map(({ model }) => JSON.stringify(model?.[0]?.content)),
-		/** How each design call ended, oldest first. */
-		results: async () =>
-			(await read()).toReversed().flatMap(({ model }) => {
-				const message = model?.[0];
-				return message?.role === "toolResult" && message.toolName === "design" ? [{ text: JSON.stringify(message.content), isError: message.isError }] : [];
-			}),
 		tools: async () => {
 			await checkConnection();
 			return (await chat.agent(context)).tools.map(({ name }) => name);
 		},
-		designs: () => chat.commit(async (tx) => (await tx.scanConversations({ ownerConversationId: chat.id }, 100)).items.map(({ id }) => id), context),
 		use: async () => {
 			const direct = (await chat.agent(context)).tools.some(({ name }) => name === args.tool);
 			const input = JSON.stringify(args.args ?? {});
@@ -260,8 +253,6 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			),
 		dismiss: async () => dismiss(args.id),
 		watching: async () => setWatching(args.on),
-		/** Designs that still have work to do. */
-		working: async () => (await harness.inspect(context)).tasks.filter(({ record }) => record.conversationId !== chat.id).length,
 	};
 	process.send!({ id, result: await commands[name]!() });
 });

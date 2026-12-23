@@ -1,5 +1,5 @@
 /**
- * Web search for the agent and the designer, run by OpenAI: the Responses API's own `web_search` tool, which a ChatGPT
+ * Web search for the agent, run by OpenAI: the Responses API's own `web_search` tool, which a ChatGPT
  * plan allows (https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), and so does an API
  * token for OpenAI itself. Other OpenAI-compatible providers go through Chat Completions, which has no such tool, so
  * there the agents say that they can't search.

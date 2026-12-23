@@ -1,6 +1,6 @@
 /**
  * Automatic model fallback when the primary model runs out of tokens, hits a subscription usage limit, or exhausts its
- * quota or rate limit. Wraps a pi-ai `Models` instance so conversations, the designer, chat naming and the print watcher
+ * quota or rate limit. Wraps a pi-ai `Models` instance so conversations, chat naming and the print watcher
  * all share the same fallback behavior.
  */
 import {

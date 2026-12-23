@@ -6,15 +6,7 @@ import { extname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
-import {
-	type Conversation,
-	type ConversationId,
-	ConversationIdle,
-	type ConversationView,
-	type ConversationWatch,
-	type EntryRecord,
-	type InputSubmissionDraft,
-} from "@earendil-works/pi-durable";
+import { type Conversation, type ConversationView, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { printerSetup } from "./printer-setup.ts";
@@ -37,7 +29,6 @@ import type {
 	Events,
 	Health,
 	MessageAnswer,
-	Progress,
 	RebuildRequest,
 	SaveRequest,
 	StopRequest,
@@ -45,10 +36,9 @@ import type {
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { board } from "./board.ts";
 import { ChatsDoc, listChats, titleOf } from "./chats.ts";
-import { design, type DesignDetails } from "./designer.ts";
 import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { createQueue, deleteDesign, DESIGNS, designOf, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
-import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, takeNews, UPLOADS } from "./draft.ts";
+import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, type SaveDetails, takeNews, UPLOADS } from "./draft.ts";
 import { liveStill, readPhoto } from "./camera.ts";
 import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
 import { zoneOf } from "./clock.ts";
@@ -66,6 +56,7 @@ import { instructionPart, listInstructions, onInstructionsChanged } from "./inst
 import { getFile } from "./library.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
+import { isModeling, isUnsaved, savedBy } from "./modeling.ts";
 import { deleteProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { EFFORTS, Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
@@ -150,14 +141,24 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	}
 	if (message?.role === "toolResult") {
 		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-		const saved = message.toolName === design.name ? (message.details as DesignDetails | undefined)?.saved : undefined;
-		return { id, type: "result", callId: message.toolCallId, text, isError: message.isError, pictures, ...(saved ? { saved } : {}) };
+		const saved = message.isError ? undefined : savedBy(message);
+		// Of what the agent reads and looks at while it models, the person sees only the versions. The open design shows the rest.
+		const isHidden = isModeling(message.toolName) && !saved && !message.isError;
+		return {
+			id,
+			type: "result",
+			callId: message.toolCallId,
+			text: isHidden ? "" : text,
+			isError: message.isError,
+			pictures: isHidden ? [] : pictures,
+			...(saved ? { saved } : {}),
+		};
 	}
 	return undefined;
 }
 
 type Live = {
-	run?: unknown;
+	run?: { first?: EntryRecord["id"] };
 	generation?: { message?: { content: Content } };
 	tools?: { callId: string; name: string; status: string; details?: unknown }[];
 	runFailure?: { reason: string; detail?: string };
@@ -247,22 +248,18 @@ async function docsOf(chat: Conversation): Promise<ConversationView["docs"]> {
 	return docs;
 }
 
-function designing(docs: ConversationView["docs"]): { callId: string; id: ConversationId } | undefined {
-	const call = liveOf(docs)?.tools?.find(({ name, status, details }) => name === design.name && status !== "done" && details);
-	return call && { callId: call.callId, id: (call.details as DesignDetails).conversationId };
-}
-
-function progressOf(callId: string, { conversation, entries, docs }: ConversationView): Progress {
-	const live = liveOf(docs);
-	const drafted = assistantParts(live?.generation?.message?.content ?? []).findLast((part) => part.type === "call");
-	// Ids ascend over all conversations. Older entries belong to the design this one goes on from.
-	const pictures = entries
-		.filter(({ id }) => id > conversation.id)
-		.flatMap((entry) => {
-			const shown = chatEntry(entry);
-			return shown?.type === "result" ? shown.pictures : [];
-		});
-	return { callId, step: drafted?.name ?? live?.tools?.find(({ status }) => status !== "done")?.name ?? null, picture: pictures.at(-1) ?? null };
+/** Whether the agent changed the open design in this run and hasn't saved it yet. */
+function isChangingDesign({ entries, docs }: ConversationView): boolean {
+	const run = liveOf(docs)?.run;
+	if (!run) return false;
+	const { first } = run;
+	const messages = entries.flatMap(({ id, model }) => (first === undefined || id >= first ? (model ?? []) : []));
+	const done = new Set(messages.flatMap((message) => (message.role === "toolResult" && !message.isError ? [message.toolCallId] : [])));
+	return isUnsaved(
+		messages.flatMap((message) =>
+			message.role === "assistant" ? message.content.flatMap((part) => (part.type === "toolCall" ? [{ name: part.name, isDone: done.has(part.id) }] : [])) : [],
+		),
+	);
 }
 
 /** The answers among `entries` that have words, with the pictures they show. */
@@ -282,39 +279,15 @@ async function answersOf(entries: readonly EntryRecord[]): Promise<Map<EntryReco
 type Send = <Name extends keyof Events>(name: Name, data: Events[Name]) => void;
 
 async function showChat(chat: Conversation, send: Send): Promise<() => void> {
-	const view = await chat.watch(context, { min: 300, max: 600 });
-	let progress: Progress | undefined;
-	let closed = false;
-	let followed: { id: ConversationId; watch: Promise<ConversationWatch | undefined> } | undefined;
-	const follow = (call: ReturnType<typeof designing>) => {
-		if (call?.id === followed?.id) return;
-		void followed?.watch.then((watch) => watch?.stop());
-		followed = undefined;
-		progress = undefined;
-		if (!call || closed) return;
-		const { callId, id } = call;
-		const watch = harness.conversation(id, context).then((conversation) => conversation?.watch(context));
-		followed = { id, watch };
-		void watch.then((watch) => {
-			if (!watch) return;
-			const show = (value: ConversationView) => {
-				const next = progressOf(callId, value);
-				if (followed?.id !== id || isDeepStrictEqual(next, progress)) return;
-				progress = next;
-				void sendChat(view.value);
-			};
-			show(watch.value);
-			watch.start(async (call) => {
-				if (call.kind === "value") show(call.value);
-			});
-		});
-	};
+	// A design takes some forty entries.
+	const view = await chat.watch(context, { min: 1000, max: 2000 });
 
 	const sent = new Set<string>();
 	/** Finding the pictures an answer names takes a moment, and what comes after it must not overtake it. */
 	const inTurn = createQueue();
 	const sendChat = (view: ConversationView) => inTurn(() => tell(view));
-	const tell = async ({ entries, docs }: ConversationView) => {
+	const tell = async (view: ConversationView) => {
+		const { entries, docs } = view;
 		const added = entries.filter(({ id }) => !sent.has(String(id)));
 		for (const { id } of added) sent.add(String(id));
 		const answers = await answersOf(added);
@@ -343,7 +316,7 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 				}
 				if (entry.kind === "studio.saved") {
 					const id = String(entry.id);
-					const saved = entry.data as NonNullable<DesignDetails["saved"]>;
+					const saved = entry.data as SaveDetails;
 					return [
 						{ id, type: "assistant", parts: [{ type: "call", name: "design", id, args: {} }] },
 						{
@@ -381,25 +354,17 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 			}),
 			draft: assistantParts(live?.generation?.message?.content ?? []).map((part) => (part.type === "text" ? { ...part, text: withoutFiles(part.text) } : part)),
 			busy: live?.run !== undefined,
-			...(progress ? { progress } : {}),
+			...(isChangingDesign(view) && { modeling: true }),
 			...(failure ? { failure } : {}),
 			queued: inbox?.items.flatMap(({ entry }) => (entry?.kind === "studio.message" ? [entry.data!] : [])) ?? [],
 		};
 		send("chat", update);
 	};
-	const show = (value: ConversationView) => {
-		follow(designing(value.docs));
-		return sendChat(value);
-	};
-	await show(view.value);
+	await sendChat(view.value);
 	view.start(async (call) => {
-		if (call.kind === "value") await show(call.value);
+		if (call.kind === "value") await sendChat(call.value);
 	});
-	return () => {
-		closed = true;
-		void view.stop();
-		follow(undefined);
-	};
+	return () => void view.stop();
 }
 
 async function showChats(send: Send): Promise<() => void> {
@@ -518,7 +483,7 @@ async function messageReferences(keys: FormDataEntryValue[], notes: string[]) {
 			const chat = await chatOf(id);
 			const { chats } = (await harness.snapshot(ChatsDoc, context))!;
 			// Only visible words and saved versions, never model-only notes or nested references.
-			const { items } = await chat.entries({ order: "descending" }, 32, undefined, context);
+			const { items } = await chat.entries({ order: "descending" }, 300, undefined, context);
 			const recent = items
 				.map(chatEntry)
 				.flatMap((entry): string[] => {
@@ -614,13 +579,6 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
 	if (known && mentionsProject(text)) await harness.commit(async (tx) => void ((await tx.doc(OfferDoc, known.id)).by = null), context);
 	await chats.send(chat, input, zoneOf(form.get("zone")));
-
-	// The agent reads it only once the design is done, so the design hears it too.
-	const call = designing(await docsOf(chat));
-	const conversation = call && (await harness.conversation(call.id, context));
-	await conversation?.submit({ ...input, whenIdle: "reject" }, context).catch((error) => {
-		if (!(error instanceof ConversationIdle)) throw error;
-	});
 	return { chat: String(chat.id) };
 }
 
@@ -856,22 +814,15 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		}
 		case "/api/chat-model": {
 			const input = await body.json().catch(() => null);
-			const [chat, designer] = [await agentChange(input?.chat), await agentChange(input?.designer)];
+			const chat = await agentChange(input?.chat);
 			const hasFallback = !!input && Object.hasOwn(input, "fallback");
 			const fb = hasFallback ? (input.fallback === null ? { provider: "", model: "", effort: "" as const } : await agentChange(input.fallback)) : undefined;
-			for (const [provider, use] of [
-				[designer.provider, "design"],
-				[fb?.provider, "fallback"],
-			] as const)
-				if (provider && !providers.supports(provider, use))
-					throw new BadRequest(`${providers.get(provider)?.name} runs whole chats. Choose another provider for this role.`);
+			if (fb?.provider && !providers.supports(fb.provider, "fallback"))
+				throw new BadRequest(`${providers.get(fb.provider)?.name} runs whole chats. Choose another provider as the fallback.`);
 			await chats.configure({
 				chatProvider: chat.provider,
 				chatModel: chat.model,
 				chatEffort: chat.effort,
-				designerProvider: designer.provider,
-				designerModel: designer.model,
-				designerEffort: designer.effort,
 				...(fb && { fallbackProvider: fb.provider, fallbackModel: fb.model, fallbackEffort: fb.effort }),
 			});
 			clearCooldown();

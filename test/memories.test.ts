@@ -88,7 +88,7 @@ test("finds the original exchange, not model-only data, private agents or copies
 });
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
-test("studio and designer see current preferences across chats and restarts, unless paused", { timeout: 30000, skip: !hasCad }, async (t) => {
+test("the agent sees current preferences across chats and restarts, unless paused", { timeout: 30000, skip: !hasCad }, async (t) => {
 	const { ask, open, kill, data } = createStudio();
 	t.after(async () => {
 		await kill();
@@ -96,7 +96,7 @@ test("studio and designer see current preferences across chats and restarts, unl
 	});
 	const use = (preference: string, userText = preference) =>
 		ask<{ isError: boolean; text: string }>("use", { tool: "remember_preference", userText, args: { preference } });
-	const prompts = () => ask<{ agent: string; designer: string }>("prompts");
+	const prompts = () => ask<{ agent: string }>("prompts");
 	const preference = "I prefer matte PETG";
 	await open({});
 	assert.deepEqual(await use(preference), { isError: false, text: "Preference saved." });
@@ -112,16 +112,13 @@ test("studio and designer see current preferences across chats and restarts, unl
 	);
 	await ask("say", { chat: "second", text: "design a hook" });
 	assert.match((await prompts()).agent, /matte PETG/);
-	assert.match((await prompts()).designer, /matte PETG/);
 	await ask("memories", { action: "edit", id: memories[0]!.id, text: "Prefer silk PLA" });
-	await ask("say", { chat: "second", text: "more: design a hook" });
+	await ask("say", { chat: "second", text: "design a hook" });
 	assert.match((await prompts()).agent, /silk PLA/);
-	assert.match((await prompts()).designer, /silk PLA/);
-	assert.doesNotMatch((await prompts()).designer, /matte PETG/);
+	assert.doesNotMatch((await prompts()).agent, /matte PETG/);
 	await ask("memories", { action: "toggle", enabled: false });
 	assert.equal((await use("I prefer metal")).isError, true);
-	await ask("say", { chat: "second", text: "more: design a hook" });
+	await ask("say", { chat: "second", text: "design a hook" });
 	assert.doesNotMatch((await prompts()).agent, /silk PLA/);
-	assert.doesNotMatch((await prompts()).designer, /silk PLA/);
 	assert.deepEqual(await ask("memories"), { enabled: false, memories: [{ id: memories[0]!.id, text: "Prefer silk PLA" }] });
 });

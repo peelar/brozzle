@@ -153,21 +153,23 @@ A key for OpenAI goes to its Responses API. For another OpenAI-compatible provid
 
 For **OpenRouter** or **OpenCode Zen**, select the provider in the list and enter an [OpenRouter key](https://openrouter.ai/settings/keys) or [OpenCode Console key](https://opencode.ai/console/models). Zen needs Models read permission to list models and inference access to use them. **Check and save** reads the catalog without running a model. Model usage is billed separately from ChatGPT.
 
-Brozzle lists supported chat models with tools from your account, marks models that don’t take images as **Text only**, and leaves reasoning at the provider’s default for OpenRouter. The print watcher uses the Conversation default, or another model that takes images when that one can’t.
+Brozzle lists supported chat models with tools from your account, marks models that don’t take images as **Text only**, and leaves reasoning at the provider’s default for OpenRouter. The print watcher uses the **Chat and design** default, or another model that takes images when that one can’t.
 
 If `OPENAI_BASE_URL` already points to OpenRouter, the **OpenAI compatible** connection still uses its saved key, model picks and billing route. Adding the **OpenRouter** connection does not move anything, and disconnecting it does not touch the compatible key. To move over, connect **OpenRouter** and choose its models before changing or removing the compatible slot.
 
-With ChatGPT or an OpenAI API key, chat and design search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI runs the search; a workspace whose admin turned it off goes on without. With a key for another provider they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
+With ChatGPT or an OpenAI API key, chats search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI runs the search; a workspace whose admin turned it off goes on without. With a key for another provider they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
 
 Neither is needed when [your own AI client](agents.md) does the thinking over MCP.
 
 ### Models, effort and fallback
 
-Once at least one provider is connected, **Settings → Agents → Models** lists the models from every connected provider. Choose the **Conversation** model and effort that chats start with, the **Design** model and effort for the helper that models parts, and an optional **Fallback** model and effort. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models Brozzle can set offer it. Until you choose, chats run `AGENT_MODEL` at low effort and design runs `DESIGNER_MODEL` at medium on ChatGPT, or `OPENAI_MODEL` with the OpenAI-compatible key ([Settings](settings.md)). If only OpenRouter is connected, both start with the first eligible model by name.
+Once at least one provider is connected, **Settings → Agents → Models** lists the models from every connected provider. Choose the **Chat and design** model and effort that chats start with, and an optional **Fallback** model and effort. The model you chat with also models your parts, so choose one that designs well. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models Brozzle can set offer it. Until you choose, chats run `AGENT_MODEL` at medium effort on ChatGPT, or `OPENAI_MODEL` with the OpenAI-compatible key ([Settings](settings.md)). If only OpenRouter is connected, they start with the first eligible model by name.
 
-With only Zen connected, both start with GPT-6 Luna when available, otherwise the first supported model by name. Connecting a provider never sets it as a fallback. When you choose a **Fallback** model and the primary model runs out of tokens or hits its usage or quota limit, Brozzle switches to the fallback automatically, including across providers.
+Brozzle used to have a separate **Design** model. A studio from then starts its chats with that one instead of its **Conversation** model, unless that was Claude Code. A model you picked in a chat stays.
 
-To change them for one chat, choose the model and effort in its message box, such as **GPT-6.2 Sol · Low**. That chat keeps them from its next message on, and its designer keeps the Design defaults. Every other chat, including those an MCP client starts, follows the defaults. The message box shows no choice when only one model that doesn't reason is available.
+With only Zen connected, chats start with GPT-6 Luna when available, otherwise the first supported model by name. Connecting a provider never sets it as a fallback. When you choose a **Fallback** model and the primary model runs out of tokens or hits its usage or quota limit, Brozzle switches to the fallback automatically, including across providers.
+
+To change them for one chat, choose the model and effort in its message box, such as **GPT-6.2 Sol · Low**. That chat keeps them from its next message on. Every other chat, including those an MCP client starts, follows the defaults. The message box shows no choice when only one model that doesn't reason is available.
 
 A new chat's model also names it, from its first message and at low effort, while it answers. Until then the title is the start of that message. If no name comes, the studio tries four more times within about an hour, also after a restart, and again when you next write in the chat. Each failure is a line in the studio's log that starts with `Couldn't name chat`.
 

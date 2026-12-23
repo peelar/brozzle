@@ -20,11 +20,10 @@ test(
 		const answered = Promise.withResolvers<void>();
 		const fellBack = Promise.withResolvers<void>();
 		const referenced = Promise.withResolvers<string>();
-		/** Which model and effort each request of the chat and of the designer asked for. */
-		const asked: { by: "chat" | "designer"; model: string; effort?: string }[] = [];
+		/** Which model and effort each request of the chat asked for. */
+		const asked: { model: string; effort?: string }[] = [];
 		const named: { model: string; reasoning_effort?: string; max_completion_tokens?: number }[] = [];
 		const calls = [
-			["design", { task: "Make a small box", follow_up: false }],
 			["new_design", { name: "Box" }],
 			["call_command", { id: "solid.box", params: { length: 20, width: 20, height: 5 } }],
 			["save_version", { name: "Box", kind: "one-off", note: "First version" }],
@@ -57,8 +56,7 @@ test(
 				const chunk = { choices: [{ index: 0, delta: { role: "assistant", content: '"**Box** for _screws_."' }, finish_reason: "stop" }] };
 				return response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
 			}
-			const tools: string[] = input.tools.map((tool: { function: { name: string } }) => tool.function.name);
-			asked.push({ by: tools.includes("new_design") ? "designer" : "chat", model: input.model, effort: input.reasoning_effort });
+			asked.push({ model: input.model, effort: input.reasoning_effort });
 			const call = calls[turn++];
 			if (call) assert.ok(input.tools.some((tool: { function: { name: string } }) => tool.function.name === call[0]));
 			const delta = call
@@ -69,10 +67,10 @@ test(
 				: { role: "assistant", content: "Saved." };
 			const chunk = { choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] };
 			response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
-			if (turn === 6) finished.resolve();
-			if (turn === 7) answered.resolve();
-			if (turn === 8) fellBack.resolve();
-			if (turn === 9) referenced.resolve(JSON.stringify(input.messages));
+			if (turn === 4) finished.resolve();
+			if (turn === 5) answered.resolve();
+			if (turn === 6) fellBack.resolve();
+			if (turn === 7) referenced.resolve(JSON.stringify(input.messages));
 		});
 		api.listen(0, "127.0.0.1");
 		await once(api, "listening");
@@ -143,9 +141,7 @@ test(
 		const second = await browser();
 		assert.match(second.text, /"id":"openai-api"[^}]*"connected":true/);
 		const settings = await (await fetch(studio.origin + "/api/chat-model", { headers: { cookie } })).json();
-		assert.deepEqual(settings.providers, [
-			{ id: "openai-api", name: "OpenAI compatible", supports: { design: true, fallback: true, watching: true, webSearch: false } },
-		]);
+		assert.deepEqual(settings.providers, [{ id: "openai-api", name: "OpenAI compatible", supports: { fallback: true, watching: true, webSearch: false } }]);
 		// The API key's own model first, then what its provider lists. Only a model pi-ai knows to reason has efforts.
 		assert.deepEqual(
 			settings.models.map(({ provider, id, efforts }: { provider: string; id: string; efforts: string[] }) => [provider, id, efforts.join(" ")]),
@@ -157,14 +153,14 @@ test(
 		);
 		// ChatGPT's model isn't the API provider's, so chats fall back to the API provider's model.
 		assert.deepEqual(settings.chat, { provider: "openai-api", model: "test-model", effort: "off" });
-		const designer = await access(
+		const saved = await access(
 			studio.origin,
 			"/api/chat-model",
-			{ designer: { model: "gpt-5.6-sol", effort: "max" }, fallback: { provider: "openai-api", model: "test-model" } },
+			{ chat: { model: "gpt-5.6-sol", effort: "max" }, fallback: { provider: "openai-api", model: "test-model" } },
 			cookie,
 		);
-		const updated = await designer.json();
-		assert.deepEqual(updated.designer, { provider: "openai-api", model: "gpt-5.6-sol", effort: "max" });
+		const updated = await saved.json();
+		assert.deepEqual(updated.chat, { provider: "openai-api", model: "gpt-5.6-sol", effort: "max" });
 		assert.deepEqual(updated.fallback, { provider: "openai-api", model: "test-model", effort: "off" });
 		const say = async (text: string, fields: Record<string, string>) => {
 			const form = new FormData();
@@ -179,23 +175,20 @@ test(
 		const chat = await say("Design a box", { model: "gpt-5.6-sol", effort: "high" });
 		await finished.promise;
 		assert.deepEqual(
-			[...new Set(asked.map((request) => JSON.stringify(request)))],
-			[
-				{ by: "chat", model: "gpt-5.6-sol", effort: "high" },
-				{ by: "designer", model: "gpt-5.6-sol", effort: "max" },
-			].map((request) => JSON.stringify(request)),
+			asked,
+			Array.from({ length: 4 }, () => ({ model: "gpt-5.6-sol", effort: "high" })),
 		);
 		// Changed in the chat, it holds from the next message on.
 		assert.ok((await access(studio.origin, "/api/chats/agent", { chat, effort: "low" }, cookie)).ok);
 		assert.equal((await access(studio.origin, "/api/chats/agent", { chat, model: "gpt-6.1-terra" }, cookie)).status, 400);
 		await say("Thanks", { chat });
 		await answered.promise;
-		assert.deepEqual(asked.at(-1), { by: "chat", model: "gpt-5.6-sol", effort: "low" });
+		assert.deepEqual(asked.at(-1), { model: "gpt-5.6-sol", effort: "low" });
 		// When the primary model runs out of tokens, the request falls back to the configured fallback model.
 		exhaustPrimary = true;
 		await say("One more check", { chat });
 		await fellBack.promise;
-		assert.deepEqual(asked.at(-1), { by: "chat", model: "test-model", effort: undefined });
+		assert.deepEqual(asked.at(-1), { model: "test-model", effort: undefined });
 		await browser(cookie, '"title":"Box for screws"');
 		assert.equal(named.length, 1);
 		assert.equal(named[0]!.model, "gpt-5.6-sol");

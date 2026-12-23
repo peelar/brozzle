@@ -11,7 +11,7 @@ const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version
 test("one owner's devices, revocable keys, sessions and shared copies", { timeout: 60000, skip: !hasCad }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "access-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, AGENT_MODEL: "", DESIGNER_MODEL: "" },
+		env: { ...process.env, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data, AGENT_MODEL: "" },
 	});
 	t.after(async () => {
 		const exit = once(server, "exit");
@@ -48,11 +48,10 @@ test("one owner's devices, revocable keys, sessions and shared copies", { timeou
 	assert.equal((await get("/api/chat-model")).status, 401);
 	const chatSettings = async (cookie: string) => (await get("/api/chat-model", cookie)).json();
 	const defaults = await chatSettings(a.cookie);
-	assert.deepEqual(defaults.chat, { provider: "chatgpt", model: "gpt-6.2-sol", effort: "low" });
-	assert.deepEqual(defaults.designer, { provider: "chatgpt", model: "gpt-6.3-astra", effort: "medium" });
+	assert.deepEqual(defaults.chat, { provider: "chatgpt", model: "gpt-6.3-astra", effort: "medium" });
 	assert.equal(defaults.fallback, null);
-	assert.deepEqual(defaults.builtIn, { chat: defaults.chat, designer: defaults.designer });
-	assert.deepEqual(defaults.providers, [{ id: "chatgpt", name: "ChatGPT", supports: { design: true, fallback: true, watching: true, webSearch: true } }]);
+	assert.deepEqual(defaults.builtIn, defaults.chat);
+	assert.deepEqual(defaults.providers, [{ id: "chatgpt", name: "ChatGPT", supports: { fallback: true, watching: true, webSearch: true } }]);
 	assert.ok(defaults.models.some(({ id }: { id: string }) => id === defaults.chat.model));
 	const choose = (change: object) => post("/api/chat-model", change, a.cookie);
 	assert.deepEqual((await (await choose({ chat: { model: "gpt-6.1-terra", effort: "off" } })).json()).chat, {
@@ -63,25 +62,23 @@ test("one owner's devices, revocable keys, sessions and shared copies", { timeou
 	// A model without "none" can't run at it: the saved effort moves to the next one it takes.
 	assert.deepEqual((await (await choose({ chat: { model: "gpt-6.2-sol" } })).json()).chat, { provider: "chatgpt", model: "gpt-6.2-sol", effort: "low" });
 	assert.equal((await choose({ chat: { model: "unknown" } })).status, 400);
-	assert.equal((await choose({ designer: { effort: "loud" } })).status, 400);
+	assert.equal((await choose({ chat: { effort: "loud" } })).status, 400);
 	const both = await (
 		await choose({
 			chat: { model: "gpt-6.1-terra" },
-			designer: { model: "gpt-6.2-sol", effort: "high" },
 			fallback: { provider: "chatgpt", model: "gpt-6-sol", effort: "medium" },
 		})
 	).json();
 	assert.deepEqual(
-		[both.chat, both.designer, both.fallback],
+		[both.chat, both.fallback],
 		[
 			{ provider: "chatgpt", model: "gpt-6.1-terra", effort: "off" },
-			{ provider: "chatgpt", model: "gpt-6.2-sol", effort: "high" },
 			{ provider: "chatgpt", model: "gpt-6-sol", effort: "medium" },
 		],
 	);
-	assert.deepEqual((await chatSettings(b.cookie)).designer, both.designer);
+	assert.deepEqual((await chatSettings(b.cookie)).chat, both.chat);
 	assert.deepEqual((await chatSettings(b.cookie)).fallback, both.fallback);
-	assert.deepEqual(await (await choose({ chat: { model: "", effort: "" }, designer: { model: "", effort: "" }, fallback: null })).json(), defaults);
+	assert.deepEqual(await (await choose({ chat: { model: "", effort: "" }, fallback: null })).json(), defaults);
 	const source = JSON.parse(readFileSync(new URL("../web/verify/fixtures/plate.json", import.meta.url), "utf8"));
 	const save = { name: "Private part", kind: "one-off", design: null, base: null, source, request: crypto.randomUUID(), note: "private note" };
 	const made = await post("/api/designs", save, a.cookie);

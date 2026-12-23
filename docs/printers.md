@@ -52,7 +52,7 @@ Download the model on MakerWorld yourself, then attach the file in the chat or o
 
 A chat model that can heat a nozzle by mistake is a bad idea, so the limit isn't in the prompt. The agent has no tool that starts a print. It can slice, queue, and put up a card. Only the code behind the button on that card starts a print: for the one job on the card, only if the file, the printer and the spool are still the ones you saw, and once, even if the server crashes in between. When it isn't clear whether the printer took a job, brozzle asks you to look and doesn't send it again.
 
-The printers' access codes are held by the server. The setup form sends the code to your server once. The server never returns stored codes to the browser, agent or designer. The server itself has them and could start a print, so whoever can change its code or read its data can too.
+The printers' access codes are held by the server. The setup form sends the code to your server once. The server never returns stored codes to the browser or agent. The server itself has them and could start a print, so whoever can change its code or read its data can too.
 
 ## The print watcher
 

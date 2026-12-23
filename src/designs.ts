@@ -128,7 +128,7 @@ export function createQueue() {
 		return next;
 	};
 }
-/** Versions are written one at a time, so that designers and the browser can't take the same number. */
+/** Versions are written one at a time, so that chats and the browser can't take the same number. */
 export const oneAtATime = createQueue();
 
 type NewVersion = DesignFile & Pick<VersionFile, "note" | "author" | "credit" | "request" | "fit"> & { design: string | null; targets?: DesignTargets };

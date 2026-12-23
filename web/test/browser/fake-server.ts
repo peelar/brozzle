@@ -24,7 +24,6 @@ import type {
 	Parameter,
 	Print,
 	PrintCode,
-	Progress,
 	Project,
 	RebuildRequest,
 	SaveRequest,
@@ -35,7 +34,7 @@ import { EFFORTS } from "../../../src/portable.ts";
 import { serveWeb } from "../../../src/web.ts";
 import { analyse } from "../../../src/remix-geometry.ts";
 
-type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
+type Talk = Omit<ChatUpdate, "entries" | "failure" | "modeling"> & {
 	id: string;
 	title: string;
 	at: number;
@@ -45,7 +44,7 @@ type Talk = Omit<ChatUpdate, "entries" | "failure" | "progress"> & {
 	entries: ChatEntry[];
 	open: Draft | null;
 	failure: string | undefined;
-	progress: Progress | undefined;
+	modeling: boolean;
 	timers: NodeJS.Timeout[];
 };
 type State = {
@@ -64,7 +63,7 @@ type State = {
 	agents: AgentChoices;
 };
 
-const supports = { design: true, fallback: true, watching: true, webSearch: true };
+const supports = { fallback: true, watching: true, webSearch: true };
 /** A ChatGPT plan's models with the efforts pi-ai gives them, and the studio's own defaults. */
 function planModels(recommendations = true, bothProviders = false): AgentChoices {
 	const from = (lowest: Effort) => EFFORTS.filter((effort) => effort !== "minimal" && EFFORTS.indexOf(effort) >= EFFORTS.indexOf(lowest));
@@ -89,10 +88,7 @@ function planModels(recommendations = true, bothProviders = false): AgentChoices
 			efforts: from(lowest as Effort),
 		}))
 		.toReversed();
-	const builtIn = {
-		chat: { provider: "chatgpt", model: "gpt-6.2-sol", effort: "low" as Effort },
-		designer: { provider: "chatgpt", model: "gpt-6.3-astra", effort: "medium" as Effort },
-	};
+	const builtIn = { provider: "chatgpt", model: "gpt-6.3-astra", effort: "medium" as Effort };
 	const providers = [{ id: "chatgpt", name: "ChatGPT", supports }];
 	if (bothProviders) {
 		const duplicate = models.find(({ id }) => id === "gpt-6-luna")!;
@@ -107,15 +103,14 @@ function planModels(recommendations = true, bothProviders = false): AgentChoices
 		}),
 		providers,
 		fallback: null,
-		...builtIn,
+		chat: builtIn,
 		builtIn,
 	};
 }
 function claudeModels(withChatGPT: boolean): AgentChoices {
 	const chat = { provider: "claude-code", model: "sonnet", effort: "medium" as Effort };
-	const designer = { provider: "", model: "", effort: "off" as Effort };
-	const choices: AgentChoices = withChatGPT ? planModels() : { models: [], providers: [], chat, designer, fallback: null, builtIn: { chat, designer } };
-	choices.providers.push({ id: "claude-code", name: "Claude Code", supports: { design: false, fallback: false, watching: false, webSearch: false } });
+	const choices: AgentChoices = withChatGPT ? planModels() : { models: [], providers: [], chat, fallback: null, builtIn: chat };
+	choices.providers.push({ id: "claude-code", name: "Claude Code", supports: { fallback: false, watching: false, webSearch: false } });
 	for (const name of ["Sonnet", "Opus", "Haiku"]) {
 		const id = name.toLowerCase();
 		const recommendation = modelRecommendation("claude-code", id);
@@ -137,9 +132,8 @@ function tokenModel(): AgentChoices {
 		models: [{ provider: "openai-api", providerName: "OpenAI API", id: "gpt-4.1", name: "GPT-4.1", efforts: ["off"] }],
 		providers: [{ id: "openai-api", name: "OpenAI API", supports }],
 		chat: only,
-		designer: only,
 		fallback: null,
-		builtIn: { chat: only, designer: only },
+		builtIn: only,
 	};
 }
 /** Sets or clears what `change` names, "" clearing it. */
@@ -513,7 +507,7 @@ const talk = (id: string, title: string, entries: ChatEntry[] = [], daysAgo = 0)
 	open: null,
 	draft: [],
 	busy: false,
-	progress: undefined,
+	modeling: false,
 	failure: undefined,
 	queued: [],
 	timers: [],
@@ -663,8 +657,8 @@ function update(client: Client) {
 	if (!chat) return emit(client, "chat", null);
 	const entries = chat.entries.filter(({ id }) => !client.sent.has(id));
 	for (const { id } of entries) client.sent.add(id);
-	const { draft, busy, progress, failure, queued, ask } = chat;
-	emit(client, "chat", { entries, draft, busy, ...(ask && { ask }), ...(progress && { progress }), ...(failure && { failure }), queued });
+	const { draft, busy, modeling, failure, queued, ask } = chat;
+	emit(client, "chat", { entries, draft, busy, ...(ask && { ask }), ...(modeling && { modeling }), ...(failure && { failure }), queued });
 }
 const list = (): Chat[] =>
 	s.chats.map(({ id, title, at, busy, archived = false, agent }) => ({ id, title, at, busy, archived, ...(agent && { agent }) })).sort((a, b) => b.at - a.at);
@@ -781,16 +775,12 @@ function job(chat: Talk) {
 		chat.draft = [];
 		all();
 	};
-	const [make, cut] = [call("design", { task: "A cable hook, one-off.", follow_up: false }), call("slice_model", { file_id: 90 })];
-	const step = (step: string) => {
-		chat.progress = { callId: make.id, step, picture: null };
-		all();
-	};
-	chat.entries.push({ id: id(), type: "assistant", parts: [make] });
-	step("new_design");
+	const [make, save, cut] = [call("batch", {}), call("save_version", { name: "Cable hook" }), call("slice_model", { file_id: 90 })];
+	chat.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: "A hook for one cable, 30 mm wide to start with." }, make] });
+	chat.modeling = true;
+	all();
 	soon(300, () => {
 		openDesign(chat, { name: "Cable hook", bodies: 1, parameters: [parameter("span", "30 mm")], undo: 1 }, 3);
-		step("batch");
 	});
 	soon(1200, () => openDesign(chat, { parameters: [parameter("span", "40 mm"), parameter("wall", "2.4 mm")], undo: 2 }));
 	soon(2200, () => {
@@ -805,8 +795,10 @@ function job(chat: Talk) {
 			...s.designs,
 		];
 		clients.forEach((client) => emit(client, "designs", null));
-		chat.progress = undefined;
-		result(make, "The hook is 40 x 20 x 4 mm and prints flat.", { pictures: [A], saved: { design: "cable-hook", version: 1, size: [40, 20, 4] } });
+		chat.modeling = false;
+		result(make, "{}");
+		chat.entries.push({ id: id(), type: "assistant", parts: [save] });
+		result(save, "{}", { pictures: [A], saved: { design: "cable-hook", version: 1, size: [40, 20, 4] } });
 		chat.draft = [cut];
 		s.slices = [
 			sliced({
@@ -1081,40 +1073,42 @@ const server = createServer(async (request, response) => {
 			chat!.queued = [{ text: "And use the textured plate, please", files: [] }];
 			all();
 			return json(200, {});
-		/** `/fake/design?step=x&picture=a` shows a design at work, `?done` ends it, and `?aborted` stops it. */
+		/** `/fake/design` shows a design at work, `?done` saves it, and `?aborted` stops it. */
 		case "/fake/design": {
-			if (!chat!.progress) {
+			if (!chat!.modeling) {
 				chat!.busy = true;
-				chat!.progress = { callId: "d1", step: null, picture: null };
+				chat!.modeling = true;
 				chat!.entries.push({
 					id: id(),
 					type: "assistant",
-					parts: [{ type: "call", id: "d1", name: "design", args: { task: "A hook for headphones, 25 mm desk edge, one-off.", follow_up: false } }],
+					parts: [{ type: "call", id: "d1", name: "batch", args: { commands: [{ command: "solid.box", params: { length: 62, width: 40, height: 48 } }] } }],
 				});
 			}
-			const picture = searchParams.get("picture");
-			chat!.progress = { callId: "d1", step: searchParams.get("step"), picture: picture && `api/pictures/${picture}` };
 			if (searchParams.has("done")) {
-				chat!.progress = undefined;
+				chat!.modeling = false;
 				chat!.busy = false;
-				chat!.entries.push({
-					id: id(),
-					type: "result",
-					callId: "d1",
-					text: "Created and saved **Headphone hook – Version 3**, 62 × 40 × 48 mm. It prints on its side.",
-					isError: false,
-					pictures: [B],
-					saved: { design: "headphone-hook", version: 3, size: [62, 40, 48] },
-				});
+				chat!.entries.push(
+					{ id: id(), type: "result", callId: "d1", text: '{"completed":1}', isError: false, pictures: [] },
+					{ id: id(), type: "assistant", parts: [{ type: "call", id: "d2", name: "save_version", args: { name: "Headphone hook" } }] },
+					{
+						id: id(),
+						type: "result",
+						callId: "d2",
+						text: '{"design_id":"headphone-hook"}',
+						isError: false,
+						pictures: [B],
+						saved: { design: "headphone-hook", version: 3, size: [62, 40, 48] },
+					},
+				);
 			}
 			if (searchParams.has("aborted")) {
-				chat!.progress = undefined;
+				chat!.modeling = false;
 				chat!.busy = false;
 				chat!.entries.push({
 					id: id(),
 					type: "result",
 					callId: "d1",
-					text: "<harness>\n[error] Tool design was aborted\n</harness>",
+					text: "<harness>\n[error] Tool batch was aborted\n</harness>",
 					isError: true,
 					pictures: [],
 				});
@@ -1422,17 +1416,17 @@ const server = createServer(async (request, response) => {
 		}
 		if (name === "chat-model") {
 			const { builtIn } = s.agents;
-			const saved = (role: "chat" | "designer") => ({ ...builtIn[role], ...changePick(s.agents[role], data[role] ?? {}) });
+			const chat = { ...builtIn, ...changePick(s.agents.chat, data.chat ?? {}) };
 			const fallback = Object.hasOwn(data, "fallback")
 				? data.fallback === null || data.fallback?.model === ""
 					? null
 					: ({
-							provider: data.fallback.provider ?? builtIn.chat.provider,
+							provider: data.fallback.provider ?? builtIn.provider,
 							model: data.fallback.model,
 							effort: data.fallback.effort ?? "low",
-						} as typeof builtIn.chat)
+						} as typeof builtIn)
 				: s.agents.fallback;
-			s.agents = { ...s.agents, chat: saved("chat"), designer: saved("designer"), fallback };
+			s.agents = { ...s.agents, chat, fallback };
 			return json(200, s.agents);
 		}
 		if (name === "chats/agent") {

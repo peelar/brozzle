@@ -37,16 +37,13 @@ export type AgentDefaults = {
 	chatProvider?: string;
 	chatModel?: string;
 	chatEffort?: Effort;
-	designerProvider?: string;
-	designerModel?: string;
-	designerEffort?: Effort;
 	fallbackProvider?: string;
 	fallbackModel?: string;
 	fallbackEffort?: Effort;
 };
 
-/** The chats by id, which is the id of their conversation. The designer's conversations are not chats. */
-export const ChatsDoc = defineDoc<{ chats: Record<string, Stored>; namedOld?: true } & AgentDefaults>({
+/** The chats by id, which is the id of their conversation. Those of the separate designer there once was are not chats. */
+export const ChatsDoc = defineDoc<{ chats: Record<string, Stored>; namedOld?: true; joinedModels?: true } & AgentDefaults>({
 	kind: "studio.chats",
 	version: 1,
 	scope: "session",
@@ -284,7 +281,7 @@ export function createChats(harness: Harness, agent: (defaults: AgentDefaults, o
 			}, context);
 		},
 
-		/** Brings every chat to the current defaults and account, such as another model. The designer reads its own when it starts. */
+		/** Brings every chat to the current defaults and account, such as another model. */
 		async configure(change: Partial<Record<keyof AgentDefaults, string>> = {}): Promise<void> {
 			await harness.commit(async (tx) => {
 				const stored = await tx.doc(ChatsDoc);

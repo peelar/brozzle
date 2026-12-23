@@ -1,7 +1,8 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, ROOT_CONVERSATION_ID as ROOT } from "@earendil-works/pi-durable";
-import type { Print } from "./api.ts";
-import { ChatsDoc, titleOf } from "./chats.ts";
+import type { Effort, Print } from "./api.ts";
+import { type AgentDefaults, ChatsDoc, titleOf } from "./chats.ts";
+import { CLAUDE } from "./claude.ts";
 import { CODES_BY_NOTE } from "./library.ts";
 import { PrintsDoc } from "./print-job.ts";
 
@@ -22,6 +23,26 @@ export async function codePrints(harness: Harness): Promise<void> {
 	if (!Object.values((await harness.snapshot(PrintsDoc, context))!.prints).some(uncoded)) return;
 	await harness.commit(async (tx) => {
 		for (const print of Object.values((await tx.doc(PrintsDoc)).prints)) if (uncoded(print)) print.code = CODES_BY_NOTE.get(print.note)!;
+	}, context);
+}
+
+/**
+ * Once: chats take over the model that designed, since they now design themselves. A chat's own pick stays, as does
+ * Claude Code, which always designed itself.
+ */
+export async function joinModels(harness: Harness): Promise<void> {
+	if ((await harness.snapshot(ChatsDoc, context))!.joinedModels) return;
+	await harness.commit(async (tx) => {
+		type Designer = { designerProvider?: string; designerModel?: string; designerEffort?: Effort };
+		const doc: AgentDefaults & Designer & { joinedModels?: true } = await tx.doc(ChatsDoc);
+		doc.joinedModels = true;
+		const { designerProvider, designerModel, designerEffort } = doc;
+		for (const key of ["designerProvider", "designerModel", "designerEffort"] as const) delete doc[key];
+		if (doc.chatProvider === CLAUDE) return;
+		for (const key of ["chatProvider", "chatModel", "chatEffort"] as const) delete doc[key];
+		if (designerProvider) doc.chatProvider = designerProvider;
+		if (designerModel) doc.chatModel = designerModel;
+		if (designerEffort) doc.chatEffort = designerEffort;
 	}, context);
 }
 

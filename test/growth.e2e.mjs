@@ -27,15 +27,14 @@ test("a design grows on the page as it was built", { timeout: 90000 }, async (t)
 	const left = [...steps];
 	// The AI's next steps wait until both pages show the ones before, however slow this computer is.
 	const [areOpen, showFirst, showAll] = [0, 0, 0].map(() => Promise.withResolvers());
-	let asked = false;
 	const provider = createServer(async (req, res) => {
+		if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: "gpt-4.1" }] }));
 		let body = "";
 		for await (const chunk of req) body += chunk;
 		const input = JSON.parse(body);
 		if (!input.stream) return res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
-		const isDesigner = input.tools.some((tool) => tool.function.name === "new_design");
-		const call = isDesigner ? left.shift() : !asked && ["design", { task: "A desk holder", follow_up: false }];
-		if (!isDesigner) asked = true;
+		// The request that names the chat has no tools.
+		const call = input.tools && left.shift();
 		await [undefined, areOpen, showFirst, showAll][steps.indexOf(call)]?.promise;
 		const delta = call
 			? {

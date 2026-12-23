@@ -1,5 +1,5 @@
 /**
- * The studio's independent AI connections. Their models can be picked for Conversation, Design or explicit fallback.
+ * The studio's independent AI connections. Their models can be picked for chats, which also design, or as an explicit fallback.
  */
 import { EventEmitter } from "node:events";
 import { getSupportedThinkingLevels, type Models, type MutableModels } from "@earendil-works/pi-ai";
@@ -10,7 +10,6 @@ import { createAccount } from "./account.ts";
 import type { Account, AgentChoices, AgentModel, Effort, ProviderStatus, ProviderSupport, ResolvedAgentPick } from "./api.ts";
 import { apiProvider, compatibleApi, openRouterApi, zenApi, type ApiConnection } from "./api-provider.ts";
 import { CHATGPT, CODEX, chatgptProvider, FileCredentialStore } from "./auth.ts";
-import { defaultDesignerModel } from "./designer.ts";
 import { modelRecommendation } from "./model-recommendations.ts";
 import { Refused } from "./portable.ts";
 
@@ -36,7 +35,7 @@ export interface StudioProvider {
 	busy(): boolean;
 	refreshModels?(models: MutableModels): Promise<void>;
 	models(models: Pick<Models, "getModel" | "getModels">): AgentModel[];
-	defaults(): { chat: ResolvedAgentPick; designer: ResolvedAgentPick };
+	defaults(): ResolvedAgentPick;
 	modelRef(modelId: string): ModelRef;
 	ownsPiProvider(piProviderId: string): boolean;
 	/** Active pi-ai provider ids belonging to this studio provider (used for cooldown lookup). */
@@ -57,14 +56,13 @@ export function createChatGptProvider(models: Pick<Models, "getAuth">, onLogin?:
 		await new FileCredentialStore().delete(CODEX);
 		await onLogin?.(browser);
 	});
-	const chatgptModel = process.env.AGENT_MODEL || "gpt-6.2-sol";
-	const designerModel = defaultDesignerModel;
+	const chatgptModel = process.env.AGENT_MODEL || "gpt-6.3-astra";
 
 	return {
 		id: CHATGPT_PROVIDER,
 		name: "ChatGPT",
 		auth: "oauth",
-		supports: { design: true, fallback: true, watching: true, webSearch: true },
+		supports: { fallback: true, watching: true, webSearch: true },
 		redactErrors: false,
 		register(target) {
 			if (!target.getProvider(CHATGPT)) target.setProvider(openaiProvider());
@@ -106,10 +104,7 @@ export function createChatGptProvider(models: Pick<Models, "getAuth">, onLogin?:
 					};
 				});
 		},
-		defaults: () => ({
-			chat: { provider: CHATGPT_PROVIDER, model: chatgptModel, effort: "low" },
-			designer: { provider: CHATGPT_PROVIDER, model: designerModel, effort: "medium" },
-		}),
+		defaults: () => ({ provider: CHATGPT_PROVIDER, model: chatgptModel, effort: "medium" }),
 		modelRef: (modelId) => ({ provider: chatgptProvider(), modelId }),
 		ownsPiProvider: (piProviderId) => piProviderId === CHATGPT || piProviderId === CODEX,
 		piProviderIds: () => [CHATGPT, CODEX],
@@ -147,7 +142,7 @@ function createApiKeyProvider(id: string, api: ApiConnection): StudioProvider {
 		id,
 		name,
 		auth: "api-key",
-		supports: { design: true, fallback: true, watching: true, webSearch },
+		supports: { fallback: true, watching: true, webSearch },
 		redactErrors: true,
 		register(target) {
 			target.setProvider(apiProvider(api, listed));
@@ -187,8 +182,7 @@ function createApiKeyProvider(id: string, api: ApiConnection): StudioProvider {
 			}));
 		},
 		defaults() {
-			const model = modelId ?? listed[0]?.id ?? "";
-			return { chat: { provider: id, model, effort: "low" }, designer: { provider: id, model, effort: "medium" } };
+			return { provider: id, model: modelId ?? listed[0]?.id ?? "", effort: "medium" };
 		},
 		modelRef: (modelId) => ({ provider: piId, modelId }),
 		ownsPiProvider: (piProviderId) => piProviderId === piId,
@@ -279,7 +273,7 @@ export function createProviderRegistry(providers: readonly StudioProvider[], lim
 		activeProviders(): AgentChoices["providers"] {
 			return active().map(({ id, name, supports }) => ({ id, name, supports }));
 		},
-		builtIn(): { chat: ResolvedAgentPick; designer: ResolvedAgentPick } {
+		builtIn(): ResolvedAgentPick {
 			return active()[0]!.defaults();
 		},
 		modelRef(pick: { provider: string; model: string }): ModelRef {

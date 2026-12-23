@@ -168,7 +168,7 @@ for await (const line of process.stdin) {
 	assert.ok((await access(origin, "/api/chat-model", { chat: opus }, remaining.cookie)).ok);
 	assert.ok((await access(origin, "/api/disconnect", { provider: "claude-code" }, remaining.cookie)).ok);
 	assert.ok((await settings()).models.every(({ provider }) => provider !== "claude-code"));
-	assert.ok((await access(origin, "/api/chat-model", { designer: { effort: "high" } }, remaining.cookie)).ok);
+	assert.ok((await access(origin, "/api/chat-model", { fallback: null }, remaining.cookie)).ok);
 	assert.deepEqual(await step("check", {}, remaining.cookie), { step: "ready" });
 	assert.equal((await row(remaining.cookie)).connected, false, "looking at a disconnected Claude Code doesn't connect it");
 	assert.equal((await step("connect", {}, remaining.cookie)).step, "connected");
@@ -251,9 +251,7 @@ if(content.at(-1).text==='Make a block') {
 	assert.ok(signed.ok, await signed.text());
 	const choices = await settings();
 	assert.equal(choices.chat.provider, provider);
-	assert.equal(choices.designer.model, "");
-	for (const role of ["designer", "fallback"])
-		assert.equal((await access(origin, "/api/chat-model", { [role]: { provider, model: "sonnet" } }, cookie)).status, 400);
+	assert.equal((await access(origin, "/api/chat-model", { fallback: { provider, model: "sonnet" } }, cookie)).status, 400);
 	async function say(text: string, fields: Record<string, string>) {
 		const form = new FormData();
 		for (const [key, value] of Object.entries({ id: crypto.randomUUID(), text, ...fields })) form.set(key, value);

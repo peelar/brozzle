@@ -86,7 +86,7 @@ export const rememberPreference = defineTool({
 				if (!chat || chat.external) throw new Refused("Only studio chats can save preferences.");
 
 				// Check the original typed or dictated text, never filenames, file content or tool output.
-				const { items } = await tx.scanEntries({ conversationId: tool.conversationId }, 32);
+				const { items } = await tx.scanEntries({ conversationId: tool.conversationId }, 300);
 				const latest = items.find((entry) => entry.kind === "studio.message" || ResetEntry.is(entry));
 				const source = latest?.kind === "studio.message" && (latest.data as { text: string }).text;
 				if (!source || !normalize(source).includes(normalize(preference))) throw new Refused("Only save the user's own words from their latest message.");

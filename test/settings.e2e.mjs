@@ -11,7 +11,7 @@ import { signInOwner } from "./access.ts";
 test("choose a ChatGPT model and manage memories across visits from workspace settings", { timeout: 60000 }, async (t) => {
 	const data = mkdtempSync(join(tmpdir(), "brozzle-settings-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
-		env: { ...process.env, DATA_DIR: data, AGENT_MODEL: "", DESIGNER_MODEL: "", PORT: "0", BROZZLE_DESKTOP: "1", COHERE_HELPER: "" },
+		env: { ...process.env, DATA_DIR: data, AGENT_MODEL: "", PORT: "0", BROZZLE_DESKTOP: "1", COHERE_HELPER: "" },
 	});
 	t.after(async () => {
 		const exit = once(server, "exit");
@@ -58,7 +58,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	const primary = ["Devices", "Agents", "Printer"];
 	await more.waitFor();
 	assert.deepEqual(await tabs.getByRole("link").allTextContents(), primary);
-	const model = page.getByRole("combobox", { name: "Conversation", exact: true });
+	const model = page.getByRole("combobox", { name: "Chat and design", exact: true });
 	// The studio, and this browser joined to it with its sign-out. Alone, it is offered another device.
 	const devices = page.getByRole("region", { name: "Devices" });
 	await devices.getByText("In the Brozzle app on this Mac", { exact: true }).waitFor();
@@ -97,23 +97,19 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await page.keyboard.press("Escape");
 	await extra("MCP").waitFor({ state: "hidden" });
 	assert.equal(new URL(page.url()).pathname, "/agents");
-	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.2 Sol (default) · For everyday designs");
-	const designer = page.getByRole("combobox", { name: "Design", exact: true });
-	assert.equal(await designer.locator("option:checked").innerText(), "GPT-6.3 Astra (default) · For complex designs");
+	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.3 Astra (default) · For complex designs");
 	const fallback = page.getByRole("combobox", { name: "Fallback", exact: true });
 	assert.equal(await fallback.locator("option:checked").innerText(), "None");
-	for (const [id, design, fb] of [
-		["chatgpt/gpt-6-luna", "chatgpt/gpt-6.2-sol", "chatgpt/gpt-6.3-astra"],
-		["chatgpt/gpt-6.2-sol", "chatgpt/gpt-6.3-astra", ""],
+	for (const [id, fb] of [
+		["chatgpt/gpt-6-luna", "chatgpt/gpt-6.3-astra"],
+		["chatgpt/gpt-6.3-astra", ""],
 	]) {
 		await model.selectOption(id);
-		await designer.selectOption(design);
 		await fallback.selectOption(fb);
 		await button("Save").click();
 		await page.getByText(/^Saved\./).waitFor();
 		await page.reload();
 		assert.equal(await model.inputValue(), id);
-		assert.equal(await designer.inputValue(), design);
 		assert.equal(await fallback.inputValue(), fb);
 	}
 	await more.click();

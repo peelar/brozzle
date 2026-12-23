@@ -12,20 +12,7 @@ import { Effect, Option, Queue, Schema, type Scope, Stream } from "effect";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboard } from "effect/ui/kit";
-import type {
-	AgentChoices,
-	AgentModel,
-	AgentPick,
-	Ask,
-	AssistantPart,
-	ChatEntry,
-	Design,
-	MessageReference,
-	Project,
-	Print,
-	Progress as Step,
-	Slice,
-} from "../../src/api.ts";
+import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, MessageReference, Project, Print, Slice } from "../../src/api.ts";
 import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
 import { awaiting } from "./chats.ts";
 import { printName } from "./printing.ts";
@@ -231,7 +218,13 @@ const pretty = (text: string) => {
 
 /** What the person sees of a tool: what it does while it runs, and what to say when it stops early. Other tools show only what they made. */
 const TOOLS: Record<string, { doing: string; stopped: string }> = {
-	design: { doing: "Designing", stopped: "The design stopped before it finished." },
+	...Object.fromEntries(
+		// A chat from before the agent modelled itself has one design call for a whole part.
+		["design", "new_design", "open_design", "call_command", "batch", "save_version"].map((name) => [
+			name,
+			{ doing: "Designing", stopped: "The design stopped before it finished." },
+		]),
+	),
 	slice_model: { doing: "Slicing", stopped: "The slicing stopped before it finished." },
 	request_print: { doing: "Asking to print", stopped: "The print request stopped before it reached you." },
 	add_to_queue: { doing: "Queueing", stopped: "Queueing stopped before it finished." },
@@ -295,9 +288,9 @@ const CallFailed = Html.component({
 	},
 });
 
-const doing = (parts: readonly AssistantPart[], results: StudioModel["results"]) => {
+const doing = (parts: readonly AssistantPart[], { results, live }: StudioModel) => {
 	const running = parts.findLast((part): part is Call => part.type === "call" && !results[part.id]);
-	return `${(running && TOOLS[running.name]?.doing) ?? "Working"}…`;
+	return `${(running && TOOLS[running.name]?.doing) ?? (live.modeling ? "Designing" : "Working")}…`;
 };
 
 const jobLink = (h: H, { icon, title, meta, href }: { icon: IconName; title: string; meta: string; href: string }) =>
@@ -343,7 +336,7 @@ const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: str
 const working = (h: H, { chat, slices, openDesign, live }: StudioModel) => {
 	const running = slices.filter((slice) => slice.chat === chat && slice.status === "slicing");
 	if (running.length > 0) return running.map((slice) => sliceProgress(h, slice));
-	if (chat === null || !live.progress || !openDesign?.bodies) return false;
+	if (chat === null || !live.modeling || !openDesign?.bodies) return false;
 	const { name, parameters } = openDesign;
 	return h.div
 		.key(`live-${chat}`)
@@ -392,14 +385,7 @@ function wakeUp(text: string): { at: string; note: string } | undefined {
 	}
 }
 
-const assistantParts = (
-	h: H,
-	chat: string | null,
-	parts: readonly AssistantPart[],
-	results: StudioModel["results"],
-	designs: readonly Design[],
-	progress?: Step,
-) =>
+const assistantParts = (h: H, chat: string | null, parts: readonly AssistantPart[], results: StudioModel["results"], designs: readonly Design[]) =>
 	parts.map((part, index) => {
 		if (part.type === "text") return part.text.trim() !== "" && h.div.key(`${index}`).children(markdown(h, part.text));
 		const result = results[part.id];
@@ -478,10 +464,9 @@ const assistantParts = (
 				.class("meta")
 				.children(result.text.startsWith("The user skipped measurements.") ? "Measurements skipped" : result.text);
 		}
-		const now = !result && progress?.callId === part.id ? progress : undefined;
 		const stopped = result && failure(part, result);
 		const made = outcome(h, part, result, chat);
-		const shown = result ? pictures(h, result.pictures) : now?.picture && pictures(h, [now.picture]);
+		const shown = result && pictures(h, result.pictures);
 		return (
 			(stopped || made || shown) &&
 			h.div
@@ -504,21 +489,13 @@ const userMessage = (h: H, text: string, files: readonly string[], urls: readonl
 			pictures(h, urls),
 		);
 
-const entryView = (
-	h: H,
-	entry: ChatEntry,
-	chat: string | null,
-	results: StudioModel["results"],
-	designs: readonly Design[],
-	progress?: Step,
-	print?: Print,
-) => {
+const entryView = (h: H, entry: ChatEntry, chat: string | null, results: StudioModel["results"], designs: readonly Design[], print?: Print) => {
 	const row = h.li.key(entry.id).class(`entry ${entry.type}`);
 	switch (entry.type) {
 		case "user":
 			return row.children(userMessage(h, entry.text, entry.files, entry.pictures, entry.references));
 		case "assistant":
-			return row.children(assistantParts(h, chat, entry.parts, results, designs, progress), entry.error && h.p.class("note-error").children(entry.error));
+			return row.children(assistantParts(h, chat, entry.parts, results, designs), entry.error && h.p.class("note-error").children(entry.error));
 		case "event":
 			if (entry.job && print?.finished)
 				return row.children(
@@ -1038,7 +1015,7 @@ export const suggestedReplies = (model: StudioModel) => {
 };
 
 const log = StudioDef.fragment((h, model: StudioModel) => {
-	const { draft, busy, progress, failure, queued } = model.live;
+	const { draft, busy, failure, queued } = model.live;
 	const entries = model.entries ?? [];
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 	const lastAnswer = entries.findLastIndex(({ type }) => type === "assistant");
@@ -1059,16 +1036,8 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 					isBlank && welcome(h, model, designs),
 					h.ol.class("entries").children(
 						// h.lazy keys each row by its first argument. The chat id is the same for every row.
-						entries.map((entry, index) =>
-							h.lazy(
-								entryView,
-								entry,
-								model.chat,
-								model.results,
-								designs,
-								index === lastAnswer ? progress : undefined,
-								entry.type === "event" && entry.job ? model.prints[entry.job] : undefined,
-							),
+						entries.map((entry) =>
+							h.lazy(entryView, entry, model.chat, model.results, designs, entry.type === "event" && entry.job ? model.prints[entry.job] : undefined),
 						),
 					),
 					model.live.ask && model.chat && asked(h, model.chat, model.live.ask, designs),
@@ -1083,7 +1052,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 									.class("working")
 									.children(
 										h.span.class("rattle").attr("aria-hidden", "true"),
-										doing([...(answer?.type === "assistant" ? answer.parts : []), ...draft], model.results),
+										doing([...(answer?.type === "assistant" ? answer.parts : []), ...draft], model),
 									),
 							),
 					working(h, model),

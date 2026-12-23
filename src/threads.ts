@@ -3,9 +3,10 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import { type ConversationId, type Cursor, defineTool, type EntryId, type EntryRecord, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { FitTest, Print, Slice } from "./api.ts";
-import type { DesignDetails } from "./designer.ts";
+import type { SaveDetails } from "./draft.ts";
 import { findFit } from "./fit.ts";
 import { text } from "./mcp.ts";
+import { savedBy } from "./modeling.ts";
 import { recallChats } from "./memories.ts";
 import { printRecord } from "./outcomes.ts";
 import { PrintsDoc } from "./print-job.ts";
@@ -19,7 +20,7 @@ type Passage = {
 	text: string;
 	files?: string[];
 	pictures?: ImageContent[];
-	saved?: DesignDetails["saved"];
+	saved?: SaveDetails;
 	fit?: FitTest;
 	print?: ReturnType<typeof printRecord>;
 	slice?: Pick<Slice, "file" | "profile" | "filament" | "mode" | "minutes" | "grams">;
@@ -58,8 +59,8 @@ async function passage(
 	if (message?.role === "assistant" && words) return { ...base, role: "assistant", text: words };
 	if (message?.role !== "toolResult" || (message.isError && !card)) return;
 	if (["ask_dimensions", "ask_choice", "ask_markup"].includes(message.toolName)) return { ...base, role: message.toolName, text: words, pictures };
-	if (message.toolName === "design") {
-		const saved = (message.details as DesignDetails | undefined)?.saved;
+	if (message.toolName === "save_version" || message.toolName === "design") {
+		const saved = savedBy(message);
 		if (saved) return { ...base, role: "design", text: `${saved.design} v${saved.version}`, saved, pictures };
 	}
 	if (card?.visual?.kind === "fit") {

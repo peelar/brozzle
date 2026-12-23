@@ -29,7 +29,6 @@ export function worker(id: string, origin: string): Promise<string> {
 		"OPENAI_BASE_URL",
 		"OPENAI_MODEL",
 		"AGENT_MODEL",
-		"DESIGNER_MODEL",
 		"LAN_PRINTERS",
 		"WEB_SEARCH",
 		"POLL_MS",

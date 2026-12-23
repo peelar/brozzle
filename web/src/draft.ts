@@ -1,4 +1,3 @@
-import type { AssistantPart } from "../../src/api.ts";
 import { AsyncResult } from "effect/reactivity";
 import { missingChat, withComposer } from "./chat.ts";
 import { liveModel, ModelView, Parameters, Problems } from "./model-view.ts";
@@ -6,13 +5,11 @@ import { AppRoute, Message, StudioDef, type StudioModel } from "./studio.ts";
 import { BackLink, wayBack } from "./trail.ts";
 import { Blank, Icon, IconButton } from "./ui.ts";
 
-/** The last thing the agent said or does, so that a change can be asked for without leaving. */
+/** The last thing the agent said, so that a change can be asked for without leaving. */
 const lastWords = ({ live, entries }: StudioModel) => {
 	const asked = entries?.findLastIndex(({ type }) => type === "user") ?? -1;
-	const last = entries?.slice(asked + 1).findLast((entry) => entry.type === "assistant" && entry.parts.some(({ type }) => type === "text"));
-	const parts: readonly AssistantPart[] = live.draft.length > 0 ? live.draft : last?.type === "assistant" ? last.parts : [];
-	const part = parts.at(-1);
-	return part?.type === "call" ? part.name.replaceAll("_", " ") : part?.text;
+	const said = (entries?.slice(asked + 1) ?? []).flatMap((entry) => (entry.type === "assistant" ? entry.parts : []));
+	return [...said, ...live.draft].flatMap((part) => (part.type === "text" && part.text.trim() ? [part.text] : [])).at(-1);
 };
 
 export const draftView = StudioDef.fragment((h, model: StudioModel) => {
