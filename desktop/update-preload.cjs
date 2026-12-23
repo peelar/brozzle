@@ -15,7 +15,7 @@ if (process.isMainFrame && process.platform === "darwin" && process.arch === "ar
 	contextBridge.exposeInMainWorld("brozzleSpeech", {
 		transcribe: (pcm) => ipcRenderer.invoke("speech:transcribe", pcm),
 		cancel: () => ipcRenderer.send("speech:cancel"),
-		prepare: () => ipcRenderer.send("speech:prepare"),
+		prepare: () => ipcRenderer.invoke("speech:prepare"),
 	});
 }
 let observer;
