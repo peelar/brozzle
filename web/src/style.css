@@ -1950,6 +1950,15 @@ code {
 	background: var(--paper);
 	color: var(--ink);
 }
+/* It sits on the preview, so its hover and press tints stay opaque. */
+@media (hover: hover) {
+	.icon-button.stage-markup:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--ink) 10%, var(--paper));
+	}
+}
+.icon-button.stage-markup:active:not(:disabled) {
+	background: color-mix(in srgb, var(--ink) 18%, var(--paper));
+}
 .stage-view > .stage-retry {
 	position: absolute;
 	left: 10px;
