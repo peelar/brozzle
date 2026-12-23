@@ -20,7 +20,7 @@ import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { BackLink, Way, wayBack } from "./trail.ts";
-import { Blank, date, Failed, Icon, IconLink, Picture, size } from "./ui.ts";
+import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, size } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 
@@ -449,9 +449,11 @@ const DesignPage = Html.component({
 										}),
 							fallback && !unavailable && retryButton(),
 							!unavailable &&
-								Button(h, { onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: version.pictures[0] ?? null }) })
-									.class("button stage-markup")
-									.children(Icon(h, "markup"), "Mark up"),
+								IconButton(h, {
+									icon: "markup",
+									label: "Mark up",
+									onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: version.pictures[0] ?? null }),
+								}).class("stage-markup"),
 						),
 				h.div.class("thumbs").children(
 					h.button
