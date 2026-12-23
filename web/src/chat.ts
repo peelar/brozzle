@@ -413,6 +413,7 @@ const sliceProgress = (h: H, { id, file, design, stage, progress }: Slice, desig
 					h.strong(name),
 					h.span.class("meta").children(["Slicing", stage, progress !== null && `${Math.round(progress)}%`].filter(Boolean).join(" · ")),
 				),
+			Icon(h, "next"),
 			Progress(h, {
 				key: id,
 				props: { value: progress, valueText: stage ?? "Starting" },
@@ -421,7 +422,6 @@ const sliceProgress = (h: H, { id, file, design, stage, progress }: Slice, desig
 						.root(h.div.class("progress").attr("aria-label", `Slicing ${name}`))
 						.children(bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill")))),
 			}),
-			Icon(h, "next"),
 		);
 };
 
