@@ -608,11 +608,11 @@ const StudioNoDeps = StudioDef.make({
 				}),
 			),
 		OpenedTool: ($, { tool }) => $.evolve({ tool, toolsMenu: false }).run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
-		MadeWithTool: ($, { text, files, tool }) => {
+		MadeWithTool: ($, { text, files }) => {
 			const { chat } = $.model;
 			const draft = draftOf($.model, chat);
 			return $.evolve({
-				tool,
+				tool: null,
 				...withDraft($.model, chat, { ...CHANGED, text: [draft.text.trim(), text].filter(Boolean).join("\n\n"), files: [...draft.files, ...files] }),
 			});
 		},

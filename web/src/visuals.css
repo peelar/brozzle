@@ -1,12 +1,11 @@
-.geometry-checks,
-.fit-section {
+.geometry-checks {
 	border-top: 1.5px solid var(--ink);
 	margin-top: 16px;
 	padding-block: 10px;
 	overflow-wrap: anywhere;
 }
 /* A plain summary is a row a finger hits, led by the chevron that summary.text-button ends with. */
-:is(.geometry-checks, .fit-section details, .fit-settings) > summary:not([class]) {
+:is(.geometry-checks, .fit-settings) > summary:not([class]) {
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -15,10 +14,10 @@
 	cursor: pointer;
 	font-weight: 720;
 }
-:is(.geometry-checks, .fit-section details, .fit-settings) > summary:not([class])::-webkit-details-marker {
+:is(.geometry-checks, .fit-settings) > summary:not([class])::-webkit-details-marker {
 	display: none;
 }
-:is(.geometry-checks, .fit-section details, .fit-settings) > summary:not([class])::before {
+:is(.geometry-checks, .fit-settings) > summary:not([class])::before {
 	content: "";
 	flex: none;
 	width: 7px;
@@ -29,7 +28,7 @@
 	rotate: -45deg;
 	transition: rotate 140ms ease;
 }
-:is(.geometry-checks, .fit-section details, .fit-settings)[open] > summary:not([class])::before {
+:is(.geometry-checks, .fit-settings)[open] > summary:not([class])::before {
 	rotate: 45deg;
 	margin-bottom: 5px;
 }
@@ -63,8 +62,7 @@
 .check-label.check-warning {
 	color: var(--red);
 }
-.fit-test,
-.fit-form {
+.fit-test {
 	display: grid;
 	gap: 10px;
 	min-width: 0;
@@ -91,14 +89,12 @@
 	justify-self: start;
 }
 .fit-choices,
-.fit-misses,
-.fit-form .sizes {
+.fit-misses {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: 8px;
 }
-.fit-misses,
-.fit-form .sizes.pair {
+.fit-misses {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .fit-settings summary {
@@ -111,9 +107,6 @@
 .fit-history a {
 	font-weight: 700;
 }
-.fit-form {
-	margin-top: 10px;
-}
 .entry .fit-test,
 .entry .geometry-checks {
 	width: min(100%, 490px);
@@ -123,8 +116,7 @@
 	background: var(--slab);
 	box-shadow: 3px 3px var(--ink);
 }
-.fit-response,
-.fit-fields {
+.fit-response {
 	display: grid;
 	gap: 10px;
 }

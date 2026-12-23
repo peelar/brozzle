@@ -71,7 +71,7 @@ To move a folder of designs in, import its files one at a time, keeping each ret
 
 ## Projects and mesh edits
 
-With workspace access, use `projects.list()` and `projects.list({id})`. Pass the complete current project to `projects.save`, preserving its revision and unrelated entries. Use `projects.check({id,revision,design,version})` for assembly checks. Call `designs.checks({design,version})` before `fits.propose`. Private chat links and the fit result record stay in the studio.
+With workspace access, use `projects.list()` and `projects.list({id})`. Pass the complete current project to `projects.save`, preserving its revision and unrelated entries. Use `projects.check({id,revision,design,version})` for assembly checks. Call `designs.checks({design,version})` before `fits.propose`, and pass it a `label` that names what goes into the opening, such as `USB-C plug`: the owner sees it on the card. Private chat links and the fit result record stay in the studio.
 
 Inspect a saved version with `remix.inspect({design,version})`. Hole indices start at zero. Use absolute millimetres. For example, after checking the detected plate and its holes, preview a new diameter.
 

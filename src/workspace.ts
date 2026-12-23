@@ -36,7 +36,7 @@ import type {
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { board } from "./board.ts";
 import { ChatsDoc, listChats, titleOf } from "./chats.ts";
-import { answerFit, createFit, fitParameters, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
+import { answerFit, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { printSubject } from "./design-name.ts";
 import { createQueue, deleteDesign, DESIGNS, listDesigns, onDesignsChanged, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, onDraftChanged, type SaveDetails, takeNews, UPLOADS } from "./draft.ts";
@@ -766,18 +766,12 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			const change = await body.json().catch(() => null);
 			return isForHistory(change) ? recordHistoryOutcome(change) : harness.commit((tx) => recordOutcome(tx, change), context);
 		}
-		case "/api/fits":
-			return createFit(await body.json().catch(() => null));
 		case "/api/markup":
 			return answerMarkup(await body.formData());
 		case "/api/choice":
 			return answerChoice(await body.json().catch(() => null));
 		case "/api/project-offer":
 			return answerOffer(await body.json().catch(() => null));
-		case "/api/fits/parameters": {
-			const { design, version } = (await body.json().catch(() => null)) ?? {};
-			return fitParameters(design, version);
-		}
 		case "/api/fits/result":
 			return answerFit(await body.json().catch(() => null));
 		case "/api/dimensions":

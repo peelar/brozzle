@@ -83,9 +83,7 @@ test("repair an upload, move a hole and save the copy", { timeout: 120000 }, asy
 	await proof("design-narrow");
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.getByText("Design checks", { exact: false }).first().waitFor();
-	assert.equal(await page.getByText("Test an opening").isVisible(), false);
 	await page.locator(".geometry-checks summary").click();
-	await page.getByText("Test an opening").waitFor();
 	// The way back goes to an Adjust page too.
 	await page.locator("a.button", { hasText: "Adjust" }).click();
 	assert.equal(await page.getByLabel("hole2X", { exact: true }).inputValue(), "35");

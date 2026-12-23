@@ -266,7 +266,7 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	assert.deepEqual(await run(saveCopy), { design: "larger", version: 1 });
 	const checks = () => run('return await designs.checks({design:"case",version:1})');
 	assert.equal((await checks()).widths_mm[0].name, "opening");
-	const test = await run('return await fits.propose({design:"case",version:1,parameter:"opening",height:8,wall:2.4,widths:[12,12.5,13]})');
+	const test = await run('return await fits.propose({design:"case",version:1,label:"USB-C plug",parameter:"opening",height:8,wall:2.4,widths:[12,12.5,13]})');
 	assert.ok((await fetch(test.stl, { headers: { cookie } })).ok);
 	assert.equal(test.url, origin + "/designs/case?v=1");
 	assert.equal((await checks()).fits[0].id, test.id);

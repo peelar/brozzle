@@ -68,7 +68,12 @@ async function passage(
 		const visual = card.visual;
 		const fit = await findFit(visual.id);
 		if (!fit || fit.design !== visual.design || fit.version !== visual.version) return;
-		return { ...base, role: "fit", text: `Fit test strip for ${fit.design} v${fit.version}, ${fit.parameter}: ${stripResult(fit)}`, fit };
+		return {
+			...base,
+			role: "fit",
+			text: `Fit test strip for ${fit.design} v${fit.version}, ${fit.label ? `${fit.label} (${fit.parameter})` : fit.parameter}: ${stripResult(fit)}`,
+			fit,
+		};
 	}
 	if (card?.name === "slice_model") {
 		const slice = getSlices().find((s) => s.id === card.id && s.chat === String(entry.conversationId));

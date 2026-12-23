@@ -122,8 +122,8 @@ export type QueueAction =
 
 export type Column = "planned" | "printing" | "done";
 
-/** What the person opened from the + menu of the message box. `test` is the fit test he made there. */
-export type ChatTool = { kind: "measure"; photo: boolean } | { kind: "markup"; design: string } | { kind: "fit"; design: string; test?: string };
+/** What the person opened from the + menu of the message box. */
+export type ChatTool = { kind: "measure"; photo: boolean } | { kind: "markup"; design: string };
 
 /** A slicing in this browser. The agent's come from the server as `Slice`. */
 export type OwnSlice = {
@@ -319,7 +319,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedAttach: { photos: Schema.Boolean },
 	OpenedTool: { tool: wire<ChatTool | null>() },
 	/** What a tool made goes into the message, and `tool` stays open. */
-	MadeWithTool: { text: Schema.String, files: Files, tool: wire<ChatTool | null>() },
+	MadeWithTool: { text: Schema.String, files: Files },
 	/** Starts a message in `chat`, else in a new one, with what to attach. */
 	ClickedDiscuss: { text: Schema.String, files: Schema.optional(Files), chat: Schema.optional(Schema.String), pickPhotos: Schema.optional(Schema.Boolean) },
 	ClickedNewDesign: {},

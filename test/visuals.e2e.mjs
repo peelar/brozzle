@@ -18,7 +18,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 			"execute",
 			{
 				code: `await studio.show_checks({design:"display-case",version:1});
-			await studio.propose_fit_test({design:"display-case",version:1,parameter:"portWidth",widths:[12.1,12.4,12.7],height:8,wall:2.4});
+			await studio.propose_fit_test({design:"display-case",version:1,label:"USB-C plug",parameter:"portWidth",widths:[12.1,12.4,12.7],height:8,wall:2.4});
 			return "Ready"`,
 			},
 		],
@@ -100,15 +100,15 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	assert.ok(await desktop.getByText("Overhangs").isVisible());
 	await desktop.getByText("Hide location").click();
 	const phone = await tab(390);
-	await desktop.getByText("Test an opening").click();
-	await desktop.getByLabel("Opening width").selectOption("portWidth");
-	await desktop.getByLabel("Opening height").fill("8");
-	await desktop.getByLabel("Wall thickness").fill("2.4");
-	await proof(desktop, "form");
-	await desktop.getByText("Make strip").click();
-	await phone.getByText("Prepare strip").waitFor();
+	// A strip from before tests were labelled still works.
+	const { createFit } = await import("../src/fit.ts");
+	await createFit({ design: "display-case", version: 1, parameter: "portWidth", widths: [12.2, 12.6, 13], height: 8, wall: 2.4 });
+	await desktop.reload();
+	await phone.reload();
+	await phone.getByRole("heading", { name: "Fit test · port width" }).waitFor();
+	await phone.getByText("Prepare test strip").waitFor();
 	await proof(phone, "strip");
-	await desktop.getByText("Prepare strip").click();
+	await desktop.getByText("Prepare test strip").click();
 	await desktop.getByText("Fit strip · Display case", { exact: true }).waitFor();
 	await desktop.getByText("Compare time and filament").click();
 	await desktop.getByText("Whole part").waitFor({ timeout: 30000 });
@@ -116,7 +116,7 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	await desktop.getByRole("button", { name: "Prepare", exact: true }).click();
 	await desktop.getByRole("link", { name: "G-code" }).waitFor({ timeout: 30000 });
 	await proof(desktop, "sliced");
-	await phone.getByText("I have the strip").click();
+	await phone.getByText("I’ve printed it").click();
 	await phone.getByText("None worked").click();
 	await phone.getByText("All too narrow").waitFor();
 	await phone.getByRole("button", { name: "Back", exact: true }).click();
@@ -136,30 +136,28 @@ test("a saved enclosure, automatic checks and a fit result across clients", { ti
 	const session = await message.json();
 	await chat.goto(origin + "/chats/" + session.chat);
 	await chat.getByText("Try the narrowest opening first.").waitFor();
-	await chat.getByText("Prepare strip").waitFor();
+	await chat.getByText("Prepare test strip").waitFor();
 	await chat.reload();
-	await chat.getByText("Prepare strip").waitFor();
+	await chat.getByText("Prepare test strip").waitFor();
 	await checks(chat).click();
 	await chat.getByText("Overhangs").waitFor();
 	await chat.setViewportSize({ width: 1050, height: 1040 });
 	await proof(chat, "chat-fit");
 	await chat.setViewportSize({ width: 390, height: 880 });
-	await chat.getByText("Prepare strip").scrollIntoViewIfNeeded();
+	await chat.getByText("Prepare test strip").scrollIntoViewIfNeeded();
 	await proof(chat, "chat-fit-phone");
 	await chat.setViewportSize({ width: 1050, height: 1040 });
-	await chat.getByText("I have the strip").click();
+	await chat.getByText("I’ve printed it").click();
 	await chat.getByText("None worked").click();
 	await chat.getByText("All too narrow").click();
-	await chat.getByText("Try larger widths.").waitFor();
+	await chat.getByText("Ask in the chat for a strip with wider openings.").waitFor();
 	await desktop.goto(origin + "/designs/display-case?v=1");
 	await checks(desktop).click();
-	await desktop.getByText("Test an opening").click();
-	await desktop.getByLabel("Opening width").selectOption("portWidth");
-	assert.equal(await desktop.getByRole("spinbutton", { name: "A", exact: true }).inputValue(), "13.1");
+	await desktop.getByRole("heading", { name: "Fit test · USB-C plug" }).waitFor();
 	await phone.getByText("Save v2").click();
 	await phone.getByText("View v2").click();
 	await phone.reload();
-	await phone.getByText("B fit · 12.6 mm").waitFor();
+	await phone.getByText("B fits · 12.6 mm").waitFor();
 	await proof(phone, "saved");
 	const [design] = await (await desktop.request.get(origin + "/api/designs")).json();
 	assert.equal(design.versions.length, 2);
@@ -213,7 +211,7 @@ async function verifyProject(desktop, phone, origin, proof) {
 	await phone.goto(desktop.url());
 	await click("Add design");
 	await field("Requirement").fill("USB-C plug clears the rear wall");
-	await field("Fit test").selectOption({ label: "portWidth · B fit · 12.6 mm · v1" });
+	await field("Fit test").selectOption({ label: "port width · B fit · 12.6 mm · v1" });
 	await save();
 	await phone.getByText("Display case · v2").waitFor();
 	await click("Link chat");
@@ -290,7 +288,7 @@ async function verifyProject(desktop, phone, origin, proof) {
 	await phone.locator(".project-scene canvas[data-imports='1']").waitFor();
 	await phone.locator(".project-report .check-warning").first().waitFor();
 	await proof(phone, "step-assembly");
-	await desktop.getByText("portWidth · B fit · 12.6 mm · v1").waitFor();
+	await desktop.getByText("port width · B fit · 12.6 mm · v1").waitFor();
 	assert.deepEqual(await mesh(), before);
 	assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
 }
