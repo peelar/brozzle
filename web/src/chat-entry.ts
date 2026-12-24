@@ -1,8 +1,9 @@
 import { Effect, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { copy } from "./insecure.ts";
-import { StudioDef } from "./studio.ts";
+import { AppRoute, StudioDef } from "./studio.ts";
 import { Icon, IconButton, Wordmark } from "./ui.ts";
 
 const storageKey = "brozzle.studios";
@@ -170,6 +171,8 @@ export const chatEntry = StudioDef.fragment((h, download: string | undefined, co
 			h.footer.children(
 				// It has no chat and no printer: it opens, adjusts and slices a file.
 				h.a.attr("href", start).children("Open a design file"),
+				// They stay here when the person moves on to a studio, which has its own address.
+				AsyncResult.getOrElse(h.queries.designs, () => []).length > 0 && h.a.attr("href", AppRoute.Designs.href()).children("Designs in this browser"),
 				h.a.attr("href", "https://github.com/peelar/brozzle/blob/main/docs/server.md").children("Run it on a server"),
 			),
 		),

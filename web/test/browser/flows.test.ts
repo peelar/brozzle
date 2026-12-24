@@ -73,6 +73,7 @@ const RULED = [
 	"empty:/prints",
 	"empty:/slicing",
 	"alone:/open",
+	"alone:/designs",
 	"/prints|Menu",
 	"/chats/7|Add",
 	"/designs|New design",

@@ -870,6 +870,15 @@ for (const [label, viewport, mobile] of [
 				await shot("alone-saved");
 				await page.reload();
 				await page.getByText("31 ×").waitFor();
+				// Saved designs are found again without their link, also by somebody who came to open a studio.
+				await page.goto(`${url}/chat`);
+				await page.getByRole("link", { name: "Designs in this browser" }).click();
+				await heading("Designs");
+				await page.getByText("Only this browser has these").waitFor();
+				await shot("alone-designs");
+				assert.deepEqual(await small(), []);
+				await page.locator(".gallery").getByRole("link", { name: "Wall plate" }).click();
+				await page.getByText("31 ×").waitFor();
 				await page.getByRole("link", { name: "Slice", exact: true }).click();
 				await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice", exact: true }).click();
 				await page.getByText("AGPL-3.0-only").waitFor();
@@ -881,7 +890,8 @@ for (const [label, viewport, mobile] of [
 				await page.getByRole("button", { name: "Design actions" }).click();
 				await page.getByRole("button", { name: "Delete" }).click();
 				await page.locator(".popup").getByRole("button", { name: "Delete" }).click();
-				await heading("Open a design");
+				await heading("Designs");
+				await page.getByText("Clean plate so far.").waitFor();
 				await page.goto(`${url}/open`);
 			}
 		});

@@ -226,7 +226,7 @@ export const Bench = Html.component({
 				h,
 				{
 					back: h.props.back,
-					of: crumbs.design(design?.design, design?.version, setup.connected),
+					of: crumbs.design(design?.design, design?.version),
 					// A file or a link isn't a design here until it is saved, so its page is named after it.
 					...(design ? { title: "Adjust" } : { title: origin?.name ?? "Open a design", name: !!origin }),
 				},
