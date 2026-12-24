@@ -45,6 +45,11 @@ test("one owner's devices, revocable keys, sessions and shared copies", { timeou
 	});
 	assert.deepEqual(await (await change({ action: "toggle", enabled: false })).json(), { enabled: false, memories: [{ id: memory, text: "Prefer PETG" }] });
 	assert.deepEqual(await (await change({ action: "delete", id: memory })).json(), { enabled: false, memories: [] });
+	// Refused before it has all arrived. The workspace answers while the gateway still writes to it, and the reason must survive that.
+	for (let i = 0; i < 20; i++) {
+		const refused = await post("/api/projects", { name: "x".repeat(3 * 1024 * 1024) }, a.cookie);
+		assert.deepEqual([refused.status, await refused.json()], [413, { error: "Project upload too large." }]);
+	}
 	assert.equal((await get("/api/chat-model")).status, 401);
 	const chatSettings = async (cookie: string) => (await get("/api/chat-model", cookie)).json();
 	const defaults = await chatSettings(a.cookie);

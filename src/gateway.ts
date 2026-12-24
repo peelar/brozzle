@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { request, type IncomingMessage, type ServerResponse } from "node:http";
+import { request, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ownerWorkspace, root } from "./accounts.ts";
@@ -114,20 +114,30 @@ export async function forward(req: IncomingMessage, res: ServerResponse, origin:
 	const socketPath = await worker(id, origin);
 	if (res.destroyed) return;
 	const path = new URL(req.url!, origin);
-	const headers: Record<string, string> = { host: path.host, "x-brozzle-origin": origin, "x-brozzle-session": session };
+	// Without keep-alive the workspace closes the connection with its answer. A write that is still to come then fails, and the
+	// answer is lost, also that of a message or an approval that went through. With it, this side closes, once it has the answer.
+	const headers: Record<string, string> = { host: path.host, connection: "keep-alive", "x-brozzle-origin": origin, "x-brozzle-session": session };
 	for (const key of ["accept", "accept-encoding", "content-type", "content-length", "origin", "mcp-protocol-version"]) {
 		const value = req.headers[key];
 		if (typeof value === "string") headers[key] = value;
 	}
 	if (agent) headers["x-brozzle-agent"] = Buffer.from(JSON.stringify(agent)).toString("base64url");
 	const stream = request({ socketPath, path: agent ? path.pathname : path.pathname + path.search, method: req.method, headers, agent: false }, (upstream) => {
-		res.writeHead(upstream.statusCode!, { ...upstream.headers, "cache-control": "private, no-store" });
+		const answer: OutgoingHttpHeaders = { ...upstream.headers, "cache-control": "private, no-store" };
+		// These describe the connection to the workspace, not the one to the browser.
+		delete answer.connection;
+		delete answer["keep-alive"];
+		res.writeHead(upstream.statusCode!, answer);
 		upstream.on("error", () => res.destroy()).pipe(res);
 	});
 	stream.on("error", () => {
 		if (res.headersSent) res.destroy();
 		else res.writeHead(503).end('{"error":"Workspace unavailable"}');
 	});
-	res.once("close", () => stream.destroy());
+	res.once("close", () => {
+		stream.destroy();
+		// A refused upload is read to its end, or the browser would lose the answer the same way.
+		req.unpipe(stream).resume();
+	});
 	req.pipe(stream);
 }
