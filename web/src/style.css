@@ -3739,6 +3739,14 @@ main[aria-busy="true"] > .bar:only-child {
 	border-radius: 3px;
 	vertical-align: -1px;
 }
+.part-color[data-bought] {
+	border-radius: 50%;
+	background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, #fff 1px 3.5px);
+}
+.part-change[data-unsure] {
+	border-style: dashed;
+	background: var(--paper);
+}
 .part-label[data-behind] strong {
 	color: var(--dust);
 	font-weight: 500;
@@ -3777,6 +3785,12 @@ main[aria-busy="true"] > .bar:only-child {
 .stage-apart:has(~ .stage-markup) {
 	right: 62px;
 }
+.chat-design-bought {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 16px;
+}
+.chat-design-bought,
 .chat-design-gone {
 	padding: 8px 12px;
 	border-top: 1px solid var(--line);
@@ -3957,6 +3971,10 @@ a.job-link:hover {
 	border: 0;
 	border-bottom: 1.5px solid var(--line);
 	border-radius: 0;
+}
+/* Bought parts add layers and names. */
+.chat-design .model-view:has([data-bought]) {
+	height: clamp(280px, 56dvh, 520px);
 }
 .chat-design .job-link {
 	border: 0;

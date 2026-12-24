@@ -6,7 +6,9 @@ import type { Draft, Parameter, PlateArea } from "../../src/api.ts";
 import { cadWords } from "../../src/design-name.ts";
 import { areasOf, together } from "../../src/plates.ts";
 import type { Parts } from "./parts-view.ts";
+import { loadReferences } from "./reference-import.ts";
 import { date, Icon, IconButton } from "./ui.ts";
+import type { Viewer } from "./viewer.ts";
 
 /** A picture of a model, from the same side every time, so that versions can be compared. Nothing without WebGL. */
 export async function pictureOf(stl: Uint8Array): Promise<Blob | null> {
@@ -57,6 +59,7 @@ const load = async (url: string, signal: AbortSignal, fresh = false) => {
 	return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
 };
 
+type Bought = NonNullable<Parameters<Viewer["show"]>[4]>;
 /** `view` names the model: the camera stays while it is the same. An empty `stl` shows nothing yet. `steps` are the shapes on the way to `stl`, which is the last of them. `plates` lie close together. */
 const ShowModel = Mount.makeStream(
 	"ShowModel",
@@ -96,13 +99,13 @@ const ShowModel = Mount.makeStream(
 				let taken: string | undefined;
 				/** Changes that came while another one was playing. */
 				let waiting = 0;
-				const grow = async (shapes: readonly Uint8Array[], isNew: boolean, signal: AbortSignal, parts: Parts | undefined) => {
+				const grow = async (shapes: readonly Uint8Array[], isNew: boolean, signal: AbortSignal, parts: Parts | undefined, bought: Bought) => {
 					const final = shapes.at(-1);
 					if (!final || signal.aborted) return false;
 					viewer.makeRoom(final, isNew);
 					for (const [i, shape] of shapes.entries()) {
 						if (signal.aborted) return true;
-						viewer.show(shape, false, undefined, i === shapes.length - 1 ? parts : undefined);
+						viewer.show(shape, false, undefined, i === shapes.length - 1 ? parts : undefined, bought);
 						canvas.dataset.step = String(i + 1);
 						if (i < shapes.length - 1) await wait(waiting > 0 ? 80 : Math.min(STEP_MS, ALL_STEPS_MS / shapes.length));
 					}
@@ -122,6 +125,24 @@ const ShowModel = Mount.makeStream(
 							shape,
 							plates.map(({ area }) => area),
 						);
+					/** The bought parts beside what `moved` brought closer. None of them is in the model. */
+					const collect = async (moved: ReturnType<typeof together>["moved"], signal: AbortSignal): Promise<Bought> => {
+						const all = parts?.bought ?? [];
+						const meshes = await loadReferences(
+							all.flatMap((body) => (typeof body === "string" ? [] : body)),
+							signal,
+						);
+						return Promise.all(
+							all.map(async (body) => {
+								if (typeof body === "string") return (await load(body, signal, fresh)) ?? Promise.reject(new Error());
+								return body.map((shape) => {
+									const middle = [shape.x + shape.width / 2, shape.y + shape.depth / 2];
+									const to = moved(middle);
+									return { shape: { ...shape, x: shape.x + to[0]! - middle[0]!, y: shape.y + to[1]! - middle[1]! }, mesh: meshes.get(shape.mesh ?? "") };
+								});
+							}),
+						);
+					};
 					let reason: PreviewFailure["reason"] = "download";
 					return Effect.tryPromise(async (signal) => {
 						waiting--;
@@ -135,13 +156,16 @@ const ShowModel = Mount.makeStream(
 						played.add(stl);
 						if (steps?.length && !isPlayed && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
 							const shapes = (await Promise.all(steps.map((url) => load(url, signal)))).filter((shape) => shape !== undefined);
+							const closed = shapes.map(close);
+							const bought = await collect(closed.at(-1)?.moved ?? ((point) => point), signal);
 							reason = "parse";
 							if (
 								await grow(
-									shapes.map((shape) => close(shape).stl),
+									closed.map(({ stl }) => stl),
 									isNew,
 									signal,
 									parts,
+									bought,
 								)
 							) {
 								delete canvas.dataset.failed;
@@ -161,11 +185,20 @@ const ShowModel = Mount.makeStream(
 							fail(stl, "download");
 							return;
 						}
-						reason = "parse";
 						const { stl: model, moved } = placed ? { stl: placed, moved: (point: readonly number[]) => point } : close(loaded);
+						// Where the instructions put them means nothing beside a model that is laid out for printing.
+						if (files && !placed && parts!.bought) throw new Error();
+						const bought = await collect(moved, signal);
+						reason = "parse";
 						if (steps && !isNew) viewer.makeRoom(model, false);
 						// A body that was turned has another mesh, so its triangles are counted again.
-						viewer.show(model, isNew, point && moved(point), parts && placed ? { ...parts, triangles: files!.map((file) => (file!.length - 84) / 50) } : parts);
+						viewer.show(
+							model,
+							isNew,
+							point && moved(point),
+							parts && placed ? { ...parts, triangles: files!.map((file) => (file!.length - 84) / 50) } : parts,
+							bought,
+						);
 						if (parts) taken = source;
 						delete canvas.dataset.failed;
 						last = view;
@@ -176,25 +209,29 @@ const ShowModel = Mount.makeStream(
 );
 
 const CHANGE = { new: "New", changed: "Changed", moved: "Moved" };
+/** A bought part may be called the same as a printed one, or as another bought one. */
+const keyOf = ({ name, bodies, bought }: Parts["groups"][number]) => (bought ? `bought ${bodies[0]} ${name}` : name);
 /** The name of each part with its line. The viewer puts them where the parts are, and hides them until then. */
 const PartLabels = <M>(h: Html.H<M>, { groups, colors }: Parts) =>
 	h.div
 		.key("labels")
 		.class("part-labels")
 		.children(
-			h.svg.attr("aria-hidden", "true").children(groups.map(({ name }) => h.g.key(name).children(h.path, h.circle.attr("r", "3")))),
-			groups.map(({ name, bodies, change }) =>
-				h.div
-					.key(name)
+			h.svg.attr("aria-hidden", "true").children(groups.map((group) => h.g.key(keyOf(group)).children(h.path, h.circle.attr("r", "3")))),
+			groups.map((group) => {
+				const { name, bodies, change, bought } = group;
+				return h.div
+					.key(keyOf(group))
 					.class("part-label")
 					.children(
 						h.strong.children(
-							h.span.class("part-color").attrs({ style: `background: ${colors[bodies[0]!]}`, "aria-hidden": "true" }),
+							h.span.class("part-color").attrs({ ...(bought ? { "data-bought": "" } : { style: `background: ${colors[bodies[0]!]}` }), "aria-hidden": "true" }),
 							h.span.class("part-name").children(bodies.length > 1 ? `${bodies.length} × ${name}` : name),
 						),
 						change && h.span.class("part-change").children(CHANGE[change]),
-					),
-			),
+						bought?.isUnsure && h.span.class("part-change").attr("data-unsure", "").children("Check size"),
+					);
+			}),
 		);
 
 export const ModelView = <M, C extends View.Children<M>>(

@@ -303,6 +303,8 @@ export type Place = {
 export type Reference = Place & {
 	/** Where the others of the same part sit. */
 	also?: Place[];
+	/** The design these places are in. Without it, the first of the project. */
+	design?: string;
 	/** The narrower part under its rim, in the middle, that goes through a hole in the print: a key switch, a round button. */
 	below?: { width: number; depth: number; height: number };
 	/** Its size is known and its place in the design isn't yet. X, Y and Z then say nothing. */

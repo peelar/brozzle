@@ -82,6 +82,7 @@ const reference = obj(
 		mesh: opt(str({ pattern: "^[a-f0-9]{64}$", description: "Existing workspace STEP mesh hash. Preserve imported dimensions." })),
 		...placeFields,
 		also: opt(arr(place, { maxItems: 199, description: "Where the others of the same part sit" })),
+		design: opt(str({ maxLength: 100, description: "Id of the design it sits in" })),
 		width: length,
 		depth: length,
 		height: length,

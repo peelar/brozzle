@@ -55,14 +55,18 @@ function referenceBox({ width, depth, height, holes }: Reference) {
 	return new ExtrudeGeometry(profile, { depth: height, bevelEnabled: false });
 }
 
-function referenceMesh({ shape, color, access }: Overlay, stl?: Uint8Array) {
+function referenceGeometry(shape: Reference, stl?: Uint8Array) {
 	const geometry = stl ? stlGeometry(stl) : referenceBox(shape);
 	// Each row says which of the part's axes the design's X, Y or Z is.
 	const [x, y, z] = turnOf(shape).map(([axis, sign]) => [0, 1, 2].map((k) => (k === axis ? sign : 0))) as [number[], number[], number[]];
 	geometry.applyMatrix4(new Matrix4().set(x[0]!, x[1]!, x[2]!, 0, y[0]!, y[1]!, y[2]!, 0, z[0]!, z[1]!, z[2]!, 0, 0, 0, 0, 1));
 	geometry.computeBoundingBox();
 	const { min } = geometry.boundingBox!;
-	geometry.translate(shape.x - min.x, shape.y - min.y, shape.z - min.z);
+	return geometry.translate(shape.x - min.x, shape.y - min.y, shape.z - min.z);
+}
+
+function referenceMesh({ shape, color, access }: Overlay, stl?: Uint8Array) {
+	const geometry = referenceGeometry(shape, stl);
 	const mesh = new Mesh(
 		geometry,
 		new MeshStandardMaterial({
@@ -78,7 +82,14 @@ function referenceMesh({ shape, color, access }: Overlay, stl?: Uint8Array) {
 
 export type Viewer = {
 	/** Shows a binary STL. The camera stays unless `fit`. */
-	show(stl: Uint8Array, fit: boolean, point?: readonly number[], parts?: Parts): void;
+	show(
+		stl: Uint8Array,
+		fit: boolean,
+		point?: readonly number[],
+		parts?: Parts,
+		/** The bodies of the bought parts among them, in order: an STL, or shapes with the file some have. */
+		bought?: readonly (Uint8Array | readonly { shape: Reference; mesh: Uint8Array | undefined }[])[],
+	): void;
 	/** Pulls the parts apart, or puts them together. */
 	setApart(isApart: boolean): void;
 	/** Moves the camera so that a model has room before it is shown. Not once the person turned it, unless `anyway`. */
@@ -167,7 +178,7 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 		if (!width || !height) return;
 		const box = view.bounds();
 		const center = box.getCenter(new Vector3());
-		const look = new Vector3(-0.75, -1, 0.75).normalize();
+		const look = new Vector3(-0.75, -1, view.from).normalize();
 		const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((n) =>
 			new Vector3(n & 1 ? box.max.x : box.min.x, n & 2 ? box.max.y : box.min.y, n & 4 ? box.max.z : box.min.z).sub(center),
 		);
@@ -224,7 +235,7 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 	observer.observe(canvas);
 
 	return {
-		show(stl, shouldFit, point, made) {
+		show(stl, shouldFit, point, made, bought = []) {
 			const geometry = stlGeometry(stl);
 			const { min } = geometry.boundingBox!;
 			geometry.computeBoundingSphere();
@@ -247,14 +258,35 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 			parts?.close();
 			parts = undefined;
 			const count = geometry.getAttribute("position").count / 3;
-			if (made && made.triangles.reduce((sum, own) => sum + own, 0) === count)
-				parts = createPartsView(geometry.getAttribute("position").array as Float32Array, made, {
-					canvas,
-					renderer,
-					camera,
-					draw,
-					ink: colors.getPropertyValue("--ink").trim(),
+			if (made && made.triangles.reduce((sum, own) => sum + own, 0) === count) {
+				const added = bought.map((body) => {
+					if (body instanceof Uint8Array) return [stlCorners(body)];
+					return body.map(({ shape, mesh }) => {
+						const solid = referenceGeometry(shape, mesh);
+						solid.dispose();
+						return solid.getAttribute("position").array as Float32Array;
+					});
 				});
+				const all = [geometry.getAttribute("position").array as Float32Array, ...added.flat()];
+				const corners = new Float32Array(all.reduce((sum, { length }) => sum + length, 0));
+				let at = 0;
+				for (const own of all) {
+					corners.set(own, at);
+					at += own.length;
+				}
+				const triangles = [...made.triangles, ...added.map((own) => own.reduce((sum, { length }) => sum + length / 9, 0))];
+				parts = createPartsView(
+					corners,
+					{ ...made, triangles },
+					{
+						canvas,
+						renderer,
+						camera,
+						draw,
+						ink: colors.getPropertyValue("--ink").trim(),
+					},
+				);
+			}
 			if (parts) scene.add(parts.object);
 			canvas.toggleAttribute("data-flat", !parts || parts.isFlat);
 			body.visible = edges.visible = grid.visible = !parts;

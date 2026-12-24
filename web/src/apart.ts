@@ -15,8 +15,9 @@ const shared = (a: Box, b: Box, axis: number) => Math.min(a.max[axis]!, b.max[ax
 /** One lies over the other, seen from above. Parts that only touch at an edge don't. */
 const isOver = (a: Box, b: Box) => [0, 1].every((axis) => shared(a, b, axis) > 0.1 * Math.min(span(a, axis), span(b, axis)));
 
-/** Room between two parts, as a share of the longest side of the design. */
-const GAP = 0.24;
+/** Room between two parts, as a share of the longest side of the design. More with bought parts, which are small and lie under wide ones. */
+export const GAP = 0.24;
+export const WIDE_GAP = 0.34;
 
 /**
  * How far each group of parts moves. What lies over another part rises above it, in the order they are stacked. A thin
@@ -24,11 +25,11 @@ const GAP = 0.24;
  * stay where they are. A part inside another leaves it on the side where nothing is in its way: `isClosed` says whether
  * group `outer` covers group `inner` on its upper or lower side.
  */
-export function apart(groups: readonly (readonly Box[])[], isClosed: (outer: number, inner: number, side: "above" | "below") => boolean): Vec[] {
+export function apart(groups: readonly (readonly Box[])[], isClosed: (outer: number, inner: number, side: "above" | "below") => boolean, room = GAP): Vec[] {
 	const boxes = groups.map(around);
 	const all = around(boxes);
 	const longest = Math.max(span(all, 0), span(all, 1), span(all, 2));
-	const gap = longest * GAP;
+	const gap = longest * room;
 	const moves: Vec[] = groups.map(() => [0, 0, 0]);
 
 	const aside = boxes.map((box, i) => {

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DesignBody } from "../../src/api.ts";
+import type { DesignBody, Instructions, PurchasedPart, Reference } from "../../src/api.ts";
 import { changesSince, groupsOf } from "../../src/bodies.ts";
 import { apart, type Box, orderOf, stack } from "../src/apart.ts";
+import { boughtIn } from "../src/bought-parts.ts";
 
 const body = (name: string, mesh: string, volume: number, x = 0): DesignBody => ({ name, triangles: 12, mesh, measures: [volume, 1, 1, 1, 1], at: [x, 0, 0] });
 
@@ -65,4 +66,62 @@ test("labels never lie on each other or leave the view, and lines that would cro
 		assert.ok(tops[i]! >= 0 && tops[i]! + heights[i]! <= at.room);
 		if (n) assert.ok(tops[i]! >= tops[order[n - 1]!]! + heights[order[n - 1]!]!);
 	}
+});
+
+test("a bought part shows only where its project places it, and says when its size isn't checked", () => {
+	const vouched = (by: "you" | "maker" | "photo") => ["Width", "Depth", "Height"].map((size) => ({ size, by }));
+	const at = (x: number, more: Partial<Reference> = {}): Reference => ({
+		x,
+		y: 0,
+		z: 5,
+		width: 10,
+		depth: 8,
+		height: 3,
+		holes: [],
+		checked: vouched("maker"),
+		...more,
+	});
+	const buy = (name: string, quantity: number, reference?: Reference): PurchasedPart => ({
+		id: name,
+		name,
+		variant: "",
+		quantity,
+		owned: false,
+		source: "",
+		url: "",
+		...(reference && { reference }),
+	});
+	const link = (design: string) => ({ design, version: 0, follows: true, requirement: "" });
+	const parts = [
+		buy("Switch", 6, at(0, { also: [{ x: 20, y: 0, z: 5, spin: 90 }] })),
+		buy("Board", 1, at(40, { checked: vouched("maker").slice(1) })),
+		buy("Speaker", 1, at(60, { checked: vouched("photo") })),
+		buy("Amplifier", 1, at(0, { unplaced: true })),
+		buy("Cable", 1),
+		buy("Clip screw", 2, at(0, { design: "clip" })),
+	];
+	const project = { designs: [link("case"), link("clip")], parts };
+	const stacked = [body("Base", "a", 1), { ...body("Case", "b", 1), at: [0, 0, 3] as [number, number, number] }];
+	const own = boughtIn(project, "case", stacked, undefined);
+	assert.deepEqual(
+		own.bought.map(({ name, bodies, isUnsure }) => [name, bodies.length, isUnsure]),
+		[
+			["Switch", 2, false],
+			["Board", 1, true],
+			["Speaker", 1, true],
+		],
+	);
+	const [, turned] = own.bought[0]!.bodies as Reference[][];
+	assert.deepEqual([turned![0]!.x, turned![0]!.spin], [20, 90]);
+	assert.deepEqual(own.missing, ["4 × Switch", "Amplifier", "Cable"]);
+	assert.deepEqual(boughtIn(project, "clip", stacked, undefined).missing, ["Clip screw"]);
+	assert.deepEqual(boughtIn(project, "stand", stacked, undefined), { bought: [], missing: [], isAssembled: false });
+
+	// Laid out for printing, the places are those of the instructions. One put together keeps the project's.
+	const guide = { id: "g", parts: [{ name: "Base" }, { name: "Case" }, { name: "switch", need: 0 }], resized: ["switch"] } as unknown as Instructions;
+	const flat = stacked.map((one) => ({ ...one, at: [0, 0, 0] as [number, number, number] }));
+	const assembled = boughtIn(project, "case", flat, guide);
+	assert.deepEqual(assembled.bought, [{ name: "Switch", bodies: ["api/instructions/g/2.stl"], isUnsure: true }]);
+	assert.equal(assembled.isAssembled, true);
+	assert.equal(boughtIn(project, "case", stacked, guide).isAssembled, false);
 });

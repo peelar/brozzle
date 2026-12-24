@@ -3,10 +3,11 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { ChatEntry, Design, Draft, GoRequest, PlateArea, Scene, Visual } from "../../src/api.ts";
+import type { ChatEntry, Design, Draft, GoRequest, PlateArea, Project, Scene, Visual } from "../../src/api.ts";
 import { changesSince, groupsOf } from "../../src/bodies.ts";
 import { subjectOf } from "../../src/design-name.ts";
 import { colorsOf } from "./apart.ts";
+import { boughtIn } from "./bought-parts.ts";
 import { ReloadPreview } from "./designs.ts";
 import { instructionsLink } from "./instructions.ts";
 import { liveModel, ModelView, PreviewFailure } from "./model-view.ts";
@@ -301,8 +302,17 @@ export const designCard = <M>(
 		openDesign,
 		isBusy,
 		designs,
+		builds,
 		onGo,
-	}: { chat: string; openDesign: Draft | null; isBusy: boolean; designs: readonly Design[] | null; onGo: (request: GoRequest) => M },
+	}: {
+		chat: string;
+		openDesign: Draft | null;
+		isBusy: boolean;
+		designs: readonly Design[] | null;
+		/** All projects, to find what was bought for the design. */
+		builds: readonly Project[];
+		onGo: (request: GoRequest) => M;
+	},
 ) => {
 	const live = isLive ? openDesign : null;
 	// The newest card shows the version the design is on, once the list has the one its request saved.
@@ -337,16 +347,24 @@ export const designCard = <M>(
 	const scene = isLarge && !live ? scenes.find((scene) => scene.version === saved?.version) : undefined;
 	const pictured = scene ?? scenes.find(({ id }) => id === inUse?.id);
 	const found = model ? openDesign!.parts : version?.bodies;
-	const bodies = isLarge && found && found.length > 1 ? found : undefined;
+	// The project's places are in the version it is on, which the agent works on from there.
+	const shown = live ? base && { design: base.id, version: base.version } : saved;
+	const own = builds.filter(({ designs }) => designs.some((link) => link.design === shown?.design && (link.follows || link.version === shown.version)));
+	const build = own.find(({ chats }) => chats.includes(chat)) ?? own[0];
+	// Laid out for printing, it shows as its instructions put it together.
+	const guide = version && !model ? design?.instructions?.find((guide) => guide.version === version.number) : undefined;
+	const placed = found?.map(({ name }) => guide?.parts.findIndex((part) => part.need === undefined && part.name === name) ?? -1);
+	const { bought, missing, isAssembled } =
+		isLarge && found?.length && shown
+			? boughtIn(build, shown.design, found, placed!.every((index) => index >= 0) ? guide : undefined)
+			: { bought: [], missing: [], isAssembled: false };
+	const bodies = isLarge && found?.length && (found.length > 1 || bought.length) ? found : undefined;
 	// The agent may save more than once on the way, so what is new is told from before the first of them.
 	const versions = designs?.find(({ id }) => id === (live ? base?.id : saved?.design))?.versions;
 	const isOwn = live || saved?.version === made?.version;
 	const start = versions?.find(({ number }) => number === ((isOwn && first) || saved?.version));
 	const before = versions?.find(({ number }) => number === (live && !first ? base?.version : start?.from));
 	const since = bodies && before?.bodies?.length ? changesSince(bodies, before.bodies) : undefined;
-	// Laid out for printing, it shows as its instructions put it together.
-	const guide = version && !model ? design?.instructions?.find((guide) => guide.version === version.number) : undefined;
-	const placed = bodies?.map(({ name }) => guide?.parts.findIndex((part) => part.need === undefined && part.name === name) ?? -1);
 	const groups = bodies && groupsOf(bodies.map(({ name }) => name));
 	const parts = bodies && {
 		triangles: bodies.map(({ triangles }) => triangles),
@@ -354,8 +372,15 @@ export const designCard = <M>(
 			groups!,
 			bodies.map(({ color }) => color),
 		),
-		groups: groups!.map((group) => ({ ...group, change: group.bodies.map((i) => since?.changes[i]).find(Boolean) })),
-		...(guide && placed!.every((index) => index >= 0) && { files: placed!.map((index) => `api/instructions/${guide.id}/${index}.stl`) }),
+		groups: [
+			...groups!.map((group) => ({ ...group, change: group.bodies.map((i) => since?.changes[i]).find(Boolean) })),
+			...bought.map(({ name, isUnsure, bodies: own }, n) => {
+				const first = bodies.length + bought.slice(0, n).reduce((sum, { bodies }) => sum + bodies.length, 0);
+				return { name, bodies: own.map((_, i) => first + i), bought: { isUnsure } };
+			}),
+		],
+		...(bought.length && { bought: bought.flatMap(({ bodies }) => bodies) }),
+		...(isAssembled && { files: placed!.map((index) => `api/instructions/${guide!.id}/${index}.stl`) }),
 	};
 	const extra = (key: string, href: string, title: string, meta: string) =>
 		h.a.key(key).class("chat-design-extra").attr("href", href).children(h.span(title), h.span.class("meta").children(meta), Icon(h, "next"));
@@ -398,6 +423,14 @@ export const designCard = <M>(
 						.map(({ name }) => name)
 						.join(", ")}`,
 				),
+			(bought.length > 0 || missing.length > 0) &&
+				h.p
+					.class("chat-design-bought meta")
+					.children(
+						bought.length > 0 && h.span.children(h.span.class("part-color").attrs({ "data-bought": "", "aria-hidden": "true" }), "Bought, not printed"),
+						missing.length > 0 &&
+							h.span.children(`Place not known yet: ${[...missing.slice(0, 4), ...(missing.length > 4 ? [`${missing.length - 4} more`] : [])].join(", ")}`),
+					),
 			scene &&
 				h.div
 					.class("chat-design-scene")

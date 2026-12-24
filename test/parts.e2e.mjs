@@ -24,6 +24,7 @@ const guide = {
 	title: "Card box",
 	steps: [
 		{ title: "Set down the tray", text: "Open side up.", parts: [{ body: "Tray" }] },
+		{ title: "Put in the magnet", text: "In the corner.", from: "top", parts: [], uses: [{ name: "Magnet", boxes: [{ at: [2, 2, 2], size: [10, 10, 3] }] }] },
 		{ title: "Close the lid", text: "Lip down.", from: "top", parts: [{ body: "Lid", turn: { x: 2 }, at: [0, 0, 26] }] },
 	],
 };
@@ -188,12 +189,53 @@ test("a design shows its parts, their names and what changed", { timeout: 150000
 		assert.equal(await page.getByRole("button", { name: "Latest" }).count(), 0);
 	}
 
+	// The project's bought parts show among the printed ones, and never get into the file that is printed.
+	const [keyboard] = (await (await phone.request.get(studio.origin + "/api/designs")).json()).filter(({ id }) => id === "keyboard");
+	const printed = async () => Buffer.from(await (await phone.request.get(`${studio.origin}/${keyboard.versions[0].stl}`)).body());
+	const file = await printed();
+	const part = (name, quantity, reference) => ({ id: name.toLowerCase(), name, variant: "", quantity, owned: false, source: "", url: "", reference });
+	const known = ["Width", "Depth", "Height"].map((size) => ({ size, by: "maker" }));
+	const spots = [0, 1, 2, 3, 4, 5].map((i) => ({ x: 15 + (i % 3) * 25, y: 18 + (i < 3 ? 25 : 0), z: 17 }));
+	const project = {
+		id: "",
+		revision: 0,
+		name: "Keyboard",
+		chats: [String(chat)],
+		designs: [{ design: "keyboard", version: 0, follows: true, requirement: "" }],
+		parts: [
+			part("Switch", 6, { ...spots[0], also: spots.slice(1), width: 14, depth: 14, height: 12, holes: [], checked: known }),
+			part("Controller", 1, { x: 6, y: 6, z: 4, width: 21, depth: 18, height: 4, holes: [], checked: known.slice(1) }),
+			// Named like a printed part.
+			part("Base", 1, { x: 60, y: 40, z: 4, width: 20, depth: 20, height: 5, holes: [], checked: known }),
+			part("Speaker", 1, { x: 0, y: 0, z: 0, unplaced: true, width: 28, depth: 28, height: 5, holes: [], checked: known }),
+		],
+	};
+	assert.ok((await post(phone, "/api/projects", { data: project })).ok());
+	for (const page of [phone, desktop]) {
+		await shows(page, ["6 × Keycap", "6 × Switch", "Base", "Base", "Case Changed", "Controller Check size", "Light bar New"]);
+		await card(page).getByText("Bought, not printed").waitFor();
+		await card(page).getByText("Place not known yet: Speaker").waitFor();
+		await page.waitForTimeout(600);
+		assert.ok(await inside(page), "the bought parts' labels fit too");
+	}
+	assert.ok(file.equals(await printed()));
+	assert.equal(
+		file.readUInt32LE(80),
+		keyboard.versions[0].bodies.reduce((sum, { triangles }) => sum + triangles, 0),
+	);
+
 	// Parts laid out for printing show as the instructions put them together.
 	const other = await say(phone, "Design a card box", answers.flat);
 	await phone.goto(`${studio.origin}/chats/${other}`);
 	await phone.getByText("The box prints flat.").waitFor();
 	await shows(phone, ["Lid", "Tray"]);
 	await card(phone).getByRole("button", { name: "Put together" }).waitFor();
+	// So does what was bought for it, which has no place in the layout itself.
+	const magnet = part("Magnet", 2, { x: 0, y: 0, z: 0, unplaced: true, width: 10, depth: 10, height: 3, holes: [], checked: known });
+	const cardBox = { ...project, name: "Card box", chats: [String(other)], designs: [{ ...project.designs[0], design: "card-box" }], parts: [magnet] };
+	assert.ok((await post(phone, "/api/projects", { data: cardBox })).ok());
+	await shows(phone, ["Lid", "Magnet", "Tray"]);
+	await card(phone).getByText("Place not known yet: Magnet").waitFor();
 
 	// A studio from before versions kept their parts finds them when it starts.
 	await stop();
@@ -207,5 +249,5 @@ test("a design shows its parts, their names and what changed", { timeout: 150000
 	studio = await start();
 	const later = await open(390, 844);
 	await later.goto(`${studio.origin}/chats/${chat}`);
-	await shows(later, after);
+	await shows(later, ["6 × Keycap", "6 × Switch", "Base", "Base", "Case Changed", "Controller Check size", "Light bar New"]);
 });

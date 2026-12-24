@@ -32,7 +32,7 @@ const SIDES = [
 export function readReference(fields: Html.SubmitPayload["fields"], before?: Reference): Reference | undefined {
 	if (!fields.placed) {
 		if (!before) return;
-		const { up: _up, spin: _spin, also: _also, ...sizes } = before;
+		const { up: _up, spin: _spin, also: _also, design: _design, ...sizes } = before;
 		return { ...sizes, x: 0, y: 0, z: 0, unplaced: true };
 	}
 	const { width, depth, height, mesh, distance } = fields;
@@ -58,6 +58,7 @@ export function readReference(fields: Html.SubmitPayload["fields"], before?: Ref
 		height: +height,
 		...first!,
 		...(also.length && { also }),
+		...(before?.design && { design: before.design }),
 		...(before?.below && { below: before.below }),
 		holes,
 		...(mesh && { mesh }),

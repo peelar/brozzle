@@ -305,6 +305,22 @@ test("a bought part has one size, from its project, wherever it shows, and what 
 	assert.equal((await use("save_part", { project: id, part: made.part, quantity: 3, at: twice })).placed, "2 of 3");
 	assert.deepEqual((await read()).parts[0]!.reference!.also, [twice[1]]);
 	await use("save_part", { project: id, part: made.part, quantity: 1, at: twice.slice(0, 1) });
+	// A place is in one design. With several, the agent says which, and the part stays in that one.
+	assert.equal((await read()).parts[0]!.reference!.design, "box");
+	await ask("say", { text: "design copy" });
+	assert.deepEqual(
+		(await read()).designs.map(({ design }) => design),
+		["box", "copy"],
+	);
+	const screw = await use("save_part", { project: id, name: "Screw", width: 3, depth: 3, height: 8 });
+	assert.match(await refused("save_part", { project: id, part: screw.part, at: twice.slice(0, 1) }), /several designs/);
+	assert.match(await refused("save_part", { project: id, part: screw.part, at: twice.slice(0, 1), design: "gone" }), /isn't in this project/);
+	await use("save_part", { project: id, part: screw.part, at: [{ x: 90, y: 90, z: 0 }], design: "copy" });
+	assert.deepEqual(
+		(await read()).parts.map(({ reference }) => reference!.design),
+		["box", "copy"],
+	);
+	await use("save_project", { ...(await read()), parts: (await read()).parts.slice(0, 1) });
 	// Placed, it is checked with the room its port needs.
 	await use("save_part", { project: id, part: made.part, at: [{ x: 0, y: 0, z: 5 }] });
 	const { revision } = await read();

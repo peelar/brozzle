@@ -7,6 +7,7 @@ import {
 	Color,
 	Group,
 	LineBasicMaterial,
+	LineDashedMaterial,
 	LineSegments,
 	Mesh,
 	MeshBasicMaterial,
@@ -21,21 +22,43 @@ import {
 	WebGLRenderTarget,
 } from "three";
 import type { BodyChange, BodyGroup } from "../../src/bodies.ts";
-import { apart, type Box, orderOf, type Point, stack } from "./apart.ts";
+import type { BoughtBody } from "./bought-parts.ts";
+import { apart, type Box, GAP, orderOf, type Point, stack, WIDE_GAP } from "./apart.ts";
 import { edgeLines } from "./edges.ts";
 
 export type Parts = {
 	/** How many triangles of the model each body has, in the order they follow each other. */
 	triangles: readonly number[];
-	groups: readonly (BodyGroup & { change?: BodyChange | undefined })[];
+	groups: readonly (BodyGroup & { change?: BodyChange | undefined; bought?: { isUnsure: boolean } })[];
 	isApart: boolean;
-	/** Of each body. */
+	/** The bodies of bought parts. They come after those of the design and aren't in its model. */
+	bought?: readonly BoughtBody[];
+	/** Of each body of the design. */
 	colors: readonly string[];
 	/** The files of the bodies where they sit assembled, for a design laid out for printing. They take the place of the model. */
 	files?: readonly string[];
 };
 
 const MOVE_MS = 550;
+
+/** Hatched in ink on white, as in a drawing, so that no printed part looks like it, whatever its color. */
+function boughtMaterial(ink: string, isUnsure: boolean, pixels: number) {
+	const material = new MeshStandardMaterial({
+		color: "#ffffff",
+		roughness: 0.75,
+		metalness: 0,
+		...(isUnsure && { transparent: true, opacity: 0.45, depthWrite: false }),
+	});
+	material.onBeforeCompile = (shader) => {
+		shader.uniforms.ink = { value: new Color(ink) };
+		shader.fragmentShader = shader.fragmentShader.replace("void main() {", "uniform vec3 ink;\nvoid main() {").replace(
+			"#include <color_fragment>",
+			`#include <color_fragment>
+				if (mod(gl_FragCoord.x + gl_FragCoord.y, ${(6 * pixels).toFixed(1)}) < ${(1.4 * pixels).toFixed(1)}) diffuseColor.rgb = mix(diffuseColor.rgb, ink, 0.6);`,
+		);
+	};
+	return material;
+}
 /** How many pixels wide and high the picture is that tells which part shows where. */
 const LOOK = 128;
 const WIDE = 560;
@@ -59,6 +82,8 @@ export type PartsView = {
 	label(): void;
 	/** Parts that lie side by side have nothing to put together. */
 	isFlat: boolean;
+	/** The usual height to look from. Lower with bought parts, so that what is wide doesn't hide the small ones under it. */
+	from: number;
 	close(): void;
 };
 
@@ -69,13 +94,14 @@ export function createPartsView(
 ): PartsView {
 	const object = new Group();
 	const edges = new LineBasicMaterial({ color: ink, transparent: true, opacity: 0.55 });
+	const dashes = new LineDashedMaterial({ color: ink, dashSize: 1.6, gapSize: 1.2 });
 	const starts: number[] = [];
 	let start = 0;
 	for (const count of triangles) {
 		starts.push(start);
 		start += count * 9;
 	}
-	const pieces = groups.map(({ bodies }) => {
+	const pieces = groups.map(({ bodies, bought }) => {
 		const group = new Group();
 		const boxes = bodies.map((body): Box => {
 			const own = corners.slice(starts[body], starts[body]! + triangles[body]! * 9);
@@ -84,7 +110,12 @@ export function createPartsView(
 			geometry.computeVertexNormals();
 			geometry.computeBoundingBox();
 			const lines = new BufferGeometry().setAttribute("position", new BufferAttribute(edgeLines(own, 25), 3));
-			group.add(new Mesh(geometry, new MeshStandardMaterial({ color: colors[body]!, roughness: 0.75, metalness: 0 })).add(new LineSegments(lines, edges)));
+			const material = bought
+				? boughtMaterial(ink, bought.isUnsure, renderer.getPixelRatio())
+				: new MeshStandardMaterial({ color: colors[body]!, roughness: 0.75, metalness: 0 });
+			const outline = new LineSegments(lines, bought?.isUnsure ? dashes : edges);
+			if (bought?.isUnsure) outline.computeLineDistances();
+			group.add(new Mesh(geometry, material).add(outline));
 			const { min, max } = geometry.boundingBox!;
 			return { min: min.toArray(), max: max.toArray() };
 		});
@@ -92,6 +123,7 @@ export function createPartsView(
 		return { group, boxes, spot: undefined as { at: Vector3; mesh: Mesh } | undefined, middle: new Vector3() };
 	});
 	const ray = new Raycaster();
+	const hasBought = groups.some(({ bought }) => bought);
 	const moves = apart(
 		pieces.map(({ boxes }) => boxes),
 		(outer, inner, side) => {
@@ -111,6 +143,7 @@ export function createPartsView(
 			}
 			return hits >= 3;
 		},
+		hasBought ? WIDE_GAP : GAP,
 	);
 	let isApart = startsApart;
 	/** 0 is together and 1 apart. */
@@ -220,7 +253,8 @@ export function createPartsView(
 	};
 	/** The buttons of the view are along its lower edge. */
 	const room = () => canvas.clientHeight - 56;
-	/** Chooses the order of the labels, and which of them show when there are more than fit: what changed, then what is large. */
+	const hasNote = (i: number) => !!groups[i]!.change || !!groups[i]!.bought?.isUnsure;
+	/** Chooses the order of the labels, and which of them show when there are more than fit: what changed or needs a check, then what is large. */
 	const arrange = (areas: readonly number[]) => {
 		if (!board || labels.length !== groups.length) return;
 		for (const tag of tags) {
@@ -232,7 +266,7 @@ export function createPartsView(
 			return new Set(
 				[...tags.keys()]
 					.filter((i) => tags[i]!.isLeft === isLeft)
-					.sort((a, b) => Number(!!groups[b]!.change) - Number(!!groups[a]!.change) || areas[b]! - areas[a]!)
+					.sort((a, b) => Number(hasNote(b)) - Number(hasNote(a)) || areas[b]! - areas[a]!)
 					.filter((i) => (free -= tags[i]!.height) >= 0),
 			);
 		};
@@ -307,6 +341,7 @@ export function createPartsView(
 	let moving = 0;
 	return {
 		object,
+		from: hasBought ? 0.5 : 0.75,
 		isFlat: moves.every((move) => move.every((by) => Math.abs(by) < 0.01)),
 		bounds() {
 			const all = new Box3();
@@ -348,6 +383,7 @@ export function createPartsView(
 				}
 			}
 			edges.dispose();
+			dashes.dispose();
 		},
 	};
 }

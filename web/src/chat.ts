@@ -1055,6 +1055,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	const entries = model.entries ?? [];
 	const loaded = AsyncResult.getOrElse(h.queries.designs, () => null);
 	const designs = loaded ?? NO_DESIGNS;
+	const builds = AsyncResult.getOrElse(h.queries.projects, () => []);
 	const { openDesign } = model;
 	const { after, taken } = designCards(
 		entries,
@@ -1099,6 +1100,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 											openDesign,
 											isBusy: busy,
 											designs: loaded,
+											builds,
 											onGo: (request) => Message.ClickedVersion({ request }),
 										}),
 										remarksOf(h, card.remarks, card.isLive),
