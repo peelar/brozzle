@@ -506,7 +506,24 @@ export type Plate = PlateArea & {
 	verification?: Verification;
 };
 
+/** One body of a saved version, as CAD names it. */
+export type DesignBody = {
+	name: string;
+	/** How many triangles it has in the version's STL, where the bodies follow each other in this order. */
+	triangles: number;
+	/** The same for the same mesh in the same place. */
+	mesh: string;
+	/** Its volume, its area, and its centre of mass from `at`: the same for the same shape somewhere else. */
+	measures: number[];
+	/** The lowest corner of its box, in mm. */
+	at: [number, number, number];
+	/** #rrggbb, when it was given one. */
+	color?: string;
+};
+
 export type DesignVersion = {
+	/** What it is made of. Empty when its mesh can't be told apart by body, and left out until an older version was looked through. */
+	bodies?: DesignBody[];
 	/** The plates it prints on, when there are several. The mesh has them as far apart as in the file; the pictures and 3D views show them close together. */
 	plates?: Plate[];
 	/** Agent that saved this version, when recorded. */
@@ -556,6 +573,8 @@ export type Draft = {
 	/** Whether it differs from `base`. Left out in drafts from before this was kept. */
 	unsaved?: boolean;
 	bodies: number;
+	/** What it is made of, when that is more than one body. */
+	parts?: DesignBody[];
 	/** Where the plates of a design with several lie in it. */
 	plates?: PlateArea[];
 	parameters: Parameter[];

@@ -4,11 +4,14 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { ChatEntry, Design, Draft, GoRequest, PlateArea, Scene, Visual } from "../../src/api.ts";
+import { changesSince, groupsOf } from "../../src/bodies.ts";
 import { subjectOf } from "../../src/design-name.ts";
+import { colorsOf } from "./apart.ts";
 import { ReloadPreview } from "./designs.ts";
 import { instructionsLink } from "./instructions.ts";
 import { liveModel, ModelView, PreviewFailure } from "./model-view.ts";
 import { projectLink } from "./project-editor.ts";
+import type { Parts } from "./parts-view.ts";
 import { sceneFacts, SceneView } from "./scene.ts";
 import { AppRoute, type Result, wire } from "./studio.ts";
 import { DesignPicture, Icon, IconButton, size, Warnings, resizedNote } from "./ui.ts";
@@ -23,6 +26,8 @@ export type DesignCard = {
 	/** The same from the first shape to the last save, so that the 3D view and its camera stay. */
 	key: string;
 	saved?: Saved;
+	/** The first version its request saved. What came before that is what the request changed. */
+	first?: number;
 	/** The picture its last save left in the chat, for a design that was deleted since. */
 	picture?: string | undefined;
 	isLive: boolean;
@@ -67,8 +72,8 @@ const isWish = (name: string | undefined, { isError, text, pictures }: Result) =
 
 type Work = Omit<DesignCard, "isOpen" | "remarks"> & { start: number; end: number; changes: number };
 
-/** `live` is the open design while the agent changes it. */
-export function designCards(entries: readonly ChatEntry[], live: Draft | null): DesignCards {
+/** `live` is the open design while the agent changes it. `hasParts` says whether the card shows a saved version in its parts, each in its color. */
+export function designCards(entries: readonly ChatEntry[], live: Draft | null, hasParts: (saved: Saved) => boolean = () => false): DesignCards {
 	const after = new Map<string, DesignCard[]>();
 	const taken = new Map<string, Set<string>>();
 	const take = (index: number, what: string) => {
@@ -82,8 +87,9 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null): 
 	let changes = 0;
 	/** The last change was a look inside, which the card doesn't show. */
 	let isCut = false;
-	/** The agent gave parts colors, which the card doesn't show either. */
+	/** The agent gave bodies colors, which the card shows only of a design in parts. */
 	let isColored = false;
+	const colored = new Set<string>();
 	let isAnswered = false;
 	let newest: Work | undefined;
 
@@ -137,12 +143,16 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null): 
 			const call = calls.get(entry.callId);
 			if (call?.name === "screenshot") {
 				const { view = "iso", camera, labels } = (call.args ?? {}) as Record<string, unknown>;
-				if (!entry.isError && !isCut && !isColored && !camera && !labels && (view === "iso" || view === "home")) shots.set(entry.id, changes);
+				if (!entry.isError && !isCut && !camera && !labels && (view === "iso" || view === "home")) {
+					shots.set(entry.id, changes);
+					if (isColored) colored.add(entry.id);
+				}
 			}
 			const at = call?.index ?? index;
 			const saved = savedBy(call?.name, entry);
 			if (saved) {
 				newest = works.find((work) => work.saved?.design === saved.design) ?? add(begun ?? at);
+				newest.first ??= saved.version;
 				Object.assign(newest, { saved, picture: entry.pictures[0], end: at, changes });
 				begun = undefined;
 				if (call) take(at, entry.callId);
@@ -176,7 +186,8 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null): 
 			if (entry.type !== "assistant") continue;
 			const words = entry.parts.flatMap((part) => (part.type === "text" ? [part.text] : []));
 			for (const [, url, shot] of words.join("\n").matchAll(PICTURE))
-				if (shots.has(shot!) && works.some((work) => work.changes === shots.get(shot!))) take(index, url!);
+				if (shots.has(shot!) && works.some((work) => work.changes === shots.get(shot!) && (!colored.has(shot!) || (work.saved && hasParts(work.saved)))))
+					take(index, url!);
 			const work = works.find(({ start, end }) => index > start && index <= end);
 			if (!work || !words.length) continue;
 			take(index, WORDS);
@@ -195,6 +206,7 @@ const ViewMessage = UiSchema.TaggedEnum({
 	Failed: { failure: PreviewFailure },
 	Retried: { stl: Schema.String },
 	Switched: { inUse: Schema.Boolean },
+	Pulled: { isApart: Schema.Boolean },
 });
 
 /** The design in 3D, or its picture and a way to try again. With a `scene` it also shows in use. */
@@ -207,6 +219,8 @@ const DesignView = Html.component({
 		label: Schema.String,
 		still: Schema.NullOr(Schema.String),
 		scene: Schema.optional(wire<Scene>()),
+		/** The parts of a design that has several. */
+		parts: Schema.optional(wire<Omit<Parts, "isApart">>()),
 		/** Starts with the scene, because the request asked for it. */
 		inUse: Schema.Boolean,
 	}),
@@ -216,19 +230,21 @@ const DesignView = Html.component({
 		reloading: Schema.Boolean,
 		/** What the person switched to. */
 		inUse: Schema.NullOr(Schema.Boolean),
+		isApart: Schema.Boolean,
 	}),
 	message: ViewMessage,
 	restore: false,
 }).make({
-	init: () => ({ failure: null, fresh: null, reloading: false, inUse: null }),
+	init: () => ({ failure: null, fresh: null, reloading: false, inUse: null, isApart: true }),
 	update: {
 		Failed: ($, { failure }) => $.evolve({ failure }),
 		Switched: ($, { inUse }) => $.evolve({ inUse }),
+		Pulled: ($, { isApart }) => $.evolve({ isApart }),
 		Retried: ($, { stl }) =>
 			$.model.failure?.reason === "viewer" ? $.evolve({ reloading: true }).run(ReloadPreview.make()) : $.evolve({ failure: null, fresh: stl }),
 	},
-	view: (h, { failure, fresh, reloading, inUse: chosen }) => {
-		const { stl, steps, plates, label, still, scene } = h.props;
+	view: (h, { failure, fresh, reloading, inUse: chosen, isApart }) => {
+		const { stl, steps, plates, label, still, scene, parts } = h.props;
 		const inUse = !!scene && (chosen ?? h.props.inUse);
 		const isShown = stl === null || !failure || (failure.stl !== null && failure.stl !== stl);
 		return h.div.attr("data-scene", scene ? "" : undefined).children(
@@ -245,6 +261,7 @@ const DesignView = Html.component({
 								fresh: fresh === stl,
 								...(steps && { steps }),
 								plates,
+								...(parts && { parts: { ...parts, isApart } }),
 								onFailed: (failure) => ViewMessage.Failed({ failure }),
 							},
 							[],
@@ -259,6 +276,12 @@ const DesignView = Html.component({
 									.class("text-button stage-retry")
 									.children("Retry 3D"),
 							),
+			parts &&
+				!inUse &&
+				isShown &&
+				Button(h, { onPress: ViewMessage.Pulled({ isApart: !isApart }) })
+					.class("text-button stage-apart")
+					.children(isApart ? "Put together" : "Take apart"),
 			scene &&
 				IconButton(h, {
 					icon: inUse ? "designs" : "photo",
@@ -272,7 +295,7 @@ const DesignView = Html.component({
 /** `openDesign` is what the chat has open, and `designs` is null until they are loaded. */
 export const designCard = <M>(
 	h: Html.H<M>,
-	{ saved: made, picture, isLive, isOpen, guides, projects, inUse }: DesignCard,
+	{ saved: made, first, picture, isLive, isOpen, guides, projects, inUse }: DesignCard,
 	{
 		chat,
 		openDesign,
@@ -313,6 +336,27 @@ export const designCard = <M>(
 	// Always of the version that shows: another one may have another shape.
 	const scene = isLarge && !live ? scenes.find((scene) => scene.version === saved?.version) : undefined;
 	const pictured = scene ?? scenes.find(({ id }) => id === inUse?.id);
+	const found = model ? openDesign!.parts : version?.bodies;
+	const bodies = isLarge && found && found.length > 1 ? found : undefined;
+	// The agent may save more than once on the way, so what is new is told from before the first of them.
+	const versions = designs?.find(({ id }) => id === (live ? base?.id : saved?.design))?.versions;
+	const isOwn = live || saved?.version === made?.version;
+	const start = versions?.find(({ number }) => number === ((isOwn && first) || saved?.version));
+	const before = versions?.find(({ number }) => number === (live && !first ? base?.version : start?.from));
+	const since = bodies && before?.bodies?.length ? changesSince(bodies, before.bodies) : undefined;
+	// Laid out for printing, it shows as its instructions put it together.
+	const guide = version && !model ? design?.instructions?.find((guide) => guide.version === version.number) : undefined;
+	const placed = bodies?.map(({ name }) => guide?.parts.findIndex((part) => part.need === undefined && part.name === name) ?? -1);
+	const groups = bodies && groupsOf(bodies.map(({ name }) => name));
+	const parts = bodies && {
+		triangles: bodies.map(({ triangles }) => triangles),
+		colors: colorsOf(
+			groups!,
+			bodies.map(({ color }) => color),
+		),
+		groups: groups!.map((group) => ({ ...group, change: group.bodies.map((i) => since?.changes[i]).find(Boolean) })),
+		...(guide && placed!.every((index) => index >= 0) && { files: placed!.map((index) => `api/instructions/${guide.id}/${index}.stl`) }),
+	};
 	const extra = (key: string, href: string, title: string, meta: string) =>
 		h.a.key(key).class("chat-design-extra").attr("href", href).children(h.span(title), h.span.class("meta").children(meta), Icon(h, "next"));
 	return h.section
@@ -330,6 +374,7 @@ export const designCard = <M>(
 							label: `${name} in 3D`,
 							still: live ? `api/draft/${chat}/${live.revision}/preview.png` : still,
 							...(scene && { scene }),
+							...(parts && { parts }),
 							inUse: !!inUse,
 						},
 					}),
@@ -346,6 +391,13 @@ export const designCard = <M>(
 								: AppRoute.Design.href({ params: { id: saved!.design }, search: { v: saved!.version, chat } }),
 						)
 						.children(isLarge ? Icon(h, "designs") : DesignPicture(h, still), words, Icon(h, "next")),
+			since &&
+				since.gone.length > 0 &&
+				h.p.class("chat-design-gone meta").children(
+					`Gone since v${before!.number}: ${groupsOf(since.gone)
+						.map(({ name }) => name)
+						.join(", ")}`,
+				),
 			scene &&
 				h.div
 					.class("chat-design-scene")

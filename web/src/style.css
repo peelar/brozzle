@@ -3691,6 +3691,96 @@ main[aria-busy="true"] > .bar:only-child {
 	top: 12px;
 	right: 12px;
 }
+.part-labels,
+.part-labels svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+.part-labels :is(path, circle) {
+	stroke: var(--ink);
+	stroke-width: 1.25;
+}
+.part-labels circle {
+	fill: var(--ink);
+}
+.part-labels :is([data-hidden], circle:not([cx])) {
+	visibility: hidden;
+}
+.part-label:not([data-side]) {
+	visibility: hidden;
+}
+.part-label {
+	position: absolute;
+	width: 112px;
+	font-size: 14px;
+	line-height: 1.25;
+}
+.part-label[data-side="right"] {
+	right: var(--edge, 8px);
+}
+.part-label[data-side="left"] {
+	text-align: right;
+	left: var(--edge, 12px);
+}
+.part-label strong {
+	display: block;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+}
+.part-color {
+	display: inline-block;
+	width: 11px;
+	height: 11px;
+	margin-right: 5px;
+	border: 1.25px solid var(--ink);
+	border-radius: 3px;
+	vertical-align: -1px;
+}
+.part-label[data-behind] strong {
+	color: var(--dust);
+	font-weight: 500;
+}
+.part-labels[data-more]::after {
+	content: attr(data-more);
+	position: absolute;
+	right: 8px;
+	bottom: 56px;
+	width: 112px;
+	color: var(--dust);
+	font-size: 14px;
+}
+.part-change {
+	display: inline-block;
+	margin-top: 2px;
+	padding: 0 6px;
+	border: 1.25px solid var(--ink);
+	border-radius: 4px;
+	background: var(--accent);
+	font-size: 12px;
+	font-weight: 700;
+}
+.stage-apart {
+	position: absolute;
+	right: 10px;
+	bottom: 10px;
+	padding-inline: 12px;
+	border-radius: var(--radius);
+	background: var(--paper);
+	color: var(--ink);
+}
+.model-view:has(canvas[data-flat]) ~ .stage-apart {
+	display: none;
+}
+.stage-apart:has(~ .stage-markup) {
+	right: 62px;
+}
+.chat-design-gone {
+	padding: 8px 12px;
+	border-top: 1px solid var(--line);
+}
 .model-tools {
 	position: absolute;
 	left: 4px;

@@ -53,7 +53,7 @@ export function analysis<T>(client: Client, id: string, params: object): Promise
 	return read<T>(client, "call_command", { id, params });
 }
 
-type Body = { name: string; closed: boolean; bbox: { min: number[]; max: number[] } };
+type Body = { name: string; closed: boolean; bbox: { min: number[]; max: number[] }; volume_mm3: number; area_mm2: number; center_of_mass: number[] };
 type Inspected = {
 	name: string;
 	bodies: Body[];

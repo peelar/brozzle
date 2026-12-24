@@ -27,6 +27,7 @@ import type { Reference } from "../../src/api.ts";
 import { turnOf } from "../../src/assembly.ts";
 import { stlCorners } from "../../src/project.ts";
 import { edgeLines } from "./edges.ts";
+import { createPartsView, type Parts, type PartsView } from "./parts-view.ts";
 
 type Overlay = { shape: Reference; color: string; access: boolean };
 
@@ -77,7 +78,9 @@ function referenceMesh({ shape, color, access }: Overlay, stl?: Uint8Array) {
 
 export type Viewer = {
 	/** Shows a binary STL. The camera stays unless `fit`. */
-	show(stl: Uint8Array, fit: boolean, point?: readonly number[]): void;
+	show(stl: Uint8Array, fit: boolean, point?: readonly number[], parts?: Parts): void;
+	/** Pulls the parts apart, or puts them together. */
+	setApart(isApart: boolean): void;
 	/** Moves the camera so that a model has room before it is shown. Not once the person turned it, unless `anyway`. */
 	makeRoom(stl: Uint8Array, anyway: boolean): void;
 	fit(): void;
@@ -133,7 +136,17 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 	let isHeld = false;
 	controls.addEventListener("start", () => (isHeld = true));
 	controls.addEventListener("end", () => (isHeld = false));
-	const draw = () => void (frame ||= requestAnimationFrame(() => ((frame = 0), renderer.render(scene, camera))));
+	let parts: PartsView | undefined;
+	const render = () => {
+		renderer.render(scene, camera);
+		parts?.label();
+	};
+	const draw = () => void (frame ||= requestAnimationFrame(() => ((frame = 0), render())));
+	const settle = () => {
+		parts?.look();
+		draw();
+	};
+	controls.addEventListener("end", settle);
 	controls.addEventListener("change", () => {
 		isTurned ||= isHeld;
 		draw();
@@ -148,7 +161,38 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 		}
 		return bounds;
 	};
+	/** As large as the parts can be between their labels, from the usual side. */
+	const fitParts = (view: PartsView) => {
+		const { clientWidth: width, clientHeight: height } = canvas;
+		if (!width || !height) return;
+		const box = view.bounds();
+		const center = box.getCenter(new Vector3());
+		const look = new Vector3(-0.75, -1, 0.75).normalize();
+		const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((n) =>
+			new Vector3(n & 1 ? box.max.x : box.min.x, n & 2 ? box.max.y : box.min.y, n & 4 ? box.max.z : box.min.z).sub(center),
+		);
+		const right = new Vector3().crossVectors(camera.up, look).normalize();
+		const up = new Vector3().crossVectors(look, right);
+		const { left: before, right: after } = view.margins(width);
+		const tall = Math.tan((camera.fov * Math.PI) / 360);
+		const [across, high] = [tall * (width / height) * (1 - before - after) * 0.94, tall * 0.8];
+		const distance = Math.max(...corners.map((at) => at.dot(look) + Math.max(Math.abs(at.dot(right)) / across, Math.abs(at.dot(up)) / high)));
+		isTurned = false;
+		// The middle of the parts is in the middle of what the labels leave free, above the buttons.
+		camera.setViewOffset(width, height, ((after - before) / 2) * width, height * 0.04, width, height);
+		controls.target.copy(center);
+		camera.position.copy(center).addScaledVector(look, distance);
+		camera.near = distance / 100;
+		camera.far = distance * 100;
+		camera.updateProjectionMatrix();
+		controls.update();
+	};
 	const fit = (sphere = everything()) => {
+		if (parts) {
+			fitParts(parts);
+			return settle();
+		}
+		camera.clearViewOffset();
 		const { center, radius } = sphere;
 		seen = sphere.clone();
 		isTurned = false;
@@ -168,15 +212,19 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 		renderer.setSize(width, height, false);
 		camera.aspect = width / height;
 		camera.updateProjectionMatrix();
+		if (parts) {
+			if (!isTurned) fitParts(parts);
+			parts.look();
+		}
 		// At once, or a resize shows an empty canvas for a frame.
-		renderer.render(scene, camera);
+		render();
 	};
 	resize();
 	const observer = new ResizeObserver(resize);
 	observer.observe(canvas);
 
 	return {
-		show(stl, shouldFit, point) {
+		show(stl, shouldFit, point, made) {
 			const geometry = stlGeometry(stl);
 			const { min } = geometry.boundingBox!;
 			geometry.computeBoundingSphere();
@@ -194,8 +242,30 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 			}
 			grid.position.z = min.z;
 			canvas.dataset.triangles = String(geometry.getAttribute("position").count / 3);
-			if (shouldFit) fit();
-			else draw();
+			const hadParts = !!parts;
+			if (parts) scene.remove(parts.object);
+			parts?.close();
+			parts = undefined;
+			const count = geometry.getAttribute("position").count / 3;
+			if (made && made.triangles.reduce((sum, own) => sum + own, 0) === count)
+				parts = createPartsView(geometry.getAttribute("position").array as Float32Array, made, {
+					canvas,
+					renderer,
+					camera,
+					draw,
+					ink: colors.getPropertyValue("--ink").trim(),
+				});
+			if (parts) scene.add(parts.object);
+			canvas.toggleAttribute("data-flat", !parts || parts.isFlat);
+			body.visible = edges.visible = grid.visible = !parts;
+			if (shouldFit || (!isTurned && (parts || hadParts))) fit();
+			else settle();
+		},
+		setApart(isApart) {
+			const view = parts;
+			view?.setApart(isApart, !matchMedia("(prefers-reduced-motion: reduce)").matches, () => {
+				if (!isTurned) fitParts(view);
+			});
 		},
 		makeRoom(stl, anyway) {
 			const geometry = stlGeometry(stl);
@@ -219,6 +289,7 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 			cancelAnimationFrame(frame);
 			observer.disconnect();
 			controls.dispose();
+			parts?.close();
 			for (const { geometry, material } of [grid, pin, ...layers.flatMap(({ mesh, outline }) => [mesh, outline])]) {
 				geometry.dispose();
 				(material as LineBasicMaterial).dispose();

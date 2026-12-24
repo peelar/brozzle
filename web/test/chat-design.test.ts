@@ -144,6 +144,8 @@ test("a picture that repeats the card is left out, one that shows something else
 	it.saves("box", 2);
 	it.says(`![Lit](${url(colored)})`);
 	assert.equal(designCards(it.entries, null).taken.get(it.entries.at(-1)!.id), undefined);
+	// A design in parts has them in the card.
+	assert.deepEqual([...designCards(it.entries, null, ({ version }) => version === 2).taken.get(it.entries.at(-1)!.id)!], [url(colored)]);
 	// Without a design in the answer, the picture is all there is.
 	it.asks("Show me");
 	it.says(`![A view](${url(after)})`);

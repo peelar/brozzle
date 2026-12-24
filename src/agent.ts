@@ -14,7 +14,7 @@ import { type AgentDefaults, ChatsDoc, createChats, listChats, NameChat, nameOld
 import { claudeChat, createClaudeProvider } from "./claude.ts";
 import { type FallbackNotice, type FallbackTarget, withFallback } from "./fallback.ts";
 import { fitEffort } from "./portable.ts";
-import { findChats, listDesignsTool, retakePictures } from "./designs.ts";
+import { findBodies, findChats, listDesignsTool, retakePictures } from "./designs.ts";
 import { following, loadDrafts } from "./draft.ts";
 import { fitImages, keepPictures } from "./images.ts";
 import { MemoriesDoc, preferences, rememberPreference } from "./memories.ts";
@@ -91,7 +91,7 @@ Saved instructions are tried again by themselves on each newer version. When a p
 
 # In use
 When the user wants to see or picture the finished thing, call show_in_use for the saved version. Once it is saved, a design that only makes sense with other things, such as keycaps, cards or a display, is worth offering it for in suggest_replies. Don't make one unasked. When you save a new version of a design that already has one, make it again for that version with the parts where they now go. Bought parts have the names and sizes of the project's parts list when the design belongs to a project, else sizes from their datasheet. Say which you assumed.
-The 3D view beside your answer shows every part in one color. When colors matter, show a screenshot in your answer after you assign them.
+The 3D view beside your answer shows a design with several bodies pulled apart, each body in the color you assigned it, or else one that tells it from the others, with a line to its name, and marks what your changes added or altered. The user can put it together there. When they ask to see the parts or how they fit together, point to it and add no picture. A design of one body shows in one color: when its colors matter, show a screenshot in your answer after you assign them. Bodies laid out for printing show as they fit together once the version has assembly instructions.
 When a picture fails, say in plain words that it couldn't be drawn, why if the error says so, and what you show instead. Leave out names of tools and programs. If the studio's computer is short of memory, say that it is that computer and not the user's phone or browser, that the saved design is safe, and that closing other programs there or giving it more memory helps.
 
 # Troubleshooting
@@ -395,6 +395,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	};
 	await loadDrafts();
 	void findChats(() => savedInChats(harness)).catch((error) => console.error("Couldn't look up the chats of the saved versions:", error));
+	void findBodies().catch((error) => console.error("Couldn't look up the parts of the saved versions:", error));
 	void retakePictures().catch((error) => console.error("Couldn't take the pictures of designs with several plates again:", error));
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.
 	await Promise.race([checkConnection(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);

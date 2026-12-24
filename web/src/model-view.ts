@@ -1,9 +1,11 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { joinStls } from "../../src/bodies.ts";
 import type { Draft, Parameter, PlateArea } from "../../src/api.ts";
 import { cadWords } from "../../src/design-name.ts";
 import { areasOf, together } from "../../src/plates.ts";
+import type { Parts } from "./parts-view.ts";
 import { date, Icon, IconButton } from "./ui.ts";
 
 /** A picture of a model, from the same side every time, so that versions can be compared. Nothing without WebGL. */
@@ -66,6 +68,7 @@ const ShowModel = Mount.makeStream(
 			steps: Schema.optional(Schema.Array(Schema.String)),
 			point: Schema.optional(Schema.Array(Schema.Number)),
 			plates: Schema.optional(Schema.Any as Schema.Codec<readonly PlateArea[]>),
+			parts: Schema.optional(Schema.Any as Schema.Codec<Parts>),
 		},
 	},
 	(canvas: HTMLCanvasElement, _, changes) =>
@@ -89,15 +92,17 @@ const ShowModel = Mount.makeStream(
 				canvas.ondblclick = () => viewer.fit();
 				shown.set(canvas, viewer);
 				let last: string | undefined;
+				/** The model and the parts that show, to pull them apart without loading it again. */
+				let taken: string | undefined;
 				/** Changes that came while another one was playing. */
 				let waiting = 0;
-				const grow = async (shapes: readonly Uint8Array[], isNew: boolean, signal: AbortSignal) => {
+				const grow = async (shapes: readonly Uint8Array[], isNew: boolean, signal: AbortSignal, parts: Parts | undefined) => {
 					const final = shapes.at(-1);
 					if (!final || signal.aborted) return false;
 					viewer.makeRoom(final, isNew);
 					for (const [i, shape] of shapes.entries()) {
 						if (signal.aborted) return true;
-						viewer.show(shape, false);
+						viewer.show(shape, false, undefined, i === shapes.length - 1 ? parts : undefined);
 						canvas.dataset.step = String(i + 1);
 						if (i < shapes.length - 1) await wait(waiting > 0 ? 80 : Math.min(STEP_MS, ALL_STEPS_MS / shapes.length));
 					}
@@ -111,7 +116,7 @@ const ShowModel = Mount.makeStream(
 					),
 					Stream.buffer({ capacity: "unbounded" }),
 				);
-				yield* Stream.runForEach(arriving, ({ stl, view, point, steps, fresh, plates = [] }) => {
+				yield* Stream.runForEach(arriving, ({ stl, view, point, steps, fresh, plates = [], parts }) => {
 					const close = (shape: Uint8Array) =>
 						together(
 							shape,
@@ -122,6 +127,9 @@ const ShowModel = Mount.makeStream(
 						waiting--;
 						// Nothing to show yet.
 						if (!stl) return;
+						const source = JSON.stringify({ ...parts, stl, isApart: undefined });
+						if (parts && taken === source && !fresh) return viewer.setApart(parts.isApart);
+						taken = undefined;
 						const isNew = view !== last;
 						const isPlayed = played.has(stl);
 						played.add(stl);
@@ -133,15 +141,20 @@ const ShowModel = Mount.makeStream(
 									shapes.map((shape) => close(shape).stl),
 									isNew,
 									signal,
+									parts,
 								)
 							) {
 								delete canvas.dataset.failed;
 								last = view;
+								if (parts) taken = source;
 								return;
 							}
 							reason = "download";
 						}
-						const loaded = await load(stl, signal, fresh);
+						// Without one of them, the model as it was saved, whose parts are the same.
+						const files = parts?.files && (await Promise.all(parts.files.map((url) => load(url, signal, fresh))));
+						const placed = files?.every((file) => file !== undefined) ? joinStls(files) : undefined;
+						const loaded = placed ?? (await load(stl, signal, fresh));
 						// The design changed again before this one loaded, and the next one is on its way.
 						if (!loaded && (waiting > 0 || steps)) return;
 						if (!loaded) {
@@ -149,9 +162,11 @@ const ShowModel = Mount.makeStream(
 							return;
 						}
 						reason = "parse";
-						const { stl: model, moved } = close(loaded);
+						const { stl: model, moved } = placed ? { stl: placed, moved: (point: readonly number[]) => point } : close(loaded);
 						if (steps && !isNew) viewer.makeRoom(model, false);
-						viewer.show(model, isNew, point && moved(point));
+						// A body that was turned has another mesh, so its triangles are counted again.
+						viewer.show(model, isNew, point && moved(point), parts && placed ? { ...parts, triangles: files!.map((file) => (file!.length - 84) / 50) } : parts);
+						if (parts) taken = source;
 						delete canvas.dataset.failed;
 						last = view;
 					}).pipe(Effect.catch(() => Effect.sync(() => fail(stl, reason))));
@@ -159,6 +174,28 @@ const ShowModel = Mount.makeStream(
 			}).pipe(Effect.catch((reason) => Effect.sync(() => fail(null, reason))));
 		}),
 );
+
+const CHANGE = { new: "New", changed: "Changed", moved: "Moved" };
+/** The name of each part with its line. The viewer puts them where the parts are, and hides them until then. */
+const PartLabels = <M>(h: Html.H<M>, { groups, colors }: Parts) =>
+	h.div
+		.key("labels")
+		.class("part-labels")
+		.children(
+			h.svg.attr("aria-hidden", "true").children(groups.map(({ name }) => h.g.key(name).children(h.path, h.circle.attr("r", "3")))),
+			groups.map(({ name, bodies, change }) =>
+				h.div
+					.key(name)
+					.class("part-label")
+					.children(
+						h.strong.children(
+							h.span.class("part-color").attrs({ style: `background: ${colors[bodies[0]!]}`, "aria-hidden": "true" }),
+							h.span.class("part-name").children(bodies.length > 1 ? `${bodies.length} × ${name}` : name),
+						),
+						change && h.span.class("part-change").children(CHANGE[change]),
+					),
+			),
+		);
 
 export const ModelView = <M, C extends View.Children<M>>(
 	h: Html.H<M>,
@@ -170,6 +207,7 @@ export const ModelView = <M, C extends View.Children<M>>(
 		point,
 		steps,
 		plates,
+		parts,
 		isInline = false,
 		fresh = false,
 		onFailed,
@@ -183,6 +221,8 @@ export const ModelView = <M, C extends View.Children<M>>(
 		steps?: readonly string[];
 		/** The plates of a whole design with several, which are then shown close together. */
 		plates?: readonly PlateArea[] | undefined;
+		/** What it is made of, to show each part in its own colour with its name. */
+		parts?: Parts | undefined;
 		/** Among text that scrolls: a swipe up or down, and the wheel, scroll the page past it. */
 		isInline?: boolean;
 		fresh?: boolean;
@@ -195,13 +235,18 @@ export const ModelView = <M, C extends View.Children<M>>(
 		.attrs({ "aria-busy": busy ? "true" : undefined, "data-inline": isInline ? "" : undefined })
 		.children(
 			stl !== null &&
-				h.canvas
-					.attrs({ role: "img", "aria-label": label, tabindex: "0" })
-					.onMount(
-						ShowModel({ stl, view, fresh, ...(point && { point }), ...(steps && { steps }), ...(plates && { plates: areasOf(plates) }) }).pipe(
-							Mount.map((failure) => (onFailed ? onFailed(failure) : Component.noop)),
-						),
-					),
+				h.canvas.attrs({ role: "img", "aria-label": label, tabindex: "0" }).onMount(
+					ShowModel({
+						stl,
+						view,
+						fresh,
+						...(point && { point }),
+						...(steps && { steps }),
+						...(plates && { plates: areasOf(plates) }),
+						...(parts && { parts }),
+					}).pipe(Mount.map((failure) => (onFailed ? onFailed(failure) : Component.noop))),
+				),
+			parts && PartLabels(h, parts),
 			!onFailed && h.p.class("model-view-failed").children("3D preview unavailable."),
 			busy && h.span.class("spinner").attrs({ role: "status", "aria-label": "Building the shape" }),
 			h.div.class("model-tools").children(tools),

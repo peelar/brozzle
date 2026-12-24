@@ -1056,7 +1056,11 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	const loaded = AsyncResult.getOrElse(h.queries.designs, () => null);
 	const designs = loaded ?? NO_DESIGNS;
 	const { openDesign } = model;
-	const { after, taken } = designCards(entries, model.live.modeling && openDesign?.bodies ? openDesign : null);
+	const { after, taken } = designCards(
+		entries,
+		model.live.modeling && openDesign?.bodies ? openDesign : null,
+		({ design, version }) => (designs.find(({ id }) => id === design)?.versions.find(({ number }) => number === version)?.bodies?.length ?? 0) > 1,
+	);
 	const lastAnswer = entries.findLastIndex(({ type }) => type === "assistant");
 	const answer = entries[lastAnswer];
 	const cards = openPrints(model);
