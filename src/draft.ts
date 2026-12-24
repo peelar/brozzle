@@ -15,6 +15,7 @@ import type { Draft, DraftRequest, GoRequest, PlateArea, SavedVersion } from "./
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, openCad, run } from "./cad.ts";
 import {
+	bodiesIn,
 	bringTogether,
 	createQueue,
 	currentVersion,
@@ -205,6 +206,19 @@ function cad(session: Session): Promise<Client> {
 	return starting;
 }
 
+/** The bodies of the open design as its `model.stl` has them. The page shows it whole when they can't be told apart. */
+async function partsOf(client: Client) {
+	const path = join(FOLDER, `${randomUUID()}.stl`);
+	try {
+		await run(client, "export", { path });
+		return await bodiesIn(client, FOLDER, await readFile(path));
+	} catch {
+		return undefined;
+	} finally {
+		await rm(path, { force: true });
+	}
+}
+
 /**
  * Call it after every change, in turn. `base` and `name` when the design was just opened or saved, `step` when the person went back
  * or forward one step, and `isBuilding` when the change may have added steps to the design.
@@ -231,9 +245,11 @@ async function keep(
 		// The way back to the saved shape is gone.
 		if (session.clean !== undefined && draft.undo < session.clean) delete session.clean;
 	}
+	const parts = shape.bodies > 1 && listeners.size > 0 ? await partsOf(client) : undefined;
 	await keepNotes(session, {
 		draft: {
 			revision,
+			...(parts?.length && { parts }),
 			base: base === undefined ? draft.base : base,
 			...(unsaved !== undefined && { unsaved }),
 			...shape,
@@ -244,7 +260,15 @@ async function keep(
 		},
 	});
 	// Only steps added at the end show how it grew. An earlier one that changed gives a new shape at once.
-	const hasGrown = isBuilding && listeners.size > 0 && before && features && features.length > before.length + 1 && before.every((id, i) => id === features[i]);
+	// Once its parts show, they are marked where they changed instead.
+	const hasGrown =
+		isBuilding &&
+		!draft.parts &&
+		listeners.size > 0 &&
+		before &&
+		features &&
+		features.length > before.length + 1 &&
+		before.every((id, i) => id === features[i]);
 	announce(session, hasGrown ? await growth(FOLDER, fileOf(session.owner), before.length, features.length).catch(() => undefined) : undefined);
 }
 

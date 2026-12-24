@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
@@ -6,6 +6,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type {
 	Design,
+	DesignBody,
 	DesignRef,
 	DesignTargets,
 	DesignVersion,
@@ -19,7 +20,7 @@ import type {
 	Verification,
 } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
-import { command, inspect, measureBodies, measurePrintable, openCad, run } from "./cad.ts";
+import { analysis, command, inspect, measureBodies, measurePrintable, openCad, run } from "./cad.ts";
 import { fileNameOf } from "./design-name.ts";
 import { fitParameter } from "./fit-geometry.ts";
 import { backFrom, currentOf, forwardFrom, goneTo } from "./history.ts";
@@ -56,7 +57,7 @@ export async function readJson<T>(path: string): Promise<T> {
 type DesignFile = Pick<Design, "name" | "kind" | "current" | "tip">;
 type VersionFile = Pick<
 	DesignVersion,
-	"number" | "from" | "chat" | "note" | "author" | "credit" | "createdAt" | "size" | "libraryFileId" | "verification" | "parameters"
+	"bodies" | "number" | "from" | "chat" | "note" | "author" | "credit" | "createdAt" | "size" | "libraryFileId" | "verification" | "parameters"
 > & {
 	/** The browser's save it came from, so that a retry isn't a second version. */
 	request?: string;
@@ -237,11 +238,13 @@ export async function writeVersion(
 	try {
 		await run(client, "save", { path: join(folder, "model.sc") });
 		await run(client, "export", { path: join(folder, "model.stl") });
+		const made = await bodiesIn(client, folder, await readFile(join(folder, "model.stl"))).catch(() => undefined);
 		verification = await verify(client, bodies, extents, targets);
 		const printed = await writePlates(folder, plates ?? []);
 		if (!printed.length) await takePictures(client, folder);
 		const version: VersionFile = {
 			number,
+			...(made && { bodies: made }),
 			...(from !== undefined && { from }),
 			chat: chat ?? null,
 			note,
@@ -312,6 +315,37 @@ export async function findChats(chatsOf: () => Promise<ReadonlyMap<string, strin
 	for (const listener of changed) listener();
 }
 
+/**
+ * The bodies of the open design, and where each is in the `stl` CAD made of it. CAD writes one after the other, which is
+ * checked here: none when it ever doesn't.
+ */
+export async function bodiesIn(client: Client, folder: string, stl: Buffer): Promise<DesignBody[]> {
+	const path = join(folder, `${randomUUID()}.stl`);
+	const found: DesignBody[] = [];
+	let at = 84;
+	try {
+		const { bodies: looks } = await analysis<{ bodies: Record<string, { color?: string }> }>(client, "appearance.list", {});
+		for (const { name, bbox, volume_mm3, area_mm2, center_of_mass } of await measureBodies(client)) {
+			await command(client, "file.export", { path, bodies: [name] });
+			const mesh = (await readFile(path)).subarray(84);
+			if (!mesh.equals(stl.subarray(at, at + mesh.length))) return [];
+			at += mesh.length;
+			const round = (value: number) => Number(value.toFixed(4));
+			found.push({
+				name,
+				triangles: mesh.length / 50,
+				mesh: createHash("sha256").update(mesh).digest("hex").slice(0, 12),
+				measures: [volume_mm3, area_mm2, ...center_of_mass.map((value, axis) => value - bbox.min[axis]!)].map(round),
+				at: bbox.min.map(round) as DesignBody["at"],
+				...(/^#[\da-f]{6}$/i.test(looks[name]?.color ?? "") && { color: looks[name]!.color! }),
+			});
+		}
+		return at === stl.length ? found : [];
+	} finally {
+		await rm(path, { force: true });
+	}
+}
+
 /** `axes` stand at the origin, which is in the middle of plates that were brought together. */
 async function takePictures(client: Client, folder: string, axes = true) {
 	for (const view of VIEWS)
@@ -349,6 +383,33 @@ export async function retakePictures(): Promise<void> {
 				const path = join(kept, "version.json");
 				await writeFile(`${path}.tmp`, JSON.stringify({ ...version, isTogether: true }));
 				await rename(`${path}.tmp`, path);
+			});
+			for (const listener of changed) listener();
+		}
+}
+
+/** Finds the bodies of versions saved before versions kept them. Their files stay as they are. */
+export async function findBodies(): Promise<void> {
+	for (const { id, versions } of await listDesigns())
+		for (const { number, bodies } of versions) {
+			if (bodies) continue;
+			await oneAtATime(async () => {
+				const version = await versionFile(id, number).catch(() => undefined);
+				// Deleted meanwhile.
+				if (!version) return;
+				const kept = folderOf(id, number);
+				try {
+					const found = await withCad(async (client, folder) => {
+						await run(client, "open", { path: join(kept, "model.sc") });
+						return bodiesIn(client, folder, await readFile(join(kept, "model.stl")));
+					});
+					const path = join(kept, "version.json");
+					await writeFile(`${path}.tmp`, JSON.stringify({ ...version, bodies: found }));
+					await rename(`${path}.tmp`, path);
+				} catch (error) {
+					// Looked for again at the next start, since the computer may only be short of memory now.
+					console.error(`The parts of ${id} v${number} weren't found:`, (error as Error).message);
+				}
 			});
 			for (const listener of changed) listener();
 		}
