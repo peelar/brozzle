@@ -45,7 +45,7 @@ export const OpenPage = Html.component({
 						drop.root(h.main.class("page")).children(
 							PageHeader(h, {
 								back: h.props.setup.connected ? h.props.back : undefined,
-								of: crumbs.design(undefined, undefined, h.props.setup.connected),
+								of: h.props.setup.connected ? crumbs.design() : [],
 								title: "Open a design",
 							}),
 							h.div.class("open-drop", drop.dragOver && "over").children(

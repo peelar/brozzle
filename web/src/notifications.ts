@@ -7,7 +7,7 @@ import type { NotificationSettings } from "../../src/api.ts";
 import { attempt, device, request, wire } from "./portal-common.ts";
 
 const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const isInstalled = () => matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+export const isInstalled = () => matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
 /** Why this browser can't get the studio's notifications, in a line. Nothing when it can. */
 function obstacle(): string | undefined {

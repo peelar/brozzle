@@ -305,6 +305,9 @@ code {
 	display: flex;
 	flex-direction: column;
 }
+.design-gallery > .meta {
+	margin-bottom: 20px;
+}
 .design-gallery:has(> .empty-library) {
 	margin-block: auto;
 }
@@ -5183,10 +5186,29 @@ a.job-link:hover {
 	display: inline-flex;
 	align-items: center;
 }
-.viewer-bar .get-app {
+.viewer-bar :is(.saved, .get-app) {
 	gap: 8px;
 	padding-inline: 8px;
 	font-weight: 700;
+}
+/* The four links fit beside each other on the narrowest phone. */
+@media (max-width: 699px) {
+	.viewer-bar {
+		gap: 0;
+	}
+	.viewer-bar > a:first-child {
+		padding-inline: 0;
+	}
+	.viewer-bar .wordmark {
+		font-size: 26px;
+		white-space: nowrap;
+	}
+	.viewer-bar :is(.saved, .get-app) {
+		padding-inline: 6px;
+	}
+	.viewer-bar .get-app .icon {
+		display: none;
+	}
 }
 .viewer-bar [aria-current] {
 	color: var(--accent);

@@ -754,19 +754,23 @@ const StudioNoDeps = StudioDef.make({
 		const slicingPage = (search: Parameters<typeof slicingView>[3]) =>
 			setup ? slicingView(h, model, setup, search) : h.main.class("page").attr("aria-busy", "true");
 		if (isAlone) {
-			// Without a studio, the page only opens a design from a file or a link, to look at, adjust, slice and download.
+			// Without a studio, the page opens a design from a file or a link, to look at, adjust, slice and download, and lists those saved in this browser.
 			return h.div.class("shell viewer").children(
-				h.header
-					.class("side viewer-bar")
-					.children(
-						h.a.attrs({ href: AppRoute.Open.href(), "aria-label": "Brozzle, open a design" }).children(Wordmark(h)),
-						h.span.class("gap"),
-						inCloud() && settingsLink(h, model),
-						h.a.class("get-app").attr("href", AppRoute.ChatStart.href()).children(Icon(h, "download"), "Get Brozzle"),
-					),
+				h.header.class("side viewer-bar").children(
+					h.a.attrs({ href: AppRoute.Open.href(), "aria-label": "Brozzle, open a design" }).children(Wordmark(h)),
+					h.span.class("gap"),
+					h.a
+						.class("saved")
+						.attrs({ href: AppRoute.Designs.href(), "aria-current": model.route._tag === "Designs" ? "page" : undefined })
+						.children("Designs"),
+					inCloud() && settingsLink(h, model),
+					h.a.class("get-app").attr("href", AppRoute.ChatStart.href()).children(Icon(h, "download"), "Get Brozzle"),
+				),
 				(() => {
 					const { route } = model;
 					switch (route._tag) {
+						case "Designs":
+							return designsView(h, model, setup);
 						case "Design":
 							return designView(h, model, "show", route.params.id, route.search, setup, false);
 						case "Adjust":

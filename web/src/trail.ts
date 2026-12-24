@@ -145,9 +145,9 @@ export const BackLink = <M>(h: Html.H<M>, { label, href, by }: Way) => {
 /** A page that another belongs to. */
 type Crumb = { label: string; href: string };
 export const crumbs = {
-	/** A version of a design. Without a studio there is no page of all designs. */
-	design: (design: Pick<Design, "id" | "name"> | undefined, version: number | undefined, connected = true): Crumb[] => [
-		...(connected ? [{ label: "Designs", href: AppRoute.Designs.href() }] : []),
+	/** A version of a design. */
+	design: (design?: Pick<Design, "id" | "name">, version?: number): Crumb[] => [
+		{ label: "Designs", href: AppRoute.Designs.href() },
 		...(design
 			? [{ label: `${design.name}${version ? ` v${version}` : ""}`, href: AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }) }]
 			: []),

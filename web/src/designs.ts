@@ -17,6 +17,7 @@ import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
 import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
 import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
+import { isInstalled } from "./notifications.ts";
 import { sceneFacts, SceneView } from "./scene.ts";
 import { attempt, request } from "./portal-common.ts";
 import { ShareDialog } from "./save.ts";
@@ -330,7 +331,7 @@ const DesignPage = Html.component({
 					),
 			});
 		return h.main.class("page design").children(
-			PageHeader(h, { back: h.props.back, of: crumbs.design(undefined, undefined, setup?.connected), title: design.name, name: true }, [
+			PageHeader(h, { back: h.props.back, of: crumbs.design(), title: design.name, name: true }, [
 				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
 				menu("actions"),
 			]),
@@ -691,6 +692,9 @@ const AgentPreviews = Mount.makeStream("AgentPreviews", {}, () =>
 	).pipe(Stream.repeat(Schedule.spaced(4000))),
 );
 
+/** WebKit deletes what a site stored after seven days of use without a tap on that site, except for one on the Home Screen. Every browser on an iPhone is WebKit. */
+const forgetsSites = () => /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent) && !isInstalled();
+
 const DesignGallery = Html.component({
 	name: "DesignGallery",
 	props: Schema.Struct({ designs: wire<readonly Design[]>(), connected: Schema.Boolean, canOpen: Schema.Boolean }),
@@ -704,6 +708,13 @@ const DesignGallery = Html.component({
 		const { designs, connected, canOpen } = h.props;
 		const gallery = h.div.class("design-gallery");
 		return (connected ? gallery.onMount(AgentPreviews()) : gallery).children(
+			!connected &&
+				designs.length > 0 &&
+				h.p
+					.class("meta")
+					.children(
+						`Only this browser has these, until you clear its data${forgetsSites() ? " or stay away for a week" : ""}. To keep one or move it to a studio, share its file.`,
+					),
 			designs.length || drafts.length
 				? h.ul.class("gallery").children(
 						designs.map((design) => {
@@ -836,11 +847,9 @@ export const designView = StudioDef.fragment(
 		chat?: Chat,
 		inUse?: boolean,
 	) => {
-		const connected = setup?.connected;
-		const parent = chat ? AppRoute.Chat({ params: { id: chat.id } }) : connected === false ? AppRoute.Open() : AppRoute.Designs();
+		const parent = chat ? AppRoute.Chat({ params: { id: chat.id } }) : AppRoute.Designs();
 		// While there is no design to name, or none any more.
-		const header = (designs: readonly Design[] = []) =>
-			PageHeader(h, { back: wayBack(model, designs, parent), of: crumbs.design(undefined, undefined, connected), title: TITLES[view] });
+		const header = (designs: readonly Design[] = []) => PageHeader(h, { back: wayBack(model, designs, parent), of: crumbs.design(), title: TITLES[view] });
 		const loading = () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }).children(header());
 		return AsyncResult.match(h.queries.designs, {
 			onInitial: loading,

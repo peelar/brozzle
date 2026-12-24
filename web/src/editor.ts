@@ -90,7 +90,7 @@ export const Editor = Html.component({
 		const origin: Origin = { id: design.id, version, newest, name: design.name, kind: design.kind, note: "" };
 		const problem = engine && cad ? error : "SolidCraft isn't installed here.";
 		return h.main.class("page editor").children(
-			PageHeader(h, { back: h.props.back, of: crumbs.design(design, version, setup.connected), title: "SolidCraft" }, [
+			PageHeader(h, { back: h.props.back, of: crumbs.design(design, version), title: "SolidCraft" }, [
 				cad &&
 					!problem &&
 					SaveDialog(h, {

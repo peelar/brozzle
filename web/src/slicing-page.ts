@@ -346,7 +346,7 @@ export const slicingView = StudioDef.fragment(
 			? AppRoute.Prints()
 			: design
 				? AppRoute.Design({ params: { id: design.id }, search: { v: design.version, plate: design.plate } })
-				: AppRoute.Open();
+				: AppRoute.Designs();
 		return h.main.class("page slicing").children(
 			PageHeader(h, {
 				back: wayBack(model, designs, parent),
@@ -355,7 +355,6 @@ export const slicingView = StudioDef.fragment(
 					: crumbs.design(
 							designs.find(({ id }) => id === design?.id),
 							design?.version,
-							false,
 						),
 				title: search.job ? "Print job" : "New print",
 			}),
