@@ -231,7 +231,17 @@
 .project-line .sticker {
 	flex: none;
 }
-.project-line :is(a > .icon, .icon-button),
+.project-guide {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 14px;
+	margin-top: 8px;
+}
+.project-guide .meta {
+	flex-basis: 100%;
+}
+.project-line .icon-button,
 .project-row > .icon-button:last-child,
 .project-notes .icon-button {
 	color: var(--dust);
