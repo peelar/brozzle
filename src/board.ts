@@ -90,10 +90,13 @@ export function board(designs: Design[]): Board {
 		};
 	};
 	const jobs = listJobs();
-	const isPrinting = ({ state }: Job) => state === "sending" || state === "printing";
-	const printing = jobs.filter(isPrinting);
 	const history = historyItems(designs);
 	const recorded = new Set(history.map(({ id }) => id));
+	// The printer's word comes first: a print it ended is over, also in the moment before its job is settled.
+	const isPrinting = ({ id, state, printerId }: Job) =>
+		(state === "sending" || state === "printing") && (!recorded.has(`queue-${id}`) || currentPrint(printerId)?.jobId === id);
+	const printing = jobs.filter(isPrinting);
+	const running = new Set(printing.map(({ id }) => `queue-${id}`));
 	return {
 		planned: jobs.filter(({ state }) => state === "held").map(item),
 		printing: [
@@ -105,8 +108,9 @@ export function board(designs: Design[]): Board {
 			}),
 		],
 		// Jobs that ended before the history was kept, or without the printer showing them, have no record.
-		done: [...history, ...jobs.filter((job) => job.state !== "held" && !isPrinting(job) && !recorded.has(`queue-${job.id}`)).map(item)].sort((a, b) =>
-			b.at.localeCompare(a.at),
-		),
+		done: [
+			...history.filter(({ id }) => !running.has(id)),
+			...jobs.filter((job) => job.state !== "held" && !isPrinting(job) && !recorded.has(`queue-${job.id}`)).map(item),
+		].sort((a, b) => b.at.localeCompare(a.at)),
 	};
 }

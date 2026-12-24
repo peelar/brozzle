@@ -186,6 +186,47 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.equal(mini.starts.length, 0);
 	});
 
+	it("follows what the printer says at once, and has a print in one place while it runs, finishes, fails or is stopped", async () => {
+		await kill();
+		// As long between two looks as in a real studio.
+		await open({ POLL_MS: "30000" });
+		for (const [end, wanted] of [
+			[{ gcode_state: "FINISH", mc_percent: 100 }, "completed"],
+			[{ gcode_state: "FAILED", print_error: 0x03004001 }, "failed"],
+			[{ gcode_state: "FAILED", print_error: 0x0300400c }, "cancelled"],
+		] as const) {
+			await printer.say({ print_error: 0 });
+			const item = await queue();
+			await approve(item);
+			await status(item, "printing");
+			const id = `queue-${item}`;
+			const places = async () => {
+				const board = await ask<Board>("board");
+				return [...board.printing, ...board.done].filter((one) => one.id === id);
+			};
+			await printer.say({ mc_percent: 62 });
+			await until("the card has the progress", async () => ((await card(item)) as { progress?: number }).progress === 62, 2);
+			assert.deepEqual(
+				(await places()).map(({ state, progress }) => [state, progress]),
+				[["printing", 62]],
+			);
+			const states = new Set<string>();
+			await printer.say(end);
+			await until(
+				`the card says it is ${wanted}`,
+				async () => {
+					const found = await places();
+					assert.equal(found.length, 1, JSON.stringify(found));
+					states.add(found[0]!.state);
+					return (await card(item)).status === "done";
+				},
+				2,
+			);
+			assert.deepEqual([await state(item), (await places())[0]!.state], [wanted, wanted]);
+			for (const state of states) assert.ok(["printing", wanted].includes(state), state);
+		}
+	});
+
 	const done = async () => (await ask<Board>("board")).done;
 	const ended = (id: string) => until(`${id} is done`, async () => (await done()).find((item) => item.id === id && item.picture));
 	const record = (item: BoardItem) => item.record!.id;

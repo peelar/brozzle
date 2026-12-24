@@ -794,14 +794,11 @@ export const isRunning = (prints: StudioModel["prints"]) =>
 export const FRESH = 6 * 3_600_000;
 /** Whether the page shows prints now. */
 export const needsBoard = ({ route, prints, account, connection }: StudioModel) => {
-	if (route._tag === "Prints" || route._tag === "PrintRecord" || isRunning(prints)) return true;
+	// The sidebar shows a print on every page, also one started at the printer. A quiet studio isn't polled.
+	if (route._tag === "Prints" || route._tag === "PrintRecord" || isRunning(prints) || connection?.printers.some(({ job }) => job)) return true;
 	if (!isNewChat(route) || !account?.signedIn) return false;
-	// Include jobs started at the printer, without polling the board in a quiet studio.
-	return (
-		!!connection?.printers.some(({ job }) => job) ||
-		Object.values(prints).some(
-			({ status, finished }) => status === "awaiting_approval" || (finished && !finished.outcome && Date.now() - Date.parse(finished.at) < FRESH),
-		)
+	return Object.values(prints).some(
+		({ status, finished }) => status === "awaiting_approval" || (finished && !finished.outcome && Date.now() - Date.parse(finished.at) < FRESH),
 	);
 };
 

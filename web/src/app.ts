@@ -41,6 +41,7 @@ import {
 	draftOf,
 	events,
 	isNewChat,
+	needsBoard,
 	keepDrafts,
 	keptDrafts,
 	Message,
@@ -91,9 +92,8 @@ const desktopDownload = (() => {
 
 export const complain = (title: string, description: string) => post({ id: title, title, description, type: "error", priority: "high" });
 
-/** How far one job is, or how many run at the same time. */
-const share = (jobs: readonly { progress: number | null }[]) =>
-	jobs.length > 1 ? String(jobs.length) : jobs[0] !== undefined && `${Math.round(jobs[0].progress ?? 0)}%`;
+/** How far one job is, or how many run at the same time. Nothing while the printer doesn't say how far it is. */
+const share = (jobs: readonly { progress: number | null }[]) => (jobs.length > 1 ? String(jobs.length) : jobs[0]?.progress != null && `${jobs[0].progress}%`);
 /** A chat before anything of it has come in. A new one has nothing to wait for. */
 const openChat = (chat: string | null) => ({
 	chat,
@@ -145,7 +145,8 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 	const devices = AsyncResult.getOrElse(h.queries.place, () => undefined);
 	const macConnected = devices && (devices.studio.mac || devices.sessions.some(({ userAgent }) => isDesktopAgent(userAgent)));
 	const download = (!linked || (devices && !macConnected)) && downloadUrl();
-	const printing = Object.values(model.prints).filter(({ status }) => status === "printing");
+	// The same board as on the home and Printing pages, so that they agree.
+	const board = needsBoard(model) ? AsyncResult.getOrElse(h.queries.board, () => null) : null;
 	const status = model.alerts.some(({ state }) => state === "open") ? "attention" : printerStatus(model.connection);
 	const isDesigns = ["Open", "Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here);
 	type View = {
@@ -166,7 +167,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 			icon: "prints",
 			label: "Printing",
 			active: here === "Slicing" || here === "Prints" || here === "PrintRecord" || here === "PrintJob",
-			badge: share(printing),
+			badge: share(board?.printing ?? []),
 			status: status === "connected" ? undefined : status,
 		},
 	];
@@ -463,7 +464,8 @@ const StudioNoDeps = StudioDef.make({
 			return completed ? ready.send(ToastProvider, post({ id: `connected-${completed.id}`, title: `${completed.name} connected`, type: "success" })) : ready;
 		},
 		ToggledProvider: ($, { id }) => $.evolve({ providerPanel: $.model.providerPanel === id ? null : id }),
-		ReceivedConnection: ($, { connection }) => $.evolve({ connection }),
+		// How a print goes is on the board too.
+		ReceivedConnection: ($, { connection }) => $.evolve({ connection }).run(ReloadPrints.make()),
 		ClickedSignIn: ($, { provider, another }) => $.run(SignIn.make({ provider, another })),
 		ClickedDisconnect: ($, { provider }) => $.run(Disconnect.make({ provider })),
 		ClickedCopy: ($, { text }) => $.run(Copy.make({ text })),

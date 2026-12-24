@@ -270,6 +270,10 @@ for (const [label, viewport, mobile] of [
 			// The print leads with its real shape, and says what it waits for.
 			await inbox.locator(".poster-part[data-drawn]").waitFor();
 			await inbox.getByText("Put the magnets in, then Resume").waitFor();
+			// The sidebar, or the menu on a phone, says the same of a print, whoever started it.
+			if (mobile) await openMenu(page);
+			await page.getByRole("link", { name: "Printing 62% printed" }).waitFor();
+			if (mobile) await page.keyboard.press("Escape");
 			assert.equal(await page.locator(".lettering").count(), 0);
 			assert.equal(await page.locator(".notice").innerText(), "Headphone hook needs your OK");
 			await inbox.getByText("Left off here").waitFor();

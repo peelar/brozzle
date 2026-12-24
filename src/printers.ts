@@ -56,6 +56,25 @@ export function onPrintersChanged(listener: () => void): () => void {
 const tell = () => {
 	for (const listener of changed) listener();
 };
+/** Waits until `read` gives something else than `before`, looking whenever a printer reports, or until the time is over. */
+export function untilReported(read: () => string, before: string, milliseconds: number, signal: AbortSignal): Promise<void> {
+	return new Promise((resolve) => {
+		const look = () => {
+			if (!signal.aborted && read() === before) return;
+			stop();
+		};
+		const stop = () => {
+			clearTimeout(timer);
+			changed.delete(look);
+			signal.removeEventListener("abort", stop);
+			resolve();
+		};
+		const timer = setTimeout(stop, milliseconds);
+		changed.add(look);
+		signal.addEventListener("abort", stop);
+		look();
+	});
+}
 
 /** Reads the saved printers again, and connects to those that are new or changed. */
 export function usePrinters(): void {

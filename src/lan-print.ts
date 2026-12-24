@@ -10,7 +10,7 @@ import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, rel
 import { text } from "./mcp.ts";
 import { plannedPause, waitingNote } from "./pauses.ts";
 import { APPROVAL_VALID, Decision, DECISION_KEY, finish, POLL, PrintsDoc, tell, update } from "./print-job.ts";
-import { cameraOf, ENABLE_CONTROL, errorCode, isIdle, modelOfPrinter, ownPrinter, reach, testingControl, wasCancelled } from "./printers.ts";
+import { cameraOf, ENABLE_CONTROL, errorCode, isIdle, modelOfPrinter, ownPrinter, reach, testingControl, untilReported, wasCancelled } from "./printers.ts";
 
 /** How long the printer may take to show a print it was sent. */
 const CONFIRM = Number(process.env.CONFIRM_MS ?? 3 * 60_000);
@@ -18,12 +18,21 @@ const LOOK = Math.min(POLL, 3_000);
 
 type Input = { jobId: number; approves: string; dispatch: string; name: string; ignoresFilamentCheck: boolean };
 type StartReply = "accepted" | "no reply" | "connection error";
-type Sent = { sentAt: number; reply?: StartReply; pauses: number; paused: boolean; seen: boolean };
+/** `looks` counts the looks at the printer, since a task that commits the same state twice is given up. Prints from before it was kept have none. */
+type Sent = { sentAt: number; reply?: StartReply; pauses: number; paused: boolean; seen: boolean; looks?: number };
 type State = { phase: "ask" } | { phase: "send" } | ({ phase: "watch" } & Sent);
 
 /** What the person saw on the card. Anything else needs a new approval. */
 const approves = (job: Job, { sha256 }: LibraryFile, tray: Tray | undefined) =>
 	JSON.stringify([job.id, job.fileId, sha256, job.printerId, job.tray, tray?.type ?? null, tray?.filamentId ?? null, tray?.color ?? null]);
+
+/** What following a print depends on. */
+const reported = (printerId: number) => {
+	const status = ownPrinter(printerId)?.status;
+	return JSON.stringify([status && [status.state, status.progress, status.minutesLeft, status.error, status.job, status.state === "PAUSE" && status.layer]]);
+};
+/** The prints this process follows. */
+const followed = new Set<string>();
 
 const trayIn = (status: Status | undefined, id: number) => status?.trays.find((tray) => tray.id === id);
 
@@ -184,7 +193,16 @@ export const LanPrint = defineTask<Input, State, null>({
 			const { jobId, name, dispatch } = task.input;
 			let next = task.state.checkpoint;
 			const job = getJob(jobId);
-			const again = () => runtime.sleepUntil(runtime.now() + (next.seen ? POLL : LOOK), next, context);
+			const before = job ? reported(job.printerId) : "";
+			/** Looks again as soon as the printer says something new, so that the card and the queue never lag behind it. */
+			const again = async () => {
+				const id = String(runtime.taskId);
+				// A task that is cut off a few times before it commits a state is given up. So it commits one before it first waits.
+				if (followed.has(id)) await untilReported(() => reported(job!.printerId), before, next.seen ? POLL : LOOK, runtime.signal);
+				followed.add(id);
+				if (runtime.signal.aborted) throw runtime.signal.reason;
+				return runtime.commit(() => ({ status: "running", checkpoint: { ...next, looks: (next.looks ?? 0) + 1 } }), context);
+			};
 			const end = (state: "completed" | "failed" | "cancelled" | "unknown", note: string, message: string, code?: PrintCode) => {
 				setJob(jobId, dispatch, state, state === "completed" ? null : note, code);
 				return finish(runtime, note, message, context, state, code);
