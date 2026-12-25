@@ -209,53 +209,59 @@ const Assembly = Html.component({
 	},
 });
 
-const Fold = UiSchema.TaggedEnum({ Inspected: { report: wire<Report | null>() }, Toggled: {} });
+/** One design with the bought parts that sit in it. */
+const Fit = Schema.Struct({ label: Schema.String, href: Schema.String, current: Schema.Boolean, stl: Schema.String, parts: wire<PurchasedPart[]>() });
+/** A design's report is null when the check couldn't be done. */
+const Fold = UiSchema.TaggedEnum({ Inspected: { reports: wire<(Report | null)[]>() }, Toggled: {} });
 const FoldEvents = UiSchema.TaggedEnum({ Toggled: {} });
-const Inspect = Command.make("InspectAssembly", { args: { stl: Schema.String, parts: wire<PurchasedPart[]>() } }, ({ stl, parts }) =>
-	Effect.tryPromise(async (signal) => {
-		const response = await fetch(stl, { signal });
-		if (!response.ok) throw new Error();
-		return check(new Uint8Array(await response.arrayBuffer()), parts, signal);
-	}).pipe(Effect.match({ onSuccess: (report) => Fold.Inspected({ report }), onFailure: () => Fold.Inspected({ report: null }) })),
+const Inspect = Command.make("InspectAssembly", { args: { fits: Schema.Array(Fit) } }, ({ fits }) =>
+	Effect.forEach(fits, ({ stl, parts }) =>
+		Effect.tryPromise(async (signal) => {
+			const response = await fetch(stl, { signal });
+			if (!response.ok) throw new Error();
+			return check(new Uint8Array(await response.arrayBuffer()), parts, signal);
+		}).pipe(Effect.match({ onSuccess: (report): Report | null => report, onFailure: () => null })),
+	).pipe(Effect.map((reports) => Fold.Inspected({ reports }))),
 );
 
 /**
- * What to look at before building, one line until it is opened: whether the bought parts have room in the design, and
- * what else the page found. Opened, it shows the parts in place.
+ * What to look at before building, one line until it is opened: whether the bought parts have room in the designs they
+ * sit in, and what else the page found. Opened, it shows the parts of one design in place.
  */
 export const BuildWarnings = Html.component({
 	name: "BuildWarnings",
 	props: Schema.Struct({
-		/** The design the placed parts are checked in. Null without a design or a placed part. */
-		stl: Schema.NullOr(Schema.String),
-		parts: wire<PurchasedPart[]>(),
-		/** The designs to check in instead, when there are several. */
-		against: Schema.Array(Schema.Struct({ label: Schema.String, href: Schema.String, current: Schema.Boolean })),
+		/** Each design with parts in it. All are checked, and the current one shows. */
+		fits: Schema.Array(Fit),
+		/** Whether the project has other designs, so that it has to say which one shows. */
+		isNamed: Schema.Boolean,
 		others: Schema.Array(Schema.String),
 		/** The page keeps it, so that the line stays open when a part is moved and checked again. */
 		open: Schema.Boolean,
 	}),
-	/** `report` is undefined until the check is done, and null when it couldn't be done. */
-	model: Schema.Struct({ report: wire<Report | null | undefined>() }),
+	/** Undefined until the checks are done. */
+	model: Schema.Struct({ reports: wire<(Report | null)[] | undefined>() }),
 	message: Fold,
 	events: FoldEvents,
 	restore: false,
 }).make({
 	init: ($) => {
-		const { stl, parts } = $.props;
-		const next = $.set({ report: undefined });
-		return stl ? next.run(Inspect.make({ stl, parts })) : next;
+		const { fits } = $.props;
+		const next = $.set({ reports: undefined });
+		return fits.length ? next.run(Inspect.make({ fits })) : next;
 	},
 	update: {
-		Inspected: ($, { report }) => $.evolve({ report }),
+		Inspected: ($, { reports }) => $.evolve({ reports }),
 		Toggled: ($) => $.emit(FoldEvents.Toggled()),
 	},
-	view: (h, { report }) => {
-		const { stl, parts, against, others, open } = h.props;
-		const count = others.length + (report === null ? 1 : (report?.filter(({ status }) => status !== "pass").length ?? 0));
+	view: (h, { reports }) => {
+		const { fits, isNamed, others, open } = h.props;
+		const counts = reports?.map((report) => (report ? report.filter(({ status }) => status !== "pass").length : 1)) ?? [];
+		const count = counts.reduce((sum, one) => sum + one, others.length);
+		const shown = fits.find(({ current }) => current);
 		const section = h.section.class("project-fold");
 		// Nothing to say, or not known yet: no line that would read "Warnings (0)".
-		if (!count && (!stl || report === undefined)) return section.attr("hidden", "");
+		if (!count && (!fits.length || !reports)) return section.attr("hidden", "");
 		return section.children(
 			h.h2.children(
 				h.button
@@ -266,20 +272,20 @@ export const BuildWarnings = Html.component({
 			),
 			open && others.length > 0 && h.ul.class("project-warnings").children(others.map((warning) => h.li.key(warning).children(warning))),
 			open &&
-				stl !== null &&
-				against.length > 1 &&
+				isNamed &&
+				shown &&
 				h.nav
 					.class("project-against")
-					.attr("aria-label", "Check against")
+					.attr("aria-label", "Parts in")
 					.children(
-						against.map(({ label, href, current }) =>
+						fits.map(({ label, href, current }, i) =>
 							h.a
 								.key(href)
 								.attrs({ href, "aria-current": current ? "true" : undefined })
-								.children(label),
+								.children(counts[i] ? `${label} (${counts[i]})` : label),
 						),
 					),
-			open && stl !== null && Assembly(h, { key: "scene", props: { stl, parts } }),
+			open && shown && Assembly(h, { key: shown.stl, props: { stl: shown.stl, parts: shown.parts } }),
 		);
 	},
 });

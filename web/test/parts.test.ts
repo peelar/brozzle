@@ -93,12 +93,14 @@ test("a bought part shows only where its project places it, and says when its si
 	});
 	const link = (design: string) => ({ design, version: 0, follows: true, requirement: "" });
 	const parts = [
-		buy("Switch", 6, at(0, { also: [{ x: 20, y: 0, z: 5, spin: 90 }] })),
-		buy("Board", 1, at(40, { checked: vouched("maker").slice(1) })),
-		buy("Speaker", 1, at(60, { checked: vouched("photo") })),
+		buy("Switch", 6, at(0, { design: "case", also: [{ x: 20, y: 0, z: 5, spin: 90 }] })),
+		buy("Board", 1, at(40, { design: "case", checked: vouched("maker").slice(1) })),
+		buy("Speaker", 1, at(60, { design: "case", checked: vouched("photo") })),
 		buy("Amplifier", 1, at(0, { unplaced: true })),
 		buy("Cable", 1),
 		buy("Clip screw", 2, at(0, { design: "clip" })),
+		// Placed before a part said in which design.
+		buy("Magnet", 1, at(80)),
 	];
 	const project = { designs: [link("case"), link("clip")], parts };
 	const stacked = [body("Base", "a", 1), { ...body("Case", "b", 1), at: [0, 0, 3] as [number, number, number] }];
@@ -113,7 +115,7 @@ test("a bought part shows only where its project places it, and says when its si
 	);
 	const [, turned] = own.bought[0]!.bodies as Reference[][];
 	assert.deepEqual([turned![0]!.x, turned![0]!.spin], [20, 90]);
-	assert.deepEqual(own.missing, ["4 × Switch", "Amplifier", "Cable"]);
+	assert.deepEqual(own.missing, ["4 × Switch", "Amplifier", "Cable", "Magnet"]);
 	assert.deepEqual(boughtIn(project, "clip", stacked, undefined).missing, ["Clip screw"]);
 	assert.deepEqual(boughtIn(project, "stand", stacked, undefined), { bought: [], missing: [], isAssembled: false });
 

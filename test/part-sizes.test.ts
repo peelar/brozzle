@@ -62,4 +62,10 @@ test("a part is drawn at the project's size, turned the way it was asked for", a
 	readProjectsWith(async () => [project]);
 	assert.equal((await boughtFor("case", 60))("xiao esp32c3"), board);
 	assert.equal((await boughtFor("other", 60))("xiao esp32c3"), undefined);
+	// Two of one name, each in its own design.
+	project.designs.push({ design: "lid", version: 0, follows: true, requirement: "" });
+	const second = { ...board, height: 9, design: "lid" };
+	project.parts.push({ ...part, id: "d", reference: second });
+	assert.equal((await boughtFor("lid", 60))("xiao esp32c3"), second);
+	assert.equal((await boughtFor("case", 60))("xiao esp32c3"), board);
 });

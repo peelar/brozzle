@@ -51,7 +51,12 @@ const partFields = obj({
 			description: "Where each of them sits in the saved design, once there is one: six places for six switches. Replaces the places it had",
 		}),
 	),
-	design: opt(str({ maxLength: 100, description: "With at: id of the design they sit in. Needed when the project has several" })),
+	design: opt(
+		str({
+			maxLength: 100,
+			description: "Id of the design its places are in. Needed with at when the project has several. Without at, it says so for the places it has",
+		}),
+	),
 	assumed: opt(
 		arr(str({ maxLength: 80 }), {
 			maxItems: 400,
@@ -107,7 +112,9 @@ export const savePartTool = defineTool({
 			const [first, ...also] = input.at ?? (old && known ? placesOf(known) : []);
 			const designs = [...new Set(project.designs.map((link) => link.design))];
 			if (input.design !== undefined && !designs.includes(input.design)) throw new Refused("That design isn't in this project.");
-			const design = input.design ?? (old && known?.design) ?? (designs.length === 1 && input.at ? designs[0] : undefined);
+			// New places can't be in a design that has left the project.
+			const kept = old && known?.design !== undefined && (!input.at || designs.includes(known.design)) ? known.design : undefined;
+			const design = input.design ?? kept ?? (designs.length === 1 && input.at ? designs[0] : undefined);
 			if (input.at && !design && designs.length > 1) throw new Refused("This project has several designs. Say with design which one the places are in.");
 			const below = input.below ?? known?.below;
 			const ports = input.ports?.map((port) => ({ ...port, name: cleanText(port.name, 40) })) ?? known?.ports;

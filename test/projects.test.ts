@@ -320,6 +320,27 @@ test("a bought part has one size, from its project, wherever it shows, and what 
 		(await read()).parts.map(({ reference }) => reference!.design),
 		["box", "copy"],
 	);
+	// Both are in the way of a print at the same place, and each is only checked in its own design.
+	await use("save_part", { project: id, part: made.part, at: [{ x: 5, y: 1, z: 5 }] });
+	await use("save_part", { project: id, part: screw.part, at: [{ x: 10, y: 5, z: 5 }] });
+	const inspect = async (design: string) => {
+		const { revision, designs } = await read();
+		const { checks } = await use("check_assembly", { id, revision, design, version: designs.find((link) => link.design === design)!.version });
+		return checks.map(({ part, detail }: { part: string; detail: string }) => [part, detail]);
+	};
+	const names = (checks: string[][]) => [...new Set(checks.map(([part]) => part))];
+	assert.deepEqual(names(await inspect("box")), [made.part]);
+	assert.deepEqual(names(await inspect("copy")), [screw.part]);
+	assert.ok(![...(await inspect("box")), ...(await inspect("copy"))].some(([, detail]) => /Runs into (XIAO|Screw)/.test(detail!)));
+	// One placed before a part said in which design isn't checked in any, until someone says it.
+	const older = await read();
+	const { design: _design, ...unsaid } = older.parts[1]!.reference!;
+	await use("save_project", { ...older, parts: [older.parts[0], { ...older.parts[1], reference: unsaid }] });
+	for (const design of ["box", "copy"])
+		assert.deepEqual((await inspect(design)).at(-1), [screw.part, "Not checked. Nobody said which design it sits in."], design);
+	await use("save_part", { project: id, part: screw.part, design: "copy" });
+	assert.deepEqual((await read()).parts[1]!.reference, older.parts[1]!.reference);
+	assert.deepEqual(names(await inspect("box")), [made.part]);
 	await use("save_project", { ...(await read()), parts: (await read()).parts.slice(0, 1) });
 	// Placed, it is checked with the room its port needs.
 	await use("save_part", { project: id, part: made.part, at: [{ x: 0, y: 0, z: 5 }] });

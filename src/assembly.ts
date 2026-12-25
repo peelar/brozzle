@@ -1,4 +1,4 @@
-import type { Place, Port, PurchasedPart, Reference } from "./api.ts";
+import type { Place, Port, Project, PurchasedPart, Reference } from "./api.ts";
 import { stlCorners } from "./project.ts";
 
 type Point = [number, number, number];
@@ -65,6 +65,15 @@ function turned({ x, y, z, width, depth, height }: Box, into: Turn): Box {
 
 export const placesOf = ({ unplaced, x, y, z, up, spin, also = [] }: Reference): Place[] =>
 	unplaced ? [] : [{ x, y, z, ...(up && { up }), ...(spin && { spin }) }, ...also];
+
+/**
+ * The design of a project that a part's places are in. Undefined when nobody said which of several, or when that one has
+ * left the project: such a part is never checked or drawn in another.
+ */
+export function designOf({ designs }: Pick<Project, "designs">, reference: Reference | undefined): string | undefined {
+	if (reference?.design !== undefined) return designs.find(({ design }) => design === reference.design)?.design;
+	return new Set(designs.map(({ design }) => design)).size === 1 ? designs[0]!.design : undefined;
+}
 
 /** The part at one of its places, in a design turned to the part's own axes, where its sizes hold as they are. */
 function seat(part: Reference, place: Place): { turn: Turn; ref: Reference } {
@@ -289,7 +298,7 @@ function turnMesh(mesh: Float32Array, turn: Turn) {
 
 const list = (numbers: number[]) => (numbers.length > 1 ? numbers.slice(0, -1).join(", ") + " and " : "") + numbers.at(-1);
 
-/** Inspect the saved, uncentred STL. Reference solids are never added to its triangles. */
+/** Inspect the saved, uncentred STL against the parts that sit in this design. Reference solids are never added to its triangles. */
 export function checkAssembly(stl: Uint8Array, parts: PurchasedPart[]): Result[] {
 	const placed = parts.flatMap((part) =>
 		part.reference ? placesOf(part.reference).map((place, i, all) => ({ part, number: i + 1, of: all.length, ...seat(part.reference!, place) })) : [],

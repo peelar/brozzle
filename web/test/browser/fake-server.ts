@@ -577,7 +577,7 @@ const projects = (): Project[] => [
 				links: ["https://www.amazon.de/dp/B0B1"],
 				cost: "€4",
 				// Sits half in the box's wall, which the check of the page finds.
-				reference: { x: 20, y: 4, z: 2, width: 22, depth: 12, height: 4, holes: [] },
+				reference: { design: "cable-box", x: 20, y: 4, z: 2, width: 22, depth: 12, height: 4, holes: [] },
 			}),
 			part("strip", "LED strip", 1, "https://www.amazon.co.uk/dp/B0C2", { variant: "Warm white, 1 m" }),
 			part("inserts", "M3 heat-set inserts", 12, "https://aliexpress.com/item/1005005.html"),

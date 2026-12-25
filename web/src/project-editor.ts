@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import type { Chat, Design, FitTest, Project } from "../../src/api.ts";
+import { designOf } from "../../src/assembly.ts";
 import { edited, sizeProblem, sizesOf, withSizes } from "../../src/part-sizes.ts";
 import { fitName } from "./fit.ts";
 import { newId } from "./insecure.ts";
@@ -351,7 +352,18 @@ export const ProjectEditor = Html.component({
 						.attr("type", "button")
 						.on("click", () => Message.AddLink())
 						.children("Add supplier link"),
-				ReferenceEditor(h, { key: `reference-${template}`, props: { initial: part?.reference }, onEmit: { Uploading: (e) => Message.Uploading(e) } }),
+				ReferenceEditor(h, {
+					key: `reference-${template}`,
+					props: {
+						initial: part?.reference,
+						designs: [...new Set(project.designs.map((link) => link.design))].map((id) => ({
+							id,
+							name: context.designs.find((d) => d.id === id)?.name ?? "Deleted design",
+						})),
+						design: designOf(project, part?.reference),
+					},
+					onEmit: { Uploading: (e) => Message.Uploading(e) },
+				}),
 			];
 		};
 		return h.dialog

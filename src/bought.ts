@@ -21,11 +21,14 @@ let read: () => Promise<readonly Project[]> = async () => [];
 /** The workspace says where its projects are. */
 export const readProjectsWith = (reader: typeof read) => void (read = reader);
 
-/** Finds a bought part by its name in the projects a design belongs to. `limit` is how much of a name the caller keeps. */
+/** Finds a bought part by its name in the projects a design belongs to, first the one that sits in this design. `limit` is how much of a name the caller keeps. */
 export async function boughtFor(design: string, limit: number): Promise<(name: string) => Reference | undefined> {
 	const key = (name: string) => cleanText(name, limit).toLowerCase();
 	const parts = (await read()).filter((project) => project.designs.some((link) => link.design === design)).flatMap((project) => project.parts);
-	return (name) => parts.find((part) => part.reference && key(part.name) === key(name))?.reference;
+	return (name) => {
+		const found = parts.flatMap(({ name: own, reference }) => (reference && key(own) === key(name) ? [reference] : []));
+		return found.find((reference) => reference.design === design) ?? found[0];
+	};
 }
 
 /** Which of these bought parts were drawn at a size their project no longer has. */

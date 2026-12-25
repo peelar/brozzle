@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Locator, type Page } from "playwright";
 import { FILES } from "../../src/nano/files.ts";
+import type { Project } from "../../../src/api.ts";
 import { close, open } from "./fake-server.ts";
 import { isWebkit, launch, openMenu, reportPicker } from "./launch.ts";
 
@@ -2080,6 +2081,43 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("button", { name: "Remove place 1" }).click();
 			await page.getByRole("button", { name: "Save", exact: true }).click();
 			await page.getByText("1 of 3 placed. The others aren’t checked.").waitFor();
+		});
+
+		it("checks each part only in the design it sits in, and asks for it where nobody said", async () => {
+			await start("/projects/lamp");
+			// The board has no room in the box. Placed before parts said in which design, it is checked in none.
+			const [lamp] = (await (await page.request.get(new URL("/api/projects", page.url()).href)).json()) as Project[];
+			const [board, strip, ...rest] = lamp!.parts;
+			const { design: _design, ...unsaid } = board!.reference!;
+			const above = { ...unsaid, z: 4, design: "cable-clip" };
+			const parts = [{ ...board!, reference: unsaid }, { ...strip!, reference: above }, ...rest];
+			const saved = await page.request.post(new URL("/api/projects", page.url()).href, { data: { ...lamp, parts } });
+			assert.ok(saved.ok());
+			await page.reload();
+			await page.getByRole("button", { name: "Warnings (2)" }).click();
+			await page.getByText("ESP32-C3 board isn’t checked. Edit it and choose the design it sits in.").waitFor();
+			// Only the strip is in the clip, and the board where it would run into it isn't.
+			const report = page.locator(".project-report");
+			await report.getByText("Enough room.").waitFor();
+			assert.deepEqual(await report.locator("strong").allInnerTexts(), ["LED strip"]);
+			const designs = page.getByRole("navigation", { name: "Parts in" }).getByRole("link");
+			assert.deepEqual(await designs.allInnerTexts(), ["Cable clip · v1"]);
+
+			await page.getByRole("button", { name: "Edit ESP32-C3 board" }).click();
+			const design = page.getByLabel("Sits in");
+			assert.equal(await design.inputValue(), "");
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+			assert.ok(await page.getByRole("dialog").isVisible());
+			await design.selectOption({ label: "Cable box" });
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+			// The design with the problem says so, also while another one shows.
+			await designs.filter({ hasText: "Cable box · v1 (1)" }).waitFor();
+			assert.deepEqual(await designs.allInnerTexts(), ["Cable box · v1 (1)", "Cable clip · v1"]);
+			await report.getByText("Runs into the print.").waitFor();
+			assert.deepEqual(await report.locator("strong").allInnerTexts(), ["ESP32-C3 board"]);
+			await designs.nth(1).click();
+			await report.getByText("Enough room.").waitFor();
+			assert.deepEqual(await report.locator("strong").allInnerTexts(), ["LED strip"]);
 		});
 
 		// The page rules in docs/development.md, on every page and the menus and dialogs that open on them.

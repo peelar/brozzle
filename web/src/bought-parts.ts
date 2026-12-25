@@ -1,7 +1,7 @@
 // The bought parts that show with a design: the project has their names, sizes and places. Only the page draws them, so
 // they never get into a model, a slice or a print file.
 import type { DesignBody, Instructions, Project, PurchasedPart, Reference } from "../../src/api.ts";
-import { drawn, placesOf } from "../../src/assembly.ts";
+import { designOf, drawn, placesOf } from "../../src/assembly.ts";
 import { sizesOf } from "../../src/part-sizes.ts";
 import { cleanText } from "../../src/portable.ts";
 
@@ -29,10 +29,11 @@ export function boughtIn(
 	bodies: readonly DesignBody[],
 	guide: Instructions | undefined,
 ): { bought: Bought[]; missing: string[]; isAssembled: boolean } {
-	/** Where a part names no design, its place is in the project's first, as on the project's page. */
-	const isHere = ({ reference }: PurchasedPart) => (reference?.design ?? project?.designs[0]?.design) === design;
+	const sitsHere = ({ reference }: PurchasedPart) => !!project && !!reference && designOf(project, reference) === design;
+	/** What has no known design is listed with the project's first, so that it is named once. */
+	const isListed = ({ reference }: PurchasedPart) => ((project && designOf(project, reference)) ?? project?.designs[0]?.design) === design;
 	const parts = project?.parts ?? [];
-	const isAssembled = !!guide && (isLaidOut(bodies) || !parts.some((part) => isHere(part) && placesOf(part.reference!).length));
+	const isAssembled = !!guide && (isLaidOut(bodies) || !parts.some((part) => sitsHere(part) && placesOf(part.reference!).length));
 	const bought: Bought[] = [];
 	const missing: string[] = [];
 	for (const part of parts) {
@@ -41,13 +42,13 @@ export function boughtIn(
 			? []
 			: isAssembled
 				? guide.parts.flatMap((one, i) => (one.need !== undefined && key(one.name) === key(name) ? [`api/instructions/${guide.id}/${i}.stl`] : []))
-				: isHere(part)
+				: sitsHere(part)
 					? placesOf(reference).map((place) => drawn(reference, place).solids)
 					: [];
 		if (drawings.length)
 			bought.push({ name, bodies: drawings, isUnsure: isUnsure(reference!) || (isAssembled && !!guide.resized?.some((one) => key(one) === key(name))) });
 		const left = quantity - drawings.length;
-		if (left > 0 && isHere(part)) missing.push(several(left, name));
+		if (left > 0 && isListed(part)) missing.push(several(left, name));
 	}
 	return { bought, missing, isAssembled };
 }

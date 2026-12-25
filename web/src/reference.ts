@@ -47,6 +47,7 @@ export function readReference(fields: Html.SubmitPayload["fields"], before?: Ref
 		};
 	});
 	const face = faces.find(([id]) => id === fields.face)?.[0];
+	const design = fields.design || before?.design;
 	const holes = Array.from({ length: Number(fields.holes) }, (_, i) => ({
 		x: Number(fields[`hx${i}`]),
 		y: Number(fields[`hy${i}`]),
@@ -58,7 +59,7 @@ export function readReference(fields: Html.SubmitPayload["fields"], before?: Ref
 		height: +height,
 		...first!,
 		...(also.length && { also }),
-		...(before?.design && { design: before.design }),
+		...(design && { design }),
 		...(before?.below && { below: before.below }),
 		holes,
 		...(mesh && { mesh }),
@@ -98,7 +99,12 @@ const Events = UiSchema.TaggedEnum({ Uploading: { busy: Schema.Boolean } });
 
 export const ReferenceEditor = Html.component({
 	name: "ReferenceEditor",
-	props: Schema.Struct({ initial: Schema.UndefinedOr(wire<Reference>()) }),
+	props: Schema.Struct({
+		initial: Schema.UndefinedOr(wire<Reference>()),
+		/** The designs of the project, and which of them the part is in, if that is known. */
+		designs: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+		design: Schema.UndefinedOr(Schema.String),
+	}),
 	model: Schema.Struct({
 		enabled: Schema.Boolean,
 		face: Schema.String,
@@ -156,7 +162,9 @@ export const ReferenceEditor = Html.component({
 		Detach: ($) => $.evolve({ mesh: "", error: "" }).run(HtmlCommand.Focus.make({ ref: Width }).pipe(Command.asNoop)),
 	},
 	view: (h, { enabled, face, places, holes, mesh, imported, busy, error }) => {
-		const { initial } = h.props;
+		const { initial, designs, design } = h.props;
+		// With one design there is nothing to choose, unless the part was in another that has left the project.
+		const [only] = designs.length === 1 && !(initial?.design && !design) ? designs : [];
 		const sizes = imported ?? initial;
 		const known = placesOf(initial ?? NOWHERE);
 		const dimension = (name: string, value?: number, position = false) =>
@@ -220,6 +228,22 @@ export const ReferenceEditor = Html.component({
 							h.label.children("Depth", size("depth")),
 							h.label.children("Height", size("height")),
 						),
+					only
+						? h.input.attrs({ type: "hidden", name: "design", value: only.id })
+						: designs.length > 0 &&
+								h.div.class("reference-row").children(
+									h.label.children(
+										"Sits in",
+										h.select.attrs({ name: "design", required: "" }).children(
+											[{ id: "", name: "Choose a design" }, ...designs].map(({ id, name }) =>
+												h.option
+													.key("in-" + id)
+													.attrs({ value: id, selected: id === (design ?? "") ? "" : undefined })
+													.children(name),
+											),
+										),
+									),
+								),
 					h.input.attrs({ type: "hidden", name: "places", value: String(places.length) }),
 					h.div.class("reference-header").children(
 						"Position (mm)",

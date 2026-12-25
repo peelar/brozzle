@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { PurchasedPart, Reference } from "../../src/api.ts";
-import { accessBox, checkAssembly, drawn } from "../../src/assembly.ts";
+import { accessBox, checkAssembly, designOf, drawn } from "../../src/assembly.ts";
 import { pack, stlCorners, type Presets } from "../../src/project.ts";
 
 // A real 30 × 20 × 10 mm SolidCraft block, from the origin.
@@ -167,6 +167,19 @@ test("each of several alike is checked at its own place, and those without one a
 		["warning", "No. 3: Runs into key 2."],
 		["unknown", "3 of 4 placed. The others aren’t checked."],
 	]);
+});
+
+test("a part's design is the one it names, or the project's only one, and otherwise not known", () => {
+	const inProject = (reference: Partial<Reference>, ...designs: string[]) =>
+		designOf({ designs: designs.map((design, version) => ({ design, version, requirement: "" })) }, box(reference));
+	assert.equal(inProject({ design: "lid" }, "pad", "lid"), "lid");
+	assert.equal(inProject({}, "pad", "lid"), undefined);
+	assert.equal(inProject({}, "pad"), "pad");
+	// Kept at two versions, it is still one design.
+	assert.equal(inProject({}, "pad", "pad"), "pad");
+	// Its design left the project: the one that stays isn't where it was placed.
+	assert.equal(inProject({ design: "lid" }, "pad"), undefined);
+	assert.equal(inProject({}), undefined);
 });
 
 test("vertical bores distinguish clear, obstructed off-centre and unconfirmed paths", () => {

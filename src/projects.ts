@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { type ConversationId, defineDoc, defineTool, section, type Tx } from "@earendil-works/pi-durable";
 import { arr, bool, compile, int, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import { type checkAssembly, placesOf } from "./assembly.ts";
+import { type checkAssembly, designOf, placesOf } from "./assembly.ts";
 import type { Project, ProjectDesign, PurchasedPart, Reference, SizeSource } from "./api.ts";
 import { ChatsDoc } from "./chats.ts";
 import { createQueue, currentVersion, DESIGNS, designName, Stale, versionFile, versionNumbers } from "./designs.ts";
@@ -472,7 +472,7 @@ function inspectAssembly(file: string, parts: Project["parts"], signal?: AbortSi
 export const checkAssemblyTool = defineTool({
 	name: "check_assembly",
 	description:
-		"Check one design of a project, at the version the project shows, against component envelopes, mounting holes, ports and access paths. Every place of a part is checked. Imported STEP models use bounding boxes. Physical fit still needs testing.",
+		"Check one design of a project, at the version the project shows, against component envelopes, mounting holes, ports and access paths. Every place of a part that sits in this design is checked. A part whose design isn't known is reported as not checked: say which it is with save_part. Imported STEP models use bounding boxes. Physical fit still needs testing.",
 	parameters: obj({ id: str(), revision: int({ minimum: 1 }), design: str(), version: int({ minimum: 1 }) }),
 	replay: "safe",
 	execute: async ({ id, revision, design, version }, tool, context) => {
@@ -486,13 +486,18 @@ export const checkAssemblyTool = defineTool({
 		if (!project.designs.some((pin) => pin.design === design && pin.version === version))
 			return text("Choose a design of this project, at the version the project shows.", true);
 		const pin = `${design}.v${version}`;
-		const parts = project.parts.filter((part) => part.reference && !part.reference.unplaced);
-		if (!parts.length) return text("Place a part in this project first, with save_part and at.", true);
+		const placed = project.parts.filter((part) => part.reference && !part.reference.unplaced);
+		const parts = placed.filter((part) => designOf(project, part.reference) === design);
+		const unsure = placed
+			.filter((part) => !designOf(project, part.reference))
+			.map((part) => ({ part: part.id, status: "unknown" as const, detail: "Not checked. Nobody said which design it sits in." }));
+		if (!parts.length && !unsure.length) return text("Place a part in this design first, with save_part and at.", true);
 		const file = join(DESIGNS, design, "v" + version, "model.stl");
-		const checks = await inspectAssembly(file, parts, context.abortSignal).catch(() => undefined);
+		const checked = parts.length ? await inspectAssembly(file, parts, context.abortSignal).catch(() => undefined) : [];
 		context.abortSignal?.throwIfAborted();
 		if (!(await read())) return stale();
-		if (!checks) return text("The studio could not check this mesh. Assembly clearance remains unknown.", true);
+		if (!checked) return text("The studio could not check this mesh. Assembly clearance remains unknown.", true);
+		const checks = [...checked, ...unsure];
 		const review = checks.filter((check) => check.status === "warning").length;
 		const unknown = checks.filter((check) => check.status === "unknown").length;
 		return show(

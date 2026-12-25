@@ -4,6 +4,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button, Popover } from "effect/ui/kit";
 import type { Project, PurchasedPart } from "../../src/api.ts";
+import { designOf } from "../../src/assembly.ts";
 import { type PiecePrint, printsOf, standing } from "../../src/pieces.ts";
 import { workspace } from "./account-panel.ts";
 import { BuildWarnings } from "./assembly-view.ts";
@@ -546,14 +547,20 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		})
 		.sort((a, b) => +b.current - +a.current)[0];
 	const placed = parts.filter((p) => p.reference && !p.reference.unplaced);
-	const against = (pin && (pieces.find((v) => v.pin === pin) ?? pieces.find((v) => v.saved && pin.startsWith(v.id + ".v")))) || shown;
-	const others = pieces.flatMap(({ design, saved, version, follows }) =>
+	const fits = pieces.flatMap(({ id: design, pin, design: found, version, saved }) => {
+		const own = placed.filter((p) => designOf(project, p.reference) === design);
+		return saved && own.length ? [{ design, pin, label: `${found!.name} · v${version}`, stl: saved.stl, parts: own }] : [];
+	});
+	const against = (pin && (fits.find((v) => v.pin === pin) ?? fits.find((v) => pin.startsWith(v.design + ".v")))) || fits[0];
+	const unsure = pieces.length ? placed.filter((p) => !designOf(project, p.reference)) : [];
+	const left = pieces.flatMap(({ design, saved, version, follows }) =>
 		!design || !saved
 			? ["A design of this project is no longer available."]
 			: !follows && versionOf(design).number !== version
 				? [`${design.name} is kept at v${version}. The main version is v${versionOf(design).number}.`]
 				: [],
 	);
+	const others = [...left, ...unsure.map((p) => `${p.name} isn’t checked. Edit it and choose the design it sits in.`)];
 	const isOpen = (key: string) => model.open.includes(key);
 	const fold = (key: string, label: string) =>
 		h.h2.children(
@@ -599,13 +606,10 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 				),
 			h.div.class("project-more").children(
 				BuildWarnings(h, {
-					key: "warnings" + (against?.saved?.stl ?? "") + JSON.stringify(placed.map((p) => [p.id, p.name, p.reference])) + others.join(),
+					key: "warnings" + JSON.stringify(fits.map(({ stl, parts }) => [stl, parts.map((p) => [p.id, p.name, p.reference])])) + others.join(),
 					props: {
-						stl: (placed.length > 0 && against?.saved?.stl) || null,
-						parts: placed,
-						against: pieces.flatMap((v) =>
-							v.saved && v.design ? [{ label: `${v.design.name} · v${v.version}`, href: projectLink(id, "assembly", v.pin), current: v === against }] : [],
-						),
+						fits: fits.map((v) => ({ label: v.label, stl: v.stl, parts: v.parts, href: projectLink(id, "assembly", v.pin), current: v === against })),
+						isNamed: pieces.length > 1,
 						others,
 						open: isOpen("warnings"),
 					},
