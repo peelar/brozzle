@@ -34,6 +34,7 @@ import type {
 	SaveRequest,
 	StopRequest,
 	Visual,
+	SavedVersion,
 } from "./api.ts";
 import { gcode, hasPrinter, keepFile } from "./backend.ts";
 import { board } from "./board.ts";
@@ -41,7 +42,7 @@ import { ChatsDoc, listChats, titleOf } from "./chats.ts";
 import { answerFit, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts";
 import { printSubject } from "./design-name.ts";
 import { sliceDesign } from "./lan-tools.ts";
-import { createQueue, deleteDesign, DESIGNS, listDesigns, onDesignsChanged, platesIn, rebuild, saveFromBrowser, Stale } from "./designs.ts";
+import { createQueue, DESIGNS, listDesigns, onDesignsChanged, platesIn, rebuild, saveFromBrowser, Stale } from "./designs.ts";
 import { changeDraft, draftFile, draftStep, getDraft, goTo, onDraftChanged, type SaveDetails, takeNews, UPLOADS } from "./draft.ts";
 import { liveStill, readPhoto } from "./camera.ts";
 import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
@@ -62,7 +63,7 @@ import { getFile } from "./library.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
 import { isModeling, isUnsaved, savedBy } from "./modeling.ts";
-import { current, deleteProject, joinProject, placeDesign, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
+import { current, deleteProject, houseDesign, joinProject, placeDesign, ProjectsDoc, removeDesign, saveProject, validateProject } from "./projects.ts";
 import { EFFORTS, Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
@@ -750,6 +751,12 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	return serveWeb(pathname, request, response);
 }
 
+/** What was saved by hand gets its project like the rest. */
+async function housed(saved: SavedVersion): Promise<SavedVersion> {
+	await houseDesign((change) => harness.commit(change, context), saved.design);
+	return saved;
+}
+
 async function post(pathname: string, request: IncomingMessage): Promise<unknown> {
 	const body = new Response(Readable.toWeb(request) as ReadableStream, { headers: { "Content-Type": request.headers["content-type"] ?? "" } });
 	switch (pathname) {
@@ -758,7 +765,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		case "/api/remix/preview":
 			return previewRemix(await body.json());
 		case "/api/remix/save":
-			return saveRemix(await body.json());
+			return housed(await saveRemix(await body.json()));
 		case "/api/queue/prepare":
 			return preparePrint(getConnection(), await body.json().catch(() => null));
 		case "/api/queue/add":
@@ -780,8 +787,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return current(await harness.commit((tx) => saveProject(tx, project, "person"), context));
 		}
 		case "/api/projects/delete": {
-			const key = await body.json().catch(() => null);
-			return harness.commit((tx) => deleteProject(tx, key), context);
+			return deleteProject((change) => harness.commit(change, context), await body.json().catch(() => null));
 		}
 		case "/api/memories": {
 			const change = await body.json().catch(() => null);
@@ -807,7 +813,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		case "/api/draft":
 			return changeOpenDesign((await body.json()) as DraftRequest);
 		case "/api/designs":
-			return saveFromBrowser((await body.json()) as SaveRequest);
+			return housed(await saveFromBrowser((await body.json()) as SaveRequest));
 		case "/api/designs/go": {
 			const { design, to } = ((await body.json().catch(() => null)) ?? {}) as Partial<GoRequest>;
 			if (typeof design !== "string" || !(to === "back" || to === "forward" || Number.isSafeInteger(to))) throw new BadRequest("Choose a version");
@@ -817,9 +823,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return current(await placeDesign((change) => harness.commit(change, context), await body.json().catch(() => null)));
 		case "/api/designs/delete": {
 			const { design } = (await body.json().catch(() => null)) ?? {};
-			const pinned = (await harness.snapshot(ProjectsDoc, context))!.projects.filter((project) => project.designs.some((pin) => pin.design === design));
-			if (pinned.length) throw new Refused(`Take it out of ${pinned.map(({ name }) => name).join(", ")} first.`);
-			return deleteDesign(design);
+			return removeDesign((change) => harness.commit(change, context), design);
 		}
 		case "/api/cad":
 			return rebuild((await body.json()) as RebuildRequest);

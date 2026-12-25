@@ -871,7 +871,7 @@ for (const [label, viewport, mobile] of [
 			// What is here already isn't offered, and what is in another project comes last.
 			const offered = (await add.getByRole("option").allInnerTexts()).filter((name) => !/No test/.test(name));
 			assert.ok(!offered.some((name) => name.startsWith("Cable box")));
-			assert.deepEqual(offered.slice(-3), ["Headphone hook · in Desk lamp", "Cable clip · in Desk lamp", "Drill guide · in Drill guide"]);
+			assert.deepEqual(offered.slice(-3), ["Drill guide", "Headphone hook · in Desk lamp", "Cable clip · in Desk lamp"]);
 			await add.getByRole("combobox", { name: "Design" }).selectOption({ label: "Cable clip · in Desk lamp" });
 			await add.getByText("The copy has every version. Later changes to one don’t reach the other.").waitFor();
 			await shot("project-copy");
@@ -884,6 +884,41 @@ for (const [label, viewport, mobile] of [
 			await page.goto(url + "/projects/lamp");
 			await page.locator(".project-piece").getByText("Cable clip").waitFor();
 			assert.equal(await page.locator(".project-piece").getByText("Cable box").count(), 0);
+		});
+
+		it("takes a one-off into a project, lets a design out again, and deletes a project with its designs", async () => {
+			await start("/projects/lamp");
+			await page.getByRole("button", { name: "Add", exact: true }).click();
+			await page.getByRole("button", { name: "Design", exact: true }).click();
+			const add = page.getByRole("dialog", { name: "Add design" });
+			await add.getByRole("combobox", { name: "Design" }).selectOption({ label: "Drill guide" });
+			// It has no reason to stay behind.
+			assert.equal(await add.getByText(/It leaves/).count(), 0);
+			await add.locator("footer").getByRole("button", { name: "Move", exact: true }).click();
+			await add.waitFor({ state: "hidden" });
+			await page.locator(".project-piece").getByText("Drill guide").waitFor();
+
+			await page.getByRole("button", { name: "Edit Cable box in this project" }).click();
+			const edit = page.getByRole("dialog", { name: "Edit design" });
+			await edit.getByRole("button", { name: "Remove" }).click();
+			const out = page.getByRole("dialog", { name: "Take Cable box out?" });
+			await out.getByText("It gets a project of its own. It leaves Desk lamp and takes 1 × ESP32-C3 board along.").waitFor();
+			await shot("project-take-out");
+			await out.getByRole("button", { name: "Take out" }).click();
+			await out.waitFor({ state: "hidden" });
+			await page.locator(".project-piece").getByText("Cable box").waitFor({ state: "detached" });
+
+			await page.getByRole("button", { name: "Project actions" }).click();
+			await page.getByRole("button", { name: "Delete" }).click();
+			const remove = page.getByRole("dialog", { name: "Delete Desk lamp?" });
+			await remove
+				.getByText(/^This deletes its 3 designs, with \d+ versions\. Links to them stop working\. Move out what you want to keep first\. Its chats stay\.$/)
+				.waitFor();
+			await shot("project-delete");
+			await remove.getByRole("button", { name: "Delete project" }).click();
+			await page.waitForURL(/\/projects$/);
+			await page.getByRole("link", { name: /Cable box/ }).waitFor();
+			await page.getByRole("link", { name: "Desk lamp" }).waitFor({ state: "detached" });
 		});
 
 		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {

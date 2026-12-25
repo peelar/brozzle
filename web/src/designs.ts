@@ -20,7 +20,7 @@ import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
 import { isInstalled } from "./notifications.ts";
 import { sceneFacts, SceneView } from "./scene.ts";
 import { attempt, request } from "./portal-common.ts";
-import { holdersOf, onlyDesign, PlaceDesign } from "./place-design.ts";
+import { holdersOf, onlyDesign, PlaceDesign, orphansNote } from "./place-design.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -394,7 +394,7 @@ const DesignPage = Html.component({
 									.children(
 										isOwn
 											? "This browser has the only copy."
-											: `${design.versions.length === 1 ? "Its one version goes" : `All ${design.versions.length} versions go`}, and links to it stop working. Prints already queued keep their own file.`,
+											: `${design.versions.length === 1 ? "Its one version goes" : `All ${design.versions.length} versions go`}, and links to it stop working. Prints already queued keep their own file.${orphansNote(h.props.projects ?? [], design.id)}`,
 									),
 								model.deleteError && h.p.class("note-error").attr("role", "alert").children(model.deleteError),
 								h.div.class("actions").children(

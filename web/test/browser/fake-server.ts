@@ -1400,6 +1400,12 @@ const server = createServer(async (request, response) => {
 			for (const topic of ["projects", "designs"] as const) clients.forEach((client) => emit(client, topic, null));
 			return json(200, saved);
 		}
+		if (name === "projects/delete") {
+			const gone = s.projects.find(({ id }) => id === data.id)!;
+			s.projects = s.projects.filter((project) => project !== gone);
+			s.designs = s.designs.filter(({ id }) => !gone.designs.some(({ design }) => design === id));
+			for (const topic of ["projects", "designs"] as const) clients.forEach((client) => emit(client, topic, null));
+		}
 		if (name === "designs/delete") {
 			s.designs = s.designs.filter(({ id }) => id !== data.design);
 			clients.forEach((client) => emit(client, "designs", null));

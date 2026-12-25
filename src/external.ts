@@ -26,7 +26,7 @@ import { Refused } from "./portable.ts";
 import { PLATES } from "./presets.ts";
 import { PrintsDoc, reviewPath } from "./print-job.ts";
 import { savePartTool } from "./parts.ts";
-import { checkAssemblyTool, current, listProjects, moveDesignTool, projectFields, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
+import { checkAssemblyTool, current, houseDesign, listProjects, moveDesignTool, projectFields, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { modeling } from "./modeling.ts";
 import { showInUse } from "./scenes.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
@@ -69,7 +69,7 @@ const catalog: Tool[] = [
 	{
 		name: "import_design",
 		description:
-			"Save a STEP, STL, 3MF, SolidCraft (.sc, .json) or Brozzle share (.brozzle.json) file as a new design, or as the next version of an existing design. Checked as in the studio: every body must be a closed solid. A 3MF project with several plates stays one design and its plates print one at a time. Returns design_id and version for designs.file or a project pin (projects.save, with workspace access). Pass upload_id from upload_url, or content_base64 for a file up to 512 KB. To move a folder in, take one upload_url and import_design per file, one after the other, then pin the results.",
+			"Save a STEP, STL, 3MF, SolidCraft (.sc, .json) or Brozzle share (.brozzle.json) file as a new design, or as the next version of an existing design. Checked as in the studio: every body must be a closed solid. A 3MF project with several plates stays one design and its plates print one at a time. Returns design_id and version for designs.file or a project pin (projects.save, with workspace access). Pass upload_id from upload_url, or content_base64 for a file up to 512 KB. To move a folder in, take one upload_url and import_design per file, one after the other. A new design gets a project of its own; projects.save with several of them puts them in one.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -182,7 +182,7 @@ const signatures: Record<string, string> = {
 	"cad.preview": "([{command,params}]) → temporary candidate for slicer.estimate",
 	"designs.open": "(design_id, version?) → by default the main version",
 	"designs.save":
-		"(name, note, kind?, {new_design?,despite_newer?}?) → saves next version of open design, or with new_design a design of its own; returns library_file_id, or one in plates for each plate, and URLs",
+		"(name, note, kind?, {new_design?,despite_newer?,alone?,project_name?}?) → saves next version of open design, or with new_design a design of its own. With workspace access, a new design joins the project of the chat unless alone, and project_name renames a project that still has the name Brozzle gave it. Returns library_file_id, or one in plates for each plate, and URLs",
 	"designs.go": "(design_id, 'back' | 'forward' | version) → makes another version the main one when the user asks for it, and opens it. Every version stays",
 	"designs.versions": "(design_id)",
 	"designs.export": "(design_id, version?) → download URLs",
@@ -393,12 +393,19 @@ export async function serveMcp(
 					break;
 				case "designs.save": {
 					const base = getDraft(String(owner.id))?.base;
-					const { new_design: isNew, despite_newer } = (d ?? {}) as { new_design?: boolean; despite_newer?: boolean };
+					const {
+						new_design: isNew,
+						alone,
+						project_name,
+						despite_newer,
+					} = (d ?? {}) as { new_design?: boolean; alone?: boolean; project_name?: string; despite_newer?: boolean };
 					input = {
 						name: a,
 						note: b,
 						kind: c ?? (base ? (await saved(base.id)).design.kind : "one-off"),
 						...(base && !isNew ? { design_id: base.id } : {}),
+						// Projects are for the studio's chats and for keys with workspace access.
+						...(agent.workspace && { ...(alone && { alone }), ...(project_name && { project_name }) }),
 						...(despite_newer && { despite_newer }),
 					};
 					break;
@@ -429,7 +436,8 @@ export async function serveMcp(
 						(tx) => tx.appendEntry(chat.id, { kind: "studio.saved", data: { design: value.design_id, version: value.version, size: value.size_mm } }),
 						context,
 					);
-				return { ...value, ...((await dispatch("designs.export", [value.design_id, value.version], signal)) as object) };
+				const { project, ...rest } = value;
+				return { ...rest, ...(agent.workspace && { project }), ...((await dispatch("designs.export", [value.design_id, value.version], signal)) as object) };
 			}
 			if (method === "slicer.slice" && value.library_file_id) return { ...value, gcode: origin + "/api/gcode/" + value.library_file_id };
 			return value;
@@ -474,6 +482,7 @@ export async function serveMcp(
 			else if (params.name === "upload_url") result = text(createUpload(agent.id, origin));
 			else if (params.name === "import_design") {
 				const saved = await importDesign(agent, args as ImportInput);
+				await houseDesign((change) => harness.commit(change, context), saved.design_id);
 				result = text({ ...saved, url: origin + "/designs/" + saved.design_id + "?v=" + saved.version });
 			} else {
 				const doc = !chat && typeof args.document === "string" ? args.document : "main";

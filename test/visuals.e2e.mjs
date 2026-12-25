@@ -233,7 +233,7 @@ async function verifyProject(desktop, phone, origin, proof) {
 		await click(what);
 	};
 	const brief = "A calendar on the wall that runs for months on one charge.";
-	await desktop.getByRole("link", { name: "Projects", exact: true }).click();
+	await desktop.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Projects", exact: true }).click();
 	await click("New project");
 	await field("Project name").fill("E-paper calendar");
 	await field("What is it, and for whom?").fill(brief);
@@ -242,8 +242,13 @@ async function verifyProject(desktop, phone, origin, proof) {
 	await desktop.getByText(brief).waitFor();
 	const home = desktop.url();
 	await phone.goto(home);
-	// Kept at the version its fit test was made for. Left alone, it would follow the newest.
+	// It moves here from the project it got when it was saved.
 	await addTo("Design");
+	assert.equal(await field("Design").locator("option:checked").innerText(), "Display case");
+	await desktop.getByRole("dialog").locator("footer").getByRole("button", { name: "Move", exact: true }).click();
+	await desktop.getByRole("dialog").waitFor({ state: "hidden" });
+	// Kept at the version its fit test was made for. Left alone, it would follow the newest.
+	await click("Edit Display case in this project");
 	assert.equal(await field("Design").locator("option:checked").innerText(), "Display case · main version");
 	await field("Design").selectOption({ label: "Display case · keep at v2" });
 	await field("What it must do").fill("USB-C plug clears the rear wall");

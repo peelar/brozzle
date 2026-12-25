@@ -305,8 +305,9 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	assert.match(preview.hash, /^[a-f0-9]{64}$/);
 	const copy = { ...edit, hash: preview.hash, name: "Larger", request: crypto.randomUUID() };
 	const saveCopy = "return await remix.save(" + JSON.stringify(copy) + ")";
-	assert.deepEqual(await run(saveCopy), { design: "larger", version: 1 });
-	assert.deepEqual(await run(saveCopy), { design: "larger", version: 1 });
+	const larger = await run(saveCopy);
+	assert.deepEqual([larger.design, larger.version, larger.project.name], ["larger", 1, "Larger"]);
+	assert.deepEqual(await run(saveCopy), larger);
 	const checks = () => run('return await designs.checks({design:"case",version:1})');
 	assert.equal((await checks()).widths_mm[0].name, "opening");
 	const test = await run('return await fits.propose({design:"case",version:1,label:"USB-C plug",parameter:"opening",height:8,wall:2.4,widths:[12,12.5,13]})');
@@ -368,7 +369,14 @@ test("MCP workspace access is opt-in, keeps chat links private and cannot choose
 	await run(check, true);
 	// A form's checkbox sends "on".
 	const other = await connect(cookie, { workspace: "on" });
-	assert.equal((await other.run("return await projects.list()")).projects.length, 1);
+	// The one made for the scaled copy, and this one, which took the case's.
+	assert.deepEqual(
+		(await other.run("return await projects.list()")).projects.map(({ name }: { name: string }) => name),
+		["New name", "Larger"],
+	);
+	// A key for designs alone hears of no project, not even the one its own design is in.
+	const alone = await previous.run('await designs.open("case"); return await designs.save("Case", "Same again")');
+	assert.deepEqual([alone.version, alone.project], [2, undefined]);
 
 	// A client on another machine brings files in itself: small ones in the call, others by a single-use upload URL with its own key.
 	const stl = Buffer.from(await (await fetch(origin + "/api/designs/case/v1/model.stl", { headers: { cookie } })).arrayBuffer());

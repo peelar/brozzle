@@ -21,8 +21,36 @@ export function placingNote(projects: readonly Project[], { design, project, cop
 	const parts = listed((copy ? holders.slice(0, 1) : holders).flatMap((holder) => placedIn(holder, design).map((part) => `${part.quantity} × ${part.name}`)));
 	if (copy) return `The copy has every version. Later changes to one don’t reach the other.${parts && ` It adds ${parts} to buy.`}`;
 	const adrift = listed(holders.flatMap((holder) => adriftWithout(holder, design).map((part) => part.name)));
-	const leaves = holders.length ? `It leaves ${listed(holders.map(({ name }) => name))}${parts && ` and takes ${parts} along`}.` : "";
+	// The project of a one-off is only there for it, so leaving that says nothing.
+	const left = holders.filter((holder) => !onlyDesign(holder));
+	const leaves = left.length ? `It leaves ${listed(left.map(({ name }) => name))}${parts && ` and takes ${parts} along`}.` : "";
 	return adrift ? `${leaves} Place ${adrift} again after that: nobody said which design it sits in.` : leaves;
+}
+
+/** What deleting a design leaves of the parts placed in it. */
+export function orphansNote(projects: readonly Project[], design: string): string {
+	const parts = listed(holdersOf(projects, design).flatMap((holder) => placedIn(holder, design).map((part) => part.name)));
+	return parts && ` ${parts} stays on the shopping list, without a place.`;
+}
+
+/** What goes with a project. A design that another project has too stays there. */
+export function deletingNote(projects: readonly Project[], designs: readonly Design[], project: Project): string {
+	const held = designs.filter(({ id }) => holdersOf([project], id).length);
+	const elsewhere = held.filter(({ id }) => holdersOf(projects, id).length > 1);
+	const going = held.filter((design) => !elsewhere.includes(design));
+	const versions = going.reduce((sum, design) => sum + design.versions.length, 0);
+	const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+	return [
+		going.length
+			? `This deletes ${going.length === 1 ? going[0]!.name : `its ${going.length} designs`}, with ${count(versions, "version")}. Links to ${going.length === 1 ? "it" : "them"} stop working.`
+			: "It has no designs of its own.",
+		elsewhere.length &&
+			`${listed(elsewhere.map(({ name }) => name))} ${elsewhere.length === 1 ? "is" : "are"} in another project too and ${elsewhere.length === 1 ? "stays" : "stay"} there.`,
+		going.length > 1 && "Move out what you want to keep first.",
+		"Its chats stay.",
+	]
+		.filter(Boolean)
+		.join(" ");
 }
 
 /** The ids of the projects that a link shows, or null when that couldn't be found out. */

@@ -634,16 +634,22 @@ const targets = obj(
 const saveVersion = defineTool({
 	name: "save_version",
 	description:
-		"Keep the open design as a version the user can browse: saves it, takes screenshots from six sides, and puts its STL into the print library. Do this whenever there is something worth showing or printing. Returns the library file id for slicing, or one for each plate of a design that has several.",
+		"Keep the open design as a version the user can browse: saves it, takes screenshots from six sides, and puts its STL into the print library. Do this whenever there is something worth showing or printing. A new design joins the first project of this chat, or gets one under its name. Returns the project and the library file id for slicing, or one for each plate of a design that has several.",
 	parameters: obj({
 		design_id: opt(str({ description: "Existing design to add a version to. Omit for a new design." })),
 		name: str({ description: "Short name of the design, in the user's language" }),
 		kind: oneOf(["one-off", "ongoing"], { description: "one-off, or ongoing for a design the user keeps improving" }),
 		note: str({ description: "What this version is or what changed, in one short sentence" }),
 		targets: opt(targets),
+		alone: opt(
+			bool({ description: "For a new design that has nothing to do with the project of this chat. It gets a project of its own; tell the user in a sentence" }),
+		),
+		project_name: opt(
+			str({ maxLength: 120, description: "A name that fits every design of the project, once it has several. Used only while Brozzle's own name stands" }),
+		),
 		despite_newer: opt(bool({ description: "Save although someone saved a newer version than the one you opened" })),
 	}),
-	execute: ({ design_id, name, kind, note, targets, despite_newer }, tool, context) =>
+	execute: ({ design_id, name, kind, note, targets, alone, project_name, despite_newer }, tool, context) =>
 		change(tool.conversationId, async (client, session) => {
 			const { base } = session.notes.draft;
 			const saved = await oneAtATime(async () => {
@@ -668,12 +674,13 @@ const saveVersion = defineTool({
 			}).finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
 			const { design, version, size, library } = saved;
 			await keep(session, client, { base: { id: design, version, newest: version }, name });
-			await tool.commit((tx) => adoptDesign(tx, session.notes.chat, design), context);
+			const { chat } = session.notes;
+			const project = await tool.commit((tx) => adoptDesign(tx, { design, name, chat, alone, projectName: project_name }), context);
 			return {
 				output: [
 					{
 						type: "text" as const,
-						text: JSON.stringify({ design_id: design, version, ...library, size_mm: size, verification: saved.verification }),
+						text: JSON.stringify({ design_id: design, version, project, ...library, size_mm: size, verification: saved.verification }),
 					},
 					{ type: "image" as const, data: await readFile(join(DESIGNS, design, `v${version}`, "iso.png"), "base64"), mimeType: "image/png" },
 				],

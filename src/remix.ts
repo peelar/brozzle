@@ -9,6 +9,7 @@ import { command, measurePrintable, run } from "./cad.ts";
 import { createQueue, DESIGNS, listDesigns, oneAtATime, versionFile, versionNumbers, withCad, writeVersion } from "./designs.ts";
 import { text } from "./mcp.ts";
 import { cleanText, Refused } from "./portable.ts";
+import { adoptDesign } from "./projects.ts";
 import type { analyse } from "./remix-geometry.ts";
 import type { Hole, MeshReport, RemixPreview, RemixRequest, RemixSave, RemixTarget } from "./remix-types.ts";
 
@@ -218,5 +219,10 @@ export const saveMesh = defineTool({
 	parameters: obj({ ...saved, ...edit, ...copy }),
 	replay: "unsafe",
 	executionMode: "sequential",
-	execute: (input, tool) => response(() => saveRemix(input, "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle")),
+	execute: (input, tool, context) =>
+		response(async () => {
+			const saved = await saveRemix(input, "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle");
+			const project = await tool.commit((tx) => adoptDesign(tx, { design: saved.design, name: input.name, chat: String(tool.conversationId) }), context);
+			return { ...saved, project };
+		}),
 });
