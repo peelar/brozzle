@@ -149,6 +149,8 @@ const Page = UiSchema.TaggedEnum({
 	Adding: { open: Schema.Boolean },
 	/** Opens or closes the warnings, the notes or the chats. */
 	Fold: { section: Schema.String },
+	/** Shows the parts in another design. */
+	Show: { pin: Schema.String },
 });
 const Copy = Command.make("CopyShoppingList", { args: { list: Schema.String } }, ({ list }) =>
 	Effect.promise(async () => {
@@ -169,6 +171,8 @@ const Model = Schema.Struct({
 	sharing: Schema.Boolean,
 	/** The sections of a project's page that are open. */
 	open: Schema.Array(Schema.String),
+	/** The design whose parts show under the warnings, as its id and version. */
+	pin: Schema.UndefinedOr(Schema.String),
 });
 const ProjectsDef = Html.component({
 	name: "Projects",
@@ -200,6 +204,7 @@ const Projects = ProjectsDef.make({
 		adding: false,
 		sharing: false,
 		open: props.view === "notes" ? ["notes"] : props.view === "assembly" ? ["warnings"] : [],
+		pin: props.pin,
 	}),
 	update: {
 		Reload: ($) => $.emit(Events.Reload()),
@@ -237,6 +242,7 @@ const Projects = ProjectsDef.make({
 		Menu: ($, { open }) => $.evolve({ menu: open }),
 		Share: ($, { open }) => $.evolve({ sharing: open, menu: false }),
 		Adding: ($, { open }) => $.evolve({ adding: open }),
+		Show: ($, { pin }) => $.evolve({ pin }),
 		Fold: ($, { section }) => {
 			const { open } = $.model;
 			return $.evolve({ open: open.includes(section) ? open.filter((one) => one !== section) : [...open, section] });
@@ -249,7 +255,6 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 	const {
 		id,
 		view,
-		pin,
 		filter,
 		failed,
 		context: { project, projects, designs, chats },
@@ -551,6 +556,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		const own = placed.filter((p) => designOf(project, p.reference) === design);
 		return saved && own.length ? [{ design, pin, label: `${found!.name} · v${version}`, stl: saved.stl, parts: own }] : [];
 	});
+	const { pin } = model;
 	const against = (pin && (fits.find((v) => v.pin === pin) ?? fits.find((v) => pin.startsWith(v.design + ".v")))) || fits[0];
 	const unsure = pieces.length ? placed.filter((p) => !designOf(project, p.reference)) : [];
 	const left = pieces.flatMap(({ design, saved, version, follows }) =>
@@ -608,12 +614,12 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 				BuildWarnings(h, {
 					key: "warnings" + JSON.stringify(fits.map(({ stl, parts }) => [stl, parts.map((p) => [p.id, p.name, p.reference])])) + others.join(),
 					props: {
-						fits: fits.map((v) => ({ label: v.label, stl: v.stl, parts: v.parts, href: projectLink(id, "assembly", v.pin), current: v === against })),
+						fits: fits.map((v) => ({ label: v.label, stl: v.stl, parts: v.parts, pin: v.pin, current: v === against })),
 						isNamed: pieces.length > 1,
 						others,
 						open: isOpen("warnings"),
 					},
-					onEmit: { Toggled: () => Page.Fold({ section: "warnings" }) },
+					onEmit: { Toggled: () => Page.Fold({ section: "warnings" }), Shown: ({ pin }) => Page.Show({ pin }) },
 				}),
 				notes.length > 0 &&
 					h.section

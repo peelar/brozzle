@@ -2100,7 +2100,7 @@ for (const [label, viewport, mobile] of [
 			const report = page.locator(".project-report");
 			await report.getByText("Enough room.").waitFor();
 			assert.deepEqual(await report.locator("strong").allInnerTexts(), ["LED strip"]);
-			const designs = page.getByRole("navigation", { name: "Parts in" }).getByRole("link");
+			const designs = page.getByRole("group", { name: "Parts in" }).getByRole("button");
 			assert.deepEqual(await designs.allInnerTexts(), ["Cable clip · v1"]);
 
 			await page.getByRole("button", { name: "Edit ESP32-C3 board" }).click();
@@ -2115,9 +2115,13 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await designs.allInnerTexts(), ["Cable box · v1 (1)", "Cable clip · v1"]);
 			await report.getByText("Runs into the print.").waitFor();
 			assert.deepEqual(await report.locator("strong").allInnerTexts(), ["ESP32-C3 board"]);
+			await designs.nth(1).evaluate((tab) => tab.scrollIntoView({ block: "center" }));
+			const top = (await designs.nth(1).boundingBox())!.y;
 			await designs.nth(1).click();
 			await report.getByText("Enough room.").waitFor();
 			assert.deepEqual(await report.locator("strong").allInnerTexts(), ["LED strip"]);
+			// The page stays where it was.
+			assert.ok(Math.abs((await designs.nth(1).boundingBox())!.y - top) < 2);
 		});
 
 		// The page rules in docs/development.md, on every page and the menus and dialogs that open on them.

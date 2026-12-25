@@ -210,10 +210,10 @@ const Assembly = Html.component({
 });
 
 /** One design with the bought parts that sit in it. */
-const Fit = Schema.Struct({ label: Schema.String, href: Schema.String, current: Schema.Boolean, stl: Schema.String, parts: wire<PurchasedPart[]>() });
+const Fit = Schema.Struct({ label: Schema.String, pin: Schema.String, current: Schema.Boolean, stl: Schema.String, parts: wire<PurchasedPart[]>() });
 /** A design's report is null when the check couldn't be done. */
-const Fold = UiSchema.TaggedEnum({ Inspected: { reports: wire<(Report | null)[]>() }, Toggled: {} });
-const FoldEvents = UiSchema.TaggedEnum({ Toggled: {} });
+const Fold = UiSchema.TaggedEnum({ Inspected: { reports: wire<(Report | null)[]>() }, Toggled: {}, Shown: { pin: Schema.String } });
+const FoldEvents = UiSchema.TaggedEnum({ Toggled: {}, Shown: { pin: Schema.String } });
 const Inspect = Command.make("InspectAssembly", { args: { fits: Schema.Array(Fit) } }, ({ fits }) =>
 	Effect.forEach(fits, ({ stl, parts }) =>
 		Effect.tryPromise(async (signal) => {
@@ -253,6 +253,7 @@ export const BuildWarnings = Html.component({
 	update: {
 		Inspected: ($, { reports }) => $.evolve({ reports }),
 		Toggled: ($) => $.emit(FoldEvents.Toggled()),
+		Shown: ($, { pin }) => $.emit(FoldEvents.Shown({ pin })),
 	},
 	view: (h, { reports }) => {
 		const { fits, isNamed, others, open } = h.props;
@@ -274,14 +275,15 @@ export const BuildWarnings = Html.component({
 			open &&
 				isNamed &&
 				shown &&
-				h.nav
+				h.div
 					.class("project-against")
-					.attr("aria-label", "Parts in")
+					.attrs({ role: "group", "aria-label": "Parts in" })
 					.children(
-						fits.map(({ label, href, current }, i) =>
-							h.a
-								.key(href)
-								.attrs({ href, "aria-current": current ? "true" : undefined })
+						fits.map(({ label, pin, current }, i) =>
+							h.button
+								.key(String(i))
+								.attrs({ type: "button", "aria-pressed": current ? "true" : "false" })
+								.on("click", () => Fold.Shown({ pin }))
 								.children(counts[i] ? `${label} (${counts[i]})` : label),
 						),
 					),
