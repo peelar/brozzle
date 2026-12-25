@@ -28,8 +28,84 @@
 .project-index a > .icon {
 	margin-left: auto;
 }
+.project-index a > div {
+	min-width: 0;
+}
 .project-index strong {
 	font-size: 19px;
+	line-height: 1.25;
+}
+.project-index .meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 14px;
+}
+.to-buy {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--ink);
+	font-weight: 650;
+}
+.to-buy .icon {
+	width: 18px;
+	height: 18px;
+}
+/* Pictures of a project's designs, fanned behind the first. */
+.project-stack {
+	position: relative;
+	flex: none;
+	width: 84px;
+	height: 66px;
+}
+.project-stack > span {
+	position: absolute;
+	inset: 0 auto auto 0;
+}
+.project-stack > :nth-last-child(2) {
+	transform: translate(7px, -7px) rotate(5deg);
+}
+.project-stack > :nth-last-child(3) {
+	transform: translate(12px, -4px) rotate(9deg);
+}
+.projects .project-stack .picture,
+.project-stack .project-folder {
+	display: block;
+	width: 68px;
+	height: 62px;
+}
+.project-stack .project-folder {
+	display: grid;
+}
+.project-stack .project-folder.part {
+	background: var(--paper);
+}
+.project-search {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 48px;
+	max-width: 800px;
+	margin-bottom: 14px;
+	padding-left: 12px;
+	background: var(--paper);
+	border: 1.5px solid;
+	border-radius: var(--radius);
+}
+.project-search:focus-within {
+	outline: 2px solid;
+	outline-offset: 2px;
+}
+.project-search input {
+	flex: 1;
+	min-width: 0;
+	min-height: 44px;
+	padding: 0;
+	border: 0;
+	background: none;
+	outline: none;
+	font: inherit;
+	font-size: 16px;
 }
 .projects .picture,
 .project-folder {

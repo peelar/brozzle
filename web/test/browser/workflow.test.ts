@@ -797,13 +797,68 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.locator(".chat .bar .crumbs").count(), 0);
 		});
 
+		it("tells builds from one-offs, and finds projects, designs and parts", async () => {
+			await start("/projects");
+			const lines = async () => (await page.locator(".project-index li").allInnerTexts()).map((line) => line.split(/\n+/));
+			await page.locator(".project-index li").first().waitFor();
+			assert.deepEqual(await lines(), [
+				["Desk lamp", "3 designs", "3 to buy"],
+				["Plant monitor", "Nothing designed yet", "3 to buy"],
+				["Drawer dividers", "Nothing designed yet"],
+				["Drill guide", "v1"],
+			]);
+			assert.deepEqual(
+				await page.locator(".project-stack").evaluateAll((stacks) => stacks.map((stack) => stack.querySelectorAll(".picture").length)),
+				[3, 0, 0, 1],
+			);
+			await shot("projects");
+
+			const search = page.getByRole("textbox", { name: "Search" });
+			await search.pressSequentially("bóx");
+			await page.getByText("Design in Desk lamp · v1").waitFor();
+			assert.equal(await search.inputValue(), "bóx");
+			// The box, and the brief and the parts of others have no such word.
+			assert.deepEqual(await lines(), [["Cable box", "Design in Desk lamp · v1"]]);
+			await page.locator(".project-index a").click();
+			await page.waitForURL("**/designs/cable-box");
+			await page.goBack();
+			await page.waitForURL(/[?&]q=/);
+			assert.equal(await search.inputValue(), "bóx");
+
+			await search.fill("cable");
+			await page.getByText("1 × USB-C cable").waitFor();
+			await shot("projects-search");
+			assert.deepEqual(await lines(), [
+				["Desk lamp", "Project · 3 designs", "3 to buy"],
+				["Cable box", "Design in Desk lamp · v1"],
+				["Cable clip", "Design in Desk lamp · v1"],
+				["1 × USB-C cable", "Owned for Desk lamp"],
+			]);
+			await search.fill("zebra");
+			await page.getByText("Nothing here is called “zebra”.").waitFor();
+			await page.getByRole("button", { name: "Clear the search" }).click();
+			await page.getByRole("link", { name: "Shopping list" }).waitFor();
+			await page.waitForURL(url + "/projects");
+
+			// A one-off opens on its design, and its own page is one step up.
+			await page.getByRole("link", { name: /Drill guide/ }).click();
+			await page.waitForURL("**/designs/drill-guide");
+			const crumbs = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link");
+			await crumbs.nth(1).waitFor();
+			assert.deepEqual(await crumbs.allTextContents(), ["Projects", "Drill guide"]);
+			await shot("one-off");
+			await crumbs.nth(1).click();
+			await page.waitForURL("**/projects/guide");
+			await page.getByRole("button", { name: "Add", exact: true }).waitFor();
+		});
+
 		it("moves a design to another project, and copies one from another project into this one", async () => {
 			await start("/designs/cable-box");
 			await page.getByRole("button", { name: "Design actions" }).click();
 			await page.getByRole("button", { name: "Move to a project" }).click();
 			const move = page.getByRole("dialog", { name: "Move Cable box" });
 			// Not where it is already. The board is placed in the box, the other parts are not.
-			assert.deepEqual(await move.getByRole("option").allInnerTexts(), ["Plant monitor", "Drawer dividers", "New project"]);
+			assert.deepEqual(await move.getByRole("option").allInnerTexts(), ["Plant monitor", "Drawer dividers", "Drill guide", "New project"]);
 			await move.getByText("It leaves Desk lamp and takes 1 × ESP32-C3 board along.").waitFor();
 			await shot("design-move");
 			await move.getByRole("button", { name: "Move", exact: true }).click();
@@ -816,7 +871,7 @@ for (const [label, viewport, mobile] of [
 			// What is here already isn't offered, and what is in another project comes last.
 			const offered = (await add.getByRole("option").allInnerTexts()).filter((name) => !/No test/.test(name));
 			assert.ok(!offered.some((name) => name.startsWith("Cable box")));
-			assert.deepEqual(offered.slice(-2), ["Headphone hook · in Desk lamp", "Cable clip · in Desk lamp"]);
+			assert.deepEqual(offered.slice(-3), ["Headphone hook · in Desk lamp", "Cable clip · in Desk lamp", "Drill guide · in Drill guide"]);
 			await add.getByRole("combobox", { name: "Design" }).selectOption({ label: "Cable clip · in Desk lamp" });
 			await add.getByText("The copy has every version. Later changes to one don’t reach the other.").waitFor();
 			await shot("project-copy");

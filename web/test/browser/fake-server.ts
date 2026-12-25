@@ -619,6 +619,8 @@ const projects = (): Project[] => [
 		],
 	},
 	{ id: "drawers", revision: 1, name: "Drawer dividers", chats: [], designs: [], parts: [part("felt", "Felt pads", 8, "", { owned: true })] },
+	// A one-off: nothing but its design.
+	{ id: "guide", revision: 1, name: "Drill guide", chats: [], designs: [{ design: "drill-guide", version: 1, follows: true, requirement: "" }], parts: [] },
 ];
 function reset(empty = false) {
 	for (const timer of timers) clearTimeout(timer);

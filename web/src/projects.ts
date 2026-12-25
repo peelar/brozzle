@@ -12,19 +12,20 @@ import { instructionsLink } from "./instructions.ts";
 import { LinksDialog } from "./links.ts";
 import { copy } from "./insecure.ts";
 import { ModelView } from "./model-view.ts";
+import { onlyDesign } from "./place-design.ts";
 import { measured, outerSize } from "./part-drawing.ts";
 import { type Context, type Edit, fitLabel, ProjectEditor, projectLink } from "./project-editor.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, Navigation, post, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { crumbs, PageHeader, Way, wayBack } from "./trail.ts";
-import { Blank, Failed, Icon, type IconName, Picture, size } from "./ui.ts";
+import { Blank, Failed, Icon, IconButton, type IconName, Picture, size } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
 const empty: Project = { id: "", revision: 0, name: "", chats: [], designs: [], parts: [] };
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
-type Search = { view?: string | undefined; pin?: string | undefined; project?: string | undefined; store?: string | undefined };
+type Search = { view?: string | undefined; pin?: string | undefined; project?: string | undefined; store?: string | undefined; q?: string | undefined };
 
-export const projectsView = StudioDef.fragment((h, model: StudioModel, id: string | undefined, { view, pin, project: only, store }: Search) => {
+export const projectsView = StudioDef.fragment((h, model: StudioModel, id: string | undefined, { view, pin, project: only, store, q }: Search) => {
 	const projects = AsyncResult.getOrElse(h.queries.projects, () => []);
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []).filter((d) => !isLocal(d.id));
 	const chats = model.chats ?? [];
@@ -48,6 +49,7 @@ export const projectsView = StudioDef.fragment((h, model: StudioModel, id: strin
 			id,
 			view,
 			pin,
+			query: q ?? "",
 			filter: { project: id ?? only, store },
 			failed,
 			back,
@@ -114,6 +116,16 @@ function listText({ shown, stores }: ReturnType<typeof shopping>, store: string 
 		.join("\n\n");
 }
 
+const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("ł", "l");
+/** Whether every word of the query is somewhere in these. */
+function finder(query: string) {
+	const words = plain(query).split(/\s+/).filter(Boolean);
+	return (...texts: (string | undefined)[]) => {
+		const text = plain(texts.filter(Boolean).join(" "));
+		return words.every((word) => text.includes(word));
+	};
+}
+
 /** How a piece stands, from its prints: the owner's word where there is one, since only they know whether it worked. */
 function stateOf(print: PiecePrint | undefined, earlier: PiecePrint | undefined): { text: string; state: string } | undefined {
 	// One plate says nothing about the others.
@@ -141,6 +153,7 @@ const Page = UiSchema.TaggedEnum({
 	Copy: {},
 	Toggle: { project: Schema.String, index: Schema.Number },
 	ChoseProject: { project: Schema.String },
+	Searched: { query: Schema.String },
 	Finished: { status: Schema.String },
 	/** The project's ⋯ menu, and the share dialog it opens. */
 	Menu: { open: Schema.Boolean },
@@ -182,6 +195,8 @@ const ProjectsDef = Html.component({
 		id: Schema.UndefinedOr(Schema.String),
 		view: Schema.UndefinedOr(Schema.String),
 		pin: Schema.UndefinedOr(Schema.String),
+		/** What the list of projects is searched for. */
+		query: Schema.String,
 		/** On a project's page, `project` is that project. */
 		filter: Schema.Struct({ project: Schema.UndefinedOr(Schema.String), store: Schema.UndefinedOr(Schema.String) }),
 		failed: Schema.Boolean,
@@ -238,6 +253,8 @@ const Projects = ProjectsDef.make({
 					search: { view: "shopping", ...(project && { project }), ...($.props.filter.store && { store: $.props.filter.store }) },
 				}).pipe(Command.asNoop),
 			),
+		// Kept in the address, so that Back from what was found returns to it.
+		Searched: ($, { query }) => $.run(Navigation.Projects.replace({ search: query ? { q: query } : {} }).pipe(Command.asNoop)),
 		Finished: ($, { status }) => $.evolve({ status }),
 		Menu: ($, { open }) => $.evolve({ menu: open }),
 		Share: ($, { open }) => $.evolve({ sharing: open, menu: false }),
@@ -255,6 +272,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 	const {
 		id,
 		view,
+		query,
 		filter,
 		failed,
 		context: { project, projects, designs, chats },
@@ -452,12 +470,113 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 			shown.map((n) => row(n.project, n.part, n.index, !id)),
 		);
 	};
-	if (!id)
+	if (!id) {
+		const linked = (link: Project["designs"][number]) => {
+			const design = designs.find((d) => d.id === link.design);
+			const version = design?.versions.find((v) => v.number === link.version);
+			return design && version ? { design, version } : undefined;
+		};
+		/** Fronts a line: the picture of a design, with those of two more behind it, or an icon. */
+		const front = (pictures: readonly (string | null | undefined)[], icon: IconName = "open") =>
+			h.span
+				.class("project-stack")
+				.attr("aria-hidden", "true")
+				.children(
+					pictures.length
+						? pictures
+								.slice(0, 3)
+								.map((src, i) => h.span.key(String(i)).children(Picture(h, src)))
+								.toReversed()
+						: h.span.class("project-folder", icon === "plug" && "part").children(Icon(h, icon)),
+				);
+		const line = (key: string, href: string, picture: ReturnType<typeof front>, name: string, about: string, toBuy = 0) =>
+			h.li
+				.key(key)
+				.children(
+					h.a
+						.attr("href", href)
+						.children(
+							picture,
+							h.div.children(
+								h.strong(name),
+								h.p.class("meta").children(h.span(about), toBuy > 0 && h.span.class("to-buy").children(Icon(h, "plug"), `${toBuy} to buy`)),
+							),
+							Icon(h, "next"),
+						),
+				);
+		const designLink = ({ design, version, follows }: Project["designs"][number]) =>
+			AppRoute.Design.href({ params: { id: design }, search: follows ? {} : { v: version } });
+		/** How the one design of a project stands, or how many there are. */
+		const projectAbout = (p: Project) => {
+			const [only] = p.designs;
+			if (!only) return "Nothing designed yet";
+			if (p.designs.length > 1) return count(p.designs.length, "design");
+			const { print, earlier } = standing(printsOf(h.props.prints, only.design), only.version);
+			return [linked(only) ? `v${only.version}` : "Deleted design", stateOf(print, earlier)?.text].filter(Boolean).join(" · ");
+		};
+		const picturesOf = (p: Project) => p.designs.flatMap((link) => linked(link)?.version.pictures[0] ?? []);
+		const opensOn = (p: Project) => {
+			const only = onlyDesign(p);
+			return only && linked(only) ? only : undefined;
+		};
+		const projectLine = (p: Project, isFound = false) => {
+			const only = opensOn(p);
+			const about = (isFound ? "Project · " : "") + projectAbout(p);
+			return line(p.id, only ? designLink(only) : projectLink(p.id), front(picturesOf(p)), p.name, about, p.parts.filter((part) => !part.owned).length);
+		};
+		const results = () => {
+			const matches = finder(query);
+			const found = projects.filter((p) => matches(p.name, p.brief));
+			const lines = [
+				...found.map((p) => projectLine(p, true)),
+				...designs.flatMap((design) => {
+					const home = projects.find((p) => p.designs.some((link) => link.design === design.id));
+					// Its project is found and opens on it.
+					if (!matches(design.name) || (home && opensOn(home) && found.includes(home))) return [];
+					const link = home?.designs.find((one) => one.design === design.id) ?? {
+						design: design.id,
+						version: versionOf(design).number,
+						follows: true,
+						requirement: "",
+					};
+					const about = `${home ? `Design in ${home.name}` : "Design"} · v${link.version}`;
+					return [line(`design/${design.id}`, designLink(link), front([linked(link)?.version.pictures[0]]), design.name, about)];
+				}),
+				...projects.flatMap((p) =>
+					p.parts
+						.filter((part) => matches(part.name, part.variant))
+						.map((part) => {
+							const about = [`${part.owned ? "Owned" : "To buy"} for ${p.name}`, part.variant].filter(Boolean).join(" · ");
+							return line(`part/${p.id}/${part.id}`, projectLink(p.id), front([], "plug"), `${part.quantity} × ${part.name}`, about);
+						}),
+				),
+			];
+			return lines.length
+				? h.ul.class("project-index").attr("aria-label", "Found").children(lines)
+				: h.p.class("meta").attr("role", "status").children(`Nothing here is called “${query.trim()}”.`);
+		};
+		const isSearching = !isShopping && query.trim() !== "";
 		return main.children(
 			header,
 			status,
 			projects.length > 0 &&
+				!isShopping &&
+				h.div
+					.key("search")
+					.class("project-search")
+					.attr("role", "search")
+					.children(
+						Icon(h, "search"),
+						h.input
+							.attrs({ type: "text", enterkeyhint: "search", autocomplete: "off", "aria-label": "Search", placeholder: "Search projects, designs and parts" })
+							.value(query)
+							.on("input", ({ value }) => Page.Searched({ query: value })),
+						query && IconButton(h, { icon: "close", label: "Clear the search", onPress: Page.Searched({ query: "" }) }),
+					),
+			projects.length > 0 &&
+				!isSearching &&
 				h.nav
+					.key("tabs")
 					.class("project-tabs")
 					.attr("aria-label", "Project views")
 					.children(
@@ -478,29 +597,11 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 					)
 				: isShopping
 					? shoppingList()
-					: h.ul.class("project-index").children(
-							projects.map((p) => {
-								const first = p.designs[0];
-								const picture = designs.find((d) => d.id === first?.design)?.versions.find((v) => v.number === first?.version)?.pictures[0];
-								return h.li
-									.key(p.id)
-									.children(
-										h.a
-											.attr("href", projectLink(p.id))
-											.children(
-												picture ? Picture(h, picture) : h.span.class("project-folder").children(Icon(h, "open")),
-												h.div.children(
-													h.strong(p.name),
-													h.p
-														.class("meta")
-														.children(count(p.designs.length, "design"), " · ", count(p.parts.length, "part"), " · ", count(p.chats.length, "chat")),
-												),
-												Icon(h, "next"),
-											),
-									);
-							}),
-						),
+					: isSearching
+						? results()
+						: h.ul.class("project-index").children(projects.map((p) => projectLine(p))),
 		);
+	}
 	const { parts, notes = [] } = project;
 	const pieces = project.designs.map((link) => {
 		const design = designs.find((d) => d.id === link.design);

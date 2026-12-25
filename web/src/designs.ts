@@ -20,7 +20,7 @@ import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
 import { isInstalled } from "./notifications.ts";
 import { sceneFacts, SceneView } from "./scene.ts";
 import { attempt, request } from "./portal-common.ts";
-import { PlaceDesign } from "./place-design.ts";
+import { holdersOf, onlyDesign, PlaceDesign } from "./place-design.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -349,8 +349,10 @@ const DesignPage = Html.component({
 							),
 					),
 			});
+		// Its project opens here, so the way to the project's own page is above the title.
+		const oneOff = holdersOf(h.props.projects ?? [], design.id).find(onlyDesign);
 		return h.main.class("page design").children(
-			PageHeader(h, { back: h.props.back, of: crumbs.design(), title: design.name, name: true }, [
+			PageHeader(h, { back: h.props.back, of: oneOff ? crumbs.projects(oneOff) : crumbs.design(), title: design.name, name: true }, [
 				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
 				menu("actions"),
 			]),

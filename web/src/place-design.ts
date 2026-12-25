@@ -10,6 +10,9 @@ import { Navigation, post, wire } from "./studio.ts";
 import { Icon } from "./ui.ts";
 
 export const holdersOf = (projects: readonly Project[], design: string) => projects.filter(({ designs }) => designs.some((link) => link.design === design));
+/** The design of a project that holds nothing else. Such a one-off opens on its design. */
+export const onlyDesign = ({ designs, parts, notes, brief }: Project) =>
+	designs.length === 1 && !parts.length && !notes?.length && !brief ? designs[0] : undefined;
 const listed = (names: readonly string[]) => new Intl.ListFormat("en").format(new Set(names));
 
 /** What happens to the project it is in, to its bought parts and to the copy. */
