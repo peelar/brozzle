@@ -26,7 +26,7 @@ import { Refused } from "./portable.ts";
 import { PLATES } from "./presets.ts";
 import { PrintsDoc, reviewPath } from "./print-job.ts";
 import { savePartTool } from "./parts.ts";
-import { checkAssemblyTool, current, listProjects, projectFields, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
+import { checkAssemblyTool, current, listProjects, moveDesignTool, projectFields, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { modeling } from "./modeling.ts";
 import { showInUse } from "./scenes.ts";
 import { inspectMesh, previewMesh, saveMesh } from "./remix.ts";
@@ -162,6 +162,7 @@ const workspaceMethods: Record<string, Capability> = {
 	}),
 	"projects.savePart": savePartTool,
 	"projects.check": checkAssemblyTool,
+	"designs.move": moveDesignTool,
 	"designs.checks": {
 		...showChecks,
 		description: "Read the automatic geometry checks, editable widths and fit proposals of a saved version. Fit decisions stay in the studio.",

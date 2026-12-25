@@ -1,9 +1,24 @@
-import type { Place, Port, PurchasedPart, Reference } from "./api.ts";
+import type { Place, Port, Project, PurchasedPart, Reference } from "./api.ts";
 import { stlCorners } from "./project.ts";
 
 type Point = [number, number, number];
 type Result = { part: string; status: "pass" | "warning" | "unknown"; detail: string };
 const eps = 0.0001; // mm. Keep coincident faces and STL float round-off out of the interference test.
+
+/** The design a part's places are in, or undefined when that isn't known: none is named and there are several, or the named one is gone. */
+export function designOf({ designs }: Pick<Project, "designs">, { design }: Pick<Reference, "design">): string | undefined {
+	const ids = [...new Set(designs.map((link) => link.design))];
+	return design === undefined ? (ids.length === 1 ? ids[0] : undefined) : ids.find((id) => id === design);
+}
+type Build = Pick<Project, "designs" | "parts">;
+/** The bought parts known to have their places in this design. */
+export const placedIn = (project: Build, design: string) =>
+	project.parts.filter(({ reference }) => reference && !reference.unplaced && designOf(project, reference) === design);
+/** The parts that would seem to sit in the one design left once this one leaves, though nobody said which of them they are in. */
+export const adriftWithout = ({ designs, parts }: Build, design: string) =>
+	new Set(designs.map((link) => link.design)).size === 2 && designs.some((link) => link.design === design)
+		? parts.filter(({ reference }) => reference && !reference.unplaced && reference.design === undefined)
+		: [];
 
 type Box = Pick<Reference, "x" | "y" | "z" | "width" | "depth" | "height">;
 /** For each axis of the design, the axis of the part that lies along it and which way it points. */

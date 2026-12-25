@@ -4,6 +4,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button, Dialog, ToggleGroup } from "effect/ui/kit";
 import type { DesignSource } from "../../src/portable.ts";
+import { workspace } from "./account-panel.ts";
 import { type Origin, ShareCopy } from "./save.ts";
 import { copy } from "./insecure.ts";
 import { wire } from "./studio.ts";
@@ -25,6 +26,9 @@ async function links<T>(change?: Change): Promise<T> {
 	if (!response.ok) throw new Error(answer.error ?? `The studio answered with an error (${response.status}).`);
 	return answer;
 }
+/** The ids of the projects that a link shows now. Only a studio with accounts has links. */
+export const sharedProjects = async () =>
+	workspace() ? (await links<Link[]>()).flatMap(({ kind, design, expires }) => (kind === "project" && (expires ?? Infinity) > Date.now() ? [design] : [])) : [];
 const address = (id: string) => `${location.origin}/s/${id}`;
 const belongs = (link: Link, kind: Kind, id: string) => link.design === id && (kind === "project" ? link.kind === "project" : link.kind !== "project");
 

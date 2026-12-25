@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
@@ -177,6 +177,15 @@ const slug = (name: string) =>
 		.replace(/^-|-$/g, "")
 		.slice(0, 60);
 
+/** An id for a new design that no other has or had. */
+async function freeId(name: string) {
+	const taken = new Set(await readdir(DESIGNS));
+	const base = slug(name) || "design";
+	let id = base;
+	for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+	return id;
+}
+
 /** Does one piece of work after the other. */
 export function createQueue() {
 	let last: Promise<unknown> = Promise.resolve();
@@ -215,10 +224,7 @@ export async function writeVersion(
 	const { parameters: rows, bodies } = await inspect(client);
 	const parameters = rows.flatMap(fitParameter);
 	if (design !== null && !(isId(design) && (await versionNumbers(design)).length)) throw new Refused(`There is no design ${design}`);
-	const taken = new Set(await readdir(DESIGNS));
-	const base = slug(name) || "design";
-	let id = design ?? base;
-	for (let n = 2; design === null && taken.has(id); n++) id = `${base}-${n}`;
+	const id = design ?? (await freeId(name));
 	const number = ((await versionNumbers(id))[0] ?? 0) + 1;
 	const tree = design === null ? undefined : await treeOf(design);
 	if (tree) {
@@ -466,6 +472,30 @@ export function deleteDesign(id: unknown): Promise<void> {
 		await mkdir(join(DESIGNS, id));
 		await rm(trash, { recursive: true, force: true });
 		for (const listener of changed) listener();
+	});
+}
+
+/** Makes a design of its own out of another, with the same name and every version, and returns its id. */
+export function copyDesign(id: string): Promise<string> {
+	return oneAtATime(async () => {
+		const numbers = await versionNumbers(id);
+		if (!numbers.length) throw new Refused("This design is gone.");
+		const copy = await freeId(await designName(id));
+		// Written aside first, so that a crash leaves no half design.
+		const folder = join(DESIGNS, `.${randomUUID()}`);
+		try {
+			await cp(join(DESIGNS, id), folder, { recursive: true });
+			for (const number of numbers) {
+				// Both ids lead a retry to the version it made, which is the original's.
+				const { request: _request, fit: _fit, ...version } = await versionFile(id, number);
+				await writeFile(join(folder, `v${number}`, "version.json"), JSON.stringify(version));
+			}
+			await rename(folder, join(DESIGNS, copy));
+		} finally {
+			await rm(folder, { recursive: true, force: true });
+		}
+		for (const listener of changed) listener();
+		return copy;
 	});
 }
 

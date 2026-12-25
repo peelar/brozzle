@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
-import type { Chat, Credit, Design, DirectPrinter } from "../../src/api.ts";
+import type { Chat, Credit, Design, DirectPrinter, Project } from "../../src/api.ts";
 import { fileNameOf } from "../../src/design-name.ts";
 import { currentOf } from "../../src/history.ts";
 import { portable } from "../../src/portable.ts";
@@ -20,6 +20,7 @@ import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
 import { isInstalled } from "./notifications.ts";
 import { sceneFacts, SceneView } from "./scene.ts";
 import { attempt, request } from "./portal-common.ts";
+import { PlaceDesign } from "./place-design.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -33,6 +34,8 @@ const Menu = Schema.Literals(["versions", "actions"]);
 const destinations = wire<readonly DirectPrinter[]>();
 /** One of the pictures by its place, the design in use, or null for the model in 3D. */
 const Shown = Schema.NullOr(Schema.Union([Schema.Number, Schema.Literal("use")]));
+/** Moving it to another project, or putting a copy there. */
+const Placing = Schema.Literals(["move", "copy"]);
 const PageMessage = UiSchema.TaggedEnum({
 	/** Picked in the menu, only to look at. */
 	SelectedVersion: { number: Schema.Number },
@@ -50,6 +53,7 @@ const PageMessage = UiSchema.TaggedEnum({
 	ClosedMarkUp: {},
 	RequestedMenu: { menu: Schema.NullOr(Menu) },
 	RequestedShare: { open: Schema.Boolean },
+	RequestedPlace: { how: Schema.NullOr(Placing) },
 	SelectTarget: { printer: Schema.Number },
 	Send: { version: Schema.Number },
 	Destinations: { version: Schema.Number, targets: destinations },
@@ -130,6 +134,8 @@ const DesignPage = Html.component({
 		inUse: Schema.Boolean,
 		/** The chat this version was made in. */
 		origin: Schema.optional(Schema.Struct({ id: Schema.String, title: Schema.String })),
+		/** Undefined until they have loaded. */
+		projects: Schema.UndefinedOr(wire<readonly Project[]>()),
 	}),
 	/** The view stays when the version changes, so the same side of two versions can be compared. */
 	model: Schema.Struct({
@@ -149,6 +155,7 @@ const DesignPage = Html.component({
 		removing: Schema.Boolean,
 		deleteError: Schema.NullOr(Schema.String),
 		sharing: Schema.Boolean,
+		placing: Schema.NullOr(Placing),
 	}),
 	message: PageMessage,
 	events: PageEvents,
@@ -170,6 +177,7 @@ const DesignPage = Html.component({
 		removing: false,
 		deleteError: null,
 		sharing: false,
+		placing: null,
 	}),
 	update: {
 		SelectedVersion: ($, { number }) => $.evolve({ menu: null }).run(showVersion($.props.design.id, number)),
@@ -201,6 +209,7 @@ const DesignPage = Html.component({
 		RequestedMenu: ($, { menu }) => $.evolve({ menu }),
 		// The dialogs stand outside the menu, so the menu can close behind them.
 		RequestedShare: ($, { open }) => $.evolve({ sharing: open, menu: null }),
+		RequestedPlace: ($, { how }) => $.evolve({ placing: how, menu: null }),
 		Send: ($, { version }) => $.evolve({ finding: true }).run(FindDestinations.make({ version })),
 		Destinations: ($, { version, targets }) => {
 			const next = $.evolve({ finding: false, targets });
@@ -275,6 +284,16 @@ const DesignPage = Html.component({
 			Button(h, { onPress: PageMessage.RequestedShare({ open: true }) })
 				.class("design-action")
 				.children(Icon(h, "share"), "Share"),
+			...(isOwn || !h.props.projects
+				? []
+				: [
+						Button(h, { onPress: PageMessage.RequestedPlace({ how: "move" }) })
+							.class("design-action")
+							.children(Icon(h, "open"), "Move to a project"),
+						Button(h, { onPress: PageMessage.RequestedPlace({ how: "copy" }) })
+							.class("design-action")
+							.children(Icon(h, "copy"), "Copy to a project"),
+					]),
 			Button(h, { onPress: PageMessage.RequestedDelete({ open: true }) })
 				.class("design-action danger")
 				.children(Icon(h, "trash"), "Delete"),
@@ -347,6 +366,13 @@ const DesignPage = Html.component({
 							props: { opened: true, origin: share.origin, source: share.source },
 							onEmit: { Closed: () => PageMessage.RequestedShare({ open: false }) },
 						})),
+			model.placing &&
+				h.props.projects &&
+				PlaceDesign(h, {
+					key: model.placing,
+					props: { design, copy: model.placing === "copy", projects: h.props.projects },
+					onEmit: { Closed: () => PageMessage.RequestedPlace({ how: null }) },
+				}),
 			AlertDialog(h, {
 				key: "delete",
 				props: { open: model.deleting },
@@ -874,6 +900,7 @@ export const designView = StudioDef.fragment(
 								printer,
 								back,
 								inUse: inUse ?? false,
+								projects: AsyncResult.getOrElse(h.queries.projects, () => undefined),
 								...(version !== undefined && { version }),
 								...(plate !== undefined && { plate }),
 								...(chat && { chat: chat.title }),

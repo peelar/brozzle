@@ -797,6 +797,40 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.locator(".chat .bar .crumbs").count(), 0);
 		});
 
+		it("moves a design to another project, and copies one from another project into this one", async () => {
+			await start("/designs/cable-box");
+			await page.getByRole("button", { name: "Design actions" }).click();
+			await page.getByRole("button", { name: "Move to a project" }).click();
+			const move = page.getByRole("dialog", { name: "Move Cable box" });
+			// Not where it is already. The board is placed in the box, the other parts are not.
+			assert.deepEqual(await move.getByRole("option").allInnerTexts(), ["Plant monitor", "Drawer dividers", "New project"]);
+			await move.getByText("It leaves Desk lamp and takes 1 × ESP32-C3 board along.").waitFor();
+			await shot("design-move");
+			await move.getByRole("button", { name: "Move", exact: true }).click();
+			await page.waitForURL(/\/projects\/plant$/);
+			await page.locator(".project-piece").getByText("Cable box").waitFor();
+
+			await page.getByRole("button", { name: "Add", exact: true }).click();
+			await page.getByRole("button", { name: "Design", exact: true }).click();
+			const add = page.getByRole("dialog", { name: "Add design" });
+			// What is here already isn't offered, and what is in another project comes last.
+			const offered = (await add.getByRole("option").allInnerTexts()).filter((name) => !/No test/.test(name));
+			assert.ok(!offered.some((name) => name.startsWith("Cable box")));
+			assert.deepEqual(offered.slice(-2), ["Headphone hook · in Desk lamp", "Cable clip · in Desk lamp"]);
+			await add.getByRole("combobox", { name: "Design" }).selectOption({ label: "Cable clip · in Desk lamp" });
+			await add.getByText("The copy has every version. Later changes to one don’t reach the other.").waitFor();
+			await shot("project-copy");
+			await add.getByRole("button", { name: "Move", exact: true }).click();
+			await add.getByText("It leaves Desk lamp.").waitFor();
+			await add.getByRole("button", { name: "Copy", exact: true }).click();
+			await add.getByRole("button", { name: "Make copy" }).click();
+			await add.waitFor({ state: "hidden" });
+			await page.locator(".project-piece").getByText("Cable clip").waitFor();
+			await page.goto(url + "/projects/lamp");
+			await page.locator(".project-piece").getByText("Cable clip").waitFor();
+			assert.equal(await page.locator(".project-piece").getByText("Cable box").count(), 0);
+		});
+
 		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {
 			await start("/designs/headphone-hook?v=2");
 			await page.getByRole("link", { name: "Slice", exact: true }).click();

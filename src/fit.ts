@@ -1,6 +1,6 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Design, FitChoice, FitRequest, FitTest } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
@@ -100,6 +100,15 @@ export async function listFits(design?: string): Promise<FitTest[]> {
 	});
 	const tests = await Promise.all(files.filter((name) => name.endsWith(".json")).map((name) => getFit(name.slice(0, -5))));
 	return tests.filter((test) => !design || test.design === design).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Gives a design's copy the fit tests of the original. */
+export async function copyFits(design: string, copy: string): Promise<void> {
+	for (const test of await listFits(design)) {
+		const id = randomUUID().replaceAll("-", "");
+		await copyFile(join(folder, test.id + ".stl"), join(folder, id + ".stl"));
+		await save({ ...test, id, design: copy });
+	}
 }
 
 export async function fitStl(id: string): Promise<Buffer> {

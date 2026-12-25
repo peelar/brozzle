@@ -23,6 +23,7 @@ import type {
 	Parameter,
 	Print,
 	PrintCode,
+	Placement,
 	Project,
 	RebuildRequest,
 	SaveRequest,
@@ -577,7 +578,7 @@ const projects = (): Project[] => [
 				links: ["https://www.amazon.de/dp/B0B1"],
 				cost: "€4",
 				// Sits half in the box's wall, which the check of the page finds.
-				reference: { x: 20, y: 4, z: 2, width: 22, depth: 12, height: 4, holes: [] },
+				reference: { x: 20, y: 4, z: 2, design: "cable-box", width: 22, depth: 12, height: 4, holes: [] },
 			}),
 			part("strip", "LED strip", 1, "https://www.amazon.co.uk/dp/B0C2", { variant: "Warm white, 1 m" }),
 			part("inserts", "M3 heat-set inserts", 12, "https://aliexpress.com/item/1005005.html"),
@@ -1376,6 +1377,26 @@ const server = createServer(async (request, response) => {
 			const { design, to } = data as { design: string; to: number };
 			s.designs = s.designs.map((other) => (other.id === design ? { ...other, ...goneTo(other, to) } : other));
 			clients.forEach((client) => emit(client, "designs", null));
+		}
+		if (name === "designs/place") {
+			const { design, project, copy } = data as Placement;
+			const original = s.designs.find(({ id }) => id === design)!;
+			const placed = copy ? `${design}-2` : design;
+			if (copy) s.designs = [{ ...original, id: placed }, ...s.designs];
+			else s.projects = s.projects.map((other) => ({ ...other, designs: other.designs.filter((link) => link.design !== design) }));
+			const target: Project = s.projects.find(({ id }) => id === project) ?? {
+				id: "new-" + n++,
+				revision: 0,
+				name: original.name,
+				chats: [],
+				designs: [],
+				parts: [],
+			};
+			const link = { design: placed, version: original.versions[0]!.number, follows: true, requirement: "" };
+			const saved = { ...target, revision: target.revision + 1, designs: [...target.designs, link] };
+			s.projects = [saved, ...s.projects.filter(({ id }) => id !== saved.id)];
+			for (const topic of ["projects", "designs"] as const) clients.forEach((client) => emit(client, topic, null));
+			return json(200, saved);
 		}
 		if (name === "designs/delete") {
 			s.designs = s.designs.filter(({ id }) => id !== data.design);

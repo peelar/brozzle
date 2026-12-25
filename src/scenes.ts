@@ -2,7 +2,7 @@
 // size, and a table or wall. The agent says what is there. CAD exports the saved shapes and checks where the bought parts
 // sit, and the page draws it with light and shadow. No image model takes part, so the print can't come out different.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { defineTool } from "@earendil-works/pi-durable";
 import { arr, compile, num, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
@@ -78,6 +78,19 @@ export async function listScenes(): Promise<Scene[]> {
 	const all = await Promise.all(names.filter(isId).map((id) => readJson<Scene>(join(folder, id, "scene.json"))));
 	const scenes = all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 	return Promise.all(scenes.map(async (scene) => ({ ...scene, ...resizedIn(await boughtFor(scene.design, 60), scene.bought) })));
+}
+
+/** Gives a design's copy the pictures in use of the original. */
+export async function copyScenes(design: string, copy: string): Promise<void> {
+	for (const { resized: _resized, ...scene } of await listScenes()) {
+		if (scene.design !== design) continue;
+		const id = randomUUID().replaceAll("-", "");
+		const work = join(folder, `.${id}`);
+		await cp(join(folder, scene.id), work, { recursive: true });
+		await writeFile(join(work, "scene.json"), JSON.stringify({ ...scene, id, design: copy }));
+		await rename(work, join(folder, id));
+		for (const listener of changed) listener();
+	}
 }
 
 export async function scenePart(id: string, index: number): Promise<Buffer | undefined> {
