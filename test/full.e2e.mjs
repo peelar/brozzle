@@ -112,10 +112,10 @@ test("from pairing and code mode to a human approval and a shared copy", { timeo
 	`);
 	assert.equal(parts[1].type, "image");
 	assert.equal(JSON.parse(parts[0].text).volume, 2000);
-	// Designs shows the agent's draft while it is unsaved, with its picture, and the version once it is saved.
-	await page.goto(origin + "/designs");
-	const draft = page.locator(".gallery-draft", { hasText: "Workbench clamp" });
-	await draft.getByText("By Test agent", { exact: true }).waitFor();
+	// Projects shows the agent's draft while it is unsaved, with its picture, and the version once it is saved.
+	await page.goto(origin + "/projects");
+	const draft = page.locator(".project-drafts li", { hasText: "Workbench clamp" });
+	await draft.getByText("Draft by Test agent", { exact: true }).waitFor();
 	assert.ok(await draft.locator("img").evaluate((img) => img.decode().then(() => img.naturalWidth > 0)));
 	const { saved } = JSON.parse((await run(`return {saved:await designs.save("Workbench clamp – adjustable mounting plate","First version")}`))[0].text);
 	await page.getByRole("link", { name: /Workbench clamp/ }).click();

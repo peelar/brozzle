@@ -39,7 +39,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 		if (process.env.BROZZLE_SETTINGS_PROOF)
 			await page.screenshot({ path: join(process.env.BROZZLE_SETTINGS_PROOF, "settings-" + step + ".png"), animations: "disabled" });
 	};
-	await page.goto(origin + "/designs");
+	await page.goto(origin + "/projects");
 	await openMenu(page);
 	const menu = page.getByRole("dialog", { name: "Menu" });
 	const settings = menu.getByRole("link", { name: "Settings", exact: true });

@@ -53,7 +53,6 @@ const RULED = [
 	"/projects/lamp?view=assembly",
 	"/projects/lamp/chat",
 	"/projects/gone",
-	"/designs",
 	"/designs/headphone-hook",
 	"/designs/headphone-hook/adjust",
 	"/designs/headphone-hook/editor?v=3",
@@ -73,14 +72,12 @@ const RULED = [
 	"/printer",
 	"/nope",
 	"empty:/projects",
-	"empty:/designs",
 	"empty:/prints",
 	"empty:/slicing",
 	"alone:/open",
 	"alone:/designs",
 	"/prints|Menu",
 	"/chats/7|Add",
-	"/designs|New design",
 	"/designs/headphone-hook|Design version v3",
 	"/designs/headphone-hook?v=2",
 	"/designs/headphone-hook|Design actions",
@@ -88,7 +85,8 @@ const RULED = [
 	"/designs/headphone-hook|Design actions|Share",
 	"/designs/headphone-hook|Design actions|Move to a project",
 	"/designs/headphone-hook|Design actions|Copy to a project",
-	"/projects|New project",
+	"/projects|New",
+	"/projects|New|Empty project",
 	"/projects/lamp|Project actions",
 	"/projects/lamp|Project actions|Delete",
 	"/projects/lamp|Edit ESP32-C3 board",
@@ -406,15 +404,15 @@ for (const [label, viewport, mobile] of [
 			for (const [path, title, places] of [
 				["/projects/lamp", "Desk lamp", ["Projects"]],
 				["/projects/gone", "Project", ["Projects"]],
-				[guide, "Assembly instructions", ["Designs", "Cable box v1"]],
-				["/designs/cable-box/instructions/0", "Assembly instructions", ["Designs", "Cable box"]],
-				["/designs/headphone-hook/editor?v=2", "SolidCraft", ["Designs", "Headphone hook v2"]],
-				["/remix?design=drill-guide&v=1", "Scale or move a hole", ["Designs", "Drill guide v1"]],
+				[guide, "Assembly instructions", ["Projects", "Desk lamp", "Cable box v1"]],
+				["/designs/cable-box/instructions/0", "Assembly instructions", ["Projects", "Desk lamp", "Cable box"]],
+				["/designs/headphone-hook/editor?v=2", "SolidCraft", ["Projects", "Desk lamp", "Headphone hook v2"]],
+				["/remix?design=drill-guide&v=1", "Scale or move a hole", ["Projects", "Drill guide v1"]],
 				["/chats/5/draft", "Open design", ["Drawer dividers for the workshop"]],
-				["/designs/headphone-hook?chat=7", "Headphone hook", ["Designs"]],
-				["/designs/gone", "Design", ["Designs"]],
-				["/designs/headphone-hook/adjust?v=2", "Adjust", ["Designs", "Headphone hook v2"]],
-				["/open", "Open a design", ["Designs"]],
+				["/designs/headphone-hook?chat=7", "Headphone hook", ["Projects", "Desk lamp"]],
+				["/designs/gone", "Design", ["Projects"]],
+				["/designs/headphone-hook/adjust?v=2", "Adjust", ["Projects", "Desk lamp", "Headphone hook v2"]],
+				["/open", "Open a design", ["Projects"]],
 				["/slicing", "New print", ["Printing"]],
 				["/slicing?job=c3", "Print job", ["Printing"]],
 				["/prints/jobs/41", "Print job", ["Printing"]],
@@ -422,6 +420,8 @@ for (const [label, viewport, mobile] of [
 			] as const) {
 				await start(path);
 				await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+				// The project's name comes with the projects.
+				await crumbs.nth(places.length - 1).waitFor();
 				assert.deepEqual(await crumbs.allTextContents(), places, path);
 			}
 			// A project that is still loading already says so.
@@ -549,8 +549,8 @@ for (const [label, viewport, mobile] of [
 			await fake("busy");
 			await latest.waitFor();
 			if (mobile) await openMenu(page);
-			await page.getByRole("link", { name: "Designs", exact: true }).click();
-			await page.waitForURL(url + "/designs");
+			await page.getByRole("link", { name: "Projects", exact: true }).click();
+			await page.waitForURL(url + "/projects");
 			await page.locator(".menu").waitFor({ state: "detached" });
 			await page.goBack();
 			await page.locator(".approval").getByText("Declined").waitFor();
@@ -558,8 +558,8 @@ for (const [label, viewport, mobile] of [
 			await page.waitForTimeout(300);
 			assert.equal(await top(), 100);
 			if (mobile) await openMenu(page);
-			await page.getByRole("link", { name: "Designs", exact: true }).click();
-			await page.waitForURL(url + "/designs");
+			await page.getByRole("link", { name: "Projects", exact: true }).click();
+			await page.waitForURL(url + "/projects");
 			await page.locator(".menu").waitFor({ state: "detached" });
 			if (mobile) await openMenu(page);
 			await page.locator(".chat-link:visible").filter({ hasText: "I want a hook" }).click();
@@ -794,7 +794,7 @@ for (const [label, viewport, mobile] of [
 			await page.waitForTimeout(2500);
 			assert.ok((await stills()) - shown >= 2);
 			if (mobile) await openMenu(page);
-			await page.getByRole("link", { name: "Designs", exact: true }).click();
+			await page.getByRole("link", { name: "Projects", exact: true }).click();
 			await page.locator(".approval").waitFor({ state: "detached" });
 			const left = await stills();
 			await page.waitForTimeout(2500);
@@ -1318,7 +1318,6 @@ for (const [label, viewport, mobile] of [
 			await openMenu(page);
 			assert.deepEqual(await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))), [
 				"Projects",
-				"Designs",
 				"Printing",
 				"I want a hook f",
 				"Drawer dividers",
@@ -1343,7 +1342,7 @@ for (const [label, viewport, mobile] of [
 			assert.equal(new URL(page.url()).pathname, "/chats/5");
 
 			for (const [name, path] of [
-				["Designs", "/designs"],
+				["Projects", "/projects"],
 				["Printing", "/prints"],
 				["Settings", "/agents"],
 			] as const) {
@@ -1353,7 +1352,7 @@ for (const [label, viewport, mobile] of [
 				await menu.waitFor({ state: "detached" });
 				await page.getByRole("heading", { level: 1, name }).waitFor();
 				await page.locator(".notice").waitFor();
-				if (name !== "Designs") continue;
+				if (name !== "Projects") continue;
 				// The page that is open closes it too.
 				await openMenu(page);
 				await menu.getByRole("link", { name }).click();
@@ -1365,14 +1364,14 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL(`${url}/prints`);
 			await menu.waitFor({ state: "detached" });
 			await page.goBack();
-			await page.waitForURL(`${url}/designs`);
+			await page.waitForURL(`${url}/projects`);
 			await page.goBack();
 			await page.waitForURL(`${url}/chats/5`);
 			assert.equal(await menu.count(), 0);
 			assert.equal(await place(), first);
 			// A page below another one has its way back there instead.
 			await page.goto(`${url}/designs/headphone-hook`);
-			await page.getByLabel("All designs").waitFor();
+			await page.getByRole("link", { name: "Project", exact: true }).waitFor();
 			assert.equal(await button.count(), 0);
 			// And one without a bar still has the menu.
 			await page.goto(`${url}/zzz/y`);
@@ -1453,10 +1452,7 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("shows a design's views and versions, downloads it and takes it to the chat", async () => {
-			await start("/designs");
-			await shot("designs");
-			await page.getByText("Headphone hook").click();
-			await page.waitForURL("**/designs/headphone-hook");
+			await start("/designs/headphone-hook");
 			await page.locator(".thumb").nth(1).click();
 			await page.getByRole("button", { name: "Design version v3" }).click();
 			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: /^v2/ }).click();
@@ -1519,8 +1515,7 @@ for (const [label, viewport, mobile] of [
 			await summary.click();
 			await page.reload();
 			await collapsed(2);
-			await page.getByRole("link", { name: "All designs" }).click();
-			await page.getByText("Headphone hook", { exact: true }).click();
+			await page.goto(`${url}/designs/headphone-hook`);
 			// Looking at a version leaves the design on the one it was on.
 			await collapsed(3);
 		});
@@ -1604,7 +1599,7 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("goes back from a design to the place in the chat it was opened from", async () => {
-			await start("/designs");
+			await start("/projects");
 			if (mobile) await openMenu(page);
 			await page.locator(".chat-link:visible").filter({ hasText: "I want a hook" }).click();
 			await page.waitForURL(`${url}/chats/7`);
@@ -1652,12 +1647,14 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("goes back from every other page to where it was opened", async () => {
+			// The old address of the list of designs.
 			await start("/designs");
-			await page.getByText("Headphone hook").click();
-			await page.waitForURL("**/designs/headphone-hook");
-			assert.equal(await arrow().getAttribute("aria-label"), "All designs");
+			await page.waitForURL(`${url}/projects`);
+			await page.getByRole("link", { name: /Drill guide/ }).click();
+			await page.waitForURL("**/designs/drill-guide");
+			assert.equal(await arrow().getAttribute("aria-label"), "All projects");
 			await arrow().click();
-			await page.waitForURL(`${url}/designs`);
+			await page.waitForURL(`${url}/projects`);
 
 			await start("/chats/7");
 			await page.getByRole("link", { name: "Cable clip" }).click();
@@ -1712,7 +1709,8 @@ for (const [label, viewport, mobile] of [
 
 		it("goes from a page opened directly to the page it belongs under", async () => {
 			for (const [path, label, to] of [
-				["/designs/headphone-hook", /^All designs$/, "/designs"],
+				["/designs/headphone-hook", /^Project$/, "/projects/lamp"],
+				["/designs/drill-guide", /^All projects$/, "/projects"],
 				["/designs/headphone-hook?v=3&chat=7", /^I want a hook/, "/chats/7"],
 				["/designs/headphone-hook/adjust?v=3", /^Headphone hook$/, "/designs/headphone-hook?v=3"],
 				["/prints/jobs/41", /^I want a hook/, "/chats/7"],

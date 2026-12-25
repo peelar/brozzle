@@ -1,11 +1,12 @@
 import { Effect, Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { Drawer, NavigationLinks, Toaster, ToasterRelay, ToastProvider } from "effect/ui/kit";
 import type { AssistantPart, ChatEntry } from "../../src/api.ts";
 import { PRINTER } from "../../src/presets.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
+import { cadFor } from "./cad.ts";
 import { chatEntry } from "./chat-entry.ts";
 import { ATTACHABLE, chatView, LogEnd, PHOTOS, MessageBox, ActiveReference, printJobView, suggestedReplies } from "./chat.ts";
 import { InlineBox } from "./inline-message.ts";
@@ -76,7 +77,7 @@ import {
 	withoutDraft,
 } from "./studio.ts";
 import { expire, post } from "./toasts.ts";
-import { follow, ReturnToDesign, wayBack, wayFrom } from "./trail.ts";
+import { follow, homeOf, ReturnToDesign, wayBack, wayFrom } from "./trail.ts";
 import { GoToVersion } from "./versions.ts";
 import { Blank, Icon, type IconName, Wordmark } from "./ui.ts";
 
@@ -138,6 +139,8 @@ const downloadUrl = () => (inDesktop() ? undefined : desktopDownload);
 const installCommand = () =>
 	downloadUrl() === officialDesktopDownload ? "curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/desktop/install.sh | sh" : undefined;
 
+const OpenProjects = Mount.make("OpenProjects", {}, () => Effect.succeed(Message.OpenedDesigns()));
+
 /** The views and the chats. With room they stand next to the page, and on a phone they are in the menu. */
 const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "menu") => {
 	const { _tag: here } = model.route;
@@ -148,7 +151,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 	// The same board as on the home and Printing pages, so that they agree.
 	const board = needsBoard(model) ? AsyncResult.getOrElse(h.queries.board, () => null) : null;
 	const status = model.alerts.some(({ state }) => state === "open") ? "attention" : printerStatus(model.connection);
-	const isDesigns = ["Open", "Designs", "Design", "Remix", "Adjust", "Editor", "Draft"].includes(here);
+	const isProjects = ["Projects", "Project", "ProjectChat", "Open", "Designs", "Design", "Instructions", "Remix", "Adjust", "Editor", "Draft"].includes(here);
 	type View = {
 		href: string;
 		icon: IconName;
@@ -160,8 +163,7 @@ const navigation = StudioDef.fragment((h, model: StudioModel, place: "rail" | "m
 	const views: (View | false)[] = [
 		// The menu has a button for it.
 		place === "rail" && { href: AppRoute.NewChat.href(), icon: "compose", label: "New chat", active: isNewChat(model.route) && here !== "ProjectChat" },
-		{ href: AppRoute.Projects.href(), icon: "open", label: "Projects", active: here === "Projects" || here === "Project" || here === "ProjectChat" },
-		{ href: AppRoute.Designs.href(), icon: "designs", label: "Designs", active: isDesigns },
+		{ href: AppRoute.Projects.href(), icon: "open", label: "Projects", active: isProjects },
 		{
 			href: AppRoute.Prints.href(),
 			icon: "prints",
@@ -681,6 +683,7 @@ const StudioNoDeps = StudioDef.make({
 						: Navigation.NewChat.push();
 			return next.run(to.pipe(Command.asNoop));
 		},
+		OpenedDesigns: ($) => $.run(Navigation.Projects.replace({ search: {} }).pipe(Command.asNoop)),
 		ClickedNewDesign: ($) =>
 			$.evolve(withDraft($.model, null, { ...CHANGED, text: draftOf($.model, null).text || "Design " })).run(Navigation.NewChat.push().pipe(Command.asNoop)),
 		ClickedReload: ($) => $.run(ReloadDesigns.make(), ReloadPrints.make(), ReloadProjects.make()),
@@ -745,7 +748,7 @@ const StudioNoDeps = StudioDef.make({
 							back: wayBack(
 								model,
 								AsyncResult.getOrElse(h.queries.designs, () => []),
-								AppRoute.Designs(),
+								homeOf(setup.connected ? [] : null),
 							),
 						},
 						onEmit: { Saved: (saved) => Message.SavedDesign(saved) },
@@ -770,7 +773,7 @@ const StudioNoDeps = StudioDef.make({
 					const { route } = model;
 					switch (route._tag) {
 						case "Designs":
-							return designsView(h, model, setup);
+							return designsView(h, setup);
 						case "Design":
 							return designView(h, model, "show", route.params.id, route.search, setup, false);
 						case "Adjust":
@@ -821,10 +824,14 @@ const StudioNoDeps = StudioDef.make({
 				ChatStart: () => chatView(h, model),
 				Chat: () => chatView(h, model),
 				ProjectChat: () => chatView(h, model),
-				Projects: ({ search }) => projectsView(h, model, undefined, search),
+				Projects: ({ search }) => projectsView(h, model, undefined, search, !!(setup && cadFor(setup))),
 				Project: ({ params, search }) => projectsView(h, model, params.id, search),
 				Remix: ({ search }) => remixPage(h, model, setup?.connected, search.design, search.v),
-				Designs: () => designsView(h, model, setup),
+				Designs: () => {
+					// Until it is known whether there is a studio.
+					const waiting = h.main.class("page").attr("aria-busy", "true");
+					return setup ? waiting.key("found").onMount(OpenProjects()) : waiting;
+				},
 				Design: ({ params, search }) =>
 					designView(
 						h,

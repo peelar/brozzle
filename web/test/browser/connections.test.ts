@@ -609,7 +609,7 @@ for (const [label, viewport, mobile] of [
 			await account({ signedIn: false });
 			await connection({ step: "unconfigured" });
 			for (const [path, name] of [
-				["designs", "Designs"],
+				["projects", "Projects"],
 				["slicing", "New print"],
 				["prints", "Printing"],
 				["agents", "Settings"],

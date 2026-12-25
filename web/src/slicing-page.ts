@@ -11,7 +11,7 @@ import { gcodeLink, printPage, slicedFacts } from "./print-page.ts";
 import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
-import { crumbs, PageHeader, wayBack } from "./trail.ts";
+import { crumbs, homeOf, PageHeader, wayBack } from "./trail.ts";
 import { Blank, duration, Icon, PlateStrip, Warnings, weight } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 import { newId } from "./insecure.ts";
@@ -346,13 +346,14 @@ export const slicingView = StudioDef.fragment(
 			? AppRoute.Prints()
 			: design
 				? AppRoute.Design({ params: { id: design.id }, search: { v: design.version, plate: design.plate } })
-				: AppRoute.Designs();
+				: homeOf(null);
 		return h.main.class("page slicing").children(
 			PageHeader(h, {
 				back: wayBack(model, designs, parent),
 				of: setup.connected
 					? crumbs.printing()
 					: crumbs.design(
+							null,
 							designs.find(({ id }) => id === design?.id),
 							design?.version,
 						),
@@ -381,7 +382,12 @@ export const slicingView = StudioDef.fragment(
 								? form(h, designs, selected, search.v, model, targets, checking, setup.engines.slicer, search)
 								: !designs.length
 									? Blank(h, "slicing", "No designs yet", "Create or open a design to preview its layers and estimate print time.", [
-											h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
+											setup.connected
+												? h.a
+														.class("button primary")
+														.attr("href", AppRoute.Projects.href({ search: {} }))
+														.children("Go to projects")
+												: h.a.class("button primary").attr("href", AppRoute.Designs.href()).children("Go to designs"),
 										])
 									: Blank(
 											h,

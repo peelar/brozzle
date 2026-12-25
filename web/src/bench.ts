@@ -13,7 +13,7 @@ import { areasOf, splitPlates } from "../../src/plates.ts";
 import { MAX_UPLOAD, shareOf } from "../../src/portable.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, post, type Setup, wire } from "./studio.ts";
-import { crumbs, PageHeader, Way } from "./trail.ts";
+import { type Crumb, PageHeader, Way } from "./trail.ts";
 import { Blank, Icon, IconButton } from "./ui.ts";
 
 const NO_CAD = "This page has no CAD engine, so it can't change or save designs.";
@@ -148,7 +148,7 @@ const BenchEvents = UiSchema.TaggedEnum({ Saved: { design: Schema.String, versio
 
 export const Bench = Html.component({
 	name: "Bench",
-	props: Schema.Struct({ from: wire<From>(), setup: wire<Setup>(), back: Way }),
+	props: Schema.Struct({ from: wire<From>(), setup: wire<Setup>(), back: Way, of: wire<readonly (typeof Crumb.Type)[]>() }),
 	model: Schema.Struct({
 		shown: Schema.NullOr(wire<Shown>()),
 		origin: Schema.NullOr(wire<Origin>()),
@@ -226,7 +226,7 @@ export const Bench = Html.component({
 				h,
 				{
 					back: h.props.back,
-					of: crumbs.design(design?.design, design?.version),
+					of: h.props.of,
 					// A file or a link isn't a design here until it is saved, so its page is named after it.
 					...(design ? { title: "Adjust" } : { title: origin?.name ?? "Open a design", name: !!origin }),
 				},

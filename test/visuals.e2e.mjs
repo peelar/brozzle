@@ -234,7 +234,8 @@ async function verifyProject(desktop, phone, origin, proof) {
 	};
 	const brief = "A calendar on the wall that runs for months on one charge.";
 	await desktop.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Projects", exact: true }).click();
-	await click("New project");
+	await click("New");
+	await click("Empty project");
 	await field("Project name").fill("E-paper calendar");
 	await field("What is it, and for whom?").fill(brief);
 	await click("Create project");

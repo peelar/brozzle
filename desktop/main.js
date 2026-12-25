@@ -283,7 +283,7 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 				submenu: [
 					{ label: "New Chat", accelerator: "CmdOrCtrl+N", click: () => void show("/") },
 					{ label: "Open a Design…", accelerator: "CmdOrCtrl+O", click: () => void show("/open") },
-					{ label: "Design Library", click: () => void show("/designs") },
+					{ label: "Projects", click: () => void show("/projects") },
 					{ label: "Prints", click: () => void show("/prints") },
 					{ type: "separator" },
 					...desktopSpeech(win, onStudio),

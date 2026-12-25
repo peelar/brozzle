@@ -933,7 +933,7 @@ code {
 	flex: none;
 	min-width: 0;
 }
-.crumbs li:last-child {
+.crumbs li + li {
 	flex: 0 1 auto;
 }
 .crumbs .icon {
@@ -2174,7 +2174,7 @@ code {
 	grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr));
 	gap: 22px 14px;
 }
-.gallery :is(a, .gallery-draft) {
+.gallery a {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	gap: 8px;

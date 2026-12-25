@@ -25,6 +25,17 @@
 	padding-block: 14px;
 	border-bottom: 1px solid var(--ink);
 }
+.projects > .project-index ~ .project-section {
+	max-width: none;
+	margin-top: 40px;
+}
+.project-drafts li {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding-block: 14px;
+	border-bottom: 1px solid var(--ink);
+}
 .project-index a > .icon {
 	margin-left: auto;
 }

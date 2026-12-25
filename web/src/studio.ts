@@ -66,6 +66,7 @@ export const AppRoute = Route.union({
 		search: { view: Schema.optional(Schema.String), pin: Schema.optional(Schema.String), store: Schema.optional(Schema.String) },
 	}),
 	Remix: Route.make("/remix", { search: { design: Schema.optional(Schema.String), v: Schema.optional(Schema.Int) } }),
+	/** The designs in this browser, without a studio. With one it opens Projects. */
 	Designs: Route.make("/designs"),
 	/** `chat` is the chat it was opened from, where talking about it goes back to. `plate` is the number of the plate that shows. `view=use` opens on the design in use. */
 	Design: Route.make("/designs/:id", {
@@ -349,6 +350,8 @@ export const Message = UiSchema.TaggedEnum({
 		pickPhotos: Schema.optional(Schema.Boolean),
 	},
 	ClickedNewDesign: {},
+	/** The old address of the list of designs, which are in their projects now. */
+	OpenedDesigns: {},
 	ClickedReload: {},
 	ToggledColumn: { column: wire<Column>() },
 	ReceivedAlerts: { alerts: wire<readonly Alert[]>() },
@@ -822,7 +825,9 @@ export const StudioDef = Html.component({
 			query: Projects,
 			// A chat's header names its project, and a design can go to another.
 			args: ({ model: { picker, route } }) =>
-				picker || ["Projects", "Project", "ProjectChat", "Chat", "Instructions"].includes(route._tag) || (route._tag === "Design" && !isLocal(route.params.id))
+				picker ||
+				["Projects", "Project", "ProjectChat", "Chat", "Instructions", "Remix"].includes(route._tag) ||
+				((route._tag === "Design" || route._tag === "Adjust" || route._tag === "Editor") && !isLocal(route.params.id))
 					? {}
 					: undefined,
 			restore: false,

@@ -9,7 +9,7 @@ import { printsOf, standing } from "../../src/pieces.ts";
 import { fitName } from "./fit.ts";
 import { assemblyCard } from "./outcome.ts";
 import { AppRoute, Message, post, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { crumbs, PageHeader, wayBack } from "./trail.ts";
+import { crumbs, homeOf, PageHeader, wayBack } from "./trail.ts";
 import { Blank, Failed, Icon, IconButton, resizedNote } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
@@ -340,11 +340,12 @@ const Player = Html.component({
 
 export const instructionsView = StudioDef.fragment((h, model: StudioModel, design: string, id: string) => {
 	// The instructions belong to their design. A project it is a piece of names the bought parts and knows which are there.
-	const project = AsyncResult.getOrElse(h.queries.projects, () => []).find(({ designs }) => designs.some((piece) => piece.design === design));
+	const projects = AsyncResult.getOrElse(h.queries.projects, () => []);
+	const project = projects.find(({ designs }) => designs.some((piece) => piece.design === design));
 	const page = (designs: readonly Design[], content: View.Content<typeof Message.Type, Scope.Scope> | false, busy = false) => {
 		const found = designs.find((d) => d.id === design);
 		const guide = found?.instructions?.find((g) => g.id === id);
-		const parent = found ? AppRoute.Design({ params: { id: design }, search: { v: guide?.version } }) : AppRoute.Designs();
+		const parent = found ? AppRoute.Design({ params: { id: design }, search: { v: guide?.version } }) : homeOf(projects);
 		const back = wayBack(model, designs, parent);
 		const player = () => {
 			const { print, earlier } = standing(printsOf(model.prints, design), guide!.version);
@@ -380,7 +381,7 @@ export const instructionsView = StudioDef.fragment((h, model: StudioModel, desig
 			.class("page instructions")
 			.attrs({ "aria-busy": busy ? "true" : undefined, "aria-label": busy ? "Loading the instructions" : undefined })
 			.children(
-				PageHeader(h, { back, of: crumbs.design(found, guide?.version), title: "Assembly instructions" }),
+				PageHeader(h, { back, of: crumbs.design(projects, found, guide?.version), title: "Assembly instructions" }),
 				content || (!busy && (guide ? player() : Blank(h, "file", "Instructions missing", "They were deleted, or the link is wrong."))),
 			);
 	};

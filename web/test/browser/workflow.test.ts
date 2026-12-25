@@ -167,7 +167,7 @@ for (const [label, viewport, mobile] of [
 
 		it("carries one message to the approval card, and shows the same job on every tab", async () => {
 			await start("/", "reset?hold-slice");
-			assert.deepEqual(await tabs(), [...(mobile ? [] : ["New chat"]), "Projects", "Designs", "Printing"]);
+			assert.deepEqual(await tabs(), [...(mobile ? [] : ["New chat"]), "Projects", "Printing"]);
 			const box = page.getByLabel("Message", { exact: true });
 			await box.fill("Design a cable hook and print it");
 			const steps = await page.evaluateHandle(() => {
@@ -188,7 +188,7 @@ for (const [label, viewport, mobile] of [
 			await shot("job-designing");
 			await box.fill("and make it blue");
 
-			await visit("Designs");
+			await visit("Projects");
 			await page.locator(".job-link", { hasText: "Cable hook" }).click();
 			await page.waitForURL(`${chat}/draft`);
 			await model();
@@ -267,7 +267,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Version 3 is ready").waitFor();
 			assert.doesNotMatch((await shown(".badge")).join(), /Live/);
 			assert.equal(await page.locator(".log .job-link", { hasText: /Live|Cable hook/ }).count(), 0);
-			await visit("Designs");
+			await visit("Projects");
 			assert.equal(await page.locator(".job-link", { hasText: "Cable hook" }).count(), 0);
 			await page.locator(".job-link", { hasText: "Wall plate" }).click();
 			await page.waitForURL("**/chats/7/draft");
@@ -391,9 +391,9 @@ for (const [label, viewport, mobile] of [
 			await step("Forward to v2").click();
 			await page.getByText("Wider opening for the 25 mm desk").waitFor();
 			await shot("design-back");
-			// The other pages show the version it is on now.
-			await page.goto(`${url}/designs`);
-			await page.locator(".gallery li", { hasText: "Headphone hook" }).getByText("v2").waitFor();
+			// Its page opens on the version it is on now.
+			await page.goto(`${url}/designs/headphone-hook`);
+			await page.getByRole("button", { name: "Design version v2" }).waitFor();
 			// A change is saved without a warning, and back leads to where it was made from.
 			await page.goto(`${url}/designs/headphone-hook`);
 			await page.getByRole("link", { name: "Adjust" }).click();
@@ -422,8 +422,8 @@ for (const [label, viewport, mobile] of [
 				await page.getByRole("button", { name: `Design version v${to}` }).waitFor();
 			};
 			const listed = async (version: number) => {
-				await page.goto(`${url}/designs`);
-				await page.locator(".gallery li", { hasText: "Headphone hook" }).getByText(`v${version}`).waitFor();
+				await page.goto(`${url}/designs/headphone-hook`);
+				await page.getByRole("button", { name: `Design version v${version}` }).waitFor();
 			};
 			assert.equal(await use.count(), 0);
 			await pick(3, 2);
@@ -806,10 +806,13 @@ for (const [label, viewport, mobile] of [
 				["Plant monitor", "Nothing designed yet", "3 to buy"],
 				["Drawer dividers", "Nothing designed yet"],
 				["Drill guide", "v1"],
+				// Two that have no project yet are never left out.
+				["Spool dryer foot with a rather long name", "v2"],
+				["Shelf bracket", "v4"],
 			]);
 			assert.deepEqual(
 				await page.locator(".project-stack").evaluateAll((stacks) => stacks.map((stack) => stack.querySelectorAll(".picture").length)),
-				[3, 0, 0, 1],
+				[3, 0, 0, 1, 1, 1],
 			);
 			await shot("projects");
 
@@ -850,6 +853,50 @@ for (const [label, viewport, mobile] of [
 			await crumbs.nth(1).click();
 			await page.waitForURL("**/projects/guide");
 			await page.getByRole("button", { name: "Add", exact: true }).waitFor();
+		});
+
+		it("lists what only this browser has under the projects, and opens a file from there", async () => {
+			await start("/projects");
+			await page.getByRole("link", { name: /Drill guide/ }).waitFor();
+			// As saved here, in the shape the browser keeps.
+			await page.evaluate(async () => {
+				const source = await (await fetch("/api/designs/headphone-hook/3/model.json")).json();
+				const stl = new Uint8Array(await (await fetch("/api/designs/hh/v3/model.stl")).arrayBuffer());
+				const opened = indexedDB.open(document.documentElement.dataset.workspace ? "brozzle-" + document.documentElement.dataset.workspace : "brozzle", 1);
+				await new Promise((resolve) => (opened.onsuccess = resolve));
+				const transaction = opened.result.transaction("designs", "readwrite");
+				const version = { number: 1, note: "", createdAt: "2026-12-01T10:00:00.000Z", size: [30, 20, 4], source, stl, picture: null };
+				transaction.objectStore("designs").put({ id: "local-1", name: "Cable comb", kind: "one-off", current: 1, tip: 1, versions: [version] });
+				await new Promise((resolve) => (transaction.oncomplete = resolve));
+			});
+			await page.reload();
+			await page.getByRole("heading", { name: "Saved in this browser" }).waitFor();
+			await page.getByRole("link", { name: /Cable comb/ }).scrollIntoViewIfNeeded();
+			await shot("projects-local");
+			assert.deepEqual(await small(), []);
+			await page.getByRole("textbox", { name: "Search" }).fill("comb");
+			await page.getByRole("link", { name: /Cable comb/ }).click();
+			await page.waitForURL("**/designs/local-1");
+			await page.getByRole("heading", { level: 1, name: "Cable comb" }).waitFor();
+			await model("12");
+			assert.deepEqual(await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link").allTextContents(), ["Projects"]);
+			// Deleting it ends on the projects, which no longer have it.
+			await page.getByRole("button", { name: "Design actions" }).click();
+			await page.getByRole("button", { name: "Delete" }).click();
+			await page.locator(".popup").getByRole("button", { name: "Delete" }).click();
+			await page.waitForURL(url + "/projects");
+			await page.getByRole("link", { name: /Drill guide/ }).waitFor();
+			await page.getByText("Cable comb").waitFor({ state: "detached" });
+
+			await page.getByRole("button", { name: "New", exact: true }).click();
+			await shot("projects-new");
+			await page.getByRole("link", { name: "Open a design file" }).click();
+			await heading("Open a design");
+			await page.goBack();
+			await page.getByRole("button", { name: "New", exact: true }).click();
+			await page.getByRole("button", { name: "Describe a design in chat" }).click();
+			await page.waitForURL(url + "/");
+			await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some(({ value }) => value === "Design "));
 		});
 
 		it("moves a design to another project, and copies one from another project into this one", async () => {
@@ -932,8 +979,8 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice", exact: true }).click();
 			await page.waitForURL(/job=/);
 			const job = page.url();
-			await visit("Designs");
-			await heading("Designs");
+			await visit("Projects");
+			await heading("Projects");
 			await page.goBack();
 			await page.waitForURL(job);
 			await page.getByRole("button", { name: "Layers", exact: true }).click({ timeout: 60_000 });

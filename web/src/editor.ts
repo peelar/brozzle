@@ -7,7 +7,7 @@ import { type DesignSource, portable } from "../../src/portable.ts";
 import { type Cad, cadFor, readVersion } from "./cad.ts";
 import { type Origin, SaveDialog } from "./save.ts";
 import { type Setup, wire } from "./studio.ts";
-import { crumbs, PageHeader, Way } from "./trail.ts";
+import { type Crumb, PageHeader, Way } from "./trail.ts";
 import { Blank } from "./ui.ts";
 
 type SolidCraft = { request<T = unknown>(method: string, params?: object): Promise<T> };
@@ -71,7 +71,7 @@ const current = (cad: Cad) => async () => {
 
 export const Editor = Html.component({
 	name: "Editor",
-	props: Schema.Struct({ design: wire<Design>(), version: Schema.Number, setup: wire<Setup>(), back: Way }),
+	props: Schema.Struct({ design: wire<Design>(), version: Schema.Number, setup: wire<Setup>(), back: Way, of: wire<readonly (typeof Crumb.Type)[]>() }),
 	model: Schema.Struct({ ready: Schema.Boolean, error: Schema.NullOr(Schema.String), newest: Schema.Number }),
 	message: EditorMessage,
 	events: EditorEvents,
@@ -90,7 +90,7 @@ export const Editor = Html.component({
 		const origin: Origin = { id: design.id, version, newest, name: design.name, kind: design.kind, note: "" };
 		const problem = engine && cad ? error : "SolidCraft isn't installed here.";
 		return h.main.class("page editor").children(
-			PageHeader(h, { back: h.props.back, of: crumbs.design(design, version), title: "SolidCraft" }, [
+			PageHeader(h, { back: h.props.back, of: h.props.of, title: "SolidCraft" }, [
 				cad &&
 					!problem &&
 					SaveDialog(h, {

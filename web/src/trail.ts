@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Mount, Router, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { Design, Project } from "../../src/api.ts";
+import { holdersOf, onlyDesign } from "./place-design.ts";
 import { AppRoute, isNewChat, Message, type StudioModel } from "./studio.ts";
 import { Icon, IconLink } from "./ui.ts";
 
@@ -142,12 +143,27 @@ export const BackLink = <M>(h: Html.H<M>, { label, href, by }: Way) => {
 	return by === undefined ? link : link.onMount(StepBack({ by }));
 };
 
+/** The page a design is listed on: that of its project, unless that opens on the design. Without a studio, where `projects` is null, Designs. */
+export const homeOf = (projects: readonly Project[] | null, design?: string): AnyRoute => {
+	if (!projects) return AppRoute.Designs();
+	const project = design === undefined ? undefined : holdersOf(projects, design)[0];
+	return project && !onlyDesign(project) ? AppRoute.Project({ params: { id: project.id }, search: {} }) : AppRoute.Projects({ search: {} });
+};
+
 /** A page that another belongs to. */
-type Crumb = { label: string; href: string };
+export const Crumb = Schema.Struct({ label: Schema.String, href: Schema.String });
+type Crumb = typeof Crumb.Type;
 export const crumbs = {
-	/** A version of a design. */
-	design: (design?: Pick<Design, "id" | "name">, version?: number): Crumb[] => [
-		{ label: "Designs", href: AppRoute.Designs.href() },
+	/** A version of a design, under its project. Without a studio there are no projects, and `projects` is null. */
+	design: (projects: readonly Project[] | null, design?: Pick<Design, "id" | "name">, version?: number): Crumb[] => [
+		...(projects
+			? crumbs.projects(
+					design &&
+						holdersOf(projects, design.id)
+							.slice(0, 1)
+							.find((project) => !onlyDesign(project)),
+				)
+			: [{ label: "Designs", href: AppRoute.Designs.href() }]),
 		...(design
 			? [{ label: `${design.name}${version ? ` v${version}` : ""}`, href: AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }) }]
 			: []),

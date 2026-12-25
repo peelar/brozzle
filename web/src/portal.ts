@@ -285,7 +285,7 @@ const Portal = Html.component({ name: "Portal", model: State, message: Message, 
 					cameFromStudio &&
 					IconLink(h, { icon: "back", label: "Back", href: "/" }).on("click", Message.WentBack(), { preventDefault: true }),
 				h.a.attr("href", "/").children(h.img.attrs({ src: "/icon.svg", alt: "" }), "brozzle"),
-				h.nav.children(state.me?.workspace && [h.a.attr("href", "/designs").children("Designs"), h.a.attr("href", "/devices").children("Settings")]),
+				h.nav.children(state.me?.workspace && [h.a.attr("href", "/projects").children("Projects"), h.a.attr("href", "/devices").children("Settings")]),
 			),
 			h.main
 				.class(path === "/login" && "compact")

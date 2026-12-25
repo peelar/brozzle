@@ -35,7 +35,12 @@ export const OpenPage = Html.component({
 		from !== null
 			? Bench(h, {
 					key: "opened",
-					props: { from: from === "link" ? from : { file: from }, setup: h.props.setup, back: h.props.back },
+					props: {
+						from: from === "link" ? from : { file: from },
+						setup: h.props.setup,
+						back: h.props.back,
+						of: crumbs.design(h.props.setup.connected ? [] : null),
+					},
 					onEmit: { Saved: (saved) => OpenMessage.Saved(saved) },
 				})
 			: FileDrop(h, {
@@ -45,7 +50,7 @@ export const OpenPage = Html.component({
 						drop.root(h.main.class("page")).children(
 							PageHeader(h, {
 								back: h.props.setup.connected ? h.props.back : undefined,
-								of: h.props.setup.connected ? crumbs.design() : [],
+								of: h.props.setup.connected ? crumbs.projects() : [],
 								title: "Open a design",
 							}),
 							h.div.class("open-drop", drop.dragOver && "over").children(

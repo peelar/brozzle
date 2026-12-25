@@ -1,6 +1,6 @@
-import { Effect, Schedule, Schema, Stream } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
 import type { Chat, Credit, Design, DirectPrinter, Project } from "../../src/api.ts";
@@ -19,12 +19,11 @@ import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
 import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
 import { isInstalled } from "./notifications.ts";
 import { sceneFacts, SceneView } from "./scene.ts";
-import { attempt, request } from "./portal-common.ts";
-import { holdersOf, onlyDesign, PlaceDesign, orphansNote } from "./place-design.ts";
+import { holdersOf, PlaceDesign, orphansNote } from "./place-design.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { crumbs, PageHeader, Way, wayBack } from "./trail.ts";
+import { crumbs, homeOf, PageHeader, Way, wayBack } from "./trail.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
 import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, resizedNote, size, Warnings } from "./ui.ts";
 
@@ -349,10 +348,10 @@ const DesignPage = Html.component({
 							),
 					),
 			});
-		// Its project opens here, so the way to the project's own page is above the title.
-		const oneOff = holdersOf(h.props.projects ?? [], design.id).find(onlyDesign);
+		// Also that of a one-off, which opens here: this is the way to the project's own page.
+		const [project] = holdersOf(h.props.projects ?? [], design.id);
 		return h.main.class("page design").children(
-			PageHeader(h, { back: h.props.back, of: oneOff ? crumbs.projects(oneOff) : crumbs.design(), title: design.name, name: true }, [
+			PageHeader(h, { back: h.props.back, of: setup?.connected === false ? crumbs.design(null) : crumbs.projects(project), title: design.name, name: true }, [
 				design.versions.length === 1 ? h.span.class("design-version").children(`v${version.number}`) : menu("versions"),
 				menu("actions"),
 			]),
@@ -669,26 +668,7 @@ const credit = <M>(h: Html.H<M>, { url, title, creator, creatorUrl, license, pro
 				),
 		);
 
-/** What the open chat has open comes first. */
-const openCard = (h: Html.H<typeof Message.Type>, { chat, openDesign: design, live }: StudioModel) =>
-	chat !== null &&
-	design !== null &&
-	design.bodies > 0 &&
-	h.a
-		.class("job-link")
-		.attr("href", AppRoute.Draft.href({ params: { id: chat } }))
-		.children(
-			live.busy ? h.span.class("rattle").attr("aria-hidden", "true") : Icon(h, "designs"),
-			h.span
-				.class("job-link-text")
-				.children(
-					h.strong(design.name || "New design"),
-					h.span.class("meta").children(design.base ? `Open, from v${design.base.version}` : "Open, not saved yet"),
-				),
-			Icon(h, "next"),
-		);
-
-const emptyDesigns = <M>(h: Html.H<M>, local: boolean) =>
+const emptyDesigns = <M>(h: Html.H<M>) =>
 	h.figure.class("empty-library").children(
 		h.div
 			.class("sketch-versions")
@@ -703,160 +683,58 @@ const emptyDesigns = <M>(h: Html.H<M>, local: boolean) =>
 			),
 		h.figcaption.children(
 			h.p("Clean plate so far. Your designs land here, with every version you save."),
-			local && h.p("Open a file or a shared link. Designs stay in this browser."),
-			local && h.a.class("button primary").attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a file"),
+			h.p("Open a file or a shared link. Designs stay in this browser."),
+			h.a.class("button primary").attr("href", AppRoute.Open.href()).children(Icon(h, "open"), "Open a file"),
 		),
 	);
-
-type AgentDraft = { id: string; revision: number; name: string; author: string };
-const DraftsLoaded = UiSchema.TaggedEnum({ Loaded: { drafts: wire<AgentDraft[]>() } });
-// A restarting studio may drop a poll. Stop polling when Designs closes.
-const AgentPreviews = Mount.makeStream("AgentPreviews", {}, () =>
-	Stream.fromEffect(
-		attempt(
-			async (signal) => DraftsLoaded.Loaded({ drafts: await request<AgentDraft[]>(signal, "/api/agent-drafts") }),
-			() => Component.noop,
-		),
-	).pipe(Stream.repeat(Schedule.spaced(4000))),
-);
 
 /** WebKit deletes what a site stored after seven days of use without a tap on that site, except for one on the Home Screen. Every browser on an iPhone is WebKit. */
 const forgetsSites = () => /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent) && !isInstalled();
 
-const DesignGallery = Html.component({
-	name: "DesignGallery",
-	props: Schema.Struct({ designs: wire<readonly Design[]>(), connected: Schema.Boolean, canOpen: Schema.Boolean }),
-	model: Schema.Struct({ drafts: wire<AgentDraft[]>() }),
-	message: DraftsLoaded,
-	restore: false,
-}).make({
-	init: () => ({ drafts: [] }),
-	update: { Loaded: ($, { drafts }) => $.evolve({ drafts }) },
-	view: (h, { drafts }) => {
-		const { designs, connected, canOpen } = h.props;
-		const gallery = h.div.class("design-gallery");
-		return (connected ? gallery.onMount(AgentPreviews()) : gallery).children(
-			!connected &&
-				designs.length > 0 &&
-				h.p
-					.class("meta")
-					.children(
-						`Only this browser has these, until you clear its data${forgetsSites() ? " or stay away for a week" : ""}. To keep one or move it to a studio, share its file.`,
-					),
-			designs.length || drafts.length
-				? h.ul.class("gallery").children(
-						designs.map((design) => {
-							const version = versionOf(design);
-							return h.li
-								.key(design.id)
-								.children(
-									h.a
-										.attr("href", AppRoute.Design.href({ params: { id: design.id } }))
-										.children(
-											Picture(h, version.pictures[0]),
-											h.div.children(
-												h.div.class("gallery-name").children(design.name),
-												(version.credit || version.author) && h.div.class("meta design-author").children(`By ${version.credit?.creator ?? version.author}`),
-											),
-											h.span.class("stencil gallery-version").children(`v${version.number}`),
-										),
-								);
-						}),
-						drafts.map((draft) =>
-							h.li
-								.key(`draft/${draft.id}`)
-								.children(
-									h.div
-										.class("gallery-draft")
-										.children(
-											Picture(h, `/api/draft/${draft.id}/${draft.revision}/preview.png`),
-											h.div.children(
-												h.div.class("gallery-name").children(draft.name || "New design"),
-												h.div.class("meta design-author").children(`By ${draft.author}`),
-											),
-											h.span.class("stencil").children("Draft"),
-										),
-								),
-						),
-					)
-				: !connected && !canOpen
-					? Blank(h, "designs", "No designs yet", "This page has no CAD engine, so it can't open designs.")
-					: emptyDesigns(h, !connected),
-		);
-	},
-});
+const gallery = <M>(h: Html.H<M>, designs: readonly Design[], canOpen: boolean) =>
+	h.div.class("design-gallery").children(
+		designs.length > 0 &&
+			h.p
+				.class("meta")
+				.children(
+					`Only this browser has these, until you clear its data${forgetsSites() ? " or stay away for a week" : ""}. To keep one or move it to a studio, share its file.`,
+				),
+		designs.length
+			? h.ul.class("gallery").children(
+					designs.map((design) => {
+						const version = versionOf(design);
+						return h.li
+							.key(design.id)
+							.children(
+								h.a
+									.attr("href", AppRoute.Design.href({ params: { id: design.id } }))
+									.children(
+										Picture(h, version.pictures[0]),
+										h.div.children(h.div.class("gallery-name").children(design.name)),
+										h.span.class("stencil gallery-version").children(`v${version.number}`),
+									),
+							);
+					}),
+				)
+			: !canOpen
+				? Blank(h, "designs", "No designs yet", "This page has no CAD engine, so it can't open designs.")
+				: emptyDesigns(h),
+	);
 
-const NewMessage = UiSchema.TaggedEnum({ Menu: { open: Schema.Boolean }, Chat: {} });
-const NewEvents = UiSchema.TaggedEnum({ Chat: {} });
-/** The ways to add a design: describe it in chat, or open a file. */
-const NewDesign = Html.component({
-	name: "NewDesign",
-	props: Schema.Struct({ canOpen: Schema.Boolean }),
-	model: Schema.Struct({ menu: Schema.Boolean }),
-	message: NewMessage,
-	events: NewEvents,
-	restore: false,
-}).make({
-	init: () => ({ menu: false }),
-	update: {
-		Menu: ($, { open }) => $.evolve({ menu: open }),
-		Chat: ($) => $.evolve({ menu: false }).emit(NewEvents.Chat()),
-	},
-	view: (h, { menu }) =>
-		h.div.class("new-design-menu").children(
-			Popover(h, {
-				props: { open: menu, align: "end", sideOffset: 4 },
-				onEmit: {
-					RequestedOpen: () => NewMessage.Menu({ open: true }),
-					RequestedClose: () => NewMessage.Menu({ open: false }),
-					Settled: () => undefined,
-				},
-				view: (popup) =>
-					h.div.children(
-						popup
-							.trigger({ element: h.button.class("button bar-action").attrs({ "aria-label": "New design", title: "New design" }) })
-							.children(Icon(h, "plus"), h.span.class("bar-action-label").children("New design")),
-						popup.portal(h.div)?.children(
-							popup.positioner(h.div).children(
-								popup.popup(h.div.class("design-actions")).children(
-									popup.title(h.h2.class("hidden")).children("New design"),
-									Button(h, { onPress: NewMessage.Chat() }).class("design-action").children(Icon(h, "chat"), "Describe it in chat"),
-									h.props.canOpen &&
-										h.a
-											.class("design-action")
-											.attr("href", AppRoute.Open.href())
-											.on("click", NewMessage.Menu({ open: false }))
-											.children(Icon(h, "open"), "Open a file"),
-								),
-							),
-						),
-					),
-			}),
-		),
-});
-
-export const designsView = StudioDef.fragment((h, model: StudioModel, setup: Setup | undefined) =>
+/** The designs saved in this browser, for the page without a studio. A studio lists its designs in their projects. */
+export const designsView = StudioDef.fragment((h, setup: Setup) =>
 	h.main.class("page").children(
-		h.header.class("bar").children(
-			h.h1.class("tag").children("Designs"),
-			h.span.class("gap"),
-			setup?.connected !== false
-				? NewDesign(h, {
-						key: "new-design",
-						props: { canOpen: !!(setup && cadFor(setup)) },
-						onEmit: { Chat: () => Message.ClickedNewDesign() },
-					})
-				: setup && cadFor(setup) && IconLink(h, { icon: "open", label: "Open a file", href: AppRoute.Open.href() }),
-		),
-		openCard(h, model),
+		h.header
+			.class("bar")
+			.children(
+				h.h1.class("tag").children("Designs"),
+				h.span.class("gap"),
+				cadFor(setup) && IconLink(h, { icon: "open", label: "Open a file", href: AppRoute.Open.href() }),
+			),
 		AsyncResult.match(h.queries.designs, {
 			onInitial: () => h.ul.class("gallery").attrs({ "aria-busy": "true", "aria-label": "Loading designs" }),
 			onFailure: () => Failed(h, "Couldn’t load your designs.", Message.ClickedReload()),
-			onSuccess: ({ value }) =>
-				DesignGallery(h, {
-					key: String(setup?.connected),
-					props: { designs: value, connected: setup?.connected !== false, canOpen: !!(setup && cadFor(setup)) },
-				}),
+			onSuccess: ({ value }) => gallery(h, value, !!cadFor(setup)),
 		}),
 	),
 );
@@ -875,9 +753,11 @@ export const designView = StudioDef.fragment(
 		chat?: Chat,
 		inUse?: boolean,
 	) => {
-		const parent = chat ? AppRoute.Chat({ params: { id: chat.id } }) : AppRoute.Designs();
+		const projects = setup?.connected === false ? null : AsyncResult.getOrElse(h.queries.projects, () => []);
+		const parent = chat ? AppRoute.Chat({ params: { id: chat.id } }) : homeOf(projects, id);
 		// While there is no design to name, or none any more.
-		const header = (designs: readonly Design[] = []) => PageHeader(h, { back: wayBack(model, designs, parent), of: crumbs.design(), title: TITLES[view] });
+		const header = (designs: readonly Design[] = []) =>
+			PageHeader(h, { back: wayBack(model, designs, parent), of: crumbs.design(projects), title: TITLES[view] });
 		const loading = () => h.main.class("page").attrs({ "aria-busy": "true", "aria-label": "Loading the design" }).children(header());
 		return AsyncResult.match(h.queries.designs, {
 			onInitial: loading,
@@ -889,10 +769,11 @@ export const designView = StudioDef.fragment(
 				// One that was just saved is on its way.
 				if ((!design && waiting) || (view !== "show" && !setup)) return loading();
 				const back = wayBack(model, value, design && view !== "show" ? AppRoute.Design({ params: { id }, search: { v: number } }) : parent);
+				const of = crumbs.design(projects, design, number);
 				const onEmit = { Saved: (saved: { design: string; version: number }) => Message.SavedDesign(saved) };
 				if (design && view === "adjust")
-					return Bench(h, { key: `${id}/${number}`, props: { from: { design, version: number! }, setup: setup!, back }, onEmit });
-				if (design && view === "editor") return Editor(h, { key: `${id}/${number}`, props: { design, version: number!, setup: setup!, back }, onEmit });
+					return Bench(h, { key: `${id}/${number}`, props: { from: { design, version: number! }, setup: setup!, back, of }, onEmit });
+				if (design && view === "editor") return Editor(h, { key: `${id}/${number}`, props: { design, version: number!, setup: setup!, back, of }, onEmit });
 				return design
 					? DesignPage(h, {
 							key: id,

@@ -134,8 +134,8 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await phone.waitForURL(new URL("/mcp", link).href);
 	await phone.getByRole("button", { name: "Create key", exact: true }).waitFor();
 	await phone.getByRole("button", { name: "Menu", exact: true }).click();
-	await phone.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "Designs", exact: true }).click();
-	await phone.getByRole("heading", { name: "Designs", level: 1 }).waitFor();
+	await phone.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "Projects", exact: true }).click();
+	await phone.getByRole("heading", { name: "Projects", level: 1 }).waitFor();
 
 	const current = await until("the phone opens its live connection", async () => live);
 	const reported = phone.waitForResponse((response) => response.url().endsWith("/api/diagnostics/recovery"));

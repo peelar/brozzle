@@ -97,9 +97,9 @@ it("starts locally, shares a saved design with the browser and recovers when its
 		assert.equal(await first.locator(".shell").count(), 0);
 		assert.equal((await fetch(origin + "/api/messages", { method: "POST", headers: { origin: "https://example.test" } })).status, 403);
 		await first.getByRole("link", { name: "Choose another provider", exact: true }).click();
-		await first.getByRole("link", { name: "Designs", exact: true }).click();
-		await first.getByRole("button", { name: "New design", exact: true }).click();
-		await first.getByRole("link", { name: "Open a file", exact: true }).click();
+		await first.getByRole("link", { name: "Projects", exact: true }).click();
+		await first.getByRole("button", { name: "New", exact: true }).click();
+		await first.getByRole("link", { name: "Open a design file", exact: true }).click();
 		const [picker] = await Promise.all([first.waitForEvent("filechooser"), first.getByText("Choose a file").click()]);
 		await picker.setFiles(join(root, "web/verify/fixtures/plate.json"));
 		await first.getByLabel("More span").click();
@@ -261,8 +261,8 @@ it(
 
 it("navigates the studio's history only while its window is focused", async () => {
 	const views = app.getByRole("navigation", { name: "Views" });
-	await views.getByRole("link", { name: "Designs" }).click();
-	await app.waitForURL(`${url}/designs`);
+	await views.getByRole("link", { name: "Projects" }).click();
+	await app.waitForURL(`${url}/projects`);
 	await views.getByRole("link", { name: "Printing" }).click();
 	await app.waitForURL(`${url}/prints`);
 	const history = async (page: Page, label: "Back" | "Forward") => {
@@ -285,12 +285,12 @@ it("navigates the studio's history only while its window is focused", async () =
 	};
 	try {
 		await history(app, "Back");
-		await app.waitForURL(`${url}/designs`);
+		await app.waitForURL(`${url}/projects`);
 		const setup = await changeStudio(desktopApp);
 		try {
 			await setup.getByLabel("Studio address").waitFor();
 			await history(setup, "Back");
-			assert.equal(app.url(), `${url}/designs`);
+			assert.equal(app.url(), `${url}/projects`);
 		} finally {
 			await setup.close();
 		}

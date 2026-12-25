@@ -7,7 +7,7 @@ import type { SavedVersion } from "../../src/api.ts";
 import type { Hole, MeshReport, RemixPreview, RemixRequest, RemixSave } from "../../src/remix-types.ts";
 import { newId } from "./insecure.ts";
 import { AppRoute, Message, post, StudioDef, type StudioModel, wire } from "./studio.ts";
-import { crumbs, PageHeader, wayBack } from "./trail.ts";
+import { crumbs, homeOf, PageHeader, wayBack } from "./trail.ts";
 import { Blank, size } from "./ui.ts";
 
 // Use the recognised outline and measured centres. The dashed circle marks the old position.
@@ -329,11 +329,12 @@ const Editor = Html.component({
 
 export const remixPage = StudioDef.fragment((h, model: StudioModel, connected: boolean | undefined, design?: string, version?: number) => {
 	const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
-	const parent = design && version ? AppRoute.Design({ params: { id: design }, search: { v: version } }) : AppRoute.Designs();
+	const parent = design && version ? AppRoute.Design({ params: { id: design }, search: { v: version } }) : homeOf([]);
 	return h.main.class("page remix").children(
 		PageHeader(h, {
 			back: wayBack(model, designs, parent),
 			of: crumbs.design(
+				AsyncResult.getOrElse(h.queries.projects, () => []),
 				designs.find(({ id }) => id === design),
 				version,
 			),

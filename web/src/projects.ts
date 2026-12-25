@@ -1,9 +1,9 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button, Popover } from "effect/ui/kit";
-import type { Project, PurchasedPart } from "../../src/api.ts";
+import type { Design, Project, PurchasedPart } from "../../src/api.ts";
 import { designOf } from "../../src/assembly.ts";
 import { type PiecePrint, printsOf, standing } from "../../src/pieces.ts";
 import { workspace } from "./account-panel.ts";
@@ -13,6 +13,7 @@ import { LinksDialog } from "./links.ts";
 import { copy } from "./insecure.ts";
 import { ModelView } from "./model-view.ts";
 import { onlyDesign } from "./place-design.ts";
+import { attempt, request } from "./portal-common.ts";
 import { measured, outerSize } from "./part-drawing.ts";
 import { type Context, type Edit, fitLabel, ProjectEditor, projectLink } from "./project-editor.ts";
 import { isLocal } from "./store.ts";
@@ -25,38 +26,45 @@ const empty: Project = { id: "", revision: 0, name: "", chats: [], designs: [], 
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 type Search = { view?: string | undefined; pin?: string | undefined; project?: string | undefined; store?: string | undefined; q?: string | undefined };
 
-export const projectsView = StudioDef.fragment((h, model: StudioModel, id: string | undefined, { view, pin, project: only, store, q }: Search) => {
-	const projects = AsyncResult.getOrElse(h.queries.projects, () => []);
-	const designs = AsyncResult.getOrElse(h.queries.designs, () => []).filter((d) => !isLocal(d.id));
-	const chats = model.chats ?? [];
-	const project = projects.find((p) => p.id === id) ?? empty;
-	const failed = AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs);
-	const back = wayBack(model, designs, AppRoute.Projects({ search: {} }));
-	if (!failed && (AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs)))
-		return h.main
-			.class("page projects")
-			.attrs({ "aria-busy": "true", "aria-label": id ? "Loading the project" : "Loading projects" })
-			.children(
-				id
-					? PageHeader(h, { back, of: crumbs.projects(), title: project.name || "Project", name: !!project.name })
-					: h.header.class("bar").children(h.h1.class("tag").children("Projects")),
-			);
-	return Projects(h, {
-		key: id ?? "projects",
-		props: {
-			context: { project, projects, designs, chats },
-			prints: model.prints,
-			id,
-			view,
-			pin,
-			query: q ?? "",
-			filter: { project: id ?? only, store },
-			failed,
-			back,
-		},
-		onEmit: { Reload: () => Message.ClickedReload() },
-	});
-});
+export const projectsView = StudioDef.fragment(
+	(h, model: StudioModel, id: string | undefined, { view, pin, project: only, store, q }: Search, canOpen: boolean = false) => {
+		const projects = AsyncResult.getOrElse(h.queries.projects, () => []);
+		const all = AsyncResult.getOrElse(h.queries.designs, () => []);
+		const designs = all.filter((d) => !isLocal(d.id));
+		const { chat, openDesign: draft } = model;
+		const chats = model.chats ?? [];
+		const project = projects.find((p) => p.id === id) ?? empty;
+		const failed = AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs);
+		const back = wayBack(model, designs, AppRoute.Projects({ search: {} }));
+		if (!failed && (AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs)))
+			return h.main
+				.class("page projects")
+				.attrs({ "aria-busy": "true", "aria-label": id ? "Loading the project" : "Loading projects" })
+				.children(
+					id
+						? PageHeader(h, { back, of: crumbs.projects(), title: project.name || "Project", name: !!project.name })
+						: h.header.class("bar").children(h.h1.class("tag").children("Projects")),
+				);
+		return Projects(h, {
+			key: id ?? "projects",
+			props: {
+				context: { project, projects, designs, chats },
+				prints: model.prints,
+				id,
+				view,
+				pin,
+				query: q ?? "",
+				local: all.filter((d) => isLocal(d.id)),
+				open: chat !== null && draft && draft.bodies > 0 ? { chat, name: draft.name, from: draft.base?.version ?? null, busy: model.live.busy } : null,
+				canOpen,
+				filter: { project: id ?? only, store },
+				failed,
+				back,
+			},
+			onEmit: { Reload: () => Message.ClickedReload(), Describe: () => Message.ClickedNewDesign() },
+		});
+	},
+);
 
 /** A supplier's shop, named by its site: pl.aliexpress.com is AliExpress and amazon.co.uk is Amazon. */
 type Store = { key: string; links: string[] };
@@ -145,8 +153,14 @@ function stateOf(print: PiecePrint | undefined, earlier: PiecePrint | undefined)
 	return earlier && { text: `v${earlier.version}${earlier.plate === undefined ? "" : ` plate ${earlier.plate}`} printed`, state: "held" };
 }
 
+/** A design an outside agent has open and hasn't saved. */
+type AgentDraft = { id: string; revision: number; name: string; author: string };
+
 const Page = UiSchema.TaggedEnum({
 	Reload: {},
+	/** Starts a chat about a new design. */
+	Describe: {},
+	Drafts: { drafts: wire<AgentDraft[]>() },
 	/** `project` is the id of the project the part or link is in, or empty for the one open. */
 	Open: { action: wire<Edit["action"]>(), index: Schema.Number, project: Schema.String },
 	Closed: { destination: Schema.NullOr(Schema.String) },
@@ -175,7 +189,16 @@ const Toggle = Command.make("TogglePart", { args: { project: wire<Project>(), pa
 		Effect.match({ onSuccess: () => Page.Finished({ status: "" }), onFailure: (status) => Page.Finished({ status }) }),
 	),
 );
-const Events = UiSchema.TaggedEnum({ Reload: {} });
+// A restarting studio may drop a poll. Stop polling when the list closes.
+const AgentPreviews = Mount.makeStream("AgentPreviews", {}, () =>
+	Stream.fromEffect(
+		attempt(
+			async (signal) => Page.Drafts({ drafts: await request<AgentDraft[]>(signal, "/api/agent-drafts") }),
+			() => Component.noop,
+		),
+	).pipe(Stream.repeat(Schedule.spaced(4000))),
+);
+const Events = UiSchema.TaggedEnum({ Reload: {}, Describe: {} });
 const Model = Schema.Struct({
 	edit: Schema.NullOr(wire<Edit>()),
 	status: Schema.String,
@@ -186,6 +209,7 @@ const Model = Schema.Struct({
 	open: Schema.Array(Schema.String),
 	/** The design whose parts show under the warnings, as its id and version. */
 	pin: Schema.UndefinedOr(Schema.String),
+	drafts: wire<AgentDraft[]>(),
 });
 const ProjectsDef = Html.component({
 	name: "Projects",
@@ -197,6 +221,12 @@ const ProjectsDef = Html.component({
 		pin: Schema.UndefinedOr(Schema.String),
 		/** What the list of projects is searched for. */
 		query: Schema.String,
+		/** The designs that only this browser has. They are in no project. */
+		local: wire<readonly Design[]>(),
+		/** The unsaved design of the open chat. */
+		open: Schema.NullOr(Schema.Struct({ chat: Schema.String, name: Schema.String, from: Schema.NullOr(Schema.Number), busy: Schema.Boolean })),
+		/** Whether a design file can be opened here. */
+		canOpen: Schema.Boolean,
 		/** On a project's page, `project` is that project. */
 		filter: Schema.Struct({ project: Schema.UndefinedOr(Schema.String), store: Schema.UndefinedOr(Schema.String) }),
 		failed: Schema.Boolean,
@@ -220,9 +250,12 @@ const Projects = ProjectsDef.make({
 		sharing: false,
 		open: props.view === "notes" ? ["notes"] : props.view === "assembly" ? ["warnings"] : [],
 		pin: props.pin,
+		drafts: [],
 	}),
 	update: {
 		Reload: ($) => $.emit(Events.Reload()),
+		Describe: ($) => $.evolve({ adding: false }).emit(Events.Describe()),
+		Drafts: ($, { drafts }) => $.evolve({ drafts }),
 		// Keep the revision the editor opened with, even when a newer one arrives over SSE.
 		Open: ($, { action, index, project }) => {
 			const { context } = $.props;
@@ -362,7 +395,42 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 	// A project says that it is one of the projects above its name, which stands as its owner wrote it.
 	const header = id
 		? PageHeader(h, { back: h.props.back, of: crumbs.projects(), title: project.name || "Project", name: !!project.name }, actions)
-		: h.header.class("bar").children(h.h1.class("tag").children("Projects"), h.span.class("gap"), action("name", "New project", "plus", -1, true));
+		: h.header.class("bar").children(
+				h.h1.class("tag").children("Projects"),
+				h.span.class("gap"),
+				Popover(h, {
+					key: "new",
+					props: { open: model.adding, align: "end", sideOffset: 4 },
+					onEmit: {
+						RequestedOpen: () => Page.Adding({ open: true }),
+						RequestedClose: () => Page.Adding({ open: false }),
+						Settled: () => undefined,
+					},
+					view: (popup) =>
+						h.div.children(
+							popup
+								.trigger({ element: h.button.class("button bar-action").attrs({ "aria-label": "New", title: "New" }) })
+								.children(Icon(h, "plus"), h.span.class("bar-action-label").children("New")),
+							popup.portal(h.div)?.children(
+								popup.positioner(h.div).children(
+									popup.popup(h.div.class("design-actions")).children(
+										popup.title(h.h2.class("hidden")).children("New"),
+										Button(h, { onPress: Page.Describe() }).class("design-action").children(Icon(h, "chat"), "Describe a design in chat"),
+										h.props.canOpen &&
+											h.a
+												.class("design-action")
+												.attr("href", AppRoute.Open.href())
+												.on("click", () => Page.Adding({ open: false }))
+												.children(Icon(h, "designs"), "Open a design file"),
+										Button(h, { onPress: Page.Open({ action: "name", index: -1, project: "" }) })
+											.class("design-action")
+											.children(Icon(h, "open"), "Empty project"),
+									),
+								),
+							),
+						),
+				}),
+			);
 	const main = h.main.class("page projects");
 	const editor = model.edit && ProjectEditor(h, { key: "editor", props: { edit: model.edit }, onEmit: { Closed: (e) => Page.Closed(e) } });
 	if (failed) return main.children(header, editor, Failed(h, "Couldn’t load your projects.", Page.Reload()));
@@ -524,6 +592,20 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 			const about = (isFound ? "Project · " : "") + projectAbout(p);
 			return line(p.id, only ? designLink(only) : projectLink(p.id), front(picturesOf(p)), p.name, about, p.parts.filter((part) => !part.owned).length);
 		};
+		const { local, open } = h.props;
+		// Such as one saved a moment ago, before its project is here.
+		const loose = designs.filter((design) => !projects.some((p) => p.designs.some((link) => link.design === design.id)));
+		const looseLine = (design: Design, about: string) => {
+			const version = versionOf(design);
+			return line(
+				`design/${design.id}`,
+				AppRoute.Design.href({ params: { id: design.id } }),
+				front([version.pictures[0]]),
+				design.name,
+				`${about}v${version.number}`,
+			);
+		};
+		const hasDesigns = projects.length + loose.length + local.length > 0;
 		const results = () => {
 			const matches = finder(query);
 			const found = projects.filter((p) => matches(p.name, p.brief));
@@ -533,15 +615,12 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 					const home = projects.find((p) => p.designs.some((link) => link.design === design.id));
 					// Its project is found and opens on it.
 					if (!matches(design.name) || (home && opensOn(home) && found.includes(home))) return [];
-					const link = home?.designs.find((one) => one.design === design.id) ?? {
-						design: design.id,
-						version: versionOf(design).number,
-						follows: true,
-						requirement: "",
-					};
-					const about = `${home ? `Design in ${home.name}` : "Design"} · v${link.version}`;
+					if (!home) return [looseLine(design, "Design · ")];
+					const link = home.designs.find((one) => one.design === design.id)!;
+					const about = `Design in ${home.name} · v${link.version}`;
 					return [line(`design/${design.id}`, designLink(link), front([linked(link)?.version.pictures[0]]), design.name, about)];
 				}),
+				...local.filter((design) => matches(design.name)).map((design) => looseLine(design, "Design saved in this browser · ")),
 				...projects.flatMap((p) =>
 					p.parts
 						.filter((part) => matches(part.name, part.variant))
@@ -556,10 +635,10 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 				: h.p.class("meta").attr("role", "status").children(`Nothing here is called “${query.trim()}”.`);
 		};
 		const isSearching = !isShopping && query.trim() !== "";
-		return main.children(
+		return main.onMount(AgentPreviews()).children(
 			header,
 			status,
-			projects.length > 0 &&
+			hasDesigns &&
 				!isShopping &&
 				h.div
 					.key("search")
@@ -583,23 +662,78 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 						tab("All projects", AppRoute.Projects.href({ search: {} }), !isShopping),
 						tab("Shopping list", AppRoute.Projects.href({ search: { view: "shopping" } }), isShopping),
 					),
-			!projects.length
-				? h.figure.class("empty-library").children(
-						h.div
-							.class("sketch-fan")
-							.attr("aria-hidden", "true")
+			!isShopping &&
+				!isSearching &&
+				open &&
+				// What the open chat has open comes first.
+				h.a
+					.key("open")
+					.class("job-link")
+					.attr("href", AppRoute.Draft.href({ params: { id: open.chat } }))
+					.children(
+						open.busy ? h.span.class("rattle").attr("aria-hidden", "true") : Icon(h, "designs"),
+						h.span
+							.class("job-link-text")
 							.children(
-								h.span.class("sketch-card").children(Icon(h, "designs")),
-								h.span.class("sketch-card").children(Icon(h, "plug")),
-								h.span.class("sketch-card").children(Icon(h, "chat")),
+								h.strong(open.name || "New design"),
+								h.span.class("meta").children(open.from === null ? "Open, not saved yet" : `Open, from v${open.from}`),
 							),
-						h.figcaption("One build, one place: the designs to print, the parts to buy and the chats about it."),
-					)
+						Icon(h, "next"),
+					),
+			!hasDesigns && !isShopping
+				? !open &&
+						!model.drafts.length &&
+						h.figure.class("empty-library").children(
+							h.div
+								.class("sketch-fan")
+								.attr("aria-hidden", "true")
+								.children(
+									h.span.class("sketch-card").children(Icon(h, "designs")),
+									h.span.class("sketch-card").children(Icon(h, "plug")),
+									h.span.class("sketch-card").children(Icon(h, "chat")),
+								),
+							h.figcaption("One build, one place: the designs to print, the parts to buy and the chats about it."),
+						)
 				: isShopping
 					? shoppingList()
 					: isSearching
 						? results()
-						: h.ul.class("project-index").children(projects.map((p) => projectLine(p))),
+						: h.ul.class("project-index").children(
+								projects.map((p) => projectLine(p)),
+								loose.map((design) => looseLine(design, "")),
+							),
+			!isShopping &&
+				!isSearching &&
+				model.drafts.length > 0 &&
+				h.section
+					.key("drafts")
+					.class("project-section")
+					.children(
+						h.header.class("project-heading").children(h.h2("Being designed")),
+						h.ul
+							.class("project-index project-drafts")
+							.children(
+								model.drafts.map((draft) =>
+									h.li
+										.key(draft.id)
+										.children(
+											front([`/api/draft/${draft.id}/${draft.revision}/preview.png`]),
+											h.div.children(h.strong(draft.name || "New design"), h.p.class("meta").children(`Draft by ${draft.author}`)),
+										),
+								),
+							),
+					),
+			!isShopping &&
+				!isSearching &&
+				local.length > 0 &&
+				h.section
+					.key("local")
+					.class("project-section")
+					.children(
+						h.header.class("project-heading").children(h.h2("Saved in this browser")),
+						h.p.class("meta").children("Gone when you clear its data. To keep one in the studio, open it, choose Adjust and save it to the studio."),
+						h.ul.class("project-index").children(local.map((design) => looseLine(design, ""))),
+					),
 		);
 	}
 	const { parts, notes = [] } = project;
