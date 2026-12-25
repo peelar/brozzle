@@ -2118,11 +2118,13 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await designs.allInnerTexts(), ["Cable box · v1 (1)", "Cable clip · v1"]);
 			await report.getByText("Runs into the print.").waitFor();
 			assert.deepEqual(await report.locator("strong").allInnerTexts(), ["ESP32-C3 board"]);
-			await designs.nth(1).evaluate((tab) => tab.scrollIntoView({ block: "center" }));
+			// As far down as the page goes, where it would scroll if it got shorter while the model loads.
+			await designs.nth(1).evaluate((tab) => tab.scrollIntoView({ block: "start" }));
 			const top = (await designs.nth(1).boundingBox())!.y;
 			await designs.nth(1).click();
 			await report.getByText("Enough room.").waitFor();
 			assert.deepEqual(await report.locator("strong").allInnerTexts(), ["LED strip"]);
+			await page.locator(".project-scene canvas[data-imports]").waitFor();
 			// The page stays where it was.
 			assert.ok(Math.abs((await designs.nth(1).boundingBox())!.y - top) < 2);
 		});
