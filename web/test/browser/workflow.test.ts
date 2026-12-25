@@ -126,7 +126,7 @@ for (const [label, viewport, mobile] of [
 		}
 		const shot = async (name: string) => {
 			await page.waitForTimeout(250);
-			const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+			const overflow = await page.evaluate(() => document.documentElement.scrollWidth - screen.width);
 			assert.ok(overflow <= 0, `the page is ${overflow} px too wide`);
 			await page.screenshot({ path: join(SHOTS, `${label}-${name}.png`) });
 		};

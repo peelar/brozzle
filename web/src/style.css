@@ -933,6 +933,8 @@ code {
 	flex: none;
 	min-width: 0;
 }
+/* The first keeps its width, unless it is the only one. */
+.crumbs li:last-child,
 .crumbs li + li {
 	flex: 0 1 auto;
 }
