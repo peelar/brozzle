@@ -36,7 +36,7 @@ import { copy } from "./insecure.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import type { SliceSettings } from "../../src/project.ts";
 import { slice } from "./slicing/slicer.ts";
-import { localDesigns } from "./store.ts";
+import { isLocal, localDesigns } from "./store.ts";
 
 /** The server is ours, so its JSON is typed by the contract and not checked again. */
 export const wire = <T>(): Schema.Codec<T> => Schema.Any;
@@ -815,8 +815,11 @@ export const StudioDef = Html.component({
 		setup: { query: Surroundings, args: () => ({}), restore: false },
 		projects: {
 			query: Projects,
-			// A chat's header names its project.
-			args: ({ model }) => (model.picker || ["Projects", "Project", "ProjectChat", "Chat", "Instructions"].includes(model.route._tag) ? {} : undefined),
+			// A chat's header names its project, and a design can go to another.
+			args: ({ model: { picker, route } }) =>
+				picker || ["Projects", "Project", "ProjectChat", "Chat", "Instructions"].includes(route._tag) || (route._tag === "Design" && !isLocal(route.params.id))
+					? {}
+					: undefined,
 			restore: false,
 		},
 		designs: { query: Designs, args: () => ({}), restore: false },

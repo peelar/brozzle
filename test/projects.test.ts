@@ -308,6 +308,9 @@ test("a bought part has one size, from its project, wherever it shows, and what 
 	// A place is in one design. With several, the agent says which, and the part stays in that one.
 	assert.equal((await read()).parts[0]!.reference!.design, "box");
 	await ask("say", { text: "design copy" });
+	// The chat has two projects, and a design is in one: the latest, until it is moved.
+	assert.deepEqual((await use("list_projects", { id: other.id })).project.designs[0].design, "copy");
+	await use("move_design", { design: "copy", project: id });
 	assert.deepEqual(
 		(await read()).designs.map(({ design }) => design),
 		["box", "copy"],
@@ -353,6 +356,107 @@ test("a bought part has one size, from its project, wherever it shows, and what 
 			["pass", "The space in front of USB-C is free."],
 		],
 	);
+});
+
+test("a design is in one project: it moves with the parts placed in it, or a copy of it goes on by itself", { timeout: 90000, skip: !hasCad }, async (t) => {
+	const { ask, open, kill, data } = createStudio();
+	t.after(async () => {
+		await kill();
+		await rm(data, { recursive: true, force: true });
+	});
+	await open({});
+	const call = (tool: string, args: object) => ask<{ isError: boolean; text: string }>("use", { tool, args });
+	const use = async (tool: string, args: object) => {
+		const { isError, text } = await call(tool, args);
+		assert.equal(isError, false, text);
+		return JSON.parse(text);
+	};
+	const read = async (id: string): Promise<Project> => (await use("list_projects", { id })).project;
+	const chat = await ask<string>("chat");
+	await ask("say", { text: "design box 20" });
+	const inBox = { ...part, id: "board", owned: true, reference: { ...part.reference, design: "box" } };
+	const unsaid = { ...part, id: "sensor", name: "Sensor" };
+	const loose = { ...part, id: "cable", name: "Cable", reference: { ...part.reference, x: 0, y: 0, z: 0, unplaced: true } };
+	const link = { design: "box", version: 1, follows: true, requirement: "Holds the board" };
+	const desk: Project = await use("save_project", { ...project, name: "Desk", chats: [chat], designs: [link], parts: [inBox, loose, unsaid] });
+	await use("save_version", { name: "Lid", kind: "one-off", note: "Closes it." });
+	const { bodies } = await use("design_bodies", { design: "box", version: 1 });
+	const steps = [{ title: "Set it down", text: "", parts: bodies.map(({ name }: { name: string }) => ({ body: name })) }];
+	await use("make_instructions", { design: "box", version: 1, title: "Box", steps });
+
+	// Only what is known to sit in it goes along. What may sit in either is not taken for the lid's, now the only one left.
+	const shelf: Project = await use("move_design", { design: "box", project: "" });
+	assert.equal(shelf.name, "Box");
+	assert.deepEqual(shelf.designs, [link]);
+	assert.deepEqual(shelf.parts, [inBox]);
+	const left = await read(desk.id);
+	assert.deepEqual(
+		[left.designs.map(({ design }) => design), left.parts],
+		[["lid"], [loose, { ...unsaid, reference: { ...unsaid.reference, x: 0, y: 0, z: 0, unplaced: true } }]],
+	);
+
+	// A new version stays with the project the design is in now, and no save puts the design in a second one.
+	await use("save_version", { design_id: "box", name: "Box", kind: "one-off", note: "Again." });
+	assert.deepEqual((await read(desk.id)).designs, left.designs);
+	const second = await call("save_project", { ...left, designs: [...left.designs, link] });
+	assert.deepEqual([second.isError, second.text], [true, "Box is in Box. Move it, or make a copy."]);
+
+	const copied: Project = await use("move_design", { design: "box", project: desk.id, copy: true });
+	assert.deepEqual(
+		copied.designs.map(({ design, version, requirement }) => [design, version, requirement]),
+		[
+			["lid", 1, ""],
+			["box-2", 2, "Holds the board"],
+		],
+	);
+	// The second build needs a board of its own.
+	const another = copied.parts.at(-1);
+	assert.deepEqual([another!.name, another!.owned, another!.reference!.design], ["Controller", false, "box-2"]);
+	assert.deepEqual((await read(shelf.id)).designs[0], { ...link, version: 2 });
+	// The fit check looks at the board in the moved design, and at the copy's own board in the copy.
+	const inspect = async (id: string, design: string) => {
+		const { revision, designs } = await read(id);
+		const { checks } = await use("check_assembly", { id, revision, design, version: designs.find((one) => one.design === design)!.version });
+		return checks.map(({ part, status }: { part: string; status: string }) => [part, status]);
+	};
+	assert.ok((await inspect(shelf.id, "box")).every(([part, status]: string[]) => part === "board" && status !== "unknown"));
+	assert.ok((await inspect(desk.id, "box-2")).every(([part, status]: string[]) => part === another!.id && status !== "unknown"));
+	// The lid has none, and a part that isn't placed is no part of any check.
+	assert.match(
+		(await call("check_assembly", { id: desk.id, revision: (await read(desk.id)).revision, design: "lid", version: 1 })).text,
+		/Place a part in this design first/,
+	);
+	// One nobody said the design of is reported, and a copy leaves it where it is.
+	const unsure = await use("save_project", { ...(await read(desk.id)), parts: [...(await read(desk.id)).parts, { ...unsaid, id: "unsure" }] });
+	assert.deepEqual((await inspect(unsure.id, "lid")).at(-1), ["unsure", "unknown"]);
+	const again: Project = await use("move_design", { design: "box-2", project: "", copy: true });
+	assert.deepEqual(
+		again.parts.map(({ name }) => name),
+		["Controller"],
+	);
+	await use("save_project", { ...(await read(desk.id)), parts: copied.parts });
+
+	const model = (design: string, version: number) => readFile(join(data, "designs", design, `v${version}`, "model.stl"));
+	for (const version of [1, 2]) assert.deepEqual(await model("box-2", version), await model("box", version));
+	const guides = async (design: string) => {
+		const files = (await readdir(join(data, "instructions"))).filter((name) => name.endsWith(".json"));
+		const all = await Promise.all(files.map(async (name) => JSON.parse(await readFile(join(data, "instructions", name), "utf8"))));
+		return all.filter((guide) => guide.design === design).map(({ version }) => version);
+	};
+	assert.ok((await guides("box-2")).includes(1));
+
+	// Its versions and its instructions go on apart from the original's.
+	await use("save_version", { design_id: "box-2", name: "Box", kind: "one-off", note: "Only here." });
+	await until("the copy's instructions are made again", async () => (await guides("box-2")).includes(3));
+	assert.ok(!(await guides("box")).includes(3));
+	assert.equal((await read(shelf.id)).designs[0]!.version, 2);
+	// A part that named no design, in a project with one, still sits in that one after a second arrives.
+	const solo: Project = await use("move_design", { design: "lid", project: "" });
+	const lone = await use("save_project", { ...solo, chats: [], parts: [unsaid] });
+	await use("move_design", { design: "box-2", project: lone.id });
+	assert.equal((await read(lone.id)).parts.find(({ id }) => id === "sensor")!.reference!.design, "lid");
+	assert.equal((await call("move_design", { design: "box", project: "gone", copy: true })).text, "That project is no longer available.");
+	assert.deepEqual(await readdir(join(data, "designs", "box-4")), []);
 });
 
 test("a piece's standing comes from the prints a person approved, and only the owner's word says it worked", () => {

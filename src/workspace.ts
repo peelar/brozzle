@@ -62,7 +62,7 @@ import { getFile } from "./library.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
 import { isModeling, isUnsaved, savedBy } from "./modeling.ts";
-import { current, deleteProject, joinProject, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
+import { current, deleteProject, joinProject, placeDesign, ProjectsDoc, saveProject, validateProject } from "./projects.ts";
 import { EFFORTS, Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
@@ -813,6 +813,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			if (typeof design !== "string" || !(to === "back" || to === "forward" || Number.isSafeInteger(to))) throw new BadRequest("Choose a version");
 			return goTo({ design, to: to! });
 		}
+		case "/api/designs/place":
+			return current(await placeDesign((change) => harness.commit(change, context), await body.json().catch(() => null)));
 		case "/api/designs/delete": {
 			const { design } = (await body.json().catch(() => null)) ?? {};
 			const pinned = (await harness.snapshot(ProjectsDoc, context))!.projects.filter((project) => project.designs.some((pin) => pin.design === design));

@@ -1,12 +1,14 @@
 import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import type { Chat, Design, FitTest, Project } from "../../src/api.ts";
+import { ToggleGroup } from "effect/ui/kit";
+import type { Chat, Design, FitTest, Placement, Project } from "../../src/api.ts";
 import { designOf } from "../../src/assembly.ts";
 import { edited, sizeProblem, sizesOf, withSizes } from "../../src/part-sizes.ts";
 import { fitName } from "./fit.ts";
 import { newId } from "./insecure.ts";
 import { PartDrawing, vouchedBy } from "./part-drawing.ts";
+import { findShared, holdersOf, placeDesign, placingNote, Shared, sharedNote } from "./place-design.ts";
 import { readReference, ReferenceEditor, referenceError } from "./reference.ts";
 import { AppRoute, post, wire } from "./studio.ts";
 import { Icon } from "./ui.ts";
@@ -25,10 +27,17 @@ export function fitLabel(test: FitTest) {
 }
 
 const library = ({ projects }: Context) => projects.flatMap((p) => p.parts.map((item) => ({ item, project: p.name })));
-/** Each design at the version it is on, whichever that comes to be, and then at each version to keep it at. */
-const versions = ({ context: { designs, project }, index }: Edit) =>
+/**
+ * Each design at the version it is on, whichever that comes to be, and then at each version to keep it at. What can be
+ * added is in no project, or last, in another, which moves or copies it here.
+ */
+const versions = ({ context: { designs, project, projects }, index }: Edit) =>
 	designs
-		.flatMap((d) => [{ d, v: versionOf(d), follows: true }, ...d.versions.map((v) => ({ d, v, follows: false }))])
+		.map((d) => ({ d, isHere: holdersOf([project], d.id).length > 0, holder: holdersOf(projects, d.id).find(({ id }) => id !== project.id) }))
+		.filter(({ isHere, holder }) => (index < 0 ? !isHere : isHere || !holder))
+		.map(({ d, isHere, holder }) => ({ d, holder: isHere ? undefined : holder }))
+		.sort((a, b) => +!!a.holder - +!!b.holder)
+		.flatMap(({ d, holder }) => [{ d, v: versionOf(d), follows: true, holder }, ...(holder ? [] : d.versions.map((v) => ({ d, v, follows: false, holder })))])
 		.filter(
 			({ d, v, follows }) =>
 				!project.designs.some((other, i) => i !== index && other.design === d.id && (follows ? other.follows : !other.follows && other.version === v.number)),
@@ -42,6 +51,9 @@ const Message = UiSchema.TaggedEnum({
 	AddLink: {},
 	Template: { template: Schema.String },
 	Version: { version: Schema.Number },
+	/** Whether a design of another project is copied here, or moved. */
+	Copying: { copy: Schema.Boolean },
+	FoundShared: { shared: Shared },
 	/** The brief or the note, which are the dialog's own to keep while they are written. */
 	Typed: { text: Schema.String },
 	Uploading: { busy: Schema.Boolean },
@@ -64,6 +76,11 @@ const Save = Command.make("SaveProject", { args: { draft: wire<Project>(), delet
 	}).pipe(Effect.match({ onSuccess: (destination) => Message.Saved({ destination }), onFailure: (error) => Message.Failed({ error }) })),
 );
 
+const Place = Command.make("PlaceInProject", { args: { placement: wire<Placement>() } }, ({ placement }) =>
+	placeDesign(placement).pipe(Effect.match({ onSuccess: () => Message.Saved({ destination: null }), onFailure: (error) => Message.Failed({ error }) })),
+);
+const Find = Command.make("FindShared", {}, () => findShared.pipe(Effect.map((shared) => Message.FoundShared({ shared }))));
+
 export const ProjectEditor = Html.component({
 	name: "ProjectEditor",
 	props: Schema.Struct({ edit: wire<Edit>() }),
@@ -71,6 +88,8 @@ export const ProjectEditor = Html.component({
 		template: Schema.String,
 		links: Schema.Number,
 		version: Schema.Number,
+		copy: Schema.Boolean,
+		shared: Shared,
 		text: Schema.String,
 		removing: Schema.Boolean,
 		saving: Schema.Boolean,
@@ -81,7 +100,8 @@ export const ProjectEditor = Html.component({
 	events: Events,
 	restore: false,
 }).make({
-	init: ({ props: { edit } }) => {
+	init: ($) => {
+		const { edit } = $.props;
 		const {
 			context: { project },
 			index,
@@ -92,16 +112,19 @@ export const ProjectEditor = Html.component({
 			action === "design" && pin
 				? versions(edit).findIndex(({ d, v, follows }) => d.id === pin.design && (pin.follows ? follows : !follows && v.number === pin.version))
 				: 0;
-		return {
+		const next = $.set({
 			template: "",
 			links: project.parts[index]?.links?.length ?? 0,
 			version: Math.max(0, version),
+			copy: true,
+			shared: [],
 			text: (action === "note" ? project.notes?.[index]?.text : project.brief) ?? "",
 			removing: false,
 			saving: false,
 			uploading: false,
 			error: "",
-		};
+		});
+		return action === "design" && !pin ? next.run(Find.make()) : next;
 	},
 	update: {
 		Cancel: ($) => ($.model.saving ? $.model : $.emit(Events.Closed({ destination: null }))),
@@ -112,6 +135,8 @@ export const ProjectEditor = Html.component({
 			return $.evolve({ template, links: part ? (part.links?.length ?? 0) : 0, uploading: false, error: "" });
 		},
 		Version: ($, { version }) => $.evolve({ version }),
+		Copying: ($, { copy }) => $.evolve({ copy }),
+		FoundShared: ($, { shared }) => $.evolve({ shared }),
 		Typed: ($, { text }) => $.evolve({ text }),
 		Uploading: ($, { busy }) => $.evolve({ uploading: busy }),
 		Submit: ($, { fields }) => {
@@ -136,6 +161,10 @@ export const ProjectEditor = Html.component({
 			} else if (action === "design") {
 				const choice = versions($.props.edit)[$.model.version];
 				if (!choice) return $.model;
+				if (choice.holder) {
+					const placement = { design: choice.d.id, project: draft.id, ...($.model.copy && { copy: true }) };
+					return $.evolve({ saving: true, error: "" }).run(Place.make({ placement }));
+				}
 				draft.designs[index >= 0 ? index : draft.designs.length] = {
 					design: choice.d.id,
 					version: choice.v.number,
@@ -178,7 +207,7 @@ export const ProjectEditor = Html.component({
 		Failed: ($, { error }) => $.evolve({ saving: false, error }).run(HtmlCommand.ScrollIntoView.make({ ref: Problem }).pipe(Command.asNoop)),
 		Saved: ($, { destination }) => $.emit(Events.Closed({ destination })),
 	},
-	view: (h, { template, links, version, text, removing, saving, uploading, error }) => {
+	view: (h, { template, links, version, copy, shared, text, removing, saving, uploading, error }) => {
 		const { action, index, context } = h.props.edit;
 		const { project, chats } = context;
 		const editing = index >= 0;
@@ -191,6 +220,7 @@ export const ProjectEditor = Html.component({
 			chat: editing ? "Take the chat out?" : "Add chat",
 			note: editing ? "Edit note" : "Add note",
 		}[action];
+		const options = action === "design" ? versions(h.props.edit) : [];
 		const submit = removing
 			? "Remove"
 			: action === "delete"
@@ -201,8 +231,11 @@ export const ProjectEditor = Html.component({
 						? "Take out"
 						: action === "sizes"
 							? "Save sizes"
-							: "Save";
-		const options = action === "design" ? versions(h.props.edit) : [];
+							: options[version]?.holder
+								? copy
+									? "Make copy"
+									: "Move"
+								: "Save";
 		const available = action === "chat" ? chats.filter((c) => !project.chats.includes(c.id)) : [];
 		const empty = !removing && ((action === "design" && !options.length) || (action === "chat" && !editing && !available.length));
 		const input = (name: string, value = "", maxlength = 120) => h.input.attrs({ name, value, maxlength: String(maxlength) });
@@ -276,18 +309,39 @@ export const ProjectEditor = Html.component({
 			}
 			if (action === "design") {
 				const choice = options[version];
-				if (!choice) return h.p("Save a new version in the studio to add it here.");
+				if (!choice) return h.p(context.designs.length ? "Every design is in this project already." : "There are no designs yet.");
 				const pin = project.designs[index];
 				const fits = choice.follows ? [] : (choice.d.fits?.filter((t) => t.version === choice.v.number || t.result?.version === choice.v.number) ?? []);
+				const warning = !editing && sharedNote(project, shared);
 				return [
 					h.label.children(
 						"Design",
 						h.select
 							.value(String(version))
 							.on("change", ({ value }) => Message.Version({ version: Number(value) }))
-							.children(options.map(({ d, v, follows }, i) => option(String(i), d.name + (follows ? " · main version" : " · keep at v" + v.number)))),
+							.children(
+								options.map(({ d, v, follows, holder }, i) =>
+									option(String(i), d.name + (holder ? ` · in ${holder.name}` : follows ? " · main version" : ` · keep at v${v.number}`)),
+								),
+							),
 					),
-					h.label.children("What it must do", input("requirement", pin?.requirement, 500).attr("placeholder", "What needs to fit?")),
+					choice.holder &&
+						ToggleGroup(h, {
+							key: "how",
+							props: { value: [copy ? "copy" : "move"], items: [{ value: "copy" }, { value: "move" }] },
+							onEmit: ({ value: [value] }) => (value ? Message.Copying({ copy: value === "copy" }) : undefined),
+							view: (group) =>
+								group
+									.root(h.div.class("choice").attr("aria-label", "Copy or move it"))
+									.children(
+										group.item({ element: h.button.key("copy").attr("type", "button"), value: "copy" }).children("Copy"),
+										group.item({ element: h.button.key("move").attr("type", "button"), value: "move" }).children("Move"),
+									),
+						}),
+					choice.holder
+						? h.p.key("note").children(placingNote(context.projects, { design: choice.d.id, project: project.id, copy }))
+						: h.label.key("requirement").children("What it must do", input("requirement", pin?.requirement, 500).attr("placeholder", "What needs to fit?")),
+					warning && h.p.class("warning").children(Icon(h, "alert"), h.span(warning)),
 					!choice.follows &&
 						h.label.children(
 							"Fit test",

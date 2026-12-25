@@ -23,6 +23,7 @@ import type {
 	Parameter,
 	Print,
 	PrintCode,
+	Placement,
 	Project,
 	RebuildRequest,
 	SaveRequest,
@@ -1376,6 +1377,26 @@ const server = createServer(async (request, response) => {
 			const { design, to } = data as { design: string; to: number };
 			s.designs = s.designs.map((other) => (other.id === design ? { ...other, ...goneTo(other, to) } : other));
 			clients.forEach((client) => emit(client, "designs", null));
+		}
+		if (name === "designs/place") {
+			const { design, project, copy } = data as Placement;
+			const original = s.designs.find(({ id }) => id === design)!;
+			const placed = copy ? `${design}-2` : design;
+			if (copy) s.designs = [{ ...original, id: placed }, ...s.designs];
+			else s.projects = s.projects.map((other) => ({ ...other, designs: other.designs.filter((link) => link.design !== design) }));
+			const target: Project = s.projects.find(({ id }) => id === project) ?? {
+				id: "new-" + n++,
+				revision: 0,
+				name: original.name,
+				chats: [],
+				designs: [],
+				parts: [],
+			};
+			const link = { design: placed, version: original.versions[0]!.number, follows: true, requirement: "" };
+			const saved = { ...target, revision: target.revision + 1, designs: [...target.designs, link] };
+			s.projects = [saved, ...s.projects.filter(({ id }) => id !== saved.id)];
+			for (const topic of ["projects", "designs"] as const) clients.forEach((client) => emit(client, topic, null));
+			return json(200, saved);
 		}
 		if (name === "designs/delete") {
 			s.designs = s.designs.filter(({ id }) => id !== data.design);

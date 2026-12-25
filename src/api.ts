@@ -357,6 +357,9 @@ export type Project = {
 	notes?: ProjectNote[];
 };
 
+/** POST /api/designs/place moves a design to a project, or puts a copy of it there. An empty `project` makes one named after the design. */
+export type Placement = { design: string; project: string; copy?: boolean };
+
 /** A saved version, or with `plate` the one plate of it with that number. */
 export type DesignRef = { id: string; version: number; plate?: number };
 

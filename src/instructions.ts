@@ -4,7 +4,7 @@
 // box, of the size its project knows or else the one the agent gave it. The agent's choices are kept, so that a newer version gets the same instructions by itself.
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { defineTool } from "@earendil-works/pi-durable";
 import { arr, bool, compile, int, num, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
@@ -473,6 +473,18 @@ export async function makeInstructions(input: unknown, taskId?: string): Promise
 			await rm(work, { recursive: true, force: true });
 		}
 	});
+}
+
+/** Gives a design's copy the instructions of the original, which its next versions then carry on from. */
+export async function copyInstructions(design: string, copy: string): Promise<void> {
+	for (const { resized: _resized, ...guide } of await listInstructions()) {
+		if (guide.design !== design) continue;
+		const id = randomUUID().replaceAll("-", "");
+		await cp(join(folder, guide.id), join(folder, id), { recursive: true });
+		const request = await readJson<Request>(join(folder, id, REQUEST)).catch(() => undefined);
+		if (request) await writeFile(join(folder, id, REQUEST), JSON.stringify({ ...request, design: copy }));
+		await write({ ...guide, id, design: copy });
+	}
 }
 
 /** Changes saved instructions, one change after the other. */
