@@ -1,4 +1,4 @@
-// What is on the bench, on the home page: the print or design that matters most as a poster, and a few more as rows.
+// What is on the bench, on the home page: the print or chat that matters most as a poster, and the recent chats as rows.
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -6,7 +6,7 @@ import { AsyncResult } from "effect/reactivity";
 import type { Board, BoardItem, Chat, Design, PlateArea } from "../../src/api.ts";
 import { fileNameOf, printSubject, type Subject, subjectOf } from "../../src/design-name.ts";
 import { areasOf } from "../../src/plates.ts";
-import { awaiting } from "./chats.ts";
+import { awaiting, busyDot } from "./chats.ts";
 import type { Shape, View } from "./ink-viewer.ts";
 import { printPicture } from "./printing.ts";
 import { AppRoute, FRESH, Message, needsBoard, StudioDef, type StudioModel, wire } from "./studio.ts";
@@ -183,11 +183,14 @@ type Thing = {
 	key: string;
 	name: string;
 	href: string;
-	status: string;
+	/** A chat may have nothing to say. */
+	status?: string | undefined;
 	/** More to know about the first one. */
 	detail?: string | null | undefined;
 	icon: IconName;
 	kind: "alert" | "printing" | "done" | "waiting" | "rest";
+	/** A chat the agent works in. */
+	isBusy?: boolean;
 	/** Percent, of a print that is on the printer. */
 	progress?: number | null;
 	/** Its page is the list of prints that run. */
@@ -214,23 +217,14 @@ function nameOf({ design: ref, name, plate, isStrip }: Subject, designs: readonl
 /** The most pressing first. */
 function thingsOf(model: StudioModel, board: Board | null, designs: readonly Design[]): Thing[] {
 	const things: Thing[] = [];
-	/** The designs that are there already. */
-	const used = new Set<string | undefined>();
-	const add = (thing: Thing, design?: string) => {
-		used.add(design);
-		things.push(thing);
-	};
 	const itemThing = (item: BoardItem) => {
 		const subject = subjectOf(item.title, item.design, designs);
 		const isOwnFile = subject.design && item.title === `${fileNameOf(subject.design)}.gcode.3mf`;
 		return {
-			subject,
-			thing: {
-				key: item.id,
-				name: isOwnFile || subject.isStrip ? nameOf(subject, designs) : item.title,
-				part: partOf(subject, designs, item.color),
-				picture: printPicture(item, designs),
-			},
+			key: item.id,
+			name: isOwnFile || subject.isStrip ? nameOf(subject, designs) : item.title,
+			part: partOf(subject, designs, item.color),
+			picture: printPicture(item, designs),
 		};
 	};
 
@@ -240,42 +234,36 @@ function thingsOf(model: StudioModel, board: Board | null, designs: readonly Des
 	const alertOf = (item: BoardItem) => alerts.find(({ printer, job }) => printer === item.printer && job === item.title);
 	const seen = new Set(printing.map((item) => alertOf(item)?.id));
 	for (const { id, job, why } of alerts)
-		if (!seen.has(id)) add({ key: id, name: job, href: prints, status: "Check print", detail: why, icon: "alert", kind: "alert", isRunning: true });
+		if (!seen.has(id)) things.push({ key: id, name: job, href: prints, status: "Check print", detail: why, icon: "alert", kind: "alert", isRunning: true });
 	const urgency = (item: BoardItem) => (alertOf(item) ? 2 : item.halted ? 1 : 0);
 	for (const item of printing.toSorted((a, b) => urgency(b) - urgency(a))) {
-		const { subject, thing } = itemThing(item);
 		const alert = alertOf(item);
 		const state = item.halted === "error" ? "Error" : item.halted ? "Paused" : "Printing";
 		const left = !item.halted && item.minutes !== null ? `${duration(item.minutes)} left` : null;
-		add(
-			{
-				...thing,
-				href: prints,
-				status: alert ? "Check print" : item.progress === null ? state : `${state} at ${item.progress}%`,
-				detail: alert?.why ?? item.note ?? left,
-				icon: alert || item.halted === "error" ? "alert" : item.halted ? "pause" : "prints",
-				kind: alert || item.halted ? "alert" : "printing",
-				progress: item.progress,
-				isRunning: true,
-			},
-			subject.design?.id,
-		);
+		things.push({
+			...itemThing(item),
+			href: prints,
+			status: alert ? "Check print" : item.progress === null ? state : `${state} at ${item.progress}%`,
+			detail: alert?.why ?? item.note ?? left,
+			icon: alert || item.halted === "error" ? "alert" : item.halted ? "pause" : "prints",
+			kind: alert || item.halted ? "alert" : "printing",
+			progress: item.progress,
+			isRunning: true,
+		});
 	}
 
 	// The last print that ended, until its owner says how it turned out.
 	const last = board?.done[0];
 	const outcome = last?.record?.outcome ?? Object.values(model.prints).find(({ queueItemId }) => last?.id === `queue-${queueItemId}`)?.finished?.outcome;
 	if (last && !outcome && (last.state === "completed" || last.state === "failed") && Date.now() - Date.parse(last.at) < FRESH) {
-		const { subject, thing } = itemThing(last);
 		const hasFailed = last.state === "failed";
 		const ended: Thing = {
-			...thing,
+			...itemThing(last),
 			href: AppRoute.PrintRecord.href({ params: { id: last.id } }),
 			status: hasFailed ? "Failed" : "Come and get it.",
 			icon: hasFailed ? "alert" : "check",
 			kind: hasFailed ? "alert" : "done",
 		};
-		used.add(subject.design?.id);
 		// It needs a hand at the printer, before a print that goes well.
 		if (hasFailed) things.splice(things.filter(({ kind }) => kind === "alert").length, 0, ended);
 		else things.push(ended);
@@ -285,59 +273,47 @@ function thingsOf(model: StudioModel, board: Board | null, designs: readonly Des
 	for (const print of waiting) {
 		const subject = printSubject(print, designs);
 		const planned = board?.planned.find(({ id }) => id === `queue-${print.queueItemId}`);
-		add(
-			{
-				key: print.job,
-				name: nameOf(subject, designs),
-				href: print.agent ? `/prints/${print.review}` : AppRoute.Chat.href({ params: { id: print.chat } }),
-				status: "needs your OK",
-				icon: "prints",
-				kind: "waiting",
-				part: partOf(subject, designs, planned?.color),
-				picture: subject.picture,
-			},
-			subject.design?.id,
-		);
+		things.push({
+			key: print.job,
+			name: nameOf(subject, designs),
+			href: print.agent ? `/prints/${print.review}` : AppRoute.Chat.href({ params: { id: print.chat } }),
+			status: "needs your OK",
+			icon: "prints",
+			kind: "waiting",
+			part: partOf(subject, designs, planned?.color),
+			picture: subject.picture,
+		});
 	}
 
 	const chats = (model.chats ?? []).filter(({ id, archived }) => !archived && !waiting.some(({ chat }) => chat === id));
+	const latest = chats.find(({ busy }) => !busy);
 	const chatThing = (chat: Chat): Thing => {
-		// Designs come newest first. One that is there already isn't drawn again.
+		// Designs come newest first.
 		const design = designs.find((design) => versionOf(design).chat === chat.id);
-		const isNew = design && !used.has(design.id);
-		used.add(design?.id);
 		return {
 			key: `chat-${chat.id}`,
 			name: chat.title,
 			href: AppRoute.Chat.href({ params: { id: chat.id } }),
-			status: chat.busy ? "On it" : "Left off here",
-			icon: chat.busy ? "chat" : "clock",
+			status: chat.busy ? "On it" : chat === latest ? "Left off here" : undefined,
+			isBusy: chat.busy,
+			icon: "chat",
 			kind: "rest",
-			...(isNew && drawingOf(design)),
+			...(design && drawingOf(design)),
 		};
 	};
-	things.push(...chats.filter(({ busy }) => busy).map(chatThing));
+	things.push(...chats.filter(({ busy }) => busy).map(chatThing), ...chats.filter(({ busy }) => !busy).map(chatThing));
 
-	// What to return to this week, the latest first, and only one next to anything else. A chat stands for the design it made.
-	const week = Date.now() - 7 * 86_400_000;
-	const recent = chats.find(({ id, busy, at }) => !busy && at >= week && !designs.some((design) => used.has(design.id) && versionOf(design).chat === id));
-	const leftOff = recent && chatThing(recent);
-	const latest = designs.find(({ id }) => !used.has(id));
-	const madeAt = latest ? Date.parse(latest.versions[0]!.createdAt) : 0;
-	const ready: Thing | undefined =
-		latest && madeAt >= week
-			? {
-					key: `design-${latest.id}`,
-					name: latest.name,
-					href: AppRoute.Design.href({ params: { id: latest.id }, search: { v: versionOf(latest).number } }),
-					status: "Design ready",
-					icon: "designs",
-					kind: "rest",
-					...drawingOf(latest),
-				}
-			: undefined;
-	const both = (recent && madeAt > recent.at ? [ready, leftOff] : [leftOff, ready]).filter((thing) => thing !== undefined);
-	things.push(...both.slice(0, things.length ? 1 : 2));
+	// This week's design makes the poster when no print or chat can, such as one that was opened from a file.
+	const [design] = designs;
+	if (design && things.every(({ kind, part }) => kind === "rest" && !part) && Date.parse(design.versions[0]!.createdAt) >= Date.now() - 7 * 86_400_000)
+		things.push({
+			key: `design-${design.id}`,
+			name: design.name,
+			href: AppRoute.Design.href({ params: { id: design.id }, search: { v: versionOf(design).number } }),
+			icon: "designs",
+			kind: "rest",
+			...drawingOf(design),
+		});
 	return things;
 }
 const drawingOf = (design: Design): Pick<Thing, "part" | "picture"> => {
@@ -347,8 +323,8 @@ const drawingOf = (design: Design): Pick<Thing, "part" | "picture"> => {
 
 /** Nothing when the bench is empty. */
 export const poster = StudioDef.fragment((h, model: StudioModel, designs: readonly Design[]) => {
-	// A poster of one thing shouldn't turn into another when the prints arrive a moment later.
-	if (AsyncResult.isInitial(h.queries.designs) || (needsBoard(model) && AsyncResult.isInitial(h.queries.board)))
+	// A poster of one thing shouldn't turn into another when the prints or chats arrive a moment later.
+	if (AsyncResult.isInitial(h.queries.designs) || (model.chats === null && !model.lost) || (needsBoard(model) && AsyncResult.isInitial(h.queries.board)))
 		return h.div.class("welcome").attrs({ "aria-busy": "true", "aria-label": "Loading the bench" });
 	const things = thingsOf(
 		model,
@@ -361,13 +337,17 @@ export const poster = StudioDef.fragment((h, model: StudioModel, designs: readon
 	const lead = first.kind === "rest" ? things.find(({ part }) => part) : first;
 	// The pink bar has the first print that waits.
 	const barred = things.find(({ kind }) => kind === "waiting");
-	const rows = things.filter((thing) => thing !== lead && thing !== barred).slice(0, lead ? 2 : 3);
+	const others = things.filter((thing) => thing !== lead && thing !== barred);
+	const pressing = others.filter(({ kind }) => kind !== "rest").slice(0, 2);
+	// They fit above the message box, a print with its progress takes more room, and there is always a chat.
+	const room = first.kind === "rest" ? 3 : 2;
+	const rows = [...pressing, ...others.filter(({ kind }) => kind === "rest").slice(0, Math.max(1, room - pressing.length))];
 	const link = (thing: Thing) =>
 		h.a
 			.key(thing.key)
 			.attrs({ href: thing.href, title: thing.name, "data-kind": thing.kind })
 			.on("click", () => (thing.isRunning ? Message.ToggledColumn({ column: "printing" }) : undefined));
-	const status = (thing: Thing) => h.span.class("poster-state").children(thing.status);
+	const status = (text: string) => h.span.class("poster-state").children(text);
 	const mark = h.h2.class("poster-mark").attr("id", "bench-title").children("On the bench");
 	const progress = lead?.progress;
 	return h.section
@@ -385,7 +365,7 @@ export const poster = StudioDef.fragment((h, model: StudioModel, designs: readon
 									.class("poster-name")
 									.attr("data-long", lead.name.length > 22 ? "" : undefined)
 									.children(lead.name),
-								h.p.class("poster-status").children(status(lead), lead.detail && h.span(lead.detail)),
+								h.p.class("poster-status").children(status(lead.status ?? "Design ready"), lead.detail && h.span(lead.detail)),
 								progress !== undefined &&
 									progress !== null &&
 									h.div
@@ -401,8 +381,12 @@ export const poster = StudioDef.fragment((h, model: StudioModel, designs: readon
 						)
 				: mark,
 			rows.length > 0 &&
-				h.div
-					.class("poster-rows")
-					.children(rows.map((thing) => link(thing).class("poster-row").children(Icon(h, thing.icon), h.strong(thing.name), status(thing), Icon(h, "next")))),
+				h.div.class("poster-rows").children(
+					rows.map((thing) =>
+						link(thing)
+							.class("poster-row")
+							.children(Icon(h, thing.icon), h.strong(thing.name), thing.isBusy ? busyDot(h) : thing.status && status(thing.status), Icon(h, "next")),
+					),
+				),
 		);
 });

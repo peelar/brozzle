@@ -283,22 +283,24 @@ for (const [label, viewport, mobile] of [
 			if (mobile) await page.keyboard.press("Escape");
 			assert.equal(await page.locator(".lettering").count(), 0);
 			assert.equal(await page.locator(".notice").innerText(), "Headphone hook needs your OK");
+			// The chat of the print that waits is behind the bar, so the next one is the latest here.
 			await inbox.getByText("Left off here").waitFor();
 			await box.fill("A new part");
 			await fake("busy?chat=5");
-			await inbox.getByText("On it").waitFor();
+			const working = inbox.getByRole("img", { name: "On it" });
+			await working.waitFor();
 			assert.deepEqual(await inbox.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), [
 				"/prints",
 				"/chats/5",
-				"/designs/spool-dryer-foot?v=2",
+				"/chats/3",
 			]);
 			await inbox.getByText("Paused at 62%").click();
 			await page.getByRole("button", { name: "Resume", exact: true }).waitFor();
 			await page.goBack();
-			await inbox.getByText("On it").click();
+			await working.click();
 			await page.waitForURL("**/chats/5");
 			await page.goBack();
-			await inbox.getByText("Design ready").waitFor();
+			await inbox.waitFor();
 			assert.equal(await box.inputValue(), "A new part");
 			// A chat in the list says how it is with focus too, and shows its mark beside the archive button.
 			if (mobile) await openMenu(page);
@@ -321,6 +323,29 @@ for (const [label, viewport, mobile] of [
 				assert.ok(await chat.evaluate((link) => link === document.activeElement), "Shift+Tab goes back to the chat");
 				assert.ok(await isMarkInView(), `${status}: in view with the chat focused`);
 			}
+		});
+
+		it("lists the recent chats below the poster, and continues one with a tap", async () => {
+			await fake("reset");
+			await fake("quiet");
+			await page.goto(url);
+			const bench = page.getByRole("region", { name: "On the bench" });
+			await bench.locator(".poster-part[data-drawn]").waitFor();
+			// The latest chat with a design has the poster. The rest are the latest first, and no design is listed.
+			assert.deepEqual(await bench.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), [
+				"/chats/7",
+				"/chats/9",
+				"/chats/5",
+				"/chats/3",
+			]);
+			await bench.locator(".poster-lead").getByText("Design ready").waitFor();
+			await bench.getByRole("link", { name: "Will PETG hold up in a hot car? Left off here" }).waitFor();
+			// All of it fits above the message box.
+			assert.ok(await page.locator(".log").evaluate((log) => log.scrollHeight <= log.clientHeight));
+			await shot("home");
+			await bench.getByRole("link", { name: "Drawer dividers for the workshop" }).click();
+			await page.waitForURL("**/chats/5");
+			await page.getByText("slid right in with 0.35 mm").waitFor();
 		});
 
 		it("walks through assembly instructions with the parts moving in", async () => {

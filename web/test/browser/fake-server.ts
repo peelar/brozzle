@@ -1137,6 +1137,18 @@ const server = createServer(async (request, response) => {
 			all();
 			return json(200, {});
 		}
+		/** No print runs, ended or waits, and there are more chats. The latest made no design. */
+		case "/fake/quiet":
+			s.prints = {};
+			s.board = { planned: [], printing: [], done: [] };
+			s.chats.push(
+				talk("9", "Will PETG hold up in a hot car?"),
+				talk("2", "A tray for the soldering iron", [], 9),
+				talk("1", "Name tags for the pantry jars", [], 30),
+			);
+			prints();
+			all();
+			return json(200, {});
 		case "/fake/fail":
 			fails[searchParams.get("path")!] = true;
 			return json(200, {});

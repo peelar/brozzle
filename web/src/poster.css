@@ -1,4 +1,4 @@
-/* What is on the bench: one print or design as a poster on the home page, and a few more as rows. */
+/* What is on the bench: one print or chat as a poster on the home page, and the recent chats as rows. */
 .welcome.poster {
 	grid-template-columns: minmax(0, 1fr);
 	gap: 20px;
@@ -192,7 +192,12 @@
 	font-size: 15px;
 	font-variant-numeric: tabular-nums;
 }
+/* Yellow alone is lost on paper. */
+.poster-row .chat-busy {
+	border: 1.5px solid var(--ink);
+}
 .poster-row .icon:last-child {
+	grid-column: 4;
 	width: 18px;
 }
 @media (min-width: 700px) {
@@ -202,8 +207,9 @@
 	.poster-lead:has(> .poster-part) {
 		grid-template-columns: 1.15fr 1fr;
 	}
+	/* As large as the rows leave room for. */
 	.poster-part {
-		width: min(100%, 60dvh);
+		width: min(100%, 60dvh, (100dvh - 470px) * 1.15);
 	}
 	.poster-mark {
 		margin-bottom: 14px;
@@ -223,6 +229,22 @@
 		margin-top: 46px;
 	}
 }
+/* A phone with the browser's bars. */
+@media (max-height: 760px) and (max-width: 699px) {
+	.welcome.poster {
+		gap: 12px;
+	}
+	.poster-part {
+		width: min(100%, 27dvh);
+	}
+	.poster-name[data-long] {
+		-webkit-line-clamp: 2;
+	}
+	.poster-row {
+		min-height: 48px;
+		padding-block: 4px;
+	}
+}
 /* A small phone, or a low window. */
 @media (max-height: 620px) {
 	.welcome.poster {
@@ -230,7 +252,7 @@
 		padding-block: 0;
 	}
 	.poster-part {
-		width: min(100%, 25dvh);
+		width: min(100%, 20dvh);
 	}
 	.poster-mark {
 		margin-bottom: 6px;
@@ -248,6 +270,9 @@
 	.poster-row {
 		min-height: 48px;
 		padding-block: 4px;
+	}
+	.poster-row:nth-child(n + 3) {
+		display: none;
 	}
 	.nozzle-line {
 		margin-top: 36px;

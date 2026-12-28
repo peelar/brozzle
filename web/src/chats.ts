@@ -82,6 +82,9 @@ const SwipeAway = Mount.makeStream("SwipeAway", {}, (row: HTMLLIElement) =>
 	),
 );
 
+/** On a chat the agent works in, in every list of chats. */
+export const busyDot = (h: H) => h.span.class("chat-busy").attrs({ role: "img", "aria-label": "On it", title: "On it" });
+
 const chatRow = (h: H, model: StudioModel, { id, title, busy, archived }: Chat) => {
 	const isCurrent = model.route._tag === "Chat" && model.chat === id;
 	const action = archived ? "Unarchive" : "Archive";
@@ -108,9 +111,7 @@ const chatRow = (h: H, model: StudioModel, { id, title, busy, archived }: Chat) 
 					.on("click", () => Message.ToggledMenu({ open: false }))
 					.children(
 						h.span.class("chat-name").children(title),
-						waits
-							? h.span.class("sticker").attrs({ role: "img", "aria-label": status }).children(Icon(h, "prints"))
-							: busy && h.span.class("chat-busy").attrs({ role: "img", "aria-label": status, title: status }),
+						waits ? h.span.class("sticker").attrs({ role: "img", "aria-label": status }).children(Icon(h, "prints")) : busy && busyDot(h),
 					),
 				IconButton(h, { icon: archived ? "unarchive" : "archive", label: action, onPress: toggle })
 					.class("chat-archive")
