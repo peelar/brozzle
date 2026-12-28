@@ -86,6 +86,10 @@ const chatRow = (h: H, model: StudioModel, { id, title, busy, archived }: Chat) 
 	const isCurrent = model.route._tag === "Chat" && model.chat === id;
 	const action = archived ? "Unarchive" : "Archive";
 	const toggle = Message.ClickedArchive({ chat: id, archived: !archived });
+	const waits = awaiting(model).some(({ chat }) => chat === id);
+	const status = waits ? "A print needs your OK" : busy ? "On it" : undefined;
+	// The link says it too, because the archive button covers the mark under a pointer or with focus.
+	const label = status ? `${title}\n${status}` : title;
 	return (
 		h.li
 			.key(id)
@@ -100,13 +104,13 @@ const chatRow = (h: H, model: StudioModel, { id, title, busy, archived }: Chat) 
 					.children(Icon(h, archived ? "unarchive" : "archive"), action),
 				h.a
 					.class("chat-link")
-					.attrs({ href: AppRoute.Chat.href({ params: { id } }), title, "aria-current": isCurrent ? "page" : undefined })
+					.attrs({ href: AppRoute.Chat.href({ params: { id } }), title: label, "aria-label": label, "aria-current": isCurrent ? "page" : undefined })
 					.on("click", () => Message.ToggledMenu({ open: false }))
 					.children(
 						h.span.class("chat-name").children(title),
-						awaiting(model).some(({ chat }) => chat === id)
-							? h.span.class("sticker").attrs({ role: "img", "aria-label": "A print needs your OK" }).children(Icon(h, "prints"))
-							: busy && h.span.class("chat-busy").attrs({ role: "img", "aria-label": "On it", title: "On it" }),
+						waits
+							? h.span.class("sticker").attrs({ role: "img", "aria-label": status }).children(Icon(h, "prints"))
+							: busy && h.span.class("chat-busy").attrs({ role: "img", "aria-label": status, title: status }),
 					),
 				IconButton(h, { icon: archived ? "unarchive" : "archive", label: action, onPress: toggle })
 					.class("chat-archive")

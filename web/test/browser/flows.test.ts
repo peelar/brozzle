@@ -299,6 +299,14 @@ for (const [label, viewport, mobile] of [
 			await page.goBack();
 			await inbox.getByText("Design ready").waitFor();
 			assert.equal(await box.inputValue(), "A new part");
+			// A chat in the list says how it is with focus too, when the archive button covers its mark.
+			if (mobile) await openMenu(page);
+			for (const status of ["On it", "A print needs your OK"]) {
+				const chat = page.locator(".chat-list").getByRole("link", { name: new RegExp(`${status}$`) });
+				await chat.focus();
+				assert.equal(await chat.getAttribute("title"), await chat.getAttribute("aria-label"));
+				assert.equal(await chat.count(), 1);
+			}
 		});
 
 		it("walks through assembly instructions with the parts moving in", async () => {
@@ -1316,7 +1324,7 @@ for (const [label, viewport, mobile] of [
 			await start("/chats/5");
 			const first = await place();
 			await openMenu(page);
-			assert.deepEqual(await menu.getByRole("link").evaluateAll((links) => links.map((link) => link.ariaLabel ?? link.textContent!.slice(0, 15))), [
+			assert.deepEqual(await menu.getByRole("link").evaluateAll((links) => links.map((link) => (link.ariaLabel ?? link.textContent!).slice(0, 15))), [
 				"Projects",
 				"Printing",
 				"I want a hook f",
