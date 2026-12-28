@@ -126,7 +126,7 @@ function listText({ shown, stores }: ReturnType<typeof shopping>, store: string 
 
 const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("ł", "l");
 /** Whether every word of the query is somewhere in these. */
-function finder(query: string) {
+export function finder(query: string) {
 	const words = plain(query).split(/\s+/).filter(Boolean);
 	return (...texts: (string | undefined)[]) => {
 		const text = plain(texts.filter(Boolean).join(" "));

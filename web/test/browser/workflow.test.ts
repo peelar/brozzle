@@ -878,6 +878,14 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("link", { name: /Cable comb/ }).click();
 			await page.waitForURL("**/designs/local-1");
 			await page.getByRole("heading", { level: 1, name: "Cable comb" }).waitFor();
+			// The studio doesn't have it, so a message takes the model along.
+			await page.goto(`${url}/chats/5`);
+			await page.getByRole("button", { name: "Add", exact: true }).click();
+			await page.getByRole("button", { name: /^Designs/ }).click();
+			await page.getByRole("button", { name: /^Cable comb/ }).click();
+			await page.getByRole("button", { name: "Add to message" }).click();
+			await page.locator(".attachments").getByText("Cable comb v1.stl").waitFor();
+			await page.goto(`${url}/designs/local-1`);
 			await model("12");
 			assert.deepEqual(await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link").allTextContents(), ["Projects"]);
 			// Deleting it ends on the projects, which no longer have it.

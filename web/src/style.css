@@ -2879,6 +2879,28 @@ button.design-version[aria-expanded="true"] {
 	gap: 12px;
 }
 
+/* The designs scroll, so that what to do with the chosen one stays in reach. */
+.popup.design-picker {
+	display: flex;
+	flex-direction: column;
+	width: min(100%, 640px);
+	overflow: hidden;
+}
+.design-picker .project-search {
+	flex: none;
+	margin: 0;
+}
+.design-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(max(112px, 22%), 1fr));
+	grid-auto-rows: max-content;
+	gap: 6px;
+	min-height: 0;
+	margin-inline: -6px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
 /* Over the page */
 .backdrop,
 .viewport {

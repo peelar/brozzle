@@ -11,6 +11,7 @@ import { chatEntry } from "./chat-entry.ts";
 import { ATTACHABLE, chatView, LogEnd, PHOTOS, MessageBox, ActiveReference, printJobView, suggestedReplies } from "./chat.ts";
 import { InlineBox } from "./inline-message.ts";
 import { awaiting, chatList } from "./chats.ts";
+import { isLocal } from "./store.ts";
 import { settingsLink, settingsView } from "./settings.ts";
 import { workspace } from "./account-panel.ts";
 import { isDesktopAgent } from "./portal-common.ts";
@@ -29,6 +30,7 @@ import {
 	AgentModels,
 	AppRoute,
 	Archive,
+	AttachModel,
 	ChooseAgent,
 	ReloadAgentModels,
 	CHANGED,
@@ -78,7 +80,7 @@ import {
 } from "./studio.ts";
 import { expire, post } from "./toasts.ts";
 import { follow, homeOf, ReturnToDesign, wayBack, wayFrom } from "./trail.ts";
-import { GoToVersion } from "./versions.ts";
+import { GoToVersion, versionOf } from "./versions.ts";
 import { Blank, Icon, type IconName, Wordmark } from "./ui.ts";
 
 const officialDesktopDownload = "https://github.com/peelar/brozzle/releases/latest/download/brozzle-macos-arm64.zip";
@@ -283,6 +285,7 @@ const StudioNoDeps = StudioDef.make({
 			showArchived: false,
 			settingsMenu: false,
 			toolsMenu: false,
+			choosingDesign: false,
 			picker: null,
 			agentMenu: false,
 			providerPanel: null,
@@ -322,6 +325,7 @@ const StudioNoDeps = StudioDef.make({
 				menu: false,
 				settingsMenu: false,
 				toolsMenu: false,
+				choosingDesign: false,
 				picker: null,
 				agentMenu: false,
 				providerPanel: null,
@@ -507,7 +511,7 @@ const StudioNoDeps = StudioDef.make({
 				(picker?.start === start ? before.slice(picker.end) === text.slice(end) : before.slice(0, start + 1) !== text.slice(0, start + 1));
 			const next = $.evolve({
 				...withDraft($.model, chat, { ...CHANGED, text, references: references ?? [] }),
-				picker: opens ? { start, end, index: 0 } : null,
+				picker: opens ? { start, end, index: 0, designs: picker?.start !== start || picker.designs } : null,
 			});
 			if (references?.length === 0)
 				return next.run(
@@ -523,7 +527,7 @@ const StudioNoDeps = StudioDef.make({
 			return $.evolve({
 				...withDraft($.model, chat, { ...CHANGED, text, caret: text.length }),
 				toolsMenu: false,
-				picker: { start: text.length - 1, end: text.length, index: 0 },
+				picker: { start: text.length - 1, end: text.length, index: 0, designs: false },
 			}).run(HtmlCommand.Focus.make({ ref: references.length ? InlineBox : MessageBox }).pipe(Command.asNoop));
 		},
 		MovedReference: ($, { index }) =>
@@ -652,7 +656,31 @@ const StudioNoDeps = StudioDef.make({
 					multiple: true,
 				}),
 			),
-		OpenedTool: ($, { tool }) => $.evolve({ tool, toolsMenu: false }).run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
+		ToggledDesigns: ($, { open }) => $.evolve({ choosingDesign: open, toolsMenu: false }),
+		AddedDesign: ($, { design }) => {
+			const next = $.evolve({ choosingDesign: false });
+			const { number, stl } = versionOf(design);
+			// The studio can't look it up, so it gets the model itself.
+			if (isLocal(design.id)) return next.run(AttachModel.make({ stl, name: `${design.name} v${number}.stl` }));
+			const { chat } = $.model;
+			const { text, references } = draftOf($.model, chat);
+			return next
+				.evolve(
+					withDraft($.model, chat, {
+						...CHANGED,
+						text: text + (/\S$/.test(text) ? " " : "") + CHIP,
+						references: [...references, { kind: "design", id: design.id, name: design.name, version: number }],
+					}),
+				)
+				.run(HtmlCommand.Focus.make({ ref: InlineBox }).pipe(Command.asNoop));
+		},
+		OpenedTool: ($, { tool }) => {
+			const next = $.evolve({ tool, toolsMenu: false, choosingDesign: false });
+			const { route } = $.model;
+			// It opens in the chat, which the page of the open design doesn't show.
+			if (tool && route._tag === "Draft") return next.run(Navigation.Chat.push({ params: { id: route.params.id } }).pipe(Command.asNoop));
+			return next.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop));
+		},
 		MadeWithTool: ($, { text, files }) => {
 			const { chat } = $.model;
 			const draft = draftOf($.model, chat);

@@ -195,7 +195,10 @@ const StudioModel = Schema.Struct({
 	settingsMenu: Schema.Boolean,
 	/** The + menu of the message box is open. */
 	toolsMenu: Schema.Boolean,
-	picker: Schema.NullOr(Schema.Struct({ start: Schema.Number, end: Schema.Number, index: Schema.Number })),
+	/** The designs to choose from are open over the page. */
+	choosingDesign: Schema.Boolean,
+	/** The @ search in the message. `designs` is false when Reference opened it, because the + menu has Designs for those. */
+	picker: Schema.NullOr(Schema.Struct({ start: Schema.Number, end: Schema.Number, index: Schema.Number, designs: Schema.Boolean })),
 	/** The model menu of the message box is open. */
 	agentMenu: Schema.Boolean,
 	providerPanel: Schema.NullOr(Schema.String),
@@ -337,6 +340,9 @@ export const Message = UiSchema.TaggedEnum({
 	PickedAgent: { pick: wire<AgentPick>() },
 	/** Picks files for the message, only pictures with `photos`. */
 	ClickedAttach: { photos: Schema.Boolean },
+	ToggledDesigns: { open: Schema.Boolean },
+	/** Adds a design to the message, one that only this browser has as a file. */
+	AddedDesign: { design: wire<Design>() },
 	OpenedTool: { tool: wire<ChatTool | null>() },
 	/** What a tool made goes into the message, and `tool` stays open. */
 	MadeWithTool: { text: Schema.String, files: Files },
@@ -410,6 +416,15 @@ export const QueueRequest = Command.make("QueueRequest", { args: { action: wire<
 export const AnswerAlert = Command.make("AnswerAlert", { args: { id: Schema.String, action: wire<"pause" | "dismiss">() } }, ({ id, action }) =>
 	request(`alerts/${action}`, { id }).pipe(
 		Effect.match({ onSuccess: () => Message.SettledAlert({ error: null }), onFailure: (error) => Message.SettledAlert({ error }) }),
+	),
+);
+
+export const AttachModel = Command.make("AttachModel", { args: { stl: Schema.String, name: Schema.String } }, ({ stl, name }) =>
+	Effect.tryPromise(async (signal) => new File([await (await fetch(stl, { signal })).arrayBuffer()], name, { type: "model/stl" })).pipe(
+		Effect.match({
+			onSuccess: (file) => Message.AddedFiles({ files: [file] }),
+			onFailure: () => Message.FailedPost({ reason: "This browser couldn’t read the design." }),
+		}),
 	),
 );
 

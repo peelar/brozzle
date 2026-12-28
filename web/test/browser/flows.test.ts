@@ -78,6 +78,7 @@ const RULED = [
 	"alone:/designs",
 	"/prints|Menu",
 	"/chats/7|Add",
+	"/chats/5|Add|Designs Draw on one or add it",
 	"/designs/headphone-hook|Design version v3",
 	"/designs/headphone-hook?v=2",
 	"/designs/headphone-hook|Design actions",
@@ -613,6 +614,8 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await box.textContent(), "Compare @Headphone hook v3 with the older one and tell me");
 			await page.getByRole("button", { name: "Add", exact: true }).click();
 			await page.getByRole("button", { name: /^Reference/ }).click();
+			// The + menu has Designs for those. Typing @ finds all three.
+			assert.equal(await page.getByRole("option", { name: /Design ·/ }).count(), 0);
 			await page.getByRole("option", { name: /Desk lamp/ }).click();
 			await page.getByRole("button", { name: "Remove Desk lamp" }).click();
 			await page.keyboard.type("@printer doing");
@@ -1736,17 +1739,45 @@ for (const [label, viewport, mobile] of [
 			}
 		});
 
-		it("marks up the chat's design from the + menu, and answers the agent's ask for a drawing", async () => {
-			// A chat without a design offers only what needs none.
+		it("adds a design to the message from the + menu, chosen by its picture", async () => {
 			await start("/chats/5");
-			await page.getByRole("button", { name: "Add", exact: true }).click();
-			await page.getByRole("button", { name: /Measure from a photo/ }).waitFor();
-			assert.equal(await page.getByRole("button", { name: /Mark up/ }).count(), 0);
+			await box.fill("Like this one:");
+			const designs = page.getByRole("dialog", { name: "Designs" });
+			const choose = async () => {
+				await page.getByRole("button", { name: "Add", exact: true }).click();
+				await page.getByRole("button", { name: /^Designs/ }).click();
+				await designs.waitFor();
+			};
+			await choose();
+			// Nothing was designed in this chat, so nothing is chosen yet.
+			const add = designs.getByRole("button", { name: "Add to message" });
+			assert.ok((await add.isDisabled()) && (await designs.getByRole("button", { name: "Draw on it" }).isDisabled()));
+			await designs.getByRole("button", { name: /^Cable box/ }).click();
+			await shot("designs");
+			await add.click();
+			await designs.waitFor({ state: "detached" });
+			await page.getByRole("button", { name: "Remove Cable box v1" }).waitFor();
+			await page.keyboard.type(" but taller");
+			assert.equal(await box.textContent(), "Like this one: @Cable box v1 but taller");
+			await choose();
+			await designs.getByRole("button", { name: /^Cable box/ }).click();
+			assert.ok(await designs.getByRole("button", { name: "In the message" }).isDisabled());
 			await page.keyboard.press("Escape");
-			await start("/chats/7");
+			await designs.waitFor({ state: "detached" });
+			await send.click();
+			await page.locator(".bubble .files").getByText("Cable box v1").waitFor();
+		});
+
+		it("draws on a design from the + menu, and answers the agent's ask for a drawing", async () => {
+			// The page of the open design has the same message box. The drawing is made in the chat.
+			await start("/chats/7/draft");
 			await box.fill("The lip again.");
 			await page.getByRole("button", { name: "Add", exact: true }).click();
-			await page.getByRole("button", { name: /Mark up the design.*Headphone hook v3/ }).click();
+			await page.getByRole("button", { name: /^Designs/ }).click();
+			const designs = page.getByRole("dialog", { name: "Designs" });
+			assert.match((await designs.locator("[aria-pressed=true]").textContent())!, /^Headphone hook/);
+			await designs.getByRole("button", { name: "Draw on it" }).click();
+			await page.waitForURL(`${url}/chats/7`);
 			const draw = async (button: string) => {
 				await page.locator(".chat-markup canvas[data-triangles]").waitFor();
 				await page.getByRole("button", { name: "Draw on this view" }).click();

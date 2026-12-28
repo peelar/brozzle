@@ -8,6 +8,7 @@ import { Checks } from "./checks.ts";
 import { LiveCamera } from "./camera.ts";
 import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
 import { about, ChatMarkUp } from "./markup.ts";
+import { DesignPicker } from "./design-picker.ts";
 import { Dictate } from "./dictation.ts";
 import { WarmSpeech } from "./nano.ts";
 import { SpeechFill, SpeechOffer } from "./phone-speech.ts";
@@ -1146,7 +1147,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 							),
 						),
 					// What the person opened comes last, where the + menu that opened it is.
-					model.tool && own(h, model.tool, designsOf(model, designs)),
+					model.tool && own(h, model.tool, designs),
 					model.account?.signedIn === false &&
 						!isBlank &&
 						(model.mcpChosen
@@ -1160,8 +1161,8 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 
 /** What the message box takes, dropped or picked. */
 export const ATTACHABLE = [".stl", ".step", ".stp", ".3mf", ".txt", ".md", ".csv", ".json", ...PHOTOS];
-/** The + menu of the message box: files, and the things the person makes in the chat for the agent. `designs` are the chat's, the latest first. */
-const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: boolean) => {
+/** The + menu of the message box: files, and the things the person makes in the chat for the agent. */
+const chatTools = (h: H, open: boolean, hasDesigns: boolean, disabled: boolean) => {
 	const item = (key: string, icon: IconName, label: string, press: typeof Message.Type, detail?: string) =>
 		Button(h, { onPress: press })
 			.key(key)
@@ -1178,31 +1179,31 @@ const chatTools = (h: H, open: boolean, designs: readonly Design[], disabled: bo
 			h.div.class("chat-tools").children(
 				popup
 					.trigger({
-						element: h.button.class("icon-button").attrs({ "aria-label": "Add", title: "Attach, measure or mark up", disabled: disabled ? "" : undefined }),
+						element: h.button
+							.class("icon-button")
+							.attrs({ "aria-label": "Add", title: "Attach, measure or draw on a design", disabled: disabled ? "" : undefined }),
 					})
 					.children(Icon(h, "plus")),
-				popup.portal(h.div)?.children(
-					popup.positioner(h.div).children(
-						popup.popup(h.div.class("design-actions chat-tools-menu")).children(
-							popup.title(h.h2.class("hidden")).children("Add to the chat"),
-							item("files", "attach", "Attach files", Message.ClickedAttach({ photos: false }), "Models, pictures, text"),
-							item("photos", "photo", "Add photos", Message.ClickedAttach({ photos: true })),
-							item("reference", "open", "Reference", Message.OpenedReferences(), "@ Chat, design or project"),
-							h.hr.key("tools-line"),
-							item("measure", "ruler", "Measure", Message.OpenedTool({ tool: { kind: "measure", photo: false } })),
-							item("photo-measure", "fit", "Measure from a photo", Message.OpenedTool({ tool: { kind: "measure", photo: true } }), "With a paper square"),
-							designs.map((design, index) =>
-								item(
-									`markup-${design.id}`,
-									"markup",
-									index === 0 ? "Mark up the design" : "Mark up",
-									Message.OpenedTool({ tool: { kind: "markup", design: design.id } }),
-									`${design.name} v${versionOf(design).number}`,
-								),
+				popup
+					.portal(h.div)
+					?.children(
+						popup
+							.positioner(h.div)
+							.children(
+								popup
+									.popup(h.div.class("design-actions chat-tools-menu"))
+									.children(
+										popup.title(h.h2.class("hidden")).children("Add to the chat"),
+										item("files", "attach", "Attach files", Message.ClickedAttach({ photos: false }), "Models, pictures, text"),
+										item("photos", "photo", "Add photos", Message.ClickedAttach({ photos: true })),
+										hasDesigns && item("designs", "designs", "Designs", Message.ToggledDesigns({ open: true }), "Draw on one or add it"),
+										item("reference", "open", "Reference", Message.OpenedReferences(), "@ Chat or project"),
+										h.hr.key("tools-line"),
+										item("measure", "ruler", "Measure", Message.OpenedTool({ tool: { kind: "measure", photo: false } })),
+										item("photo-measure", "fit", "Measure from a photo", Message.OpenedTool({ tool: { kind: "measure", photo: true } }), "With a paper square"),
+									),
 							),
-						),
 					),
-				),
 			),
 	});
 };
@@ -1323,7 +1324,7 @@ function matches(model: StudioModel, draft: Draft, designs: readonly Design[], p
 				detail: `${c.archived ? "Archived chat" : "Chat"} · ${new Date(c.at).toLocaleDateString()} · #${c.id}`,
 			})),
 		...designs
-			.filter((d) => !isLocalDesign(d.id))
+			.filter((d) => picker.designs && !isLocalDesign(d.id))
 			.map((d) => ({ kind: "design" as const, id: d.id, name: d.name, version: versionOf(d).number, detail: `Design · ${d.id}` })),
 		...projects.map((p) => ({
 			kind: "project" as const,
@@ -1399,7 +1400,7 @@ const composer = (
 					h.div
 						.class("reference-heading")
 						.children(
-							h.span.class("meta").children("Search chats, designs and projects"),
+							h.span.class("meta").children(model.picker.designs ? "Search chats, designs and projects" : "Search chats and projects"),
 							IconButton(h, { icon: "close", label: "Close references", onPress: close }),
 						),
 					h.div
@@ -1468,7 +1469,7 @@ const composer = (
 						.class("prompt")
 						.onMount(FitPrompt({}))
 						.children(
-							chatTools(h, model.toolsMenu, designsOf(model, designs), draft.sending || !!model.picker),
+							chatTools(h, model.toolsMenu, designs.length > 0, draft.sending || !!model.picker),
 							h.div
 								.class("grow")
 								.attr("data-text", draft.references.length ? undefined : draft.text)
@@ -1529,6 +1530,7 @@ export const missingChat = (h: H, { missing }: StudioModel) =>
 /** The chat and its open design share the same draft, files and references. */
 export const withComposer = StudioDef.fragment((h, model: StudioModel, content: View.Children<typeof Message.Type, Scope.Scope>) => {
 	const draft = draftOf(model, model.chat);
+	const designs = AsyncResult.getOrElse(h.queries.designs, () => NO_DESIGNS);
 	return FileDrop(h, {
 		props: { accept: ATTACHABLE, multiple: true, disabled: draft.sending },
 		onEmit: { Picked: ({ files }) => Message.AddedFiles({ files }), Rejected: () => Message.RejectedFiles() },
@@ -1539,7 +1541,7 @@ export const withComposer = StudioDef.fragment((h, model: StudioModel, content: 
 					h,
 					model,
 					draft,
-					AsyncResult.getOrElse(h.queries.designs, () => []),
+					designs,
 					AsyncResult.getOrElse(h.queries.agents, () => null),
 					AsyncResult.getOrElse(h.queries.projects, () => []),
 					AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs)
@@ -1548,6 +1550,15 @@ export const withComposer = StudioDef.fragment((h, model: StudioModel, content: 
 							? "Loading…"
 							: "",
 				),
+				model.choosingDesign &&
+					DesignPicker(h, {
+						props: { designs, own: designsOf(model, designs).map(({ id }) => id), references: draft.references },
+						onEmit: {
+							Closed: () => Message.ToggledDesigns({ open: false }),
+							Drew: ({ design }) => Message.OpenedTool({ tool: { kind: "markup", design } }),
+							Added: ({ design }) => Message.AddedDesign({ design }),
+						},
+					}),
 				drop.dragOver && h.div.class("drop-here").attr("aria-hidden", "true").children(h.p.class("tag").children("Drop it")),
 			),
 	});
