@@ -617,6 +617,16 @@ code {
 .chat-row:is(:hover, :focus-within) .chat-name {
 	mask-image: linear-gradient(to left, transparent 34px, #000 60px);
 }
+/* A keyboard gets no tooltip, so the mark moves beside the button and stays in view. */
+.chat-row:has(:focus-visible) .chat-link:has(.sticker, .chat-busy) {
+	padding-right: 48px;
+}
+.chat-row:has(:focus-visible) .chat-link:has(.sticker, .chat-busy) .chat-name {
+	mask-image: none;
+}
+.chat-row:has(:focus-visible) .chat-link :is(.sticker, .chat-busy) {
+	visibility: visible;
+}
 /* Without hover it is there for a keyboard or a screen reader only. A finger pulls the row instead. */
 @media (hover: none) {
 	.chat-row .chat-archive:not(:focus-visible) {

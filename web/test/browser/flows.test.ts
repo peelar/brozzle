@@ -300,13 +300,26 @@ for (const [label, viewport, mobile] of [
 			await page.goBack();
 			await inbox.getByText("Design ready").waitFor();
 			assert.equal(await box.inputValue(), "A new part");
-			// A chat in the list says how it is with focus too, when the archive button covers its mark.
+			// A chat in the list says how it is with focus too, and shows its mark beside the archive button.
 			if (mobile) await openMenu(page);
 			for (const status of ["On it", "A print needs your OK"]) {
 				const chat = page.locator(".chat-list").getByRole("link", { name: new RegExp(`${status}$`) });
 				await chat.focus();
 				assert.equal(await chat.getAttribute("title"), await chat.getAttribute("aria-label"));
 				assert.equal(await chat.count(), 1);
+				const row = chat.locator("..");
+				const isMarkInView = () =>
+					row.locator(".sticker, .chat-busy").evaluate((mark) => {
+						const { left, right, top, height } = mark.getBoundingClientRect();
+						return [left + 1, right - 1].every((x) => mark.contains(document.elementFromPoint(x, top + height / 2)));
+					});
+				await page.keyboard.press("Tab");
+				const archive = row.getByRole("button", { name: /^Archive/ });
+				assert.ok(await archive.evaluate((button) => button === document.activeElement), "Tab goes on to the archive button");
+				assert.ok(await isMarkInView(), `${status}: in view with the archive button focused`);
+				await page.keyboard.press("Shift+Tab");
+				assert.ok(await chat.evaluate((link) => link === document.activeElement), "Shift+Tab goes back to the chat");
+				assert.ok(await isMarkInView(), `${status}: in view with the chat focused`);
 			}
 		});
 
