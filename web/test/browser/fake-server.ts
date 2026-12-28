@@ -1203,6 +1203,40 @@ const server = createServer(async (request, response) => {
 			all();
 			return json(200, {});
 		}
+		/**
+		 * A reply that read `?past=5,5,3`, each read on its own, and is still at work. `?also` takes other steps twice, and
+		 * `?failed` fails to read one more. `?done` ends the reply.
+		 */
+		case "/fake/recalls": {
+			const did = (name: string, args: object, result: object) => {
+				const call = id();
+				chat!.entries.push(
+					{ id: id(), type: "assistant", parts: [{ type: "call", id: call, name, args }] },
+					{ id: id(), type: "result", callId: call, text: "", isError: false, pictures: [], ...result },
+				);
+			};
+			if (!chat!.busy) chat!.entries.push({ id: id(), type: "user", text: "How many screws do I need for all of it?", files: [], pictures: [] });
+			chat!.busy = true;
+			for (const past of searchParams.get("past")?.split(",") ?? [])
+				did("read_thread", {}, { text: JSON.stringify({ thread_id: past, title: s.chats.find(({ id }) => id === past)!.title }) });
+			if (searchParams.has("also"))
+				for (const text of ["Noted in Air Cube.", "Already noted."]) {
+					did("show_checks", {}, { visual: { kind: "checks", design: "headphone-hook", version: 3 } });
+					did(
+						"check_assembly",
+						{},
+						{ visual: { kind: "project", id: "lamp", revision: 1, name: "Desk lamp", assembly: { pin: "cable-box.v1", version: 1, review: 1, unknown: 0 } } },
+					);
+					did("note_project", { project: "cube", text: "It needs eight M3 screws." }, { text });
+				}
+			if (searchParams.has("failed")) did("read_thread", {}, { text: "<harness>\n[error] Tool batch was aborted\n</harness>", isError: true });
+			if (searchParams.has("done")) {
+				chat!.busy = false;
+				chat!.entries.push({ id: id(), type: "assistant", parts: [{ type: "text", text: "Eight M3 screws, and two spare." }] });
+			}
+			all();
+			return json(200, {});
+		}
 		/** Requests that each ended in a design: the agent corrected the hook twice on its own, and the box has an assembly and a project. `?times` repeats them. */
 		case "/fake/requests": {
 			const push = (entry: Record<string, unknown>) => chat!.entries.push({ id: id(), ...entry } as ChatEntry);

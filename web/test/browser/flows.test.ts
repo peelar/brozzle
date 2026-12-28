@@ -1940,6 +1940,46 @@ for (const [label, viewport, mobile] of [
 			assert.ok(!(await log()).includes("POST /api/messages"));
 		});
 
+		it("shows what a reply did more than once a single time, while it works and in an old chat", async () => {
+			await start("/chats/7");
+			await fake("recalls?chat=7&past=5,5,5");
+			const reads = page.getByRole("link", { name: "Drawer dividers for the workshop Read past chat" });
+			await reads.waitFor();
+			assert.equal(await reads.count(), 1);
+			await fake("recalls?chat=7&past=3,5&also&failed");
+			// Several chats share one line, which opens to a link to each.
+			const several = page.locator(".past-chats");
+			await several.getByText("Read 2 past chats").waitFor();
+			await page.getByRole("alert").getByText("Couldn’t read that chat.").waitFor();
+			await page.locator(".working").waitFor();
+			const repeated = [page.getByText("Design checks"), page.getByRole("link", { name: /Fit check/ }), page.getByText("It needs eight M3 screws.")];
+			for (const step of repeated) {
+				await step.first().waitFor();
+				assert.equal(await step.count(), 1);
+			}
+			assert.equal(await page.getByText("Already noted.").count(), 0);
+			const links = several.getByRole("link");
+			assert.equal(await links.first().isVisible(), false);
+			if (mobile) await several.locator("summary").tap();
+			else await several.locator("summary").press("Enter");
+			await links.first().waitFor();
+			assert.deepEqual(await links.allInnerTexts(), ["Drawer dividers for the workshop", "What is the printer doing?"]);
+			// It stays open as the reply goes on.
+			await fake("recalls?chat=7&past=5&done");
+			await page.getByText("Eight M3 screws, and two spare.").waitFor();
+			assert.ok(await links.first().isVisible());
+			await page.reload();
+			await several.getByText("Read 2 past chats").waitFor();
+			assert.equal(await several.count(), 1);
+			for (const step of repeated) {
+				await step.first().waitFor();
+				assert.equal(await step.count(), 1);
+			}
+			await several.locator("summary").click();
+			await links.first().click();
+			await page.waitForURL(`${url}/chats/5`);
+		});
+
 		it("opens only the newest Done row by default and lets older rows reveal their details", async () => {
 			await start("/prints");
 			if (mobile) await page.locator(".column-picker button", { hasText: "Done" }).tap();

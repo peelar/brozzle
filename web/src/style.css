@@ -3993,6 +3993,47 @@ main[aria-busy="true"] > .bar:only-child {
 a.job-link:hover {
 	background: var(--wall-dark);
 }
+.past-chats {
+	border: 1.5px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--slab);
+	overflow: hidden;
+}
+.past-chats > summary {
+	border: 0;
+	border-radius: 0;
+	list-style: none;
+	cursor: pointer;
+}
+.past-chats > summary::-webkit-details-marker {
+	display: none;
+}
+.past-chats > summary .meta {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.past-chats > summary > .icon:last-child {
+	transition: rotate 150ms ease;
+}
+.past-chats[open] > summary > .icon:last-child {
+	rotate: 90deg;
+}
+.past-chats > a {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	min-height: 44px;
+	padding: 4px 12px 4px 48px;
+	border-top: 1px solid var(--line);
+	font-size: 15px;
+	text-decoration: none;
+}
+.past-chats > :is(summary, a):hover {
+	background: var(--wall-dark);
+}
 .chat-design {
 	border: 1.5px solid var(--line);
 	border-radius: var(--radius);

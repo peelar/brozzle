@@ -1,6 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import { projectLink } from "./project-editor.ts";
 import { Fit } from "./fit.ts";
+import { type PastChat, repeatedSteps } from "./chat-steps.ts";
 import { checksOf, designCard, designCards, WORDS, withoutPictures } from "./chat-design.ts";
 import { outcomeCard } from "./outcome.ts";
 import { instructionsLink } from "./instructions.ts";
@@ -374,19 +375,35 @@ const savedLink = (h: H, { design, version: v, size: mm }: NonNullable<Result["s
 	});
 };
 
-const outcome = (h: H, { id, name }: Call, result: Result | undefined, chat: string | null, designs: readonly Design[]) => {
+/** The past chats a reply read: a link to the one, or one line that opens to the links of several. */
+const pastChats = (h: H, chats: readonly PastChat[]) => {
+	const href = (id: string) => AppRoute.Chat.href({ params: { id } });
+	const [first, ...others] = chats;
+	if (!others.length) return jobLink(h, { icon: "chat", title: first!.title, meta: "Read past chat", href: href(first!.id) });
+	return h.details
+		.class("past-chats") // Leave the open state to the browser so it survives re-renders.
+		.children(
+			h.summary
+				.class("job-link")
+				.children(
+					Icon(h, "chat"),
+					h.span
+						.class("job-link-text")
+						.children(h.strong(`Read ${chats.length} past chats`), h.span.class("meta").children(chats.map(({ title }) => title).join(" · "))),
+					Icon(h, "next"),
+				),
+			chats.map(({ id, title }) => h.a.key(id).attr("href", href(id)).children(h.span(title), Icon(h, "next"))),
+		);
+};
+
+const outcome = (h: H, { id, name }: Call, result: Result | undefined, designs: readonly Design[]) => {
 	if (!result) return false;
-	if (result.isError || (name !== "slice_model" && name !== "read_thread")) return false;
+	if (result.isError || name !== "slice_model") return false;
 	let made: Record<string, unknown>;
 	try {
 		made = JSON.parse(result.text) as Record<string, unknown>;
 	} catch {
 		return false;
-	}
-	if (name === "read_thread") {
-		const { thread_id: id, title } = made;
-		if (typeof id !== "string" || id === chat || typeof title !== "string") return false;
-		return jobLink(h, { icon: "chat", title, meta: "Read past chat", href: AppRoute.Chat.href({ params: { id } }) });
 	}
 	const { print_time_minutes: minutes, filament_grams: grams } = made;
 	if (typeof minutes !== "number" || typeof grams !== "number") return false;
@@ -438,7 +455,7 @@ function wakeUp(text: string): { at: string; note: string } | undefined {
 }
 
 const NONE: ReadonlySet<string> = new Set();
-/** `taken` is what the cards of the designs show in place of these parts, see `DesignCards`. */
+/** `taken` is what shows elsewhere in place of these parts, see `DesignCards` and `repeatedSteps`. */
 const assistantParts = (
 	h: H,
 	chat: string | null,
@@ -548,7 +565,7 @@ const assistantParts = (
 				.children(result.text.startsWith("The user skipped measurements.") ? "Measurements skipped" : result.text);
 		}
 		const stopped = result && failure(part, result);
-		const made = outcome(h, part, result, chat, designs);
+		const made = outcome(h, part, result, designs);
 		const shown = result && pictures(h, result.pictures);
 		return (
 			(stopped || made || shown) &&
@@ -1063,6 +1080,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 		model.live.modeling && openDesign?.bodies ? openDesign : null,
 		({ design, version }) => (designs.find(({ id }) => id === design)?.versions.find(({ number }) => number === version)?.bodies?.length ?? 0) > 1,
 	);
+	const steps = repeatedSteps(entries, model.chat);
 	const lastAnswer = entries.findLastIndex(({ type }) => type === "assistant");
 	const answer = entries[lastAnswer];
 	const cards = openPrints(model);
@@ -1089,8 +1107,16 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 								model.results,
 								designs,
 								entry.type === "event" && entry.job ? model.prints[entry.job] : undefined,
-								[...(taken.get(entry.id) ?? [])].join(" "),
+								[...(taken.get(entry.id) ?? []), ...(steps.taken.get(entry.id) ?? [])].join(" "),
 							),
+							...(steps.chats.has(entry.id)
+								? [
+										h.li
+											.key(`chats-${entry.id}`)
+											.class("entry assistant")
+											.children(pastChats(h, steps.chats.get(entry.id)!)),
+									]
+								: []),
 							...(after.get(entry.id) ?? []).map((card) =>
 								h.li
 									.key(card.key)
