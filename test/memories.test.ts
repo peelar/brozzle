@@ -74,7 +74,30 @@ test("finds the original exchange, not model-only data, private agents or copies
 	assert.equal(first.entries[0].pictures, 1);
 	assert.match(first.entries[2].text, /0.35 mm worked/);
 	assert.ok(first.newer);
-	assert.ok(JSON.parse((await use("read_thread", { thread_id })).text).older);
+	// Reading on from any page gives the rest of the chat, and no entry twice.
+	type Page = { entries: { entry_id: string }[]; older?: string; newer?: string };
+	const page = async (args: object): Promise<Page> => JSON.parse((await use("read_thread", { thread_id, ...args })).text);
+	const readOn = async (from: Page, way: "older" | "newer") => {
+		const ids: string[] = [];
+		for (let next = from[way]; next;) {
+			const { entries, [way]: further } = await page({ [way]: next });
+			const read = entries.map(({ entry_id }) => entry_id);
+			if (way === "older") ids.unshift(...read);
+			else ids.push(...read);
+			next = further;
+		}
+		return ids;
+	};
+	const latest = await page({});
+	const whole = [...(await readOn(latest, "older")), ...latest.entries.map(({ entry_id }) => entry_id)];
+	assert.ok(whole.length > 24);
+	assert.deepEqual(
+		whole,
+		[...new Set(whole)].sort((a, b) => Number(a) - Number(b)),
+	);
+	const around = await page({ entry_id: whole[14] });
+	assert.deepEqual([...(await readOn(around, "older")), ...around.entries.map(({ entry_id }) => entry_id), ...(await readOn(around, "newer"))], whole);
+	assert.ok((await use("read_thread", { thread_id, newer: "999999" })).isError);
 	assert.equal((await use("read_thread", { ...at, picture: 1 })).pictures?.length, 1);
 	assert.ok((await use("read_thread", { ...at, picture: 2 })).isError);
 	assert.ok((await use("read_thread", { thread_id: other })).isError);

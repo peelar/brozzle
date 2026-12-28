@@ -201,31 +201,37 @@ export const searchThreads = defineTool({
 export const readThread = defineTool({
 	name: "read_thread",
 	description:
-		"Read a studio chat around a search hit or its latest exchanges. Pass older or newer as entry_id to continue. Includes saves, slices, print outcomes and current fit tests. A strip result confirms only the sample opening, not the whole part. Request a listed picture only when needed.",
+		"Read a studio chat around a search hit or its latest exchanges. To continue, pass older or newer back under the same name: the next page starts where that one ended, so read none twice. Includes saves, slices, print outcomes and current fit tests. A strip result confirms only the sample opening, not the whole part. Request a listed picture only when needed.",
 	parameters: obj({
 		thread_id: str({ pattern: "^[0-9]+$" }),
-		entry_id: opt(str({ pattern: "^[0-9]+$" })),
+		entry_id: opt(str({ pattern: "^[0-9]+$", description: "Of a search hit, to read what is around it" })),
+		older: opt(str({ pattern: "^[0-9]+$", description: "The older of a previous answer" })),
+		newer: opt(str({ pattern: "^[0-9]+$", description: "The newer of a previous answer" })),
 		picture: opt(int({ minimum: 1, description: "One-based picture number within entry_id" })),
 	}),
 	replay: "safe",
-	execute: async ({ thread_id, entry_id, picture }, tool, context) => {
+	execute: async ({ thread_id, entry_id, older: before, newer: after, picture }, tool, context) => {
 		const chats = await recallChats(tool, context);
 		if (!chats) return text("Workshop recall is off.", true);
 		const info = chats.get(thread_id);
-		if (!info || !Number.isSafeInteger(Number(entry_id ?? 0))) return text("No such studio chat or entry.", true);
+		const from = entry_id ?? before ?? after;
+		if (!info || !Number.isSafeInteger(Number(from ?? 0))) return text("No such studio chat or entry.", true);
 		const { prints } = (await tool.snapshot(PrintsDoc, context))!;
-		const start = entry_id ? (Number(entry_id) as EntryId) : undefined;
+		const start = from ? (Number(from) as EntryId) : undefined;
+		const isOnward = !entry_id && !before && !!after;
 		const entries: Passage[] = [];
 		let older, newer;
-		for await (const item of passages(tool, context, thread_id, prints, start)) {
-			if (entries.length === (entry_id ? 6 : 12)) {
-				older = item.entry_id;
-				break;
+		// One entry can hold several passages. A page never ends inside one, so that the next can start at an entry.
+		if (!isOnward)
+			for await (const item of passages(tool, context, thread_id, prints, start)) {
+				if (entries.length >= (entry_id ? 6 : 12) && item.entry_id !== entries[0]!.entry_id) {
+					older = item.entry_id;
+					break;
+				}
+				entries.unshift(item);
 			}
-			entries.unshift(item);
-		}
 		const anchor = entries.at(-1);
-		if (entry_id && anchor?.entry_id !== entry_id) return text("No such entry in this chat.", true);
+		if (from && !isOnward && anchor?.entry_id !== from) return text("No such entry in this chat.", true);
 		if (picture) {
 			const image = entry_id && anchor?.pictures?.[picture - 1];
 			if (!image) return text("Choose a listed picture and its entry_id.", true);
@@ -233,15 +239,16 @@ export const readThread = defineTool({
 			result.output.push(image);
 			return result;
 		}
-		if (entry_id)
+		if (entry_id || isOnward)
 			for await (const item of passages(tool, context, thread_id, prints, start, true)) {
 				if (item.entry_id === entry_id) continue;
-				if (entries.length === 12) {
+				if (entries.length >= 12 && item.entry_id !== entries.at(-1)!.entry_id) {
 					newer = item.entry_id;
 					break;
 				}
 				entries.push(item);
 			}
+		if (isOnward && entries[0]?.entry_id !== after) return text("No such entry in this chat.", true);
 		return text({
 			thread_id,
 			title: info.title,
