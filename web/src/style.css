@@ -452,8 +452,13 @@ code {
 	color: var(--paper);
 	--dust: #dfdcd4;
 }
-.side :focus-visible {
+/* From the root, to win from the ink outline of everything else. */
+:root .side :focus-visible {
 	outline-color: var(--accent);
+}
+/* The list scrolls, which would cut off an outline around its rows. */
+.side .chat-lists :focus-visible {
+	outline-offset: -3px;
 }
 .rail {
 	display: none;
@@ -855,6 +860,10 @@ code {
 .menu footer [aria-current]:hover {
 	background: var(--accent);
 	color: var(--ink);
+}
+/* Apart from the button, which is as yellow on its own page. */
+.menu footer .icon-button:focus-visible {
+	outline-offset: 2px;
 }
 .notice {
 	position: relative;
@@ -4745,9 +4754,6 @@ a.job-link:hover {
 		background: transparent;
 		color: var(--accent);
 	}
-}
-.rail footer .settings-row:focus-visible {
-	outline-color: var(--accent);
 }
 /* Also under the pointer, where the row's own hover would take the yellow away. */
 .rail footer [aria-current],

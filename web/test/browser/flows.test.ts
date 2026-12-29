@@ -322,6 +322,7 @@ for (const [label, viewport, mobile] of [
 				await page.keyboard.press("Shift+Tab");
 				assert.ok(await chat.evaluate((link) => link === document.activeElement), "Shift+Tab goes back to the chat");
 				assert.ok(await isMarkInView(), `${status}: in view with the chat focused`);
+				assert.equal(await chat.evaluate((link) => getComputedStyle(link).outlineColor), "rgb(255, 210, 31)", "The outline shows on the dark sidebar");
 			}
 		});
 
