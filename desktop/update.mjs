@@ -1,7 +1,7 @@
 // A per-user launchd job runs this with the app's compiled studio binary, even when Electron is closed.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream, realpathSync } from "node:fs";
+import { createWriteStream, existsSync, realpathSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -113,7 +113,10 @@ async function stage(dir, next, get) {
 		run("/usr/bin/ditto", "-x", "-k", zip, work);
 		const unpacked = join(work, "Brozzle.app");
 		const seal = await verify(unpacked, next.version);
-		await rename(unpacked, join(dir, "Brozzle.app"));
+		// An older version may be waiting there. It stays until this one is verified.
+		const staged = join(dir, "Brozzle.app");
+		if (existsSync(staged)) await rename(staged, join(work, "replaced.app"));
+		await rename(unpacked, staged);
 		const ready = { version: next.version, seal };
 		await writeState(join(dir, "ready.json"), ready);
 		return ready;
@@ -144,18 +147,29 @@ export async function update({ app, dir, swap, get = download, busy = running, r
 		await rm(marker, { force: true });
 		await rm(staged, { recursive: true, force: true });
 	};
-	const restarting = request && request.version === ready?.version && Math.abs(Date.now() - request.time) < 60_000;
+	const restarting = request && Math.abs(Date.now() - request.time) < 60_000;
 	if (!ready || !newer(ready.version, current)) {
 		await clear();
-		const latest = await get(`https://api.github.com/repos/${repo}/releases/latest`);
-		const next = candidate(await latest.json(), current);
-		if (!next) return;
-		ready = await stage(dir, next, get);
+		ready = undefined;
 	}
 	if (restarting) {
+		// The person waits for Brozzle to reopen, so this installs what is staged and leaves a newer release to the next check.
 		for (let i = 0; i < 60 && busy(); i++) await sleep(500);
+	} else {
+		try {
+			const latest = await get(`https://api.github.com/repos/${repo}/releases/latest`);
+			const next = candidate(await latest.json(), ready?.version ?? current);
+			if (next) ready = await stage(dir, next, get);
+		} catch (error) {
+			// Without a connection, a closed app still gets the version that is staged.
+			if (!ready || busy()) throw error;
+		}
 	}
 	if (busy()) return;
+	if (!ready) {
+		if (restarting) reopen();
+		return;
+	}
 	try {
 		try {
 			if ((await verify(staged, ready.version)) !== ready.seal) throw new Error("Staged app changed");

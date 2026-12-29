@@ -93,8 +93,14 @@ export function desktopUpdates() {
 		app.on("will-quit", () => {
 			if (!restarting || !ready) return;
 			try {
+				try {
+					// The job may be downloading a newer version. The restart doesn't wait for it.
+					launchctl("kill", "TERM", job);
+				} catch {
+					/* It isn't running. */
+				}
 				const pending = join(dir, "restart.tmp");
-				writeFileSync(pending, JSON.stringify({ version: ready, time: Date.now() }), { mode: 0o600 });
+				writeFileSync(pending, JSON.stringify({ time: Date.now() }), { mode: 0o600 });
 				renameSync(pending, join(dir, "requests/restart.json"));
 				try {
 					launchctl("kickstart", job);

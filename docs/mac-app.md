@@ -47,7 +47,7 @@ Brozzle Desktop keeps audio on the Mac and defaults to **Cohere Transcribe 2**. 
 
 Put `Brozzle.app` in `/Applications` or `~/Applications`, a folder where your user can replace the app. A copy running from Downloads or a development checkout leaves background updates off.
 
-Brozzle installs a per-user launchd agent at `~/Library/LaunchAgents/io.github.peelar.brozzle.updater.plist`. It checks GitHub for a newer stable release at login and hourly. While Brozzle runs, it stages the download under `~/Library/Application Support/Brozzle/updates`. Save your changes and choose **Restart for v…** when ready. If Brozzle is closed at the next check, the agent replaces it without opening it. The studio data directory stays in place.
+Brozzle installs a per-user launchd agent at `~/Library/LaunchAgents/io.github.peelar.brozzle.updater.plist`. It checks GitHub for a newer stable release at login and hourly. While Brozzle runs, it stages the download under `~/Library/Application Support/Brozzle/updates`. A newer release replaces one that is still waiting. Save your changes and choose **Restart for v…** when ready. If Brozzle is closed at the next check, the agent replaces it without opening it. The studio data directory stays in place.
 
 Use **Brozzle → Check for Updates…** to check immediately. Turn off **Brozzle → Automatically Check for Updates** to remove the background agent, including before uninstalling. With automatic checks off, the manual command opens the GitHub release page.
 

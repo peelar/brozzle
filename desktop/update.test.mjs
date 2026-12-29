@@ -95,7 +95,7 @@ test(
 		busy = false;
 		await assert.rejects(update({ ...opts, swap: "/usr/bin/false" }));
 		assert.equal(installedVersion(app), "0.9.0");
-		await writeState(join(dir, "requests/restart.json"), { version: "0.10.0", time: Date.now() });
+		await writeState(join(dir, "requests/restart.json"), { time: Date.now() });
 		await update(opts);
 		assert.equal(opened, 1);
 		assert.equal(installedVersion(app), "0.10.0");
@@ -112,5 +112,37 @@ test(
 		await assert.rejects(update(opts));
 		assert.equal(installedVersion(app), "0.11.0");
 		assert.equal(await readState(ready), undefined);
+
+		// A newer release replaces the one that waits. A failed download keeps it.
+		const offline = async () => {
+			throw new Error("offline");
+		};
+		busy = true;
+		await update(opts);
+		await publish("0.13.0");
+		release.assets[0].size++;
+		await assert.rejects(update(opts), /checksum/);
+		assert.equal((await readState(ready)).version, "0.12.0");
+		release.assets[0].size--;
+		await update(opts);
+		assert.equal((await readState(ready)).version, "0.13.0");
+		assert.equal(installedVersion(join(dir, "Brozzle.app")), "0.13.0");
+		// A restart installs it without asking GitHub, and so does a check while closed and offline.
+		busy = false;
+		await writeState(join(dir, "requests/restart.json"), { time: Date.now() });
+		await update({ ...opts, get: offline });
+		assert.equal(installedVersion(app), "0.13.0");
+		assert.equal(opened, 2);
+		await publish("0.14.0");
+		busy = true;
+		await update(opts);
+		busy = false;
+		await update({ ...opts, get: offline });
+		assert.equal(installedVersion(app), "0.14.0");
+		assert.equal(opened, 2);
+		// A restart with nothing staged still reopens the app.
+		await writeState(join(dir, "requests/restart.json"), { time: Date.now() });
+		await update({ ...opts, get: offline });
+		assert.equal(opened, 3);
 	},
 );
