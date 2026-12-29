@@ -8,11 +8,11 @@ import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/pro
 import { join, resolve } from "node:path";
 import { defineTool } from "@earendil-works/pi-durable";
 import { arr, bool, compile, int, num, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
-import type { Instructions, Side } from "./api.ts";
+import type { Instructions, Side, Standing } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { boughtFor, lying, resizedIn } from "./bought.ts";
 import { analysis, command, measureBodies, run } from "./cad.ts";
-import { DESIGNS, oneAtATime, onVersionSaved, readJson, versionNumbers, withCad } from "./designs.ts";
+import { colorsOf, DESIGNS, oneAtATime, onVersionSaved, readJson, versionNumbers, withCad } from "./designs.ts";
 import { text } from "./mcp.ts";
 import { cleanText, Refused } from "./portable.ts";
 import { show } from "./visuals.ts";
@@ -199,6 +199,21 @@ export async function place(client: Client, body: string, { turn, at }: Omit<Req
 	if (by.some((value) => Math.abs(value) > 1e-6)) await command(client, "solid.move", { bodies: [body], translate: by });
 }
 
+/** Where the layers of a body point once it was turned by quarters about X, then Y, then Z. */
+export function layersOf(turn: { x?: number; y?: number; z?: number } = {}): [number, number, number] {
+	let [x, y, z] = [0, 0, 1];
+	for (let n = ((turn.x ?? 0) + 4) % 4; n > 0; n--) [y, z] = [-z, y];
+	for (let n = ((turn.y ?? 0) + 4) % 4; n > 0; n--) [x, z] = [z, -x];
+	for (let n = ((turn.z ?? 0) + 4) % 4; n > 0; n--) [x, y] = [-y, x];
+	return [x + 0, y + 0, z + 0];
+}
+
+/** Where a body has its bottom after it was turned, for its colors by height. `up` is what `layersOf` gives. */
+export function standing(before: Box, after: Box, up: [number, number, number]): Required<Standing> {
+	const axis = up.findIndex(Boolean);
+	return { up, base: Number((before.min[2]! - (up[axis]! > 0 ? after.min[axis]! : -after.max[axis]!)).toFixed(4)) };
+}
+
 /** A box as a binary STL, for a bought part, which has no body. */
 export function boxStl({ min, max }: Box): Buffer {
 	const corner = (i: number) => [i & 1 ? max[0]! : min[0]!, i & 2 ? max[1]! : min[1]!, i & 4 ? max[2]! : min[2]!];
@@ -351,7 +366,11 @@ export async function makeInstructions(input: unknown, taskId?: string): Promise
 		try {
 			const { steps, stls, parts } = await withCad(async (client, scratch) => {
 				await run(client, "open", { path: source });
-				const names = (await measureBodies(client)).map((body) => body.name);
+				const laid = await measureBodies(client);
+				const colors = await colorsOf(client);
+				/** The bodies with colors by height, which have to know which way was up. */
+				const striped = new Map(laid.filter(({ name, bbox }) => colors.shown(name, [bbox.min[2]!, bbox.max[2]!]).bands).map(({ name, bbox }) => [name, bbox]));
+				const names = laid.map((body) => body.name);
 				const unknown = order.filter((name) => !names.includes(name));
 				const twice = order.filter((name, i) => order.indexOf(name) !== i);
 				const left = names.filter((name) => !order.includes(name));
@@ -368,6 +387,7 @@ export async function makeInstructions(input: unknown, taskId?: string): Promise
 					);
 				}
 				for (const step of request.steps) for (const part of step.parts) await place(client, part.body, part);
+				const turns = new Map(request.steps.flatMap((step) => step.parts.map(({ body, turn }) => [body, turn])));
 
 				const together = await overlaps(client, {});
 				const [overlap] = together.found;
@@ -448,8 +468,9 @@ export async function makeInstructions(input: unknown, taskId?: string): Promise
 				return {
 					steps: result,
 					stls,
-					parts: pieces.map(({ name, need, box }) => ({
+					parts: pieces.map(({ name, body, need, box }) => ({
 						name,
+						...(body !== undefined && striped.has(body) && standing(striped.get(body)!, box, layersOf(turns.get(body)))),
 						...(need !== undefined && { need, size: box.max.map((value, i) => round(value - box.min[i]!)) }),
 					})),
 				};

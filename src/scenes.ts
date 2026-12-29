@@ -11,8 +11,8 @@ import type { PlateArea, Scene } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { boughtFor, lying, resizedIn } from "./bought.ts";
 import { command, measureBodies, measurePrintable, run } from "./cad.ts";
-import { oneAtATime, readJson, versionFile, withCad } from "./designs.ts";
-import { nearest, overlaps, place, placement, savedVersion, target } from "./instructions.ts";
+import { colorsOf, oneAtATime, readJson, versionFile, withCad } from "./designs.ts";
+import { layersOf, nearest, overlaps, place, placement, savedVersion, standing, target } from "./instructions.ts";
 import type { Output } from "./mcp.ts";
 import { movesTogether } from "./plates.ts";
 import { cleanText, Refused } from "./portable.ts";
@@ -29,7 +29,11 @@ const color = str({ pattern: "^#[0-9a-fA-F]{6}$", description: "#rrggbb" });
 const mm = (description: string, minimum = -2000) => arr(num({ minimum, maximum: 2000 }), { minItems: 3, maxItems: 3, description });
 const parameters = obj({
 	...target,
-	filament: { ...color, description: "#rrggbb of the filament: the one the user named, else the loaded spool's, else a guess you name as one" },
+	filament: {
+		...color,
+		description:
+			"#rrggbb of the filament: the one the user named, else the loaded spool's, else a guess you name as one. Bodies with colors of their own keep those",
+	},
 	bodies: opt(
 		arr(obj({ body: str({ minLength: 1, maxLength: 200 }), color: opt(color), ...placement }), {
 			maxItems: 50,
@@ -109,15 +113,6 @@ const AXES = [
 ];
 async function turnAbout(client: Client, bodies: string[], turn: readonly number[] | undefined, origin: readonly number[]) {
 	for (const [i, angle] of (turn ?? []).entries()) if (angle) await command(client, "solid.move", { bodies, axis: AXES[i], angle: `${angle} deg`, origin });
-}
-
-/** Where the layers of a body point once it was turned by quarters about X, then Y, then Z. */
-function layersOf(turn: { x?: number; y?: number; z?: number } = {}): [number, number, number] {
-	let [x, y, z] = [0, 0, 1];
-	for (let n = ((turn.x ?? 0) + 4) % 4; n > 0; n--) [y, z] = [-z, y];
-	for (let n = ((turn.y ?? 0) + 4) % 4; n > 0; n--) [x, z] = [z, -x];
-	for (let n = ((turn.z ?? 0) + 4) % 4; n > 0; n--) [x, y] = [-y, x];
-	return [x + 0, y + 0, z + 0];
 }
 
 /** Puts a stand-in for each bought part into the open design, and says which body stands for which. */
@@ -221,17 +216,22 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 		try {
 			const made = await withCad(async (client, scratch) => {
 				await run(client, "open", { path: source });
-				const printed = (await measureBodies(client)).map(({ name }) => name);
+				const stood = await measureBodies(client);
+				const printed = stood.map(({ name }) => name);
 				const unknown = bodies.find(({ body }) => !printed.includes(body));
 				if (unknown) throw new Refused(`There is no body ${unknown.body}. The bodies are ${printed.join(", ")}.`);
 				const own = new Map(bodies.map((entry) => [entry.body, entry]));
+				const designed = await colorsOf(client);
+				const colors = stood.map(({ name, bbox }) => (own.get(name)?.color ? undefined : designed.shown(name, [bbox.min[2]!, bbox.max[2]!])));
 				for (const entry of bodies) await place(client, entry.body, entry);
+				const colorOf = (i: number) => own.get(printed[i]!)?.color ?? colors[i]?.color ?? filament;
 				bought = await closeUp(client, bought, (await versionFile(design, version)).plates);
+				const sits = new Map((await measureBodies(client)).map(({ name, bbox }) => [name, bbox]));
 				for (const [index, body] of printed.entries()) {
 					const path = join(scratch, "part.stl");
 					await command(client, "file.export", { path, bodies: [body] });
 					await writeFile(join(work, `${index}.stl`), await readFile(path));
-					await command(client, "appearance.assign", { bodies: [body], color: own.get(body)?.color ?? filament });
+					await command(client, "appearance.assign", { bodies: [body], color: colorOf(index) });
 				}
 				const longest = Math.max(...(await measurePrintable(client)));
 				const names = await add(client, bought);
@@ -245,7 +245,10 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 				return {
 					// A small print next to a mug, or a large one next to a pencil, would say little.
 					beside: setting === "wall" ? ("switch" as const) : longest <= 140 ? ("pencil" as const) : ("mug" as const),
-					printed: printed.map((name) => ({ name, color: own.get(name)?.color ?? filament, layers: layersOf(own.get(name)?.turn) })),
+					printed: printed.map((name, i) => {
+						const [layers, bands] = [layersOf(own.get(name)?.turn), colors[i]?.bands];
+						return { name, color: colorOf(i), layers, ...(bands && { bands, base: standing(stood[i]!.bbox, sits.get(name)!, layers).base }) };
+					}),
 					warnings,
 				};
 			});
@@ -276,7 +279,7 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 export const showInUse = defineTool({
 	name: "show_in_use",
 	description:
-		"Show the person a realistic picture of a saved version in use: its real bodies in their filament color, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says that it is an illustration. The picture you get back is a plain check of colors and places: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates. The plates of a design with several are brought close together by themselves, with what you put on them.",
+		"Show the person a realistic picture of a saved version in use: its real bodies in the colors of the design or the filament, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says that it is an illustration. The picture you get back is a plain check of colors and places, without colors by height: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates. The plates of a design with several are brought close together by themselves, with what you put on them.",
 	parameters,
 	replay: "safe",
 	executionMode: "sequential",

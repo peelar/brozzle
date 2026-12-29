@@ -21,10 +21,12 @@ import {
 	type WebGLRenderer,
 	WebGLRenderTarget,
 } from "three";
+import type { Band, Standing } from "../../src/api.ts";
 import type { BodyChange, BodyGroup } from "../../src/bodies.ts";
 import type { BoughtBody } from "./bought-parts.ts";
 import { apart, type Box, GAP, orderOf, type Point, stack, WIDE_GAP } from "./apart.ts";
 import { edgeLines } from "./edges.ts";
+import { paintedGeometry } from "./paint.ts";
 
 export type Parts = {
 	/** How many triangles of the model each body has, in the order they follow each other. */
@@ -35,6 +37,10 @@ export type Parts = {
 	bought?: readonly BoughtBody[];
 	/** Of each body of the design. */
 	colors: readonly string[];
+	/** Of each body that has several colors, one above the other. `colors` then has that of the rest of it. */
+	bands?: readonly (readonly Band[] | undefined)[];
+	/** How each body stands in `files`. */
+	standing?: readonly Standing[];
 	/** The files of the bodies where they sit assembled, for a design laid out for printing. They take the place of the model. */
 	files?: readonly string[];
 };
@@ -89,7 +95,7 @@ export type PartsView = {
 
 export function createPartsView(
 	corners: Float32Array,
-	{ triangles, groups, colors, isApart: startsApart }: Parts,
+	{ triangles, groups, colors, bands, standing, isApart: startsApart }: Parts,
 	{ canvas, renderer, camera, draw, ink }: { canvas: HTMLCanvasElement; renderer: WebGLRenderer; camera: PerspectiveCamera; draw: () => void; ink: string },
 ): PartsView {
 	const object = new Group();
@@ -105,14 +111,16 @@ export function createPartsView(
 		const group = new Group();
 		const boxes = bodies.map((body): Box => {
 			const own = corners.slice(starts[body], starts[body]! + triangles[body]! * 9);
-			const geometry = new BufferGeometry();
-			geometry.setAttribute("position", new BufferAttribute(own, 3));
+			const layers = !bought && bands?.[body];
+			const geometry = layers
+				? paintedGeometry(own, [{ triangles: triangles[body]!, bands: [...layers], ...standing?.[body] }], colors[body]!)
+				: new BufferGeometry().setAttribute("position", new BufferAttribute(own, 3));
 			geometry.computeVertexNormals();
 			geometry.computeBoundingBox();
 			const lines = new BufferGeometry().setAttribute("position", new BufferAttribute(edgeLines(own, 25), 3));
 			const material = bought
 				? boughtMaterial(ink, bought.isUnsure, renderer.getPixelRatio())
-				: new MeshStandardMaterial({ color: colors[body]!, roughness: 0.75, metalness: 0 });
+				: new MeshStandardMaterial({ color: layers ? "#ffffff" : colors[body]!, vertexColors: !!layers, roughness: 0.75, metalness: 0 });
 			const outline = new LineSegments(lines, bought?.isUnsure ? dashes : edges);
 			if (bought?.isUnsure) outline.computeLineDistances();
 			group.add(new Mesh(geometry, material).add(outline));

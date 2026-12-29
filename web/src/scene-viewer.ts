@@ -42,6 +42,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Scene } from "../../src/api.ts";
 import { stlCorners } from "../../src/project.ts";
+import { paintedGeometry } from "./paint.ts";
 
 type Bought = Scene["bought"][number];
 
@@ -105,8 +106,8 @@ function wood(): CanvasTexture<OffscreenCanvas> {
 }
 
 /** Printed plastic: matt, with a line for each layer once the camera is near enough to see one. */
-function printedMaterial(color: string, layers: Scene["printed"][number]["layers"]) {
-	const material = new MeshStandardMaterial({ color, roughness: 0.55 });
+function printedMaterial(color: string, isPainted: boolean, layers: Scene["printed"][number]["layers"]) {
+	const material = new MeshStandardMaterial({ color: isPainted ? "#ffffff" : color, vertexColors: isPainted, roughness: 0.55 });
 	material.onBeforeCompile = (shader) => {
 		shader.uniforms.up = { value: new Vector3(...layers) };
 		shader.vertexShader = shader.vertexShader
@@ -124,13 +125,15 @@ function printedMaterial(color: string, layers: Scene["printed"][number]["layers
 	return material;
 }
 
-function printedMesh(stl: Uint8Array, { color, layers }: Scene["printed"][number]) {
-	const flat = new BufferGeometry();
-	flat.setAttribute("position", new BufferAttribute(stlCorners(stl), 3));
+function printedMesh(stl: Uint8Array, { color, layers, bands, base = 0 }: Scene["printed"][number]) {
+	const corners = stlCorners(stl);
+	const flat = bands
+		? paintedGeometry(corners, [{ triangles: corners.length / 9, bands, up: layers, base }], color)
+		: new BufferGeometry().setAttribute("position", new BufferAttribute(corners, 3));
 	flat.computeVertexNormals();
 	// Curves are smooth in life, and edges sharp.
 	const geometry = toCreasedNormals(flat, MathUtils.degToRad(28));
-	return new Mesh(geometry, printedMaterial(color, layers));
+	return new Mesh(geometry, printedMaterial(color, !!bands, layers));
 }
 
 /** Words or an emoji for the top of a bought part, as large as fits. */

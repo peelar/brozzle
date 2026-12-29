@@ -1,7 +1,7 @@
 //! One SolidCraft design without its application: open it, change its parameters, get the mesh. Runs in a web worker,
 //! which is thrown away if the engine panics.
 use serde_json::{Value, json};
-use solidcraft_doc::{Document, Model, PlacedBodies, world_state_reusing};
+use solidcraft_doc::{Document, Model, PlacedBodies, expr::Kind, world_state_reusing};
 use solidcraft_io as io;
 use wasm_bindgen::prelude::*;
 
@@ -10,6 +10,7 @@ pub struct Design {
     document: Document,
     model: Model,
     placed: PlacedBodies,
+    triangles: Vec<(String, usize)>,
 }
 
 fn error(error: impl std::fmt::Display) -> JsError {
@@ -39,7 +40,7 @@ impl Design {
             }
             None => io::read_imported_design(file).map_err(error)?,
         };
-        let mut design = Design { document, model: Model::new(), placed: PlacedBodies::default() };
+        let mut design = Design { document, model: Model::new(), placed: PlacedBodies::default(), triangles: Vec::new() };
         design.model.evaluate(&design.document);
         Ok(design)
     }
@@ -71,10 +72,29 @@ impl Design {
         io::write_design(&self.document).map_err(error)
     }
 
+    /// An expression with the design's parameters in mm, or nothing when it is wrong.
+    pub fn height(&self, expression: &str) -> Option<f64> {
+        self.document.eval(expression, Kind::Length).ok()
+    }
+
+    /// `[[name, triangles]]` of the last `stl`, as JSON. The bodies follow each other there in this order.
+    pub fn bodies(&self) -> String {
+        json!(self.triangles).to_string()
+    }
+
     /// Every body as one binary STL.
     pub fn stl(&mut self) -> Result<Vec<u8>, JsError> {
         let world = world_state_reusing(&self.document, &self.model.state(), &mut self.placed).map_err(error)?;
-        let meshes = world.bodies.iter().map(|body| io::export_mesh(&body.body)).collect::<Result<Vec<_>, _>>().map_err(error)?;
-        Ok(io::stl_binary(&meshes, &self.document.name))
+        // One by one, because a triangle without area is left out and doesn't count.
+        let mut whole = io::stl_binary(&[], &self.document.name);
+        self.triangles.clear();
+        for body in &world.bodies {
+            let stl = io::stl_binary(&[io::export_mesh(&body.body).map_err(error)?], &self.document.name);
+            self.triangles.push((body.name.clone(), (stl.len() - 84) / 50));
+            whole.extend_from_slice(&stl[84..]);
+        }
+        let count: usize = self.triangles.iter().map(|(_, count)| count).sum();
+        whole[80..84].copy_from_slice(&(count as u32).to_le_bytes());
+        Ok(whole)
     }
 }

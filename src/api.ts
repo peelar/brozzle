@@ -433,7 +433,7 @@ export type Instructions = {
 	 * Each part where it sits when assembled: `api/instructions/<id>/<index>.stl`. A printed body, or with `need`, an
 	 * index into `needs`, a bought part as a box of `size`.
 	 */
-	parts: { name: string; need?: number; size?: number[] }[];
+	parts: ({ name: string; need?: number; size?: number[] } & Standing)[];
 	/** Bought parts whose size in the project changed since, by name. */
 	resized?: string[];
 	steps: {
@@ -468,7 +468,7 @@ export type Scene = {
 	/** Degrees about X, then Y, then Z, from how it is printed to how it is used. */
 	stands: [number, number, number];
 	/** Each body where it sits in use, before `stands`: `api/scenes/<id>/<index>.stl`. `layers` is the way it was printed up. */
-	printed: { name: string; color: string; layers: [number, number, number] }[];
+	printed: ({ name: string; color: string; layers: [number, number, number] } & Pick<DesignBody, "bands"> & Pick<Standing, "base">)[];
 	/** What the user adds, not printed. `at` is the centre of the underside of each, before `stands`. */
 	bought: {
 		name: string;
@@ -509,6 +509,8 @@ export type Plate = PlateArea & {
 	picture: string | null;
 	stl: string;
 	verification?: Verification;
+	/** The colors of its own mesh, when the design has some. */
+	paint?: Paint[];
 };
 
 /** One body of a saved version, as CAD names it. */
@@ -524,11 +526,23 @@ export type DesignBody = {
 	at: [number, number, number];
 	/** #rrggbb, when it was given one. */
 	color?: string;
+	/** Its colors from the bottom up when it has several. They don't overlap, and what lies between two has none. */
+	bands?: Band[];
 };
+
+/** A color from one height to another, in mm in the design. Without one of them it goes on to that end of the body. */
+export type Band = { color: string; from?: number; to?: number };
+
+/** The colors of a run of triangles in a mesh. The runs follow each other. */
+export type Paint = Pick<DesignBody, "triangles" | "color" | "bands"> & Standing;
+/** Where the design's up points after a body was turned, and the height in the design that is at the origin then. */
+export type Standing = { up?: [number, number, number]; base?: number };
 
 export type DesignVersion = {
 	/** What it is made of. Empty when its mesh can't be told apart by body, and left out until an older version was looked through. */
 	bodies?: DesignBody[];
+	/** The colors of its mesh, when some were chosen. */
+	paint?: Paint[];
 	/** The plates it prints on, when there are several. The mesh has them as far apart as in the file; the pictures and 3D views show them close together. */
 	plates?: Plate[];
 	/** Agent that saved this version, when recorded. */
@@ -578,7 +592,7 @@ export type Draft = {
 	/** Whether it differs from `base`. Left out in drafts from before this was kept. */
 	unsaved?: boolean;
 	bodies: number;
-	/** What it is made of, when that is more than one body. */
+	/** What it is made of, when that is more than one body or has colors. */
 	parts?: DesignBody[];
 	/** Where the plates of a design with several lie in it. */
 	plates?: PlateArea[];
@@ -747,4 +761,4 @@ export type SavedVersion = { design: string; version: number; plate?: number };
 
 /** Opens a design with the CAD program here, for a browser without one. Keep one of `source` and `file`. */
 export type RebuildRequest = { source?: object; file?: { name: string; base64: string }; parameters: Record<string, string> };
-export type Rebuilt = { source: object; stl: string; parameters: Parameter[]; problems: string[] };
+export type Rebuilt = { source: object; stl: string; parameters: Parameter[]; problems: string[]; paint?: Paint[] };

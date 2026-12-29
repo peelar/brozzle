@@ -753,6 +753,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"list_designs",
 			"new_design",
 			"open_design",
+			"set_colors",
 			"save_version",
 			"go_to_version",
 			"ask_dimensions",

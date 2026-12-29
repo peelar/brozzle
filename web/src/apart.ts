@@ -110,20 +110,14 @@ const COLORS = ["#e9dfc6", "#7fb2d6", "#ef8a6b", "#86bd95", "#b59ad6", "#5b6b7d"
 export function colorsOf(groups: readonly BodyGroup[], given: readonly (string | undefined)[]): string[] {
 	const channel = (color: string, n: number) => parseInt(color.slice(1 + n * 2, 3 + n * 2), 16);
 	const isClose = (a: string, b: string) => [0, 1, 2].every((n) => Math.abs(channel(a, n) - channel(b, n)) < 40);
-	const taken: string[] = [];
+	const free = COLORS.filter((color) => !given.some((other) => other && isClose(color, other)));
+	const spare = free.length ? free : COLORS;
 	const colors: string[] = [];
-	// Two kinds of parts in one color couldn't be told apart, so only the first of them keeps it.
-	const own = groups.map(({ bodies }) => {
-		const [first] = bodies.flatMap((i) => given[i] ?? []);
-		if (!first || taken.some((color) => isClose(color, first))) return undefined;
-		taken.push(first);
-		return first;
-	});
-	const free = COLORS.filter((color) => !taken.some((other) => isClose(color, other)));
 	let next = 0;
-	for (const [n, { bodies }] of groups.entries()) {
-		const other = own[n] ?? free[next++ % free.length]!;
-		for (const i of bodies) colors[i] = (own[n] && given[i]) || other;
+	for (const { bodies } of groups) {
+		// Two kinds of parts may well have one color. The lines to their names tell them apart.
+		const other = bodies.every((i) => given[i]) ? "" : spare[next++ % spare.length]!;
+		for (const i of bodies) colors[i] = given[i] ?? other;
 	}
 	return colors;
 }

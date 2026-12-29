@@ -235,6 +235,9 @@ const HideBroken = Mount.make("HideBroken", {}, (image: HTMLImageElement) =>
 	).pipe(Effect.andThen(Effect.never)),
 );
 
+/** Where a design with colors is sliced or approved, whose picture would promise more than the printer does. */
+export const OneFilament = <M>(h: Html.H<M>) => h.p.class("meta").children("Prints in one filament, without the design’s colors.");
+
 /** What a slice or a print is of, next to its name. Its icon shows where there is no picture, or none that loads. */
 export const DesignPicture = <M>(h: Html.H<M>, src: string | null, icon: IconName = "designs") =>
 	h.span

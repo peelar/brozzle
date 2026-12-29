@@ -819,7 +819,8 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		h.div.class("project-build").children(
 			pieces.length > 0 &&
 				h.div.class("project-stage").children(
-					shown?.saved && ModelView(h, { stl: shown.saved.stl, plates: shown.saved.plates, view: shown.design!.id, label: shown.design!.name }, []),
+					shown?.saved &&
+						ModelView(h, { stl: shown.saved.stl, plates: shown.saved.plates, paint: shown.saved.paint, view: shown.design!.id, label: shown.design!.name }, []),
 					h.div.children(
 						shown && piece(shown, pieces.indexOf(shown), true),
 						pieces.map((one, index) => one !== shown && piece(one, index, false)),

@@ -11,7 +11,7 @@ On a [server](server.md), `brozzle printer add --host IP --code ACCESS_CODE` doe
 
 brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the printer, and the ones it opens for an upload. It only talks to a device with a certificate from Bambu Lab for that printer's serial number.
 
-With printers connected directly, it can't print in more than one filament at once or print on printers with two nozzles, and only a P1 or A1 sends camera pictures.
+With printers connected directly, it can't print in more than one filament at once or on printers with two nozzles, so a design with several colors comes out in one. Only a P1 or A1 sends camera pictures.
 
 ### Test printer control
 

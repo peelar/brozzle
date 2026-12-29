@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { AsyncResult } from "effect/reactivity";
-import type { Board, BoardItem, Chat, Design, PlateArea } from "../../src/api.ts";
+import type { Board, BoardItem, Chat, Design, Paint, PlateArea } from "../../src/api.ts";
 import { fileNameOf, printSubject, type Subject, subjectOf } from "../../src/design-name.ts";
 import { areasOf } from "../../src/plates.ts";
 import { awaiting, busyDot } from "./chats.ts";
@@ -14,7 +14,12 @@ import { duration, Icon, type IconName } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
 /** The part to draw. `plates` are those of a whole design with several, which are shown close together. */
-type Part = { stl: string; plates: PlateArea[]; color: string | null };
+type Part = {
+	stl: string;
+	plates: PlateArea[];
+	/** Of the filament it prints in. */ color: string | null;
+	/** The design's own colors, when it isn't a print. */ paint?: Paint[];
+};
 
 const TURN = 0.35;
 const BUILD_MS = 1100;
@@ -318,7 +323,10 @@ function thingsOf(model: StudioModel, board: Board | null, designs: readonly Des
 }
 const drawingOf = (design: Design): Pick<Thing, "part" | "picture"> => {
 	const version = versionOf(design);
-	return { part: { stl: version.stl, plates: areasOf(version.plates), color: null }, picture: version.pictures[0] };
+	return {
+		part: { stl: version.stl, plates: areasOf(version.plates), color: null, ...(version.paint && { paint: version.paint }) },
+		picture: version.pictures[0],
+	};
 };
 
 /** Nothing when the bench is empty. */

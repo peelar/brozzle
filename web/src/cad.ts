@@ -1,11 +1,11 @@
 // Opens designs and changes their parameters, wherever a CAD program is at hand: on the studio's machine, or in a
 // worker of this page when there is no studio. Both build the same design into the same mesh.
-import type { Design, Parameter, PlateArea, RebuildRequest, Rebuilt } from "../../src/api.ts";
+import type { Design, Paint, Parameter, PlateArea, RebuildRequest, Rebuilt } from "../../src/api.ts";
 import { BED_FILE, PLATES_FILE, readPlates } from "../../src/plates.ts";
 import type { Setup } from "./studio.ts";
 import { type DesignSource, MAX_UPLOAD, portable, withImports } from "../../src/portable.ts";
 
-export type Model = { source: DesignSource; stl: Uint8Array<ArrayBuffer>; parameters: Parameter[]; problems: string[] };
+export type Model = { source: DesignSource; stl: Uint8Array<ArrayBuffer>; parameters: Parameter[]; problems: string[]; paint?: Paint[] };
 export type ModelFile = { name: string; data: Uint8Array<ArrayBuffer> };
 export type Cad = {
 	/** Opens a design, or STEP, STL and 3MF as a design with one import. */

@@ -38,6 +38,8 @@ return {volume, saved:await designs.save("Sample", "Parametric block")}
 
 Await one operation at a time. Return compact JSON. Screenshots arrive as MCP image blocks. Use `cad.inspect()` and `cad.topology()` to choose features. For another iteration, reopen the saved version with `await designs.open("sample",1)` or keep using the current document. Without a number it opens the main version, the one the user is on, which `designs.list()` calls `current`. Saving appends a version, also from an older one, and the design is on the new one then. `await designs.save("Sample copy","Apart","one-off",{new_design:true})` makes a design of its own. When the user asks for an earlier or later version, `await designs.go("sample","back")` makes it the main version. It takes `"back"`, `"forward"` or a number, and every version stays. If another client saved first, read `designs.versions("sample")`, open the latest and reapply the intended change. Avoid overwriting someone else's edits.
 
+When a design is meant to have colors, give them with `cad.colors` before you save. It takes the whole list each time: `await cad.colors([{color:"#ffffff"},{color:"#d8232a",body:"Lid"},{color:"#1d5fd0",body:"Tray",from:"tray_height - 5 mm",to:"tray_height - 3 mm"}])`. Without `from` and `to` a color is that of a whole body, or of every body. With them it is a stripe between two heights. The studio shows the colors wherever the design appears. Slices and prints still use one filament.
+
 Use `cad.batch(steps,{dry_run:true})` to evaluate a change and roll it back. To estimate material without writing a library file, run this against the sample document with the local slicer installed.
 
 ```js

@@ -680,9 +680,9 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		const { prints } = (await harness.snapshot(PrintsDoc, context))!;
 		const card = Object.values(prints).find((p) => p.review === printId);
 		if (!card) return json(response, 404, { error: "No such print" });
-		const { name, picture } = printSubject(card, await listDesigns());
+		const { name, picture, isColored } = printSubject(card, await listDesigns());
 		const review = (await harness.snapshot(MemoriesDoc, context))?.enabled ? forReview(card, prints) : card;
-		return json(response, 200, { ...review, name, picture });
+		return json(response, 200, { ...review, name, picture, isColored });
 	}
 	if (pathname === "/api/agent-drafts") {
 		const { chats } = (await harness.snapshot(ChatsDoc, context))!;

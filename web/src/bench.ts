@@ -218,7 +218,7 @@ export const Bench = Html.component({
 	view: (h, { shown, origin, steps, busy, error, mesh, repairing }) => {
 		const { from, setup } = h.props;
 		const design = typeof from === "object" && "design" in from ? from : undefined;
-		const current = async () => ({ source: shown!.source, stl: shown!.stl });
+		const current = async () => ({ source: shown!.source, stl: shown!.stl, ...(shown!.paint && { paint: shown!.paint }) });
 		// From this browser to the studio.
 		const canMove = setup.connected && origin?.id != null && isLocal(origin.id);
 		return h.main.class("page bench").children(
@@ -245,10 +245,21 @@ export const Bench = Html.component({
 				? Blank(h, "alert", "Can't open it", error)
 				: h.div.class("bench-work").children(
 						// An empty view while the design is built, so that the 3D view starts meanwhile.
-						ModelView(h, { stl: shown?.url ?? "", view: design?.design.id ?? "new", label: origin?.name ?? "The model", busy, plates: origin?.plates }, [
-							IconButton(h, { icon: "undo", label: "Undo", disabled: steps.at === 0, onPress: BenchMessage.Moved({ by: -1 }) }),
-							IconButton(h, { icon: "redo", label: "Redo", disabled: steps.at === steps.list.length - 1, onPress: BenchMessage.Moved({ by: 1 }) }),
-						]),
+						ModelView(
+							h,
+							{
+								stl: shown?.url ?? "",
+								view: design?.design.id ?? "new",
+								label: origin?.name ?? "The model",
+								busy,
+								plates: origin?.plates,
+								paint: shown?.paint,
+							},
+							[
+								IconButton(h, { icon: "undo", label: "Undo", disabled: steps.at === 0, onPress: BenchMessage.Moved({ by: -1 }) }),
+								IconButton(h, { icon: "redo", label: "Redo", disabled: steps.at === steps.list.length - 1, onPress: BenchMessage.Moved({ by: 1 }) }),
+							],
+						),
 						h.div.class("bench-side").children(
 							mesh &&
 								h.div.class("problem", "mesh-faults").children(

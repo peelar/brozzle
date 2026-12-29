@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { ChatEntry, Design, Draft, GoRequest, PlateArea, Project, Scene, Visual } from "../../src/api.ts";
+import type { ChatEntry, Design, Draft, GoRequest, Paint, PlateArea, Project, Scene, Visual } from "../../src/api.ts";
 import { changesSince, groupsOf } from "../../src/bodies.ts";
 import { subjectOf } from "../../src/design-name.ts";
 import { colorsOf } from "./apart.ts";
@@ -49,7 +49,7 @@ export type DesignCards = {
 };
 export const WORDS = "words";
 
-const CHANGING = new Set(["new_design", "open_design", "call_command", "batch"]);
+const CHANGING = new Set(["new_design", "open_design", "call_command", "batch", "set_colors"]);
 const PICTURE = /!\[[^\]]*\]\((api\/images\/(\d+)\/\d+)\)/g;
 export const withoutPictures = (text: string, taken: ReadonlySet<string>) => text.replace(PICTURE, (all, url: string) => (taken.has(url) ? "" : all));
 
@@ -73,8 +73,8 @@ const isWish = (name: string | undefined, { isError, text, pictures }: Result) =
 
 type Work = Omit<DesignCard, "isOpen" | "remarks"> & { start: number; end: number; changes: number };
 
-/** `live` is the open design while the agent changes it. `hasParts` says whether the card shows a saved version in its parts, each in its color. */
-export function designCards(entries: readonly ChatEntry[], live: Draft | null, hasParts: (saved: Saved) => boolean = () => false): DesignCards {
+/** `live` is the open design while the agent changes it. `showsColors` says whether the card shows a saved version in its colors. */
+export function designCards(entries: readonly ChatEntry[], live: Draft | null, showsColors: (saved: Saved) => boolean = () => false): DesignCards {
 	const after = new Map<string, DesignCard[]>();
 	const taken = new Map<string, Set<string>>();
 	const take = (index: number, what: string) => {
@@ -88,7 +88,7 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null, h
 	let changes = 0;
 	/** The last change was a look inside, which the card doesn't show. */
 	let isCut = false;
-	/** The agent gave bodies colors, which the card shows only of a design in parts. */
+	/** The agent gave bodies colors, which the card may not show. */
 	let isColored = false;
 	const colored = new Set<string>();
 	let isAnswered = false;
@@ -135,7 +135,7 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null, h
 				changes++;
 				const args = JSON.stringify(part.args ?? null);
 				isCut = /section|opacity|visib/i.test(args);
-				isColored = !/^(new|open)_design$/.test(part.name) && (isColored || /"appearance\./.test(args));
+				isColored = !/^(new|open)_design$/.test(part.name) && (isColored || part.name === "set_colors" || /"appearance\./.test(args));
 				begun ??= index;
 				changed = index;
 			}
@@ -187,7 +187,7 @@ export function designCards(entries: readonly ChatEntry[], live: Draft | null, h
 			if (entry.type !== "assistant") continue;
 			const words = entry.parts.flatMap((part) => (part.type === "text" ? [part.text] : []));
 			for (const [, url, shot] of words.join("\n").matchAll(PICTURE))
-				if (shots.has(shot!) && works.some((work) => work.changes === shots.get(shot!) && (!colored.has(shot!) || (work.saved && hasParts(work.saved)))))
+				if (shots.has(shot!) && works.some((work) => work.changes === shots.get(shot!) && (!colored.has(shot!) || (work.saved && showsColors(work.saved)))))
 					take(index, url!);
 			const work = works.find(({ start, end }) => index > start && index <= end);
 			if (!work || !words.length) continue;
@@ -217,6 +217,7 @@ const DesignView = Html.component({
 		stl: Schema.NullOr(Schema.String),
 		steps: Schema.optional(Schema.Array(Schema.String)),
 		plates: Schema.optional(wire<readonly PlateArea[]>()),
+		paint: Schema.optional(wire<readonly Paint[]>()),
 		label: Schema.String,
 		still: Schema.NullOr(Schema.String),
 		scene: Schema.optional(wire<Scene>()),
@@ -245,7 +246,7 @@ const DesignView = Html.component({
 			$.model.failure?.reason === "viewer" ? $.evolve({ reloading: true }).run(ReloadPreview.make()) : $.evolve({ failure: null, fresh: stl }),
 	},
 	view: (h, { failure, fresh, reloading, inUse: chosen, isApart }) => {
-		const { stl, steps, plates, label, still, scene, parts } = h.props;
+		const { stl, steps, plates, paint, label, still, scene, parts } = h.props;
 		const inUse = !!scene && (chosen ?? h.props.inUse);
 		const isShown = stl === null || !failure || (failure.stl !== null && failure.stl !== stl);
 		return h.div.attr("data-scene", scene ? "" : undefined).children(
@@ -262,6 +263,7 @@ const DesignView = Html.component({
 								fresh: fresh === stl,
 								...(steps && { steps }),
 								plates,
+								paint,
 								...(parts && { parts: { ...parts, isApart } }),
 								onFailed: (failure) => ViewMessage.Failed({ failure }),
 							},
@@ -372,6 +374,7 @@ export const designCard = <M>(
 			groups!,
 			bodies.map(({ color }) => color),
 		),
+		bands: bodies.map(({ bands }) => bands),
 		groups: [
 			...groups!.map((group) => ({ ...group, change: group.bodies.map((i) => since?.changes[i]).find(Boolean) })),
 			...bought.map(({ name, isUnsure, bodies: own }, n) => {
@@ -380,7 +383,10 @@ export const designCard = <M>(
 			}),
 		],
 		...(bought.length && { bought: bought.flatMap(({ bodies }) => bodies) }),
-		...(isAssembled && { files: placed!.map((index) => `api/instructions/${guide!.id}/${index}.stl`) }),
+		...(isAssembled && {
+			files: placed!.map((index) => `api/instructions/${guide!.id}/${index}.stl`),
+			standing: placed!.map((index) => ({ up: guide!.parts[index]!.up ?? [0, 0, 1], base: guide!.parts[index]!.base ?? 0 })),
+		}),
 	};
 	const extra = (key: string, href: string, title: string, meta: string) =>
 		h.a.key(key).class("chat-design-extra").attr("href", href).children(h.span(title), h.span.class("meta").children(meta), Icon(h, "next"));
@@ -396,6 +402,7 @@ export const designCard = <M>(
 							stl: model?.stl ?? (version ? version.stl : null),
 							...(live && model && { steps: model.steps }),
 							plates: model ? model.plates : version?.plates,
+							paint: model ? model.paint : version?.paint,
 							label: `${name} in 3D`,
 							still: live ? `api/draft/${chat}/${live.revision}/preview.png` : still,
 							...(scene && { scene }),

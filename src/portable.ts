@@ -1,5 +1,6 @@
 // A design as it may leave this studio or come into it: in a share link, a file, or a save from the browser.
 import type { AgentModel, Effort, PlateArea } from "./api.ts";
+import { COLORS_KEY, storedBands } from "./colors.ts";
 import { areasOf, checkPlates } from "./plates.ts";
 
 /** What people can pass on. `design` is SolidCraft's own JSON, so it stays editable. */
@@ -43,6 +44,8 @@ const KEPT = [
 	"format",
 	"name",
 	"units",
+	// Only the colors by height, see below. The rest of it is private.
+	"metadata",
 	"certify_geometry",
 	"params",
 	"text_params",
@@ -92,7 +95,9 @@ export function portable(source: unknown): DesignSource {
 	}
 	if (design.links && Object.keys(design.links).length)
 		throw new Refused("This design uses other design files. Open it in SolidCraft and break those links first.");
-	return withoutOrigin(Object.fromEntries(KEPT.flatMap((key) => (Object.hasOwn(design, key) ? [[key, design[key]]] : [])))) as DesignSource;
+	const bands = storedBands(design.metadata);
+	const { metadata: _metadata, ...kept } = Object.fromEntries(KEPT.flatMap((key) => (Object.hasOwn(design, key) ? [[key, design[key]]] : [])));
+	return withoutOrigin({ ...kept, ...(bands.length && { metadata: { [COLORS_KEY]: { bands } } }) }) as DesignSource;
 }
 
 type Imported = { step_blob?: string; meshes?: ({ mesh_blob?: string } & object)[] };

@@ -23,10 +23,11 @@ import {
 	WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Reference } from "../../src/api.ts";
+import type { Paint, Reference } from "../../src/api.ts";
 import { turnOf } from "../../src/assembly.ts";
 import { stlCorners } from "../../src/project.ts";
 import { edgeLines } from "./edges.ts";
+import { paintedGeometry } from "./paint.ts";
 import { createPartsView, type Parts, type PartsView } from "./parts-view.ts";
 
 type Overlay = { shape: Reference; color: string; access: boolean };
@@ -89,6 +90,8 @@ export type Viewer = {
 		parts?: Parts,
 		/** The bodies of the bought parts among them, in order: an STL, or shapes with the file some have. */
 		bought?: readonly (Uint8Array | readonly { shape: Reference; mesh: Uint8Array | undefined }[])[],
+		/** The colors of the model. Parts have theirs themselves. */
+		paint?: readonly Paint[],
 	): void;
 	/** Pulls the parts apart, or puts them together. */
 	setApart(isApart: boolean): void;
@@ -120,7 +123,8 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 	grid.rotation.x = Math.PI / 2;
 	grid.material.transparent = true;
 	grid.material.opacity = 0.16;
-	const body = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ color: colors.getPropertyValue("--accent").trim(), roughness: 0.72, metalness: 0 }));
+	const accent = colors.getPropertyValue("--accent").trim();
+	const body = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ color: accent, roughness: 0.72, metalness: 0 }));
 	const edges = new LineSegments(
 		new BufferGeometry(),
 		new LineBasicMaterial({ color: colors.getPropertyValue("--ink").trim(), transparent: true, opacity: 0.5 }),
@@ -235,7 +239,7 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 	observer.observe(canvas);
 
 	return {
-		show(stl, shouldFit, point, made, bought = []) {
+		show(stl, shouldFit, point, made, bought = [], paint) {
 			const geometry = stlGeometry(stl);
 			const { min } = geometry.boundingBox!;
 			geometry.computeBoundingSphere();
@@ -244,20 +248,29 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 				pin.position.fromArray(point);
 				pin.scale.setScalar(geometry.boundingSphere!.radius * 0.045);
 			}
+			const corners = geometry.getAttribute("position").array as Float32Array;
+			// A shape on the way to the last one has other triangles.
+			const colored = paint && !made && paint.reduce((sum, { triangles }) => sum + triangles, 0) === corners.length / 9;
+			const shown = colored ? paintedGeometry(corners, paint, accent) : geometry;
+			if (colored) shown.computeBoundingSphere();
+			body.material.color.set(colored ? "#ffffff" : accent);
+			body.material.vertexColors = !!colored;
+			body.material.needsUpdate = true;
 			for (const [object, next] of [
-				[body, geometry],
-				[edges, new BufferGeometry().setAttribute("position", new BufferAttribute(edgeLines(geometry.getAttribute("position").array as Float32Array, 25), 3))],
+				[body, shown],
+				[edges, new BufferGeometry().setAttribute("position", new BufferAttribute(edgeLines(corners, 25), 3))],
 			] as const) {
 				object.geometry.dispose();
 				object.geometry = next;
 			}
 			grid.position.z = min.z;
-			canvas.dataset.triangles = String(geometry.getAttribute("position").count / 3);
+			canvas.dataset.triangles = String(corners.length / 9);
+			canvas.dataset.colors = colored ? [...new Set(paint.flatMap(({ color, bands }) => bands?.map(({ color }) => color) ?? color ?? []))].join(" ") : "";
 			const hadParts = !!parts;
 			if (parts) scene.remove(parts.object);
 			parts?.close();
 			parts = undefined;
-			const count = geometry.getAttribute("position").count / 3;
+			const count = corners.length / 9;
 			if (made && made.triangles.reduce((sum, own) => sum + own, 0) === count) {
 				const added = bought.map((body) => {
 					if (body instanceof Uint8Array) return [stlCorners(body)];
@@ -267,16 +280,16 @@ export function createViewer(canvas: HTMLCanvasElement, overlays: Overlay[] = []
 						return solid.getAttribute("position").array as Float32Array;
 					});
 				});
-				const all = [geometry.getAttribute("position").array as Float32Array, ...added.flat()];
-				const corners = new Float32Array(all.reduce((sum, { length }) => sum + length, 0));
+				const all = [corners, ...added.flat()];
+				const together = new Float32Array(all.reduce((sum, { length }) => sum + length, 0));
 				let at = 0;
 				for (const own of all) {
-					corners.set(own, at);
+					together.set(own, at);
 					at += own.length;
 				}
 				const triangles = [...made.triangles, ...added.map((own) => own.reduce((sum, { length }) => sum + length / 9, 0))];
 				parts = createPartsView(
-					corners,
+					together,
 					{ ...made, triangles },
 					{
 						canvas,

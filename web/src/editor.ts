@@ -64,9 +64,9 @@ const Forget = Command.make("Forget", { args: { key: Schema.String } }, ({ key }
 /** Built once more without the window, which gives the shape to keep with the design. */
 const current = (cad: Cad) => async () => {
 	if (!exportDesign) throw new Error("SolidCraft isn't ready yet.");
-	const { source, stl, problems } = await cad.rebuild(portable(JSON.parse((await exportDesign()).text)) as DesignSource, {});
+	const { source, stl, problems, paint } = await cad.rebuild(portable(JSON.parse((await exportDesign()).text)) as DesignSource, {});
 	if (problems.length) throw new Error(problems.join(" "));
-	return { source, stl };
+	return { source, stl, ...(paint && { paint }) };
 };
 
 export const Editor = Html.component({

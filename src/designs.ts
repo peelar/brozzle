@@ -11,6 +11,7 @@ import type {
 	DesignTargets,
 	DesignVersion,
 	FitTest,
+	Paint,
 	Plate,
 	PlateArea,
 	RebuildRequest,
@@ -21,14 +22,16 @@ import type {
 } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { analysis, command, inspect, measureBodies, measurePrintable, openCad, run } from "./cad.ts";
+import { describeColors, hasBands, painted, paintOf, shownColors, storedBands } from "./colors.ts";
 import { fileNameOf } from "./design-name.ts";
 import { fitParameter } from "./fit-geometry.ts";
 import { backFrom, currentOf, forwardFrom, goneTo } from "./history.ts";
 import { addFile } from "./library.ts";
 import { text } from "./mcp.ts";
-import { BED_FILE, checkPlates, movesTogether, PLATES_FILE, readPlates, splitPlates } from "./plates.ts";
+import { BED_FILE, checkPlates, movesTogether, PLATES_FILE, readPlates, splitPlates, together } from "./plates.ts";
 import { cleanText, designKind, portable, Refused } from "./portable.ts";
 import { hasOwnPrinters } from "./printers.ts";
+import { stlCorners } from "./project.ts";
 import { verify } from "./verification.ts";
 import { unzip, zipEntries } from "./zip.ts";
 
@@ -107,8 +110,10 @@ export async function listDesigns(): Promise<Design[]> {
 				const { request: _request, fit: _fit, plates, isTogether, ...version } = await versionFile(id, number);
 				// An id saved here before named a file in Bambuddy's library, which the studio no longer uses.
 				version.libraryFileId = null;
+				const paint = paintOf(version.bodies);
 				return {
 					...version,
+					...(paint && { paint }),
 					...(plates && {
 						plates: plates.map((plate) => ({ ...plate, picture: `${url}/plate-${plate.number}.png`, stl: `${url}/plate-${plate.number}.stl` })),
 					}),
@@ -143,7 +148,7 @@ export async function savedSource(filename: string, data: Buffer): Promise<Saved
 export const listDesignsTool = defineTool({
 	name: "list_designs",
 	description:
-		"List the saved designs with their versions, newest first. current is the main version, the one the user is on, which may be older than the newest: go on from that one. Includes editable lengths in mm, the plates of a version that prints on several, and its geometry checks. The user saves versions too.",
+		"List the saved designs with their versions, newest first. current is the main version, the one the user is on, which may be older than the newest: go on from that one. Includes editable lengths in mm, the plates of a version that prints on several, and its geometry checks and colors. The user saves versions too.",
 	parameters: obj({}),
 	replay: "safe",
 	execute: async () =>
@@ -153,7 +158,7 @@ export const listDesignsTool = defineTool({
 				name: design.name,
 				kind: design.kind,
 				current: currentOf(design),
-				versions: design.versions.map(({ number, from, note, size, plates, libraryFileId, parameters, verification }) => ({
+				versions: design.versions.map(({ number, from, note, size, plates, libraryFileId, parameters, verification, bodies, paint }) => ({
 					number,
 					...(from !== undefined && { from }),
 					note,
@@ -161,6 +166,7 @@ export const listDesignsTool = defineTool({
 					...(plates && { plates: plates.map(({ number, name, size }) => ({ plate: number, name, size_mm: size })) }),
 					library_file_id: libraryFileId,
 					parameters_mm: parameters,
+					...(paint && { colors: describeColors(bodies) }),
 					...(number === currentOf(design) ? { verification } : {}),
 				})),
 			})),
@@ -209,7 +215,7 @@ type NewVersion = Pick<DesignFile, "name" | "kind"> &
 		/** By default those of the version it was made from. */
 		plates?: PlateArea[];
 	};
-export type Written = SavedVersion & { size: DesignVersion["size"]; library: InLibrary; verification: Verification };
+export type Written = SavedVersion & { size: DesignVersion["size"]; library: InLibrary; verification: Verification; bodies: DesignBody[] | undefined };
 
 /**
  * Saves the design this CAD program has open as a new version, made from version `from` or else the one the design is on.
@@ -239,15 +245,18 @@ export async function writeVersion(
 
 	// Written aside first, so that a crash leaves no half version.
 	let verification: Verification;
+	let made: DesignBody[] | undefined;
 	const folder = join(DESIGNS, `.${randomUUID()}`);
 	await mkdir(folder);
 	try {
 		await run(client, "save", { path: join(folder, "model.sc") });
 		await run(client, "export", { path: join(folder, "model.stl") });
-		const made = await bodiesIn(client, folder, await readFile(join(folder, "model.stl"))).catch(() => undefined);
+		const stl = await readFile(join(folder, "model.stl"));
+		made = await bodiesIn(client, folder, stl).catch(() => undefined);
+		const paint = paintOf(made);
 		verification = await verify(client, bodies, extents, targets);
-		const printed = await writePlates(folder, plates ?? []);
-		if (!printed.length) await takePictures(client, folder);
+		const printed = await writePlates(folder, plates ?? [], paint);
+		if (!printed.length && !(hasBands(paint) && (await paintPictures(folder, stl, paint!)))) await takePictures(client, folder);
 		const version: VersionFile = {
 			number,
 			...(made && { bodies: made }),
@@ -279,7 +288,7 @@ export async function writeVersion(
 	);
 	for (const listener of changed) listener();
 	for (const listener of saved) listener(id, number);
-	return { design: id, version: number, size, library, verification };
+	return { design: id, version: number, size, library, verification, bodies: made };
 }
 
 /** Puts a design on a version, or on the one before or after it. Call it inside `oneAtATime`. */
@@ -321,6 +330,29 @@ export async function findChats(chatsOf: () => Promise<ReadonlyMap<string, strin
 	for (const listener of changed) listener();
 }
 
+/** The colors of the open design. `shown` gives those of a body. */
+export async function colorsOf(client: Client) {
+	const { bodies: looks } = await analysis<{ bodies: Record<string, { color?: string }> }>(client, "appearance.list", {});
+	const { metadata } = await analysis<{ metadata: object }>(client, "document.metadata", {});
+	const bands = storedBands(metadata);
+	const heights = new Map<string, number>();
+	for (const expression of new Set(bands.flatMap(({ from, to }) => [from, to]))) {
+		const height = expression !== undefined && (await heightOf(client, expression));
+		if (typeof height === "number") heights.set(expression!, height);
+	}
+	const own = (body: string) => (/^#[\da-f]{6}$/i.test(looks[body]?.color ?? "") ? looks[body]!.color : undefined);
+	return {
+		isColored: bands.length > 0 || Object.keys(looks).some(own),
+		own,
+		shown: (body: string, range: readonly [number, number]) => shownColors({ body, color: own(body), range }, bands, (expression) => heights.get(expression)),
+	};
+}
+/** An expression with the design's dimensions in mm, or nothing when it is wrong. */
+export async function heightOf(client: Client, expression: string): Promise<number | undefined> {
+	const { ok, value } = await analysis<{ ok: boolean; value?: number }>(client, "expr.evaluate", { expression, kind: "length" });
+	return ok ? value : undefined;
+}
+
 /**
  * The bodies of the open design, and where each is in the `stl` CAD made of it. CAD writes one after the other, which is
  * checked here: none when it ever doesn't.
@@ -330,7 +362,7 @@ export async function bodiesIn(client: Client, folder: string, stl: Buffer): Pro
 	const found: DesignBody[] = [];
 	let at = 84;
 	try {
-		const { bodies: looks } = await analysis<{ bodies: Record<string, { color?: string }> }>(client, "appearance.list", {});
+		const colors = await colorsOf(client);
 		for (const { name, bbox, volume_mm3, area_mm2, center_of_mass } of await measureBodies(client)) {
 			await command(client, "file.export", { path, bodies: [name] });
 			const mesh = (await readFile(path)).subarray(84);
@@ -343,7 +375,7 @@ export async function bodiesIn(client: Client, folder: string, stl: Buffer): Pro
 				mesh: createHash("sha256").update(mesh).digest("hex").slice(0, 12),
 				measures: [volume_mm3, area_mm2, ...center_of_mass.map((value, axis) => value - bbox.min[axis]!)].map(round),
 				at: bbox.min.map(round) as DesignBody["at"],
-				...(/^#[\da-f]{6}$/i.test(looks[name]?.color ?? "") && { color: looks[name]!.color! }),
+				...colors.shown(name, [bbox.min[2]!, bbox.max[2]!]),
 			});
 		}
 		return at === stl.length ? found : [];
@@ -356,6 +388,36 @@ export async function bodiesIn(client: Client, folder: string, stl: Buffer): Pro
 async function takePictures(client: Client, folder: string, axes = true) {
 	for (const view of VIEWS)
 		await run(client, "screenshot", { view, source: "model", grid: false, axes, width: 1200, height: 900, path: join(folder, `${view}.png`) });
+}
+
+/** Opens a mesh in its colors, to take pictures of. SolidCraft has no colors by height, so all of one color is a body here. */
+export async function openPainted(client: Client, folder: string, stl: Uint8Array, paint: readonly Paint[]): Promise<void> {
+	const { corners, colors } = painted(stlCorners(stl), paint, "");
+	await run(client, "new_design", { name: "Colors" });
+	for (const [color, triangles] of Map.groupBy(colors.keys(), (i) => colors[i]!)) {
+		const mesh = Buffer.alloc(84 + triangles.length * 50);
+		mesh.writeUInt32LE(triangles.length, 80);
+		for (const [n, triangle] of triangles.entries()) for (let k = 0; k < 9; k++) mesh.writeFloatLE(corners[triangle * 9 + k]!, 84 + n * 50 + 12 + k * 4);
+		const path = join(folder, `${randomUUID()}.stl`);
+		await writeFile(path, mesh);
+		const { created_bodies: bodies } = await analysis<{ created_bodies: string[] }>(client, "file.insert_mesh", { path });
+		await rm(path);
+		if (color) await command(client, "appearance.assign", { bodies, color });
+	}
+}
+
+/** Takes the pictures of a version with colors by height, and says whether it could. */
+async function paintPictures(folder: string, stl: Uint8Array, paint: readonly Paint[], axes = true): Promise<boolean> {
+	try {
+		await withCad(async (client, scratch) => {
+			await openPainted(client, scratch, stl, paint);
+			await takePictures(client, folder, axes);
+		});
+		return true;
+	} catch (error) {
+		console.error("The pictures have no colors by height:", (error as Error).message);
+		return false;
+	}
 }
 
 /** Moves the bodies of the open design so that its plates lie close together, to look at. Never save it after that. */
@@ -422,18 +484,27 @@ export async function findBodies(): Promise<void> {
 }
 
 /** Cuts each plate out of the version in `folder`, with a picture and geometry checks of its own, and takes the pictures of the whole. */
-async function writePlates(folder: string, areas: readonly PlateArea[]): Promise<NonNullable<VersionFile["plates"]>> {
-	const split = areas.length ? splitPlates(await readFile(join(folder, "model.stl")), areas) : [];
+async function writePlates(folder: string, areas: readonly PlateArea[], paint: readonly Paint[] | undefined): Promise<NonNullable<VersionFile["plates"]>> {
+	const stl = await readFile(join(folder, "model.stl"));
+	const split = areas.length ? splitPlates(stl, areas, paint) : [];
 	if (!split.length) return [];
-	return withCad(async (client) => {
+	return withCad(async (client, scratch) => {
 		const plates: NonNullable<VersionFile["plates"]> = [];
 		for (const { mesh, ...plate } of split) {
 			const path = (extension: string) => join(folder, `plate-${plate.number}.${extension}`);
 			await writeFile(path("stl"), mesh);
 			await run(client, "open", { path: path("stl") });
+			const verification = await verify(client, 1, plate.size);
+			if (plate.paint) await openPainted(client, scratch, mesh, plate.paint);
 			await run(client, "screenshot", { view: "iso", source: "model", grid: false, width: 1200, height: 900, path: path("png") });
-			plates.push({ ...plate, verification: await verify(client, 1, plate.size) });
+			plates.push({ ...plate, verification });
 		}
+		const close = () =>
+			together(
+				stl,
+				split.map(({ area }) => area),
+			).stl;
+		if (hasBands(paint) && (await paintPictures(folder, close(), paint!, false))) return plates;
 		await run(client, "open", { path: join(folder, "model.sc") });
 		await bringTogether(client, split);
 		await takePictures(client, folder, false);
@@ -666,7 +737,10 @@ export async function rebuild({ source, file, parameters }: RebuildRequest): Pro
 		const [json, stl] = [join(folder, "out.json"), join(folder, "out.stl")];
 		await run(client, "export", { path: json });
 		await run(client, "export", { path: stl });
-		const result = { source: portable(await readJson(json)), stl: (await readFile(stl)).toString("base64"), parameters: rows, problems };
+		const mesh = await readFile(stl);
+		const { isColored } = await colorsOf(client);
+		const paint = isColored ? paintOf(await bodiesIn(client, folder, mesh).catch(() => undefined)) : undefined;
+		const result = { source: portable(await readJson(json)), stl: mesh.toString("base64"), parameters: rows, problems, ...(paint && { paint }) };
 		keepBench({ client, folder, source: JSON.stringify(result.source) });
 		return result;
 	} catch (error) {

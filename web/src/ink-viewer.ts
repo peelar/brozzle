@@ -18,7 +18,8 @@ import {
 	WebGLRenderer,
 	WebGLRenderTarget,
 } from "three";
-import type { PlateArea } from "../../src/api.ts";
+import type { Paint, PlateArea } from "../../src/api.ts";
+import { painted } from "../../src/colors.ts";
 import { together } from "../../src/plates.ts";
 import { stlCorners } from "../../src/project.ts";
 
@@ -32,8 +33,10 @@ const REACH = 0.86;
 const TALLEST = 262;
 
 const vertex = `
+	attribute float inks; flat out int vInks;
 	varying vec3 vNormal; varying vec3 vAt; varying float vDepth;
 	void main() {
+		vInks = int(inks);
 		vNormal = normalize(mat3(modelMatrix) * normal);
 		vec4 at = modelMatrix * vec4(position, 1.);
 		vAt = at.xyz;
@@ -43,10 +46,11 @@ const vertex = `
 	}`;
 const shape = `
 	layout(location = 0) out vec4 ink; layout(location = 1) out vec4 edge;
-	varying vec3 vNormal; varying vec3 vAt; varying float vDepth;
-	uniform vec3 dark; uniform vec3 mid; uniform vec3 light; uniform float top; uniform float layer; uniform bool cut;
+	varying vec3 vNormal; varying vec3 vAt; varying float vDepth; flat in int vInks;
+	uniform vec3 darks[INKS]; uniform vec3 mids[INKS]; uniform vec3 lights[INKS]; uniform float top; uniform float layer; uniform bool cut;
 	void main() {
 		if (vAt.z > top) discard;
+		vec3 dark = darks[vInks]; vec3 mid = mids[vInks]; vec3 light = lights[vInks];
 		vec3 n = normalize(vNormal);
 		// Seen through the cut, the far walls stand for the layer being printed.
 		if (cut) { ink = vec4(light, 1.); edge = vec4(0., 0., 1., vDepth - (top - vAt.z) / ${Math.sin(TILT).toFixed(5)}); return; }
@@ -103,12 +107,11 @@ function inksOf(color: string | null | undefined): Inks {
 }
 
 /** The model to draw. `plates` are those of a whole design with several, shown close together. */
-export type Shape = { stl: Uint8Array<ArrayBuffer>; plates: PlateArea[]; color: string | null };
+export type Shape = { stl: Uint8Array<ArrayBuffer>; plates: PlateArea[]; color: string | null; paint?: Paint[] };
 /** The part up to a share of its height, from 0 to 1, turned by an angle. */
 export type View = { printed: number; turn: number };
 
-export function createInkViewer({ stl, plates, color }: Shape): { draw(view: View): ImageBitmap; close(): void } {
-	const inks = inksOf(color);
+export function createInkViewer({ stl, plates, color, paint: own }: Shape): { draw(view: View): ImageBitmap; close(): void } {
 	const close = together(
 		stl,
 		plates.map(({ area }) => area),
@@ -116,8 +119,20 @@ export function createInkViewer({ stl, plates, color }: Shape): { draw(view: Vie
 	const canvas = new OffscreenCanvas(DRAWN.width, DRAWN.height);
 	const renderer = new WebGLRenderer({ canvas, alpha: true, premultipliedAlpha: false });
 	renderer.setSize(DRAWN.width, DRAWN.height, false);
+	const whole = stlCorners(close.stl);
+	const { corners: cut, colors } = painted(whole, own ?? [{ triangles: whole.length / 9 }], color ?? "");
+	const used = [...new Set(colors)];
+	const inks = used.map(inksOf);
 	const geometry = new BufferGeometry();
-	geometry.setAttribute("position", new BufferAttribute(stlCorners(close.stl), 3));
+	geometry.setAttribute("position", new BufferAttribute(cut, 3));
+	const numbers = new Map(used.map((color, i) => [color, i]));
+	geometry.setAttribute(
+		"inks",
+		new BufferAttribute(
+			Float32Array.from({ length: cut.length / 3 }, (_, corner) => numbers.get(colors[Math.floor(corner / 3)]!)!),
+			1,
+		),
+	);
 	geometry.computeVertexNormals();
 	geometry.computeBoundingBox();
 	const { min, max } = geometry.boundingBox!;
@@ -138,12 +153,12 @@ export function createInkViewer({ stl, plates, color }: Shape): { draw(view: Vie
 
 	const paint = (color: string) => ({ value: new Color(color) });
 	const material = (fragmentShader: string, side: typeof FrontSide | typeof BackSide, uniforms: ShaderMaterial["uniforms"]) =>
-		new ShaderMaterial({ glslVersion: GLSL3, vertexShader: vertex, fragmentShader, side, uniforms });
+		new ShaderMaterial({ glslVersion: GLSL3, defines: { INKS: inks.length }, vertexShader: vertex, fragmentShader, side, uniforms });
 	const top = { value: 0 };
 	const inked = (cut: boolean) => ({
-		dark: paint(inks.dark),
-		mid: paint(inks.mid),
-		light: paint(inks.light),
+		darks: { value: inks.map(({ dark }) => new Color(dark)) },
+		mids: { value: inks.map(({ mid }) => new Color(mid)) },
+		lights: { value: inks.map(({ light }) => new Color(light)) },
 		top,
 		layer: { value: Math.max(5, high / 34) },
 		cut: { value: cut },

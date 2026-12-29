@@ -1,6 +1,7 @@
 // SolidCraft's geometry engine without its window, built from cad/. It stays apart from this bundle and is loaded when
 // a design is opened without a studio.
 import type { Parameter } from "../../src/api.ts";
+import { paintIn } from "../../src/colors.ts";
 import type { WorkerAnswer, WorkerRequest } from "./cad.ts";
 
 declare class Design {
@@ -10,6 +11,8 @@ declare class Design {
 	problems(): string;
 	source(): Uint8Array<ArrayBuffer>;
 	stl(): Uint8Array<ArrayBuffer>;
+	bodies(): string;
+	height(expression: string): number | undefined;
 	free(): void;
 }
 type Engine = { default: (options: { module_or_path: string }) => Promise<unknown>; Design: typeof Design };
@@ -31,9 +34,12 @@ function answer(design: Design) {
 	const source = new TextDecoder().decode(design.source());
 	const rows = JSON.parse(design.parameters()) as Row[];
 	open = { source, design };
+	const stl = design.stl();
+	const paint = paintIn(JSON.parse(source), stl, JSON.parse(design.bodies()) as [string, number][], (expression) => design.height(expression));
 	return {
 		source,
-		stl: design.stl(),
+		stl,
+		...(paint && { paint }),
 		problems: JSON.parse(design.problems()) as string[],
 		parameters: rows.flatMap(({ name, expression, value, unit, comment, error, source }): Parameter[] =>
 			source === "user" ? [{ name, expression, value, unit, comment, ...(error ? { error } : {}) }] : [],

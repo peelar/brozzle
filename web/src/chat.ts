@@ -29,6 +29,7 @@ import {
 	Blank,
 	clock,
 	DesignPicture,
+	OneFilament,
 	duration,
 	FileName,
 	Icon,
@@ -277,7 +278,7 @@ const pretty = (text: string) => {
 const TOOLS: Record<string, { doing: string; stopped: string }> = {
 	...Object.fromEntries(
 		// A chat from before the agent modelled itself has one design call for a whole part.
-		["design", "new_design", "open_design", "call_command", "batch", "save_version"].map((name) => [
+		["design", "new_design", "open_design", "call_command", "batch", "set_colors", "save_version"].map((name) => [
 			name,
 			{ doing: "Designing", stopped: "The design stopped before it finished." },
 		]),
@@ -526,7 +527,7 @@ const assistantParts = (
 			}
 			if (visual.kind === "checks") {
 				return version.verification
-					? Checks(h, { key: part.id, props: { report: version.verification, stl: version.stl, version: version.number } })
+					? Checks(h, { key: part.id, props: { report: version.verification, stl: version.stl, paint: version.paint, version: version.number } })
 					: h.p.key(part.id).class("meta").children("This version has no saved checks.");
 			}
 			const test = design.fits?.find((f) => f.id === visual.id);
@@ -707,7 +708,8 @@ const estimates = ({ facts }: Print) => ({
 /** A job in its chat shows its facts only while it asks. Once answered, it is compact and links to its page, which has them. */
 const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[] | null, isAnswered: boolean) => {
 	const { facts, status } = print;
-	const { name, picture, isDeleted } = printSubject(print, designs);
+	const subject = printSubject(print, designs);
+	const { name, picture, isDeleted } = subject;
 	const href = AppRoute.PrintJob.href({ params: { id: job } });
 	const isAsking = status === "awaiting_approval";
 	const fact = (label: string, value: string) => h.div(h.dt(label), h.dd(value));
@@ -759,6 +761,7 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 							print.camera && LiveCamera(h, print.camera, facts.printer, "Build plate · Live"),
 						),
 				),
+				subject.isColored && OneFilament(h),
 				...pauses(h, print),
 				Warnings(h, print.warnings, facts.ignoresFilamentCheck),
 			],
@@ -790,6 +793,7 @@ const printJob = (h: H, job: string, print: Print, model: StudioModel, designs: 
 		],
 		next: isAsking
 			? [
+					subject.isColored && OneFilament(h),
 					...pauses(h, print),
 					Warnings(h, print.warnings, facts.ignoresFilamentCheck),
 					camera && LiveCamera(h, camera, facts.printer, "The plate now, live"),
@@ -1075,11 +1079,10 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 	const designs = loaded ?? NO_DESIGNS;
 	const builds = AsyncResult.getOrElse(h.queries.projects, () => []);
 	const { openDesign } = model;
-	const { after, taken } = designCards(
-		entries,
-		model.live.modeling && openDesign?.bodies ? openDesign : null,
-		({ design, version }) => (designs.find(({ id }) => id === design)?.versions.find(({ number }) => number === version)?.bodies?.length ?? 0) > 1,
-	);
+	const { after, taken } = designCards(entries, model.live.modeling && openDesign?.bodies ? openDesign : null, ({ design, version }) => {
+		const { bodies = [], paint } = designs.find(({ id }) => id === design)?.versions.find(({ number }) => number === version) ?? {};
+		return bodies.length > 1 || !!paint;
+	});
 	const steps = repeatedSteps(entries, model.chat);
 	const lastAnswer = entries.findLastIndex(({ type }) => type === "assistant");
 	const answer = entries[lastAnswer];

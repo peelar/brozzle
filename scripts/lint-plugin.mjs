@@ -6,6 +6,7 @@ const shared = new Set([
 	"src/assembly.ts",
 	"src/bodies.ts",
 	"src/capabilities.ts",
+	"src/colors.ts",
 	"src/design-name.ts",
 	"src/fit-geometry.ts",
 	"src/history.ts",

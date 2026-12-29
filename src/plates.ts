@@ -1,6 +1,7 @@
 // Bambu Studio and OrcaSlicer save a project with several plates as one space with the plates side by side. A design
 // keeps that layout, so it stays one model, and each plate is cut out of its mesh by where it lies.
-import type { Plate, PlateArea } from "./api.ts";
+import type { Paint, Plate, PlateArea } from "./api.ts";
+import { paintOf } from "./colors.ts";
 import { cleanText } from "./portable.ts";
 import { stlCorners } from "./project.ts";
 
@@ -141,8 +142,13 @@ function platesUnder(corners: Float32Array, areas: readonly Area[]): Int32Array 
 /**
  * The mesh of each plate, from the binary STL of the whole design. What lies beside the plates is on none, as in Bambu
  * Studio. Gives nothing when a part spans two plates or fewer than two have parts: the design then prints as one.
+ * `paint` has the colors of the whole.
  */
-export function splitPlates(stl: Uint8Array, plates: readonly PlateArea[]): (PlateArea & Pick<Plate, "size"> & { mesh: Uint8Array<ArrayBuffer> })[] {
+export function splitPlates(
+	stl: Uint8Array,
+	plates: readonly PlateArea[],
+	paint: readonly Paint[] = [],
+): (PlateArea & Pick<Plate, "size" | "paint"> & { mesh: Uint8Array<ArrayBuffer> })[] {
 	if (plates.length < 2) return [];
 	const corners = stlCorners(stl);
 	const under = platesUnder(
@@ -169,7 +175,14 @@ export function splitPlates(stl: Uint8Array, plates: readonly PlateArea[]): (Pla
 				high[k % 3] = Math.max(high[k % 3]!, value);
 			}
 		});
-		return [{ ...plate, mesh, size: high.map((side, axis) => Number((side - low[axis]!).toFixed(1))) as Plate["size"] }];
+		let first = 0;
+		const runs = paint.flatMap(({ triangles, ...colors }) => {
+			first += triangles;
+			const count = own.filter((triangle) => triangle >= first - triangles && triangle < first).length;
+			return count ? [{ ...colors, triangles: count }] : [];
+		});
+		const colors = paintOf(runs);
+		return [{ ...plate, mesh, ...(colors && { paint: colors }), size: high.map((side, axis) => Number((side - low[axis]!).toFixed(1))) as Plate["size"] }];
 	});
 	return filled.length < 2 ? [] : filled;
 }

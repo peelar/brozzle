@@ -24,7 +24,7 @@ export type Origin = {
 	note: string;
 	plates?: readonly PlateArea[] | undefined;
 };
-export type Current = () => Promise<Pick<Model, "source" | "stl">>;
+export type Current = () => Promise<Pick<Model, "source" | "stl" | "paint">>;
 
 type Place = "studio" | "browser";
 
@@ -52,7 +52,7 @@ export const SaveEvents = UiSchema.TaggedEnum({ Saved: { saved: wire<SavedVersio
 type Job = { current: Current; origin: Origin; place: Place; name: string; note: string; request: string; anyway: boolean };
 
 async function save({ current, origin, place, name, note, request, anyway }: Job): Promise<SavedVersion> {
-	const { source, stl } = await current();
+	const { source, stl, paint } = await current();
 	const isSamePlace = origin.id !== null && isLocal(origin.id) === (place === "browser");
 	const target = {
 		design: isSamePlace ? origin.id : null,
@@ -73,12 +73,21 @@ async function save({ current, origin, place, name, note, request, anyway }: Job
 		} satisfies SaveRequest);
 	const plates = [];
 	// One at a time: each picture takes a 3D view of its own.
-	for (const { mesh, ...plate } of splitPlates(stl, origin.plates ?? [])) plates.push({ ...plate, stl: mesh, picture: await bytesOf(await pictureOf(mesh)) });
+	for (const { mesh, ...plate } of splitPlates(stl, origin.plates ?? [], paint))
+		plates.push({ ...plate, stl: mesh, picture: await bytesOf(await pictureOf(mesh, plate.paint)) });
 	const whole = together(
 		stl,
 		plates.map(({ area }) => area),
 	);
-	return saveLocal({ ...target, source, stl, size: sizeOf(stl), picture: await bytesOf(await pictureOf(whole.stl)), ...(plates.length && { plates }) });
+	return saveLocal({
+		...target,
+		source,
+		stl,
+		size: sizeOf(stl),
+		...(paint && { paint }),
+		picture: await bytesOf(await pictureOf(whole.stl, paint)),
+		...(plates.length && { plates }),
+	});
 }
 
 const Save = Command.make("Save", { args: { job: wire<Job>() } }, ({ job }) =>

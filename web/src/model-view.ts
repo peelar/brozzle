@@ -2,7 +2,8 @@ import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { joinStls } from "../../src/bodies.ts";
-import type { Draft, Parameter, PlateArea } from "../../src/api.ts";
+import type { Draft, Paint, Parameter, PlateArea } from "../../src/api.ts";
+import { paintOf } from "../../src/colors.ts";
 import { cadWords } from "../../src/design-name.ts";
 import { areasOf, together } from "../../src/plates.ts";
 import type { Parts } from "./parts-view.ts";
@@ -11,7 +12,7 @@ import { date, Icon, IconButton } from "./ui.ts";
 import type { Viewer } from "./viewer.ts";
 
 /** A picture of a model, from the same side every time, so that versions can be compared. Nothing without WebGL. */
-export async function pictureOf(stl: Uint8Array): Promise<Blob | null> {
+export async function pictureOf(stl: Uint8Array, paint?: readonly Paint[]): Promise<Blob | null> {
 	const { createViewer } = await import("./viewer.ts");
 	const canvas = document.createElement("canvas");
 	canvas.className = "picture-canvas";
@@ -19,7 +20,7 @@ export async function pictureOf(stl: Uint8Array): Promise<Blob | null> {
 	try {
 		const viewer = createViewer(canvas);
 		try {
-			viewer.show(stl, true);
+			viewer.show(stl, true, undefined, undefined, undefined, paint);
 			return await viewer.snapshot();
 		} finally {
 			viewer.close();
@@ -72,6 +73,7 @@ const ShowModel = Mount.makeStream(
 			point: Schema.optional(Schema.Array(Schema.Number)),
 			plates: Schema.optional(Schema.Any as Schema.Codec<readonly PlateArea[]>),
 			parts: Schema.optional(Schema.Any as Schema.Codec<Parts>),
+			paint: Schema.optional(Schema.Any as Schema.Codec<readonly Paint[]>),
 		},
 	},
 	(canvas: HTMLCanvasElement, _, changes) =>
@@ -99,13 +101,20 @@ const ShowModel = Mount.makeStream(
 				let taken: string | undefined;
 				/** Changes that came while another one was playing. */
 				let waiting = 0;
-				const grow = async (shapes: readonly Uint8Array[], isNew: boolean, signal: AbortSignal, parts: Parts | undefined, bought: Bought) => {
+				const grow = async (
+					shapes: readonly Uint8Array[],
+					isNew: boolean,
+					signal: AbortSignal,
+					parts: Parts | undefined,
+					bought: Bought,
+					paint: readonly Paint[] | undefined,
+				) => {
 					const final = shapes.at(-1);
 					if (!final || signal.aborted) return false;
 					viewer.makeRoom(final, isNew);
 					for (const [i, shape] of shapes.entries()) {
 						if (signal.aborted) return true;
-						viewer.show(shape, false, undefined, i === shapes.length - 1 ? parts : undefined, bought);
+						viewer.show(shape, false, undefined, i === shapes.length - 1 ? parts : undefined, bought, paint);
 						canvas.dataset.step = String(i + 1);
 						if (i < shapes.length - 1) await wait(waiting > 0 ? 80 : Math.min(STEP_MS, ALL_STEPS_MS / shapes.length));
 					}
@@ -119,7 +128,7 @@ const ShowModel = Mount.makeStream(
 					),
 					Stream.buffer({ capacity: "unbounded" }),
 				);
-				yield* Stream.runForEach(arriving, ({ stl, view, point, steps, fresh, plates = [], parts }) => {
+				yield* Stream.runForEach(arriving, ({ stl, view, point, steps, fresh, plates = [], parts, paint }) => {
 					const close = (shape: Uint8Array) =>
 						together(
 							shape,
@@ -166,6 +175,7 @@ const ShowModel = Mount.makeStream(
 									signal,
 									parts,
 									bought,
+									paint,
 								)
 							) {
 								delete canvas.dataset.failed;
@@ -196,8 +206,9 @@ const ShowModel = Mount.makeStream(
 							model,
 							isNew,
 							point && moved(point),
-							parts && placed ? { ...parts, triangles: files!.map((file) => (file!.length - 84) / 50) } : parts,
+							parts && (placed ? { ...parts, triangles: files!.map((file) => (file!.length - 84) / 50) } : { ...parts, standing: [] }),
 							bought,
+							paint,
 						);
 						if (parts) taken = source;
 						delete canvas.dataset.failed;
@@ -211,21 +222,34 @@ const ShowModel = Mount.makeStream(
 const CHANGE = { new: "New", changed: "Changed", moved: "Moved" };
 /** A bought part may be called the same as a printed one, or as another bought one. */
 const keyOf = ({ name, bodies, bought }: Parts["groups"][number]) => (bought ? `bought ${bodies[0]} ${name}` : name);
+/** The colors of a part's bodies, from the bottom up as they stand. */
+const swatch = ({ colors, bands, standing }: Parts, bodies: readonly number[]) => {
+	const layers = (body: number) => {
+		const own = bands?.[body]?.map(({ color }) => color) ?? [colors[body]!];
+		return standing?.[body]?.up?.[2] === -1 ? own.toReversed() : own;
+	};
+	const all = [...new Set(bodies.flatMap(layers))];
+	return all.length > 1
+		? `linear-gradient(to top, ${all.map((color, i) => `${color} ${(i * 100) / all.length}% ${((i + 1) * 100) / all.length}%`).join(", ")})`
+		: all[0]!;
+};
 /** The name of each part with its line. The viewer puts them where the parts are, and hides them until then. */
-const PartLabels = <M>(h: Html.H<M>, { groups, colors }: Parts) =>
+const PartLabels = <M>(h: Html.H<M>, parts: Parts) =>
 	h.div
 		.key("labels")
 		.class("part-labels")
 		.children(
-			h.svg.attr("aria-hidden", "true").children(groups.map((group) => h.g.key(keyOf(group)).children(h.path, h.circle.attr("r", "3")))),
-			groups.map((group) => {
+			h.svg.attr("aria-hidden", "true").children(parts.groups.map((group) => h.g.key(keyOf(group)).children(h.path, h.circle.attr("r", "3")))),
+			parts.groups.map((group) => {
 				const { name, bodies, change, bought } = group;
 				return h.div
 					.key(keyOf(group))
 					.class("part-label")
 					.children(
 						h.strong.children(
-							h.span.class("part-color").attrs({ ...(bought ? { "data-bought": "" } : { style: `background: ${colors[bodies[0]!]}` }), "aria-hidden": "true" }),
+							h.span
+								.class("part-color")
+								.attrs({ ...(bought ? { "data-bought": "" } : { style: `background: ${swatch(parts, bodies)}` }), "aria-hidden": "true" }),
 							h.span.class("part-name").children(bodies.length > 1 ? `${bodies.length} × ${name}` : name),
 						),
 						change && h.span.class("part-change").children(CHANGE[change]),
@@ -245,6 +269,7 @@ export const ModelView = <M, C extends View.Children<M>>(
 		steps,
 		plates,
 		parts,
+		paint,
 		isInline = false,
 		fresh = false,
 		onFailed,
@@ -260,6 +285,8 @@ export const ModelView = <M, C extends View.Children<M>>(
 		plates?: readonly PlateArea[] | undefined;
 		/** What it is made of, to show each part in its own colour with its name. */
 		parts?: Parts | undefined;
+		/** Its colors. */
+		paint?: readonly Paint[] | undefined;
 		/** Among text that scrolls: a swipe up or down, and the wheel, scroll the page past it. */
 		isInline?: boolean;
 		fresh?: boolean;
@@ -281,6 +308,7 @@ export const ModelView = <M, C extends View.Children<M>>(
 						...(steps && { steps }),
 						...(plates && { plates: areasOf(plates) }),
 						...(parts && { parts }),
+						...(paint && { paint }),
 					}).pipe(Mount.map((failure) => (onFailed ? onFailed(failure) : Component.noop))),
 				),
 			parts && PartLabels(h, parts),
@@ -289,7 +317,7 @@ export const ModelView = <M, C extends View.Children<M>>(
 			h.div.class("model-tools").children(tools),
 		);
 
-export const liveModel = (chat: string, { revision, steps = 0, base, name, plates }: Draft) => {
+export const liveModel = (chat: string, { revision, steps = 0, base, name, plates, parts }: Draft) => {
 	const url = (file: string) => `api/draft/${chat}/${revision}/${file}`;
 	return {
 		stl: url("model.stl"),
@@ -297,6 +325,7 @@ export const liveModel = (chat: string, { revision, steps = 0, base, name, plate
 		view: `${chat}/${base?.id ?? name}`,
 		label: name,
 		plates,
+		paint: paintOf(parts),
 	};
 };
 

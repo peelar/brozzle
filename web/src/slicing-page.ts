@@ -12,7 +12,7 @@ import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { crumbs, homeOf, PageHeader, wayBack } from "./trail.ts";
-import { Blank, duration, Icon, PlateStrip, Warnings, weight } from "./ui.ts";
+import { Blank, duration, Icon, OneFilament, PlateStrip, Warnings, weight } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 import { newId } from "./insecure.ts";
 
@@ -138,6 +138,7 @@ const form = (
 						),
 				),
 			h.p.class("meta").children(profile, " · ", printer.filaments[filament]!.split(" @")[0]),
+			!strip && (plate ?? version).paint && OneFilament(h),
 			isLocal(id) && targets.length > 0 && h.p.class("meta").children("Save this design to the studio to queue a print."),
 			h.div.class("field").children(
 				h.span.attr("id", "quality").children("Quality"),
@@ -272,6 +273,7 @@ const detail = (
 			["Printer", direct?.name],
 		],
 		next: [
+			subject.isColored && !job.fit && !queued && OneFilament(h),
 			Warnings(h, job.warnings),
 			job.gcode &&
 				!queued &&

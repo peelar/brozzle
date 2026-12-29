@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import type { PlateArea, Verification } from "../../src/api.ts";
+import type { Paint, PlateArea, Verification } from "../../src/api.ts";
 import { wordedCheck } from "../../src/design-name.ts";
 import { ModelView } from "./model-view.ts";
 import { wire } from "./studio.ts";
@@ -12,7 +12,13 @@ const Actions = UiSchema.TaggedEnum({ Locate: { index: Schema.Number } });
 
 export const Checks = Html.component({
 	name: "GeometryChecks",
-	props: Schema.Struct({ report: wire<Verification>(), stl: Schema.String, plates: Schema.optional(wire<readonly PlateArea[]>()), version: Schema.Number }),
+	props: Schema.Struct({
+		report: wire<Verification>(),
+		stl: Schema.String,
+		plates: Schema.optional(wire<readonly PlateArea[]>()),
+		paint: Schema.optional(wire<readonly Paint[]>()),
+		version: Schema.Number,
+	}),
 	message: Actions,
 	model: Schema.Struct({ selected: Schema.NullOr(Schema.Number) }),
 	restore: false,
@@ -24,6 +30,7 @@ export const Checks = Html.component({
 			report: { checks, engine },
 			stl,
 			plates,
+			paint,
 			version,
 		} = h.props;
 		return h.details
@@ -50,7 +57,7 @@ export const Checks = Html.component({
 							point &&
 								selected === index &&
 								h.div.children(
-									ModelView(h, { stl, plates, point, view: stl, label: titles[kind] + " location" }, []),
+									ModelView(h, { stl, plates, paint, point, view: stl, label: titles[kind] + " location" }, []),
 									h.p
 										.class("meta")
 										.children([body && wordedCheck(body), point.map((n) => Number(n.toFixed(2))).join(", ") + " mm"].filter(Boolean).join(" · ")),

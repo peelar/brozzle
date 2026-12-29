@@ -5,7 +5,7 @@ import { designKind, type DesignSource, portable } from "../../src/portable.ts";
 import { newId } from "./insecure.ts";
 
 /** Bytes, because a private window in Safari stores no `Blob`. */
-type StoredVersion = Pick<DesignVersion, "number" | "from" | "note" | "createdAt" | "size"> & {
+type StoredVersion = Pick<DesignVersion, "number" | "from" | "note" | "createdAt" | "size" | "paint"> & {
 	source: DesignSource;
 	stl: Uint8Array<ArrayBuffer>;
 	picture: Uint8Array<ArrayBuffer> | null;
@@ -116,7 +116,7 @@ export async function localDesigns(): Promise<Design[]> {
 		.sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt));
 }
 
-export type NewLocal = Pick<StoredVersion, "note" | "source" | "stl" | "size" | "picture" | "plates"> & {
+export type NewLocal = Pick<StoredVersion, "note" | "source" | "stl" | "size" | "picture" | "plates" | "paint"> & {
 	design: string | null;
 	base: number | null;
 	newest: number | null;

@@ -2,10 +2,10 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import type { PlateArea, Print } from "../../src/api.ts";
-import { cadWords, wordedCheck } from "../../src/design-name.ts";
+import { cadWords, type Subject, wordedCheck } from "../../src/design-name.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
 import { LiveCamera } from "./camera.ts";
-import { IconLink, plannedPause, turned, Warnings } from "./ui.ts";
+import { IconLink, OneFilament, plannedPause, turned, Warnings } from "./ui.ts";
 import css from "./portal.css?inline";
 
 // Built with the app's, so that both share buttons.css.
@@ -38,7 +38,7 @@ const cameFromStudio = "navigation" in globalThis && (navigation.currentEntry?.i
 /** A size as SolidCraft saves it. A plain number gets its unit, and a formula such as `2 * wallThickness` reads as words. */
 const sizeText = ({ expr, unit = "" }: { expr: string; unit?: string }) =>
 	/^\s*-?[\d.]+\s*$/.test(expr) ? `${expr.trim()} ${unit}`.trim() : wordedCheck(expr);
-type Review = Print & { name: string; picture: string | null };
+type Review = Print & Pick<Subject, "name" | "picture" | "isColored">;
 type Shared = { name: string } & (
 	| { kind: "version"; version: number; size: number[]; plates?: number; parameters: { name: string; expr: string; unit?: string; model?: boolean }[] }
 	| { kind: "design"; design: string; versions: { number: number; size: number[]; plates?: number }[] }
@@ -237,6 +237,7 @@ function review(h: H, card: Review, busy: boolean) {
 		h.p.children(card.note, card.progress == null ? "" : ` ${card.progress}%`),
 		card.status === "awaiting_approval"
 			? [
+					card.isColored && OneFilament(h),
 					Warnings(h, card.warnings, f.ignoresFilamentCheck),
 					card.camera && LiveCamera(h, "/" + card.camera, f.printer, "The plate now, live"),
 					h.p.children("Check that the plate is clear."),

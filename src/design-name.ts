@@ -47,6 +47,8 @@ export type Subject = {
 	picture: string | null;
 	/** It came from a design that isn't there any more. */
 	isDeleted: boolean;
+	/** The design has colors, which a print doesn't get. */
+	isColored?: true;
 	/** Only a strip of the design, to test a fit. Showing the whole design for it would mislead. */
 	isStrip?: true;
 };
@@ -55,18 +57,32 @@ export type Subject = {
 export function subjectOf(file: string, design: DesignRef | null | undefined, designs: readonly Design[] | null): Subject {
 	const strip = STRIP.exec(file)?.[1];
 	if (strip) {
-		const whole = subjectOf(strip, design ?? designOf(strip, designs ?? []), designs);
+		const { isColored: _isColored, ...whole } = subjectOf(strip, design ?? designOf(strip, designs ?? []), designs);
 		return { ...whole, name: `Fit strip · ${whole.name}`, picture: null, isStrip: true };
 	}
 	const saved = design && designs?.find(({ id }) => id === design.id);
 	const version = saved?.versions.find(({ number }) => number === design?.version);
 	if (!saved || !version) return { name: inWords(file), design: null, picture: null, isDeleted: !!design && designs !== null };
 	const name = `${saved.name} v${version.number}`;
-	if (design?.plate === undefined) return { name, design: { id: saved.id, version: version.number }, picture: version.pictures[0] ?? null, isDeleted: false };
+	if (design?.plate === undefined)
+		return {
+			name,
+			design: { id: saved.id, version: version.number },
+			picture: version.pictures[0] ?? null,
+			isDeleted: false,
+			...(version.paint && { isColored: true as const }),
+		};
 	const plate = version.plates?.find(({ number }) => number === design.plate);
 	const plateName = plate?.name ?? `Plate ${design.plate}`;
 	// Never the picture of the whole design, which is more than this prints.
-	return { name: `${name} · ${plateName}`, plate: plateName, design, picture: plate?.picture ?? null, isDeleted: false };
+	return {
+		name: `${name} · ${plateName}`,
+		plate: plateName,
+		design,
+		picture: plate?.picture ?? null,
+		isDeleted: false,
+		...(plate?.paint && { isColored: true as const }),
+	};
 }
 
 /** The version or plate that a sliced file says it was made from. */

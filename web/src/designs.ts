@@ -471,6 +471,7 @@ const DesignPage = Html.component({
 												{
 													stl: part.stl,
 													plates: plate ? undefined : version.plates,
+													paint: part.paint,
 													view: plate ? `${design.id}/plate-${plate.number}` : design.id,
 													label: `${title} in 3D`,
 													fresh: model.fresh === part.stl,
@@ -633,7 +634,7 @@ const DesignPage = Html.component({
 					part.verification
 						? Checks(h, {
 								key: part.stl,
-								props: { report: part.verification, stl: part.stl, plates: plate ? undefined : version.plates, version: version.number },
+								props: { report: part.verification, stl: part.stl, plates: plate ? undefined : version.plates, paint: part.paint, version: version.number },
 							})
 						: false,
 				),

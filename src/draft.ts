@@ -13,18 +13,22 @@ import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Draft, DraftRequest, GoRequest, PlateArea, SavedVersion } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
-import { command, inspect, openCad, run } from "./cad.ts";
+import { command, inspect, measureBodies, openCad, run } from "./cad.ts";
+import { COLORS_KEY, describeColors, hasBands, paintOf, type StoredBand } from "./colors.ts";
 import {
 	bodiesIn,
 	bringTogether,
+	colorsOf,
 	createQueue,
 	currentVersion,
 	DESIGNS,
 	findVersion,
+	heightOf,
 	listDesigns,
 	listDesignsTool,
 	moveDesign,
 	oneAtATime,
+	openPainted,
 	platesIn,
 	readJson,
 	versionFile,
@@ -36,7 +40,7 @@ import { fitParameter } from "./fit-geometry.ts";
 import { backFrom, forwardFrom } from "./history.ts";
 import { growth } from "./growth.ts";
 import { callMcp, mcpTools, type Output, text, type Tool } from "./mcp.ts";
-import { areasOf } from "./plates.ts";
+import { areasOf, together } from "./plates.ts";
 import { Refused } from "./portable.ts";
 import { adoptDesign } from "./projects.ts";
 
@@ -245,7 +249,8 @@ async function keep(
 		// The way back to the saved shape is gone.
 		if (session.clean !== undefined && draft.undo < session.clean) delete session.clean;
 	}
-	const parts = shape.bodies > 1 && listeners.size > 0 ? await partsOf(client) : undefined;
+	const isShown = listeners.size > 0 && (shape.bodies > 1 || (shape.bodies === 1 && (await colorsOf(client)).isColored));
+	const parts = isShown ? await partsOf(client) : undefined;
 	await keepNotes(session, {
 		draft: {
 			revision,
@@ -281,23 +286,32 @@ export async function draftFile(chat: string, revision: number, name: string): P
 	if (!session || !isCurrent() || session.notes.draft.bodies === 0) return undefined;
 	const path = join(FOLDER, `${randomUUID()}-${name}`);
 	try {
-		const { plates } = session.notes.draft;
-		if (name === "preview.png" && plates)
-			await withCad(async (client, folder) => {
-				const copy = join(folder, "model.sc");
-				await copyFile(fileOf(session.owner), copy);
-				await run(client, "open", { path: copy });
-				await bringTogether(client, plates);
-				await run(client, "screenshot", { view: "iso", source: "model", grid: false, axes: false, width: 640, height: 480, path: join(folder, name) });
-				await copyFile(join(folder, name), path);
-			});
-		else if (name === "preview.png") await run(await cad(session), "screenshot", { view: "iso", source: "model", grid: false, width: 640, height: 480, path });
+		if (name === "preview.png") await drawPreview(session, path);
 		else await run(await cad(session), "export", { path });
 		return isCurrent() ? await readFile(path) : undefined;
 	} finally {
 		closeWhenIdle(session);
 		await rm(path, { force: true });
 	}
+}
+
+/** The open design as a small picture, with its plates close together and in its colors. */
+async function drawPreview(session: Session, path: string, paint = paintOf(session.notes.draft.parts)): Promise<void> {
+	const { plates } = session.notes.draft;
+	const size = { view: "iso", source: "model", grid: false, width: 640, height: 480 };
+	if (!plates && !hasBands(paint)) return void (await run(await cad(session), "screenshot", { ...size, path }));
+	await withCad(async (client, folder) => {
+		const [copy, stl, picture] = ["model.sc", "model.stl", "preview.png"].map((name) => join(folder, name)) as [string, string, string];
+		await copyFile(fileOf(session.owner), copy);
+		await run(client, "open", { path: copy });
+		if (hasBands(paint)) {
+			await run(client, "export", { path: stl });
+			const areas = (plates ?? []).map(({ area }) => area);
+			await openPainted(client, folder, together(await readFile(stl), areas).stl, paint!);
+		} else await bringTogether(client, plates!);
+		await run(client, "screenshot", { ...size, axes: !plates, path: picture });
+		await copyFile(picture, path);
+	});
 }
 
 const catchUp = (chat: string) =>
@@ -328,8 +342,10 @@ async function isUnsaved({ owner, notes: { draft } }: Session, client: Client): 
 	if (!draft.bodies || draft.unsaved === false) return false;
 	const { base } = draft;
 	if (!base || !(await versionNumbers(base.id)).includes(base.version)) return true;
-	const { parameters } = await versionFile(base.id, base.version);
+	const { parameters, bodies } = await versionFile(base.id, base.version);
 	if (!isDeepStrictEqual(parameters, draft.parameters.flatMap(fitParameter))) return true;
+	// Colors leave the shape as it is.
+	if (bodies && !isDeepStrictEqual(paintOf(await partsOf(client)), paintOf(bodies))) return true;
 	const path = join(FOLDER, `${owner}-${randomUUID()}.stl`);
 	try {
 		const { isError } = await callMcp(client, "export", { path });
@@ -522,7 +538,7 @@ export async function designTools(): Promise<Tool[]> {
 		});
 	});
 	await client.close();
-	return [...tools, listDesignsTool, newDesign, openDesign, saveVersion, goToVersion];
+	return [...tools, listDesignsTool, newDesign, openDesign, setColors, saveVersion, goToVersion];
 }
 
 /** Adds to what a tool answers. A program gets one object. */
@@ -604,6 +620,71 @@ const goToVersion = defineTool({
 		}),
 });
 
+const height = (description: string) => opt(str({ minLength: 1, maxLength: 200, description }));
+const setColors = defineTool({
+	name: "set_colors",
+	description:
+		"Give the open design the colors it is meant to have, which the user then sees wherever the design shows. List all of them: they replace the ones it had, and an empty list takes them away. With from or to, a color goes from one height to another, for stripes in one solid body; the later one counts where two overlap. Without them it is the color of the whole body, or of every body. Use expressions with the design's parameters for heights that should move with its sizes. The shape stays as it is. Returns the colors each body shows, and a picture. They are saved with the version.",
+	parameters: obj({
+		colors: arr(
+			obj({
+				color: str({ pattern: "^#[0-9a-fA-F]{6}$", description: "#rrggbb" }),
+				body: opt(str({ minLength: 1, maxLength: 200, description: "Default: every body" })),
+				from: height("Lower end as a height in the design, such as 5 mm or tray_height - 5 mm. Default: the bottom"),
+				to: height("Upper end, said the same way. Default: the top"),
+			}),
+			{ maxItems: 100 },
+		),
+	}),
+	execute: ({ colors }, { conversationId }) =>
+		change(conversationId, async (client, session) => {
+			const bodies = await measureBodies(client);
+			if (!bodies.length) throw new Refused("The open design is empty. Model it first.");
+			const names = bodies.map(({ name }) => name);
+			const whole = new Map<string, string>();
+			const bands: StoredBand[] = [];
+			for (const { color, body, from, to } of colors) {
+				if (body !== undefined && !names.includes(body)) throw new Refused(`There is no body ${body}. The bodies are ${names.join(", ")}.`);
+				if (from === undefined && to === undefined) {
+					for (const name of body === undefined ? names : [body]) whole.set(name, color);
+					continue;
+				}
+				const own = bodies.filter(({ name }) => body === undefined || name === body);
+				const [low, high] = [Math.min(...own.map(({ bbox }) => bbox.min[2]!)), Math.max(...own.map(({ bbox }) => bbox.max[2]!))];
+				const end = async (at: string | undefined, otherwise: number) => {
+					if (at === undefined) return otherwise;
+					const height = await heightOf(client, at);
+					if (height === undefined) throw new Refused(`${at} is no height. Give mm, or an expression with the design's parameters.`);
+					return height;
+				};
+				const [bottom, top] = [await end(from, low), await end(to, high)];
+				if (Math.min(top, high) - Math.max(bottom, low) < 0.001)
+					throw new Refused(`${color} from ${bottom} to ${top} mm shows nowhere: ${body ?? "the design"} goes from ${low} to ${high} mm.`);
+				bands.push({ color, ...(body !== undefined && { body }), ...(from !== undefined && { from }), ...(to !== undefined && { to }) });
+			}
+			const { own } = await colorsOf(client);
+			const commands = [
+				...names
+					.filter((name) => own(name)?.toLowerCase() !== whole.get(name)?.toLowerCase())
+					.map((name) => ({ command: "appearance.assign", params: { bodies: [name], ...(whole.has(name) && { color: whole.get(name) }) } })),
+				{ command: "document.metadata.set", params: { key: COLORS_KEY, value: bands.length ? { bands } : null } },
+			];
+			session.features ??= (await inspect(client)).features;
+			await run(client, "batch", { commands });
+			await keep(session, client);
+			const made = await partsOf(client);
+			const path = join(FOLDER, `${randomUUID()}.png`);
+			const picture = await drawPreview(session, path, paintOf(made)).then(
+				() => readFile(path, "base64"),
+				(error: Error) => console.error("The colors weren't drawn:", error.message),
+			);
+			await rm(path, { force: true });
+			return {
+				output: [...text({ colors: describeColors(made) }).output, ...(picture ? [{ type: "image" as const, data: picture, mimeType: "image/png" }] : [])],
+			};
+		}),
+});
+
 export type SaveDetails = SavedVersion & { size: number[] };
 
 const length = num({ minimum: 0.001, maximum: 100000 });
@@ -672,7 +753,7 @@ const saveVersion = defineTool({
 					author: "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
 				});
 			}).finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
-			const { design, version, size, library } = saved;
+			const { design, version, size, library, bodies } = saved;
 			await keep(session, client, { base: { id: design, version, newest: version }, name });
 			const { chat } = session.notes;
 			const project = await tool.commit((tx) => adoptDesign(tx, { design, name, chat, alone, projectName: project_name }), context);
@@ -680,7 +761,15 @@ const saveVersion = defineTool({
 				output: [
 					{
 						type: "text" as const,
-						text: JSON.stringify({ design_id: design, version, project, ...library, size_mm: size, verification: saved.verification }),
+						text: JSON.stringify({
+							design_id: design,
+							version,
+							project,
+							...library,
+							size_mm: size,
+							colors: describeColors(bodies),
+							verification: saved.verification,
+						}),
 					},
 					{ type: "image" as const, data: await readFile(join(DESIGNS, design, `v${version}`, "iso.png"), "base64"), mimeType: "image/png" },
 				],
