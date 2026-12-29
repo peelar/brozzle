@@ -16,7 +16,8 @@ export function agentConfig(bundle, dir) {
 		RunAtLoad: true,
 		StartInterval: 3600,
 		QueueDirectories: [join(dir, "requests")],
-		ProcessType: "Background",
+		// A person waits for this job during a restart, while it verifies a 1 GB app. Any lower priority can take minutes, and Brozzle reopened by hand meanwhile keeps the old version.
+		ProcessType: "Interactive",
 	};
 }
 
