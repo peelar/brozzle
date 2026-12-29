@@ -695,7 +695,10 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 			}),
 		);
 	}
-	if (pathname === "/api/chat-model") return json(response, 200, await choices());
+	if (pathname === "/api/chat-model") {
+		await claude.readVersions();
+		return json(response, 200, await choices());
+	}
 	if (pathname === "/api/notifications")
 		return json(response, 200, {
 			publicKey: publicKey(),

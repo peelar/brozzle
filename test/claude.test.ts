@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -55,6 +55,12 @@ if (args === 'auth status --json') {
   const loggedIn = existsSync(file);
   console.log(JSON.stringify({loggedIn}));
   process.exit(loggedIn ? 0 : 1);
+}
+if (args.startsWith('--print')) {
+  const [opus, sonnet] = existsSync(process.env.HOME + '/updated') ? ['claude-opus-5-6', 'claude-sonnet-6'] : ['claude-opus-5-5', undefined];
+  const models = [{ value: 'opus', resolvedModel: opus }, { value: 'sonnet', resolvedModel: sonnet }, { value: 'haiku', resolvedModel: 'claude-haiku-4-5-20251001' }];
+  for await (const line of process.stdin) if (JSON.parse(line).request.subtype === 'initialize') console.log(JSON.stringify({ type: 'control_response', response: { response: { models } } }));
+  process.exit(0);
 }
 const method = /^auth login --(claudeai|console|sso)$/.exec(args)?.[1];
 if (!method) process.exit(2);
@@ -163,6 +169,11 @@ for await (const line of process.stdin) {
 			["claude-code", "haiku", "For simple designs"],
 		],
 	);
+	const names = async () => (await settings()).models.filter(({ provider }) => provider === "claude-code").map(({ name }) => name);
+	assert.deepEqual(await names(), ["Sonnet", "Opus 5.5", "Haiku 4.5"], "an alias the CLI gives no version for keeps its plain name");
+	writeFileSync(join(data, "updated"), "");
+	utimesSync(cli, 1, 1);
+	assert.deepEqual(await names(), ["Sonnet 6", "Opus 5.6", "Haiku 4.5"], "updating Claude Code updates the names without a restart");
 	assert.equal((await row(remaining.cookie)).connected, true, "signing out a device leaves the completed studio login in place");
 	const opus = { provider: "claude-code", model: "opus", effort: "high" };
 	assert.ok((await access(origin, "/api/chat-model", { chat: opus }, remaining.cookie)).ok);

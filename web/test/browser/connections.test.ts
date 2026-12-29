@@ -252,10 +252,10 @@ for (const [label, viewport, mobile] of [
 			await button("Save").click();
 			await page.getByText("Saved.").waitFor();
 			await page.goto(url);
-			await page.getByRole("button", { name: /Model: Opus/ }).click();
+			await page.getByRole("button", { name: /Model: Opus 5\.6/ }).click();
 			const picker = page.locator("#agent-menu");
-			await picker.getByText("Sonnet").waitFor();
-			await picker.getByRole("button", { name: "Haiku" }).click();
+			await picker.getByText("Sonnet 5.6").waitFor();
+			await picker.getByRole("button", { name: "Haiku 5.5" }).click();
 			await message().fill("Design a headphone hook");
 			await button("Send").click();
 			await page.waitForURL("**/chats/**");

@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -38,6 +38,36 @@ async function probe(cwd: string) {
 	if (result.code === 0 && status?.loggedIn === true) return "ready";
 	if ((result.code === 0 || result.code === 1) && status?.loggedIn === false) return "sign-in";
 	return "broken";
+}
+
+/** The installed CLI, as a key that changes when it is updated or replaced. */
+export function claudeInstall() {
+	for (const path of claudeEnv.PATH.split(delimiter)) {
+		try {
+			const file = realpathSync(join(path, "claude"));
+			return `${file} ${statSync(file).mtimeMs}`;
+		} catch {
+			// Not in this one.
+		}
+	}
+}
+
+/** The version behind each alias, such as "Opus 5.6" for opus. Asks the CLI without sending a message, so it uses no tokens. */
+export async function claudeVersions(cwd: string) {
+	const args = ["--print", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json"];
+	args.push("--no-session-persistence", "--restricted", "--tools", "", "--strict-mcp-config");
+	const asked = run("claude", args, { cwd, env: claudeEnv, timeout: 5_000, killSignal: "SIGKILL" });
+	asked.child.stdin?.on("error", () => {});
+	asked.child.stdin?.end(`${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`);
+	const events = (await asked).stdout.split("\n").flatMap((line) => (line ? [JSON.parse(line)] : []));
+	const models: { value: string; resolvedModel?: string }[] = events.find(({ type }) => type === "control_response").response.response.models;
+	return new Map(
+		models.flatMap(({ value, resolvedModel }) => {
+			// An older model's ID can end in a date, as in claude-haiku-4-5-20251001. CLIs before 2.1.197 give no ID.
+			const [, family, major, minor] = /claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(resolvedModel ?? "") ?? [];
+			return family ? [[value, `${family[0]!.toUpperCase()}${family.slice(1)} ${minor ? `${major}.${minor}` : major}`] as const] : [];
+		}),
+	);
 }
 
 type Link = Extract<ClaudeSetup, { step: "open" }>;

@@ -112,15 +112,18 @@ function claudeModels(withChatGPT: boolean): AgentChoices {
 	const chat = { provider: "claude-code", model: "sonnet", effort: "medium" as Effort };
 	const choices: AgentChoices = withChatGPT ? planModels() : { models: [], providers: [], chat, fallback: null, builtIn: chat };
 	choices.providers.push({ id: "claude-code", name: "Claude Code", supports: { fallback: false, watching: false, webSearch: false } });
-	for (const name of ["Sonnet", "Opus", "Haiku"]) {
-		const id = name.toLowerCase();
+	for (const [id, name] of [
+		["sonnet", "Sonnet 5.6"],
+		["opus", "Opus 5.6"],
+		["haiku", "Haiku 5.5"],
+	] as const) {
 		const recommendation = modelRecommendation("claude-code", id);
 		choices.models.push({
 			provider: "claude-code",
 			providerName: "Claude Code",
 			id,
 			name,
-			efforts: name === "Haiku" ? ["off"] : ["low", "medium", "high"],
+			efforts: id === "haiku" ? ["off"] : ["low", "medium", "high"],
 			...(recommendation && { recommendation }),
 		});
 	}

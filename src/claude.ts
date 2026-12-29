@@ -19,7 +19,7 @@ import { defineExtension, GenerationTask, hook, type Harness } from "@earendil-w
 import { askDimensions, askMarkup, REPLIES, suggestReplies } from "./asks.ts";
 import { DATA_DIR } from "./auth.ts";
 import type { createChats } from "./chats.ts";
-import { claudeEnv, createClaudeSetup } from "./claude-setup.ts";
+import { claudeEnv, claudeInstall, claudeVersions, createClaudeSetup } from "./claude-setup.ts";
 import { CHAT_PROGRAM_MS } from "./execute.ts";
 import { serveMcp } from "./external.ts";
 import { text } from "./mcp.ts";
@@ -145,6 +145,23 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		name: label,
 		efforts: label === "Haiku" ? ["off" as const] : ["low" as const, "medium" as const, "high" as const],
 	}));
+	let versions = new Map<string, string>();
+	let reading: { install: string | undefined; done: Promise<void> } | undefined;
+	/** Claude Code can update itself while the studio runs, and then its aliases can mean newer models. */
+	function readVersions() {
+		const install = claudeInstall();
+		if (!connected || reading?.install === install) return reading?.done;
+		const done = claudeVersions(cwd).then(
+			(found) => void (versions = found),
+			() => {
+				// The names go without a version, and the next look asks again.
+				versions = new Map();
+				reading = undefined;
+			},
+		);
+		reading = { install, done };
+		return done;
+	}
 	const stream: ProviderStreams["streamSimple"] = (model, transcript, options) => {
 		const out = createAssistantMessageEventStream();
 		const block = { type: "text" as const, text: "" };
@@ -315,14 +332,17 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 			return { id: CLAUDE, name, auth: "cli", connected, ...(link && { link }) };
 		},
 		connected: () => connected,
+		readVersions,
 		busy: () => false,
 		setup,
-		models: () => (connected ? models.map((model) => ({ ...model, recommendation: modelRecommendation(CLAUDE, model.id) })) : []),
+		models: () =>
+			connected ? models.map((model) => ({ ...model, name: versions.get(model.id) ?? model.name, recommendation: modelRecommendation(CLAUDE, model.id) })) : [],
 		defaults: () => ({ provider: CLAUDE, model: "sonnet", effort: "medium" }),
 		modelRef: (modelId) => ({ provider: CLAUDE, modelId }),
 		ownsPiProvider: (id) => id === CLAUDE,
 		piProviderIds: () => [CLAUDE],
-		check: async () => {},
+		// Ahead of the first message box, which would wait for it.
+		check: async () => void readVersions(),
 		async signIn() {
 			const result = await setup.connect();
 			if (result.step !== "connected") throw new Refused(result.error ?? "Connect Claude Code in Settings → Agents.");
@@ -337,5 +357,5 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 			changes.on("change", listener);
 			return () => void changes.off("change", listener);
 		},
-	} satisfies StudioProvider & { setup: typeof setup };
+	} satisfies StudioProvider & { setup: typeof setup; readVersions: typeof readVersions };
 }
