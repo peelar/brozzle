@@ -29,6 +29,14 @@
 	max-width: none;
 	margin-top: 40px;
 }
+.deleted-link {
+	margin-top: 28px;
+}
+.project-deleted .button {
+	flex: none;
+	margin-left: auto;
+}
+.project-deleted li,
 .project-drafts li {
 	display: flex;
 	align-items: center;

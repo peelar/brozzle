@@ -123,6 +123,8 @@ A studio has one owner, and every device signs in as them. **Settings → Device
 
 A studio that had email and password accounts keeps the first one, whoever set the studio up, with its designs, chats, printers, memories and AI sign-in. Its signed-in devices stay signed in. Other accounts no longer sign in, their share links stop working, and their folders under `DATA_DIR/workspaces` stay as they were.
 
+A deleted project or design can be restored for 30 days, from **Recently deleted** below the projects. Its files wait in the workspace folder's `deleted` until then. The studio removes them within an hour after that, or when it next starts.
+
 Stop the studio before backing up all of `DATA_DIR`. Keep the account database, session secret and workspace folders together and private.
 
 ## Connect an AI

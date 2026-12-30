@@ -1,18 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import { type ConversationId, defineDoc, defineTool, section, type Tx } from "@earendil-works/pi-durable";
 import { arr, bool, compile, int, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { adriftWithout, type checkAssembly, designOf, placedIn, placesOf } from "./assembly.ts";
-import type { Design, Project, ProjectDesign, PurchasedPart, Reference, SizeSource } from "./api.ts";
+import type { Deleted, Design, Project, ProjectDesign, PurchasedPart, Reference, SizeSource } from "./api.ts";
+import { DATA_DIR } from "./auth.ts";
 import { ChatsDoc } from "./chats.ts";
-import { copyDesign, createQueue, currentVersion, deleteDesign, DESIGNS, designName, Stale, versionFile, versionNumbers } from "./designs.ts";
+import { copyDesign, createQueue, currentVersion, DESIGNS, designName, isId, putAway, Stale, takeBack, versionFile, versionNumbers } from "./designs.ts";
 import { copyFits, getFit } from "./fit.ts";
 import { copyInstructions, listInstructions } from "./instructions.ts";
 import { text } from "./mcp.ts";
 import { checkMemory } from "./memories.ts";
 import { byAgent, sizeProblem, sizesOf } from "./part-sizes.ts";
-import { printsOf, standing } from "./pieces.ts";
+import { KEPT_DAYS, printsOf, standing } from "./pieces.ts";
 import { cleanText, Refused } from "./portable.ts";
 import { PrintsDoc } from "./print-job.ts";
 import { verifyReference } from "./references.ts";
@@ -23,7 +25,10 @@ import { show } from "./visuals.ts";
 // A design that follows is kept with version 0, and `current` names the version its design is on on the way out.
 // `given` has the names Brozzle gave to projects by itself, by their ids. One with another name by now was named by someone.
 // It stands apart from the projects, so that a studio that goes back to an older Brozzle reads them as before.
-type Projects = { projects: Project[]; given?: Record<string, string> };
+// So does `deleted`, with what can be restored.
+type Projects = { projects: Project[]; given?: Record<string, string>; deleted?: Kept[] };
+/** Something deleted: the projects it was in as they were, and the designs whose files lie in the folder with its id. With `design`, only that went. */
+type Kept = { id: string; at: number; name: string; design?: string; designs: string[]; projects: Project[]; given: Record<string, string> };
 export const ProjectsDoc = defineDoc<Projects>({
 	kind: "studio.projects",
 	version: 1,
@@ -315,32 +320,165 @@ export async function saveProject(tx: Tx, input: Project, by: "person" | "agent"
 
 type Commit = <T>(change: (tx: Tx) => Promise<T>) => Promise<T>;
 
-/**
- * Deletes a project and its designs, but for one that another project has too. The project goes first: were the studio to
- * stop in between, a design left over would get a project again, and none would be lost that was meant to stay.
- */
-export async function deleteProject(commit: Commit, input: unknown): Promise<void> {
-	if (!deletion.check(input)) throw new Refused("Choose a project to delete.");
-	const designs = await commit(async (tx) => {
-		const doc = await tx.doc(ProjectsDoc);
-		const project = doc.projects[existing(doc.projects, input)]!;
-		const own = [...new Set(project.designs.map((link) => link.design))];
-		// A page from before this still says that they stay.
-		if (own.length && !input.designs) throw new Stale("Deleting a project now deletes its designs too. Reload the page first.");
-		drop(doc, project.id);
-		return own.filter((design) => !doc.projects.some((other) => holds(other, design)));
-	});
-	for (const design of designs) await deleteDesign(design);
+const DELETED = resolve(DATA_DIR, "deleted");
+const DAY = 86_400_000;
+const goneAt = ({ at }: Kept) => at + KEPT_DAYS * DAY;
+/** Deleting, restoring and clearing out take turns, so that none finds the files of another half moved. */
+const inTurn = createQueue();
+
+/** Remembers projects as they are before something in them is deleted. */
+function keep(doc: Projects, what: { name: string; design?: string; designs: string[] }, projects: readonly Project[]): Kept {
+	const given = Object.fromEntries(projects.flatMap(({ id }) => (doc.given?.[id] === undefined ? [] : [[id, doc.given[id]]])));
+	const kept: Kept = { ...what, id: randomUUID(), at: Date.now(), projects: plain([...projects]), given };
+	doc.deleted ??= [];
+	doc.deleted.unshift(kept);
+	return kept;
+}
+async function putAwayAll({ id, designs }: Kept) {
+	for (const design of designs) await putAway(design, join(DELETED, id));
 }
 
-/** Deletes a design and takes it out of its project. */
-export async function removeDesign(commit: Commit, design: unknown): Promise<void> {
-	if (typeof design !== "string") throw new Refused("Choose a design to delete.");
-	await commit(async (tx) => {
-		const doc = await tx.doc(ProjectsDoc);
-		for (const project of doc.projects.filter((one) => holds(one, design))) takeOut(doc, project, design);
+/**
+ * Deletes a project and its designs, but for one that another project has too. They can be restored for `KEPT_DAYS`. The
+ * project goes first: were the studio to stop in between, `tidyDeleted` moves the designs left over.
+ */
+export function deleteProject(commit: Commit, input: unknown): Promise<void> {
+	if (!deletion.check(input)) throw new Refused("Choose a project to delete.");
+	return inTurn(async () => {
+		const kept = await commit(async (tx) => {
+			const doc = await tx.doc(ProjectsDoc);
+			const project = doc.projects[existing(doc.projects, input)]!;
+			const own = [...new Set(project.designs.map((link) => link.design))];
+			// A page from before this still says that they stay.
+			if (own.length && !input.designs) throw new Stale("Deleting a project now deletes its designs too. Reload the page first.");
+			const designs = own.filter((design) => !doc.projects.some((other) => other.id !== project.id && holds(other, design)));
+			const kept = keep(doc, { name: project.name, designs }, [project]);
+			drop(doc, project.id);
+			return kept;
+		});
+		await putAwayAll(kept);
 	});
-	await deleteDesign(design);
+}
+
+/** Deletes a design and takes it out of its project. It can be restored for `KEPT_DAYS`. */
+export function removeDesign(commit: Commit, design: unknown): Promise<void> {
+	if (typeof design !== "string" || !isId(design)) throw new Refused("Choose a design to delete.");
+	return inTurn(async () => {
+		if (!(await versionNumbers(design)).length) return;
+		const name = await designName(design);
+		const kept = await commit(async (tx) => {
+			const doc = await tx.doc(ProjectsDoc);
+			const holders = doc.projects.filter((one) => holds(one, design));
+			const kept = keep(doc, { name, design, designs: [design] }, holders);
+			for (const project of holders) takeOut(doc, project, design);
+			return kept;
+		});
+		await putAwayAll(kept);
+	});
+}
+
+/** Undoes `takeOut` in a project that went on without the design. A part that was placed anew since stays where it is. */
+function putBack(project: Project, before: Project, design: string) {
+	claimParts(project);
+	const left = [...placedIn(before, design), ...adriftWithout(before, design)].map((part) => part.id);
+	const parts = plain(project.parts);
+	for (const part of parts) {
+		const was = before.parts.find(({ id }) => id === part.id)?.reference;
+		if (!was || !part.reference?.unplaced || (was.design !== design && !left.includes(part.id)) || placesOf(was).length > part.quantity) continue;
+		const { unplaced: _unplaced, ...reference } = part.reference;
+		const { x, y, z, up, spin, also, unplaced } = was;
+		const sits = designOf(before, was);
+		part.reference = {
+			...reference,
+			x,
+			y,
+			z,
+			...(up && { up }),
+			...(spin && { spin }),
+			...(also && { also }),
+			...(unplaced && { unplaced }),
+			...(sits && { design: sits }),
+		};
+	}
+	project.parts = parts;
+	project.designs = [...plain(project.designs), ...before.designs.filter((link) => link.design === design)];
+	project.revision++;
+}
+
+/** What can still be restored, last deleted first. */
+export const listDeleted = ({ deleted = [] }: Projects): Deleted[] =>
+	deleted
+		.filter((kept) => goneAt(kept) > Date.now())
+		.map((kept) => ({
+			id: kept.id,
+			name: kept.name,
+			...(kept.design !== undefined && { design: kept.design }),
+			designs: kept.designs.length,
+			until: new Date(goneAt(kept)).toISOString(),
+		}));
+
+/**
+ * Brings back a deleted project, or a deleted design into the project it was in. When that project is gone too, the
+ * design gets one of its own. Links, prints, fit tests and instructions name them by their ids, so they work again.
+ */
+export function restoreDeleted(commit: Commit, input: unknown): Promise<void> {
+	const id = (input as { id?: unknown } | null)?.id;
+	return inTurn(async () => {
+		const kept = await commit(async (tx) => {
+			const found = (await tx.doc(ProjectsDoc)).deleted?.find((one) => one.id === id);
+			if (!found || goneAt(found) <= Date.now()) throw new Refused("This can no longer be restored.");
+			return plain(found);
+		});
+		// The files first: were the studio to stop in between, `tidyDeleted` puts them away again, and it can be restored once more.
+		for (const design of kept.designs) await takeBack(design, join(DELETED, kept.id));
+		await commit(async (tx) => {
+			const doc = await tx.doc(ProjectsDoc);
+			const { projects } = doc;
+			doc.deleted = plain(doc.deleted ?? []).filter((one) => one.id !== kept.id);
+			const { design, name } = kept;
+			for (const before of kept.projects) {
+				const project = projects.find((one) => one.id === before.id);
+				if (project) {
+					if (design !== undefined && !holds(project, design) && project.designs.length < 100) putBack(project, before, design);
+					continue;
+				}
+				// The project of a one-off went with its design. Any other was deleted since, with what is left of it.
+				if (
+					design !== undefined &&
+					(!before.designs.every((link) => link.design === design) || doc.deleted.some((one) => one.projects.some(({ id }) => id === before.id)))
+				)
+					continue;
+				projects.unshift(before);
+				if (kept.given[before.id] !== undefined) {
+					doc.given ??= {};
+					doc.given[before.id] = kept.given[before.id]!;
+				}
+			}
+			if (design !== undefined) await adoptDesign(tx, { design, name, alone: true });
+		});
+		await rm(join(DELETED, kept.id), { recursive: true, force: true });
+	});
+}
+
+/** Finishes what a stop of the studio cut short, and removes for good what was kept long enough. */
+export function tidyDeleted(commit: Commit): Promise<void> {
+	return inTurn(async () => {
+		const { projects, deleted } = await commit(async (tx) => {
+			const doc = await tx.doc(ProjectsDoc);
+			return plain({ projects: doc.projects, deleted: doc.deleted ?? [] });
+		});
+		const old = deleted.filter((kept) => goneAt(kept) <= Date.now());
+		for (const kept of deleted) {
+			const designs = kept.designs.filter((design) => !projects.some((project) => holds(project, design)));
+			await putAwayAll({ ...kept, designs });
+		}
+		for (const { id } of old) await rm(join(DELETED, id), { recursive: true, force: true });
+		if (!old.length) return;
+		await commit(async (tx) => {
+			const doc = await tx.doc(ProjectsDoc);
+			doc.deleted = plain(doc.deleted ?? []).filter((kept) => !old.some(({ id }) => id === kept.id));
+		});
+	});
 }
 
 /** A chat started on a project's page is one of its chats. */
@@ -509,7 +647,10 @@ export async function placeDesign(commit: Commit, input: unknown, chat?: string)
 			return target;
 		});
 	} catch (error) {
-		if (copy) await deleteDesign(placed);
+		if (copy) {
+			await putAway(placed, DELETED);
+			await rm(join(DELETED, placed), { recursive: true, force: true });
+		}
 		throw error;
 	}
 }

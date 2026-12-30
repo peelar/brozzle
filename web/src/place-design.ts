@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { Button, Dialog } from "effect/ui/kit";
 import type { Design, Placement, Project } from "../../src/api.ts";
 import { adriftWithout, placedIn } from "../../src/assembly.ts";
+import { KEPT_DAYS } from "../../src/pieces.ts";
 import { sharedProjects } from "./links.ts";
 import { Navigation, post, wire } from "./studio.ts";
 import { Icon } from "./ui.ts";
@@ -33,6 +34,9 @@ export function orphansNote(projects: readonly Project[], design: string): strin
 	return parts && ` ${parts} stays on the shopping list, without a place.`;
 }
 
+/** Where what was deleted can be restored. */
+export const restoreNote = `You can restore it for ${KEPT_DAYS} days from Recently deleted, below your projects.`;
+
 /** What goes with a project. A design that another project has too stays there. */
 export function deletingNote(projects: readonly Project[], designs: readonly Design[], project: Project): string {
 	const held = designs.filter(({ id }) => holdersOf([project], id).length);
@@ -46,8 +50,8 @@ export function deletingNote(projects: readonly Project[], designs: readonly Des
 			: "It has no designs of its own.",
 		elsewhere.length &&
 			`${listed(elsewhere.map(({ name }) => name))} ${elsewhere.length === 1 ? "is" : "are"} in another project too and ${elsewhere.length === 1 ? "stays" : "stay"} there.`,
-		going.length > 1 && "Move out what you want to keep first.",
 		"Its chats stay.",
+		restoreNote,
 	]
 		.filter(Boolean)
 		.join(" ");

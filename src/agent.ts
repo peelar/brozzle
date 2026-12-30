@@ -40,7 +40,17 @@ import {
 } from "./providers.ts";
 import { readProjectsWith } from "./bought.ts";
 import { savePartTool } from "./parts.ts";
-import { checkAssemblyTool, houseDesigns, listProjects, moveDesignTool, noteProjectTool, projectContext, ProjectsDoc, saveProjectTool } from "./projects.ts";
+import {
+	checkAssemblyTool,
+	houseDesigns,
+	listProjects,
+	moveDesignTool,
+	noteProjectTool,
+	projectContext,
+	ProjectsDoc,
+	saveProjectTool,
+	tidyDeleted,
+} from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
 import { cancelSleep, notifyUser, Sleep, sleep } from "./sleep.ts";
 import { readThread, searchThreads } from "./threads.ts";
@@ -397,8 +407,11 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	await loadDrafts();
 	void findChats(() => savedInChats(harness))
 		.catch((error) => console.error("Couldn't look up the chats of the saved versions:", error))
+		.then(() => tidyDeleted((change) => harness.commit(change, context)))
 		.then(async () => houseDesigns((change) => harness.commit(change, context), await listDesigns()))
 		.catch((error) => console.error("Couldn't give every design a project:", error));
+	const tidy = () => tidyDeleted((change) => harness.commit(change, context)).catch((error) => console.error("Couldn't clear out what was deleted:", error));
+	setInterval(tidy, 3_600_000).unref();
 	void findBodies().catch((error) => console.error("Couldn't look up the parts of the saved versions:", error));
 	void retakePictures().catch((error) => console.error("Couldn't take the pictures of designs with several plates again:", error));
 	// So that an answer cut short by a restart goes on with its tools. A studio without a reachable printer starts too.

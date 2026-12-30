@@ -967,13 +967,31 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("button", { name: "Delete" }).click();
 			const remove = page.getByRole("dialog", { name: "Delete Desk lamp?" });
 			await remove
-				.getByText(/^This deletes its 3 designs, with \d+ versions\. Links to them stop working\. Move out what you want to keep first\. Its chats stay\.$/)
+				.getByText(
+					/^This deletes its 3 designs, with \d+ versions\. Links to them stop working\. Its chats stay\. You can restore it for 30 days from Recently deleted, below your projects\.$/,
+				)
 				.waitFor();
 			await shot("project-delete");
 			await remove.getByRole("button", { name: "Delete project" }).click();
 			await page.waitForURL(/\/projects$/);
 			await page.getByRole("link", { name: /Cable box/ }).waitFor();
 			await page.getByRole("link", { name: "Desk lamp" }).waitFor({ state: "detached" });
+
+			const deleted = page.getByRole("link", { name: "Recently deleted" });
+			await deleted.scrollIntoViewIfNeeded();
+			await shot("projects-deleted-link");
+			await deleted.click();
+			await heading("Recently deleted");
+			await page.getByText("Project · 3 designs · 30 days left").waitFor();
+			await page.getByText("Project · 2 designs · 6 days left").waitFor();
+			await shot("projects-deleted");
+			await page.getByRole("button", { name: "Restore Desk lamp" }).click();
+			await page.getByText("Desk lamp is back.").waitFor();
+			assert.equal(await page.getByRole("button", { name: "Restore Desk lamp" }).count(), 0);
+			await shot("projects-restored");
+			await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Projects" }).click();
+			await page.getByRole("link", { name: /Desk lamp/ }).click();
+			await page.locator(".project-piece").getByText("Drill guide").waitFor();
 		});
 
 		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {

@@ -76,7 +76,7 @@ export async function versionNumbers(id: string): Promise<number[]> {
 	return names.flatMap((name) => (/^v\d+$/.test(name) ? [Number(name.slice(1))] : [])).sort((a, b) => b - a);
 }
 
-const isId = (id: string) => /^[a-z0-9][a-z0-9-]*$/.test(id);
+export const isId = (id: string) => /^[a-z0-9][a-z0-9-]*$/.test(id);
 const folderOf = (id: string, version: number) => join(DESIGNS, id, `v${version}`);
 export const versionFile = (id: string, version: number) => readJson<VersionFile>(join(folderOf(id, version), "version.json"));
 /** The id stands in for a design that was deleted. */
@@ -531,17 +531,26 @@ export function platesIn(name: string, file: Buffer): PlateArea[] {
 const MAX_SETTINGS = 16 * 1024 * 1024;
 
 /**
- * Removes every version of a design. Its empty folder stays, so a new design never takes the id
- * that old share links, fit tests and print cards name. Prints keep their own sliced files.
+ * Moves a design with every version to another folder. An empty folder stays in its place, so a new design never takes
+ * the id that old share links, fit tests and print cards name. Prints keep their own sliced files.
  */
-export function deleteDesign(id: unknown): Promise<void> {
-	if (typeof id !== "string" || !isId(id)) throw new Refused("Choose a design to delete.");
+export function putAway(id: string, to: string): Promise<void> {
 	return oneAtATime(async () => {
-		if (!(await versionNumbers(id)).length) return;
-		const trash = join(DESIGNS, `.${randomUUID()}`);
-		await rename(join(DESIGNS, id), trash);
-		await mkdir(join(DESIGNS, id));
-		await rm(trash, { recursive: true, force: true });
+		if ((await versionNumbers(id)).length) {
+			await mkdir(to, { recursive: true });
+			await rename(join(DESIGNS, id), join(to, id));
+			for (const listener of changed) listener();
+		}
+		await mkdir(join(DESIGNS, id), { recursive: true });
+	});
+}
+
+/** Puts a design back that `putAway` moved, if it is there. */
+export function takeBack(id: string, from: string): Promise<void> {
+	return oneAtATime(async () => {
+		await rename(join(from, id), join(DESIGNS, id)).catch((error: NodeJS.ErrnoException) => {
+			if (error.code !== "ENOENT") throw error;
+		});
 		for (const listener of changed) listener();
 	});
 }

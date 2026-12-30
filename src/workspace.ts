@@ -63,7 +63,19 @@ import { getFile } from "./library.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
 import { isModeling, isUnsaved, savedBy } from "./modeling.ts";
-import { current, deleteProject, houseDesign, joinProject, placeDesign, ProjectsDoc, removeDesign, saveProject, validateProject } from "./projects.ts";
+import {
+	current,
+	deleteProject,
+	houseDesign,
+	joinProject,
+	listDeleted,
+	placeDesign,
+	ProjectsDoc,
+	removeDesign,
+	restoreDeleted,
+	saveProject,
+	validateProject,
+} from "./projects.ts";
 import { EFFORTS, Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
@@ -648,6 +660,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 		return bytes ? sendFile(response, "reference.stl", bytes, FOREVER) : json(response, 404, { error: "No such reference." });
 	}
 	if (pathname === "/api/projects") return json(response, 200, await Promise.all((await harness.snapshot(ProjectsDoc, context))!.projects.map(current)));
+	if (pathname === "/api/projects/deleted") return json(response, 200, listDeleted((await harness.snapshot(ProjectsDoc, context))!));
 	if (pathname === "/api/memories") return json(response, 200, await harness.snapshot(MemoriesDoc, context));
 	if (pathname === "/api/designs") {
 		const [designs, fits, instructions, scenes] = await Promise.all([listDesigns(), listFits(), listInstructions(), listScenes()]);
@@ -792,6 +805,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		case "/api/projects/delete": {
 			return deleteProject((change) => harness.commit(change, context), await body.json().catch(() => null));
 		}
+		case "/api/projects/restore":
+			return restoreDeleted((change) => harness.commit(change, context), await body.json().catch(() => null));
 		case "/api/memories": {
 			const change = await body.json().catch(() => null);
 			await harness.commit(async (tx) => changeMemories(await tx.doc(MemoriesDoc), change), context);

@@ -2,6 +2,9 @@
 // nothing here may reach the disk or a printer.
 import type { Print, PrintOutcome } from "./api.ts";
 
+/** How long a deleted project or design can be restored. */
+export const KEPT_DAYS = 30;
+
 export type PiecePrint = {
 	job: string;
 	version: number;
