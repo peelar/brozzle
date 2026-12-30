@@ -20,7 +20,7 @@ Messages may arrive from the user while you work. Take from them what changes th
 
 # Colors
 When the request is about color, such as a test of an AMS, a sign with letters in another color or parts in different filaments, choose the colors yourself and give them with set_colors before you save. Give the filament colors the user named or has loaded, else ones that are easy to tell apart. One solid body with stripes takes one color for each range of heights, tied to the parameters, so that the stripes stay right when a size changes. Colors side by side at one height need a body of their own each. Leave the colors out when they don't matter. appearance.assign and colors on single faces are for your own screenshots; the user doesn't see face colors.
-Say only colors that the result of set_colors or save_version lists. They are what the design is meant to look like, and Brozzle prints all of it in one filament.
+Say only colors that the result of set_colors or save_version lists. They are what the design is meant to look like. Brozzle prints stripes in color from an AMS, and colors side by side in one filament.
 
 # Work in versions
 The CAD program holds the last model of this chat, which may be another part, or nothing. Begin with new_design, or with open_design to change a saved one: it opens its main version, the one the user is on, which may be older than the newest. When they ask for an earlier or later version, or to make one the main version, call go_to_version. To the user, call it the main version, as the studio does, never the current one. Only when the user changed the open design by hand and wants that design changed, go on from it as it is: inspect it, and don't open it again, which would lose their changes.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { painted, shownColors, storedBands } from "../../src/colors.ts";
+import { chooseSpools, painted, shownColors, spoolsFor, storedBands, stripesOf } from "../../src/colors.ts";
 
 const [RED, BLUE, GREEN] = ["#ff0000", "#0000ff", "#00ff00"];
 
@@ -68,4 +68,62 @@ test("a shared file can't bring anything but colors and heights", () => {
 	assert.deepEqual(storedBands({ [key]: { bands } }), [{ color: RED, to: "2 mm" }]);
 	assert.deepEqual(storedBands({ [key]: { bands: "all" } }), []);
 	assert.deepEqual(storedBands(undefined), []);
+});
+
+test("stripes cover the whole height, and parts in different colors have none", () => {
+	const bands = [
+		{ color: RED, from: 2, to: 4 },
+		{ color: BLUE, from: 6 },
+	];
+	const stripes = [
+		{ color: null, from: -Infinity },
+		{ color: RED, from: 2 },
+		{ color: null, from: 4 },
+		{ color: BLUE, from: 6 },
+	];
+	assert.deepEqual(stripesOf([{ triangles: 12, bands }]), stripes);
+	assert.deepEqual(
+		stripesOf([
+			{ triangles: 12, bands },
+			{ triangles: 8, bands },
+		]),
+		stripes,
+	);
+	assert.deepEqual(stripesOf([{ triangles: 12, color: RED }]), [{ color: RED, from: -Infinity }]);
+	assert.equal(
+		stripesOf([
+			{ triangles: 12, color: RED },
+			{ triangles: 12, color: BLUE },
+		]),
+		undefined,
+	);
+	assert.equal(stripesOf(undefined), undefined);
+});
+
+test("each color gets the loaded spool that looks most like it, unless another was picked", () => {
+	const spool = (id: number, color: string | null, type = "PLA") => ({ id, name: `Spool ${id}`, type, color });
+	const trays = [spool(0, "#101010"), spool(1, "#C12E1F"), spool(2, "#0A2989"), spool(3, "#D8232A", "PETG"), spool(4, null), spool(254, "#D8232A")];
+	const loaded = spoolsFor("PLA", 2, trays);
+	// The holder outside the AMS prints only a design in one color, and PETG doesn't go with PLA.
+	assert.deepEqual(
+		loaded.map(({ id }) => id),
+		[0, 1, 2, 4],
+	);
+	assert.ok(spoolsFor("PLA", 1, trays).some(({ id }) => id === 254));
+	const stripes = [
+		{ color: "#d8232a", from: -Infinity },
+		{ color: "#1d5fd0", from: 2 },
+		{ color: "#d8232a", from: 4 },
+	];
+	const pick = (chosen: Record<string, number>) => chooseSpools(stripes, loaded, (color) => chosen[color!]).map(({ design, tray }) => [design, tray]);
+	assert.deepEqual(pick({}), [
+		["#d8232a", 1],
+		["#1d5fd0", 2],
+	]);
+	assert.deepEqual(pick({ "#1d5fd0": 0 }), [
+		["#d8232a", 1],
+		["#1d5fd0", 0],
+	]);
+	// A picked spool that was taken out counts no more.
+	assert.deepEqual(pick({ "#1d5fd0": 9 }), pick({}));
 });

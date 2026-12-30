@@ -11,7 +11,15 @@ On a [server](server.md), `brozzle printer add --host IP --code ACCESS_CODE` doe
 
 brozzle needs the ports 8883, 990 and, for the camera of a P1 or A1, 6000 of the printer, and the ones it opens for an upload. It only talks to a device with a certificate from Bambu Lab for that printer's serial number.
 
-With printers connected directly, it can't print in more than one filament at once or on printers with two nozzles, so a design with several colors comes out in one. Only a P1 or A1 sends camera pictures.
+It can't print on printers with two nozzles. Only a P1 or A1 sends camera pictures.
+
+### Print in color
+
+A design with stripes, where each height has one color, prints in color from the spools in an AMS. When you slice it for a printer, brozzle picks the loaded spool that looks most like each color, and you can pick another. All spools are of one material. The approval card lists every spool, and brozzle checks each one again right before the start: when one changed, it asks you again.
+
+At each change the printer cleans its nozzle on a waste tower next to the part, which costs time and filament. The slice says how much. When the tower doesn't fit on the plate, brozzle says so and slices nothing. It needs 56 mm of the plate next to the part, on one side.
+
+Colors side by side at one height, such as letters in another color, print in one filament so far. Printing in color is new and was tested with the real slicer and simulated printers only, so stay near the printer for your first color print.
 
 ### Test printer control
 

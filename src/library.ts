@@ -37,7 +37,10 @@ export type Job = {
 	fileId: number;
 	printerId: number;
 	printerName: string;
+	/** The spool it prints from, or the first of several. */
 	tray: number;
+	/** A JSON list of the spool for each filament of its file, when there are several. */
+	trays: string | null;
 	trayName: string;
 	state: JobState;
 	note: string | null;
@@ -71,6 +74,7 @@ function database(): DatabaseSync {
 		INSERT INTO sqlite_sequence (name, seq) SELECT name, ${FIRST} FROM (SELECT 'files' AS name UNION SELECT 'jobs') WHERE name NOT IN (SELECT name FROM sqlite_sequence);
 	`);
 	if (!db.prepare("SELECT 1 FROM pragma_table_info('pauses') WHERE name = 'reason'").get()) db.exec("ALTER TABLE pauses ADD COLUMN reason TEXT");
+	if (!db.prepare("SELECT 1 FROM pragma_table_info('jobs') WHERE name = 'trays'").get()) db.exec("ALTER TABLE jobs ADD COLUMN trays TEXT");
 	if (!db.prepare("SELECT 1 FROM pragma_table_info('jobs') WHERE name = 'code'").get()) {
 		db.exec("BEGIN IMMEDIATE; ALTER TABLE jobs ADD COLUMN code TEXT");
 		for (const [note, code] of CODES_BY_NOTE) db.prepare("UPDATE jobs SET code = ? WHERE note = ?").run(code, note);
@@ -132,6 +136,7 @@ export function gcodeOf(id: number): Buffer {
 	return unzip(entry);
 }
 
+export const traysOf = ({ tray, trays }: Pick<Job, "tray" | "trays">): number[] => (trays ? (JSON.parse(trays) as number[]) : [tray]);
 export const getJob = (id: number) => database().prepare("SELECT * FROM jobs WHERE id = ?").get(id) as Job | undefined;
 /** The job that was sent with this id. */
 export const jobOf = (dispatch: string) => database().prepare("SELECT * FROM jobs WHERE dispatch = ?").get(dispatch) as Job | undefined;
@@ -139,10 +144,23 @@ export const hasActiveJob = (printerId: number) =>
 	Boolean(database().prepare("SELECT 1 FROM jobs WHERE printerId = ? AND state IN ('sending', 'printing') LIMIT 1").get(printerId));
 export const listJobs = () => database().prepare("SELECT * FROM jobs ORDER BY id DESC LIMIT 200").all() as Job[];
 
-export function addJob({ fileId, printerId, printerName, tray, trayName }: Pick<Job, "fileId" | "printerId" | "printerName" | "tray" | "trayName">): Job {
+export function addJob({
+	fileId,
+	printerId,
+	printerName,
+	trays,
+}: Pick<Job, "fileId" | "printerId" | "printerName"> & { trays: { id: number; name: string }[] }): Job {
 	const { lastInsertRowid } = database()
-		.prepare("INSERT INTO jobs (fileId, printerId, printerName, tray, trayName, state, createdAt) VALUES (?, ?, ?, ?, ?, 'held', ?)")
-		.run(fileId, printerId, printerName, tray, trayName, now());
+		.prepare("INSERT INTO jobs (fileId, printerId, printerName, tray, trays, trayName, state, createdAt) VALUES (?, ?, ?, ?, ?, ?, 'held', ?)")
+		.run(
+			fileId,
+			printerId,
+			printerName,
+			trays[0]!.id,
+			trays.length > 1 ? JSON.stringify(trays.map(({ id }) => id)) : null,
+			trays.map(({ name }) => name).join(", "),
+			now(),
+		);
 	return getJob(Number(lastInsertRowid))!;
 }
 

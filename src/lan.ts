@@ -1,5 +1,6 @@
 // Talks to one Bambu Lab printer on the local network: MQTT for its state and commands, FTPS for files, and the camera
 // of the P1 and A1. The access code allows all of it.
+import { EXTERNAL } from "./colors.ts";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
@@ -60,7 +61,6 @@ export type Tray = {
 	/** `#RRGGBB` */
 	color: string | null;
 };
-export const EXTERNAL = 254;
 
 export type Status = {
 	state: string;
@@ -188,7 +188,8 @@ export function controlCheck({ vt_tray, vir_slot }: Report) {
 	};
 }
 
-export type StartCommand = { file: string; jobId: string; tray: number };
+/** `trays` has the spool for each filament of the file, in the order its G-code numbers them. */
+export type StartCommand = { file: string; jobId: string; trays: number[] };
 
 const COMMANDS = {
 	pause: { print: { command: "pause", param: "" } },
@@ -385,9 +386,11 @@ export class PrinterLink {
 	 * Starts a print of a file on the printer. Sends the command once, and never again by itself. Undefined when no
 	 * answer came: the print may have started then.
 	 */
-	start({ file, jobId, tray }: StartCommand): Promise<Answer | undefined> {
-		const isOutside = tray === EXTERNAL;
-		const slot = tray >= 128 ? { ams_id: tray, slot_id: 0 } : { ams_id: Math.floor(tray / 4), slot_id: tray % 4 };
+	start({ file, jobId, trays }: StartCommand): Promise<Answer | undefined> {
+		const slot = (tray: number) => {
+			if (tray === EXTERNAL) return { ams_id: 255, slot_id: 0 };
+			return tray >= 128 ? { ams_id: tray, slot_id: 0 } : { ams_id: Math.floor(tray / 4), slot_id: tray % 4 };
+		};
 		const id = this.#send({
 			print: {
 				command: "project_file",
@@ -405,9 +408,9 @@ export class PrinterLink {
 				nozzle_offset_cali: 0,
 				vibration_cali: !this.#address.serial.startsWith("22E"),
 				layer_inspect: false,
-				use_ams: !isOutside,
-				ams_mapping: [isOutside ? -1 : tray],
-				ams_mapping2: [isOutside ? { ams_id: 255, slot_id: 0 } : slot],
+				use_ams: trays.some((tray) => tray !== EXTERNAL),
+				ams_mapping: trays.map((tray) => (tray === EXTERNAL ? -1 : tray)),
+				ams_mapping2: trays.map(slot),
 				subtask_name: file.replace(/\.gcode\.3mf$/, ""),
 				profile_id: "0",
 				project_id: jobId,

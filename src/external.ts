@@ -185,7 +185,7 @@ const signatures: Record<string, string> = {
 	"designs.save":
 		"(name, note, kind?, {new_design?,despite_newer?,alone?,project_name?}?) → saves next version of open design, or with new_design a design of its own. With workspace access, a new design joins the project of the chat unless alone, and project_name renames a project that still has the name Brozzle gave it. Returns library_file_id, or one in plates for each plate, and URLs",
 	"cad.colors":
-		"([{color, body?, from?, to?}]) → the colors the design shows, in place of those it had, and a picture. from and to are heights such as '5 mm' or 'tray_height - 5 mm', for stripes in one body. They print in one filament all the same",
+		"([{color, body?, from?, to?}]) → the colors the design shows, in place of those it had, and a picture. from and to are heights such as '5 mm' or 'tray_height - 5 mm', for stripes in one body. Stripes print in color when a slice is given spools. Colors side by side print in one filament",
 	"designs.go": "(design_id, 'back' | 'forward' | version) → makes another version the main one when the user asks for it, and opens it. Every version stays",
 	"designs.versions": "(design_id)",
 	"designs.export": "(design_id, version?) → download URLs",

@@ -127,6 +127,8 @@ export type QueueAction =
 			mode: SliceSettings["mode"];
 			filament: string;
 			supports: boolean;
+			/** The spool for each color of the design. */
+			spools?: { design: string | null; tray: number }[];
 	  }
 	| { kind: "add"; request: string; slice: string; tray?: number }
 	| { kind: "review"; queueItemId: number }
@@ -244,6 +246,8 @@ const StudioModel = Schema.Struct({
 	sliceSettings: wire<SliceSettings>(),
 	targetPrinter: Schema.NullOr(Schema.Number),
 	selectedTray: Schema.NullOr(Schema.Number),
+	/** The spools the person picked for colors of the design, instead of the closest ones. */
+	pickedSpools: wire<readonly { design: string | null; tray: number }[]>(),
 	queueAction: Schema.NullOr(wire<QueueAction>()),
 	queueError: Schema.NullOr(Schema.String),
 	/** The board column a phone shows, once picked. */
@@ -278,6 +282,7 @@ export const Message = UiSchema.TaggedEnum({
 	ChangedSliceSettings: { settings: wire<Partial<SliceSettings>>() },
 	SelectedTarget: { printer: Schema.Number },
 	SelectedTray: { tray: Schema.Number },
+	PickedSpool: { design: Schema.NullOr(Schema.String), tray: Schema.Number },
 	RequestedQueueAction: { action: wire<QueueAction>() },
 	SettledQueueAction: { error: Schema.NullOr(Schema.String) },
 	SelectedSliceDesign: { design: Schema.String },

@@ -5,11 +5,18 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { MODES, PRINTER } from "../src/presets.ts";
 import { hasSlicer, presetNames } from "../src/profiles.ts";
-import { slice, type SliceJob } from "../src/slicer.ts";
+import { layersOf, slice, type SliceJob } from "../src/slicer.ts";
 import { unzip, zipEntries } from "../src/zip.ts";
 
 const block = readFileSync(new URL("../web/verify/fixtures/block.stl", import.meta.url));
 const job: SliceJob = { printer: PRINTER, mode: "standard", filament: "Generic PLA", plate: "Textured PEI Plate" };
+/** The block, as many times as wide and deep. */
+function scaled(...by: [number, number]): Buffer {
+	const wide = Buffer.from(block);
+	for (let at = 84 + 12; at < wide.length; at += 50)
+		for (let n = 0; n < 3; n++) for (const axis of [0, 1]) wide.writeFloatLE(wide.readFloatLE(at + n * 12 + axis * 4) * by[axis]!, at + n * 12 + axis * 4);
+	return wide;
+}
 const open = (file: Buffer) => Object.fromEntries(zipEntries(file).map((entry) => [entry.name, unzip(entry).toString()]));
 
 describe("slicing without another server", { skip: !hasSlicer() && "the slicer isn't installed" }, () => {
@@ -102,12 +109,57 @@ describe("slicing without another server", { skip: !hasSlicer() && "the slicer i
 		await assert.rejects(slice(block, "block", { ...job, pauses: [{ layer: 5, height_mm: 1 }] }), /one of layer/);
 	});
 
+	it("changes the spool where a stripe begins, next to a waste tower that has room", async () => {
+		const spools = ["#ffffff", "#d8232a", null].map((design, n) => ({ design, tray: 2 - n, name: "", color: ["#FFFFFF", "#D8232A", null][n]! }));
+		// The block is 10 mm of 0.2 mm layers. 3.1 mm is the middle of layer 16, which belongs to what begins there.
+		const stripes = [
+			{ color: "#ffffff", from: -Infinity },
+			{ color: "#d8232a", from: 3.1 },
+			{ color: null, from: 6 },
+			{ color: "#ffffff", from: 8 },
+		];
+		const mini = { ...job, printer: "Bambu Lab A1 mini 0.4 nozzle", filament: "Generic PLA @BBL A1M" };
+		const { file, facts } = await slice(block, "block", { ...mini, colors: { stripes, spools }, pauses: [{ layer: 31 }] });
+		const parts = open(file);
+		const { changes, layers } = layersOf(parts["Metadata/plate_1.gcode"]!);
+		assert.deepEqual(
+			changes.map(({ layer, filament }) => [layer, filament, layers[layer - 1]!.height]),
+			[
+				[16, 1, 3.2],
+				[31, 2, 6.2],
+				[41, 0, 8.2],
+			],
+		);
+		assert.deepEqual(
+			facts.filaments!.map(({ tray, design }) => [tray, design]),
+			[
+				[2, ["#ffffff"]],
+				[1, ["#d8232a"]],
+				[0, [null]],
+			],
+		);
+		assert.deepEqual(
+			facts.pauses?.map(({ layer }) => layer),
+			[31],
+		);
+		assert.ok(facts.colorCost!.minutes > 0 && facts.colorCost!.grams > 0, JSON.stringify(facts));
+		assert.match(parts["Metadata/slice_info.config"]!, /filament_maps" value="1 1 1"/);
+		assert.equal(parts["Metadata/slice_info.config"]!.match(/<filament id=/g)?.length, 3);
+
+		// All of them from one spool is the print there always was.
+		const one = spools.map((spool) => ({ ...spool, tray: 0 }));
+		const single = await slice(block, "block", { ...mini, colors: { stripes, spools: one } });
+		const plain = await slice(block, "block", mini);
+		assert.deepEqual([single.facts.minutes, single.facts.grams, single.facts.colorCost], [plain.facts.minutes, plain.facts.grams, undefined]);
+
+		await assert.rejects(slice(scaled(5.5, 8), "wide", { ...mini, colors: { stripes, spools } }), /no room on the plate for the waste tower/);
+		await assert.rejects(slice(block, "block", { ...mini, colors: { stripes, spools }, rotation: [90, 0, 0] }), /about Z only/);
+		const thin = [stripes[0]!, { color: "#d8232a", from: 5 }, { color: null, from: 5.05 }];
+		await assert.rejects(slice(block, "block", { ...mini, colors: { stripes: thin, spools } }), /red stripe is thinner than a layer/);
+	});
+
 	it("refuses what doesn't fit, isn't known or would put G-code of its own into the print", async () => {
-		const wide = Buffer.from(block);
-		for (let at = 84 + 12; at < wide.length; at += 50)
-			for (let n = 0; n < 3; n++)
-				for (const axis of [0, 1]) wide.writeFloatLE(wide.readFloatLE(at + n * 12 + axis * 4) * [8, 12][axis]!, at + n * 12 + axis * 4);
-		await assert.rejects(slice(wide, "wide", job), /too close to exclusion area/);
+		await assert.rejects(slice(scaled(8, 12), "wide", job), /too close to exclusion area/);
 		await assert.rejects(slice(block, "block", { ...job, filament: "Generic Wood" }), /no filament preset "Generic Wood".*Closest/);
 		for (const name of ["layer_change_gcode", "post_process", "machine_start_gcode", "nonsense"]) {
 			await assert.rejects(slice(block, "block", { ...job, settings: { [name]: "M104 S300" } }), /Unknown process settings/);

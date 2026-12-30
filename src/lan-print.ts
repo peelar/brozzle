@@ -3,10 +3,11 @@ import { randomInt } from "node:crypto";
 import { bool, num, obj, opt } from "@earendil-works/pi-schema";
 import type { Context } from "@earendil-works/chord/context";
 import { defineTask, defineTool } from "@earendil-works/pi-durable";
-import type { Print, PrintCode } from "./api.ts";
+import type { Print, PrintCode, SpoolUse } from "./api.ts";
 import { ChatsDoc } from "./chats.ts";
-import { EXTERNAL, isControlRefused, type Status, type Tray } from "./lan.ts";
-import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, releaseJob, setJob } from "./library.ts";
+import { EXTERNAL } from "./colors.ts";
+import { isControlRefused, type Status, type Tray } from "./lan.ts";
+import { claimJob, getFile, getJob, type Job, type LibraryFile, readChecked, releaseJob, setJob, traysOf } from "./library.ts";
 import { text } from "./mcp.ts";
 import { plannedPause, waitingNote } from "./pauses.ts";
 import { APPROVAL_VALID, Decision, DECISION_KEY, finish, POLL, PrintsDoc, tell, update } from "./print-job.ts";
@@ -22,9 +23,18 @@ type StartReply = "accepted" | "no reply" | "connection error";
 type Sent = { sentAt: number; reply?: StartReply; pauses: number; paused: boolean; seen: boolean; looks?: number };
 type State = { phase: "ask" } | { phase: "send" } | ({ phase: "watch" } & Sent);
 
-/** What the person saw on the card. Anything else needs a new approval. */
-const approves = (job: Job, { sha256 }: LibraryFile, tray: Tray | undefined) =>
-	JSON.stringify([job.id, job.fileId, sha256, job.printerId, job.tray, tray?.type ?? null, tray?.filamentId ?? null, tray?.color ?? null]);
+/** What the person saw on the card, with every spool it prints from. Anything else needs a new approval. */
+const approves = (job: Job, { sha256 }: LibraryFile, status: Status | undefined) =>
+	JSON.stringify([
+		job.id,
+		job.fileId,
+		sha256,
+		job.printerId,
+		...traysOf(job).flatMap((id) => {
+			const tray = trayIn(status, id);
+			return [id, tray?.type ?? null, tray?.filamentId ?? null, tray?.color ?? null];
+		}),
+	]);
 
 /** What following a print depends on. */
 const reported = (printerId: number) => {
@@ -56,6 +66,24 @@ export function filamentProblem({ facts }: Pick<LibraryFile, "facts">, tray: Tra
 		? undefined
 		: `${tray.name} holds ${tray.type}, and the file was sliced for ${facts?.filamentType}.`;
 }
+
+/** The first of a job's spools that something speaks against. */
+const spoolProblem = (file: LibraryFile, job: Job, status: Status | undefined) =>
+	traysOf(job)
+		.map((id) => filamentProblem(file, trayIn(status, id)))
+		.find(Boolean);
+/**
+ * The loaded spools for a file that was sliced for several: where they were then, or wherever the same color is now.
+ * Undefined when one of them isn't loaded.
+ */
+export function spoolsOf(file: Pick<LibraryFile, "facts">, trays: readonly Tray[]): Tray[] | undefined {
+	const found = (file.facts?.filaments ?? []).map(({ tray, color }) => {
+		const fitting = trays.filter((spool) => spool.id !== EXTERNAL && spool.color === color && !filamentProblem(file, spool));
+		return fitting.find(({ id }) => id === tray) ?? fitting[0];
+	});
+	return found.length > 1 && found.every((spool) => spool !== undefined) ? found : undefined;
+}
+export const hasSeveralSpools = ({ facts }: Pick<LibraryFile, "facts">) => (facts?.filaments?.length ?? 0) > 1;
 
 /** Whether the printer shows this print, and not the one before it. */
 const isOurs = ({ job }: Status, dispatch: string) => job.id === dispatch || job.name.startsWith(`brozzle-${dispatch}-`);
@@ -131,13 +159,12 @@ export const LanPrint = defineTask<Input, State, null>({
 				const problem = ownPrinter(job.printerId)?.problem;
 				if (problem) return { note: "Printer isn't ready", why: problem };
 				if (!isIdle(status)) return { note: "Printer is busy", why: "the printer is busy with another print." };
-				const tray = trayIn(status, job.tray);
 				if (!ignoresFilamentCheck) {
-					const wrongSpool = filamentProblem(file, tray);
+					const wrongSpool = spoolProblem(file, job, status);
 					if (wrongSpool) return { note: "Wrong filament", why: wrongSpool };
 				}
-				if (approves(job, file, tray) !== task.input.approves)
-					return { note: "Changed after approval", why: "the spool or the file changed after the user saw the card." };
+				if (approves(job, file, status) !== task.input.approves)
+					return { note: "Changed after approval", why: "a spool or the file changed after the user saw the card." };
 				return { status };
 			};
 
@@ -174,7 +201,7 @@ export const LanPrint = defineTask<Input, State, null>({
 			const sentAt = runtime.now();
 			// From here on the print may start, whatever goes wrong.
 			const answer = await reach(job.printerId)
-				.startPrint({ file: remote, jobId: dispatch, tray: job.tray })
+				.startPrint({ file: remote, jobId: dispatch, trays: traysOf(job) })
 				.catch(() => null);
 			if (answer?.ok === false) {
 				const blocked = isControlRefused(answer) || ownPrinter(job.printerId)?.status?.isOpen === false;
@@ -328,11 +355,17 @@ export const requestLanPrint = defineTool({
 		const printer = ownPrinter(job.printerId)!;
 		if (!printer.status) return text(`${printer.name} can't be reached. ${printer.problem ?? ""}`, true);
 		if (printer.problem) return text(`${printer.name}: ${printer.problem}`, true);
-		const tray = trayIn(printer.status, job.tray);
-		const wrongSpool = filamentProblem(file, tray);
+		const trays = traysOf(job);
+		if (trays.length !== Math.max(1, file.facts!.filaments?.length ?? 1))
+			return text("This file prints from another number of spools than it was queued with. Delete the job and queue the file again.", true);
+		const wrongSpool = spoolProblem(file, job, printer.status);
 		if (wrongSpool && !ignoresFilamentCheck)
 			return text(`${wrongSpool} Queue it for another spool, slice it again, or ask the user whether to print anyway.`, true);
 		const { facts } = file;
+		const spools = facts!.filaments?.flatMap(({ design }, n): SpoolUse[] => {
+			const spool = trayIn(printer.status, trays[n]!);
+			return design.map((color) => ({ design: color, tray: trays[n]!, name: spool?.name ?? "Unknown spool", color: spool?.color ?? null }));
+		});
 		const print: Print = {
 			chat: String(tool.conversationId),
 			queueItemId: jobId,
@@ -340,7 +373,7 @@ export const requestLanPrint = defineTool({
 			local: {
 				fileId: file.id,
 				nozzle: facts!.nozzle,
-				material: tray?.type ?? null,
+				material: trayIn(printer.status, job.tray)?.type ?? null,
 				...(facts!.mode && { mode: facts!.mode }),
 				...(facts!.source && { source: facts!.source }),
 			},
@@ -349,10 +382,13 @@ export const requestLanPrint = defineTool({
 				printer: printer.name,
 				minutes: facts!.minutes,
 				grams: facts!.grams,
-				filament: `${facts!.filament} from ${job.tray === EXTERNAL ? "the spool holder" : job.trayName}`,
+				// The card lists the spools of a print in colors.
+				filament: spools ? facts!.filament : `${facts!.filament} from ${job.tray === EXTERNAL ? "the spool holder" : job.trayName}`,
 				layer: facts!.layer,
 				plate: facts!.plate,
 				ignoresFilamentCheck,
+				...(spools && { spools }),
+				...(facts!.colorCost && { colorCost: facts!.colorCost }),
 				...(facts!.rotation && { rotation: facts!.rotation }),
 				...(facts!.pauses && { pauses: facts!.pauses.map(({ layer, minutes, reason }) => ({ layer, minutes, ...(reason ? { reason } : {}) })) }),
 			},
@@ -368,7 +404,7 @@ export const requestLanPrint = defineTool({
 			const id = await tx.createTask(
 				LanPrint,
 				// The printers cut larger numbers off, and then take every print for the same one.
-				{ jobId, approves: approves(job, file, tray), dispatch: String(randomInt(1, 2 ** 31 - 1)), name: file.name, ignoresFilamentCheck },
+				{ jobId, approves: approves(job, file, printer.status), dispatch: String(randomInt(1, 2 ** 31 - 1)), name: file.name, ignoresFilamentCheck },
 				{ ownership: { kind: "conversation" }, conversationId: tool.conversationId, background: true },
 			);
 			const owner = (await tx.doc(ChatsDoc)).chats[print.chat];

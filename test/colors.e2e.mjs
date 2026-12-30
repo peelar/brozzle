@@ -1,5 +1,5 @@
-// The colors of a design from the agent's tools to every place that shows it, and up to the approval of a print, which
-// says that it comes out in one filament. With the real CAD program and slicer, and a simulated printer.
+// The colors of a design from the agent's tools to every place that shows it, and on to a print: stripes from a spool
+// each, and colors side by side in one filament, which it says. With the real CAD program and slicer, and a simulated printer.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { fork } from "node:child_process";
@@ -85,7 +85,7 @@ const answers = {
 	],
 };
 
-test("a design shows the colors it was given everywhere, and a print of it says that it has one", { timeout: 240000 }, async (t) => {
+test("a design shows the colors it was given everywhere, and its stripes print from the spools the person approved", { timeout: 300000 }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-colors-"));
 	const printer = await createPrinter("03000A000000007");
 	let left = [];
@@ -266,33 +266,140 @@ test("a design shows the colors it was given everywhere, and a print of it says 
 	const block = (await designs()).get("plain-block").versions[0];
 	assert.ok(!("paint" in block));
 
-	// Slicing and approving say that the colors don't get into the print, and only for a design that has some.
-	const noted = async (isColored) => {
-		if (isColored) await page.getByText(NOTE).waitFor();
-		else assert.equal(await page.getByText(NOTE).count(), 0);
+	const choices = page.getByRole("group", { name: "Colors" });
+	const load = (...loaded) => {
+		printer.report.ams.ams[0].tray = loaded.map((tray_color, id) => ({ id: String(id), tray_type: "PLA", tray_info_idx: "GFA00", tray_color }));
+		return printer.say({}, true);
 	};
-	for (const [design, isColored] of [
-		["ams-bench-tray", true],
-		["plain-block", false],
-	]) {
-		await page.goto(`${origin}/designs/${design}`);
-		await page.getByRole("button", { name: "Send to printer" }).click();
+	const form = async (design) => {
+		await page.goto(`${origin}/slicing?design=${design}`);
 		await page.getByRole("button", { name: "Slice", exact: true }).waitFor();
-		await noted(isColored);
-		if (isColored) await shot("slice");
+		await page.getByRole("combobox", { name: "Printer" }).waitFor();
+	};
+	const slice = async () => {
 		await page.getByRole("button", { name: "Prototype", exact: true }).click();
 		await page.getByRole("button", { name: "Slice", exact: true }).click();
+		await page.getByText("Slicing", { exact: true }).waitFor();
+		if (await spools.count()) assert.equal(await note.count(), 0);
 		await page.getByRole("button", { name: "Add to queue" }).waitFor({ timeout: 60000 });
-		await noted(isColored);
-		if (isColored) await shot("sliced");
+	};
+	const queue = async (name) => {
 		await page.getByRole("button", { name: "Add to queue" }).click();
 		await page.waitForURL(origin + "/prints");
-		const planned = page.locator(".column li, li", { hasText: design === "plain-block" ? "Plain block" : "AMS bench tray" });
-		await planned.getByRole("button", { name: "Review print" }).click();
+		await page.locator(".column li, li", { hasText: name }).getByRole("button", { name: "Review print" }).click();
 		await page.getByRole("button", { name: "Approve print" }).waitFor();
-		await page.locator("h2, h1", { hasText: design === "plain-block" ? "Plain block" : "AMS bench tray" }).waitFor();
-		await noted(isColored);
-		if (isColored) await shot("approve");
-	}
+	};
+	const spools = page.getByRole("list", { name: "Spools" });
+	const note = page.getByText(NOTE);
+
+	// One loaded spool is a print in one filament, and it says so.
+	await form("ams-bench-tray");
+	await note.waitFor();
+	await page.getByText("load at least two PLA spools").waitFor();
+	assert.equal(await choices.count(), 0);
+	await shot("slice-one-spool");
+
+	// Each stripe gets the spool that looks most like it, and another when the person picks one.
+	await load("DE2B30FF", "00AE42FF", "0A5AC8FF", "FFFFFFFF");
+	await form("ams-bench-tray");
+	const spool = (color) => page.getByRole("combobox", { name: `Spool for ${color}` });
+	await choices.waitFor();
+	const chosen = async () => Promise.all(["white", "red", "green", "blue"].map((color) => spool(color).inputValue()));
+	assert.deepEqual(await chosen(), ["3", "0", "1", "2"]);
+	assert.equal(await note.count(), 0);
+	await spool("blue").selectOption("1");
+	assert.deepEqual(await chosen(), ["3", "0", "1", "1"]);
+	await spool("green").selectOption("2");
+	await choices.scrollIntoViewIfNeeded();
+	await shot("slice");
+	await slice();
+	const pairs = ["White AMS A4 white", "Red AMS A1 red", "Green AMS A3 blue", "Blue AMS A2 green"];
+	const listed = async () => (await spools.getByRole("listitem").allInnerTexts()).map((text) => text.replace(/\s+/g, " "));
+	assert.deepEqual(await listed(), pairs);
+	await page.getByText(/^Color changes add \d+ min and [\d.]+ g\./).waitFor();
+	assert.equal(await note.count(), 0);
+	await shot("sliced");
+	await queue("AMS bench tray");
+	assert.deepEqual(await listed(), pairs);
+	await spools.scrollIntoViewIfNeeded();
+	await shot("approve");
+
+	// Another spool in one of the trays needs a new approval, which shows it.
+	await load("DE2B30FF", "00AE42FF", "FF6A13FF", "FFFFFFFF");
+	await page.getByRole("button", { name: "Approve print" }).click();
+	await page.getByText(/Changed after approval/).waitFor();
+	await page.getByText(/Changed after approval/).scrollIntoViewIfNeeded();
+	await shot("spool-changed");
 	assert.equal(printer.starts.length, 0);
+	await load("DE2B30FF", "00AE42FF", "0A5AC8FF", "FFFFFFFF");
+	await page.goto(`${origin}/prints`);
+	await page.getByRole("button", { name: "Review print" }).click();
+	await page.getByRole("button", { name: "Approve print" }).click();
+	for (let i = 0; i < 100 && !printer.starts.length; i++) await page.waitForTimeout(100);
+	const [start] = printer.starts;
+	assert.deepEqual([start.use_ams, start.ams_mapping], [true, [3, 0, 2, 1]]);
+	assert.deepEqual(
+		start.ams_mapping2,
+		[3, 0, 2, 1].map((slot_id) => ({ ams_id: 0, slot_id })),
+	);
+	const board = async () => (await page.request.get(`${origin}/api/board`)).json();
+	for (let i = 0; i < 100 && printer.report.gcode_state !== "RUNNING"; i++) await page.waitForTimeout(100);
+	await page.waitForTimeout(500);
+	await printer.say({ gcode_state: "FINISH" });
+
+	// Printed again, it takes the same colors from where they are now, and doesn't make do with another.
+	const record = async () => (await board()).done[0]?.record?.id;
+	for (let i = 0; i < 100 && !(await record()); i++) await page.waitForTimeout(100);
+	const again = async () => post("/api/queue/reprint", { data: { record: await record() } });
+	await load("DE2B30FF", "00AE42FF", "FF6A13FF", "FFFFFFFF");
+	assert.match(await (await again()).text(), /doesn't have the spools of that print/);
+	await load("FFFFFFFF", "0A5AC8FF", "00AE42FF", "DE2B30FF");
+	const reprint = await (await again()).json();
+	await page.goto(origin + reprint.url);
+	await page.getByRole("button", { name: "Approve print" }).waitFor();
+	assert.deepEqual(await listed(), ["White AMS A1 white", "Red AMS A4 red", "Green AMS A2 blue", "Blue AMS A3 green"]);
+	await page.getByRole("button", { name: "Decline" }).click();
+	await page
+		.getByText("Decision received.")
+		.or(page.getByText(/Declined/))
+		.first()
+		.waitFor();
+	await load("DE2B30FF", "00AE42FF", "0A5AC8FF", "FFFFFFFF");
+
+	// In a chat the agent leaves the choice of spools to the studio, and the card in the chat lists them.
+	const asked = await say("Print the tray in color.", [
+		[
+			"execute",
+			{
+				code: `const file = await studio.design_file({ design_id: "ams-bench-tray", version: 1 });
+return await studio.prepare_print({ file_id: file.library_file_id, mode: "prototype", filament_presets: ["Bambu PLA Basic @BBL A1M"], spools: [] });`,
+			},
+		],
+		"Approve it on the card.",
+	]);
+	await page.goto(`${origin}/chats/${asked}`);
+	await page.getByRole("button", { name: "Plate is clear, print it" }).waitFor({ timeout: 60000 });
+	assert.deepEqual(await listed(), ["White AMS A4 white", "Red AMS A1 red", "Green AMS A2 green", "Blue AMS A3 blue"]);
+	await spools.scrollIntoViewIfNeeded();
+	await shot("chat-approval");
+
+	// Colors side by side print in one filament so far, and a design without colors says nothing about them.
+	for (const [design, name, isColored] of [
+		["door-sign", "Door sign", true],
+		["plain-block", "Plain block", false],
+	]) {
+		const noted = async () => {
+			if (isColored) await note.waitFor();
+			else assert.equal(await note.count(), 0);
+			assert.equal((await choices.count()) + (await spools.count()), 0);
+		};
+		await form(design);
+		await noted();
+		await slice();
+		await noted();
+		await page.getByRole("combobox", { name: "Spool" }).selectOption("0");
+		await queue(name);
+		await noted();
+	}
+	assert.equal(printer.starts.length, 1);
 });

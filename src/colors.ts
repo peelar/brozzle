@@ -1,6 +1,6 @@
 // The colors a design is meant to have: of whole bodies, and of bands from one height to another. The design's own file
-// keeps both, so they follow it through versions, undo, copies and share links. Nothing here reaches a slice or a print.
-import type { Band, DesignBody, Paint } from "./api.ts";
+// keeps both, so they follow it through versions, undo, copies and share links. Also which loaded spools print them.
+import type { Band, DesignBody, DirectPrinter, Paint, SpoolUse } from "./api.ts";
 import { stlCorners } from "./project.ts";
 
 /** What SolidCraft keeps for another program has a key like this. */
@@ -168,4 +168,79 @@ export function painted(corners: Float32Array, paints: readonly Paint[], rest: s
 		}
 	}
 	return { corners: new Float32Array(out), colors };
+}
+
+/** The color of a design from this height up to the next stripe, in mm. The first one begins at the bottom. */
+export type Stripe = { color: string | null; from: number };
+
+/** The stripes a printer can lay one above the other. Nothing when parts differ in color, which may stand side by side. */
+export function stripesOf(paint: readonly Paint[] | undefined): Stripe[] | undefined {
+	const [first, ...others] = paint ?? [];
+	const look = ({ color, bands }: Paint) => JSON.stringify([color, bands]);
+	if (!first || others.some((other) => look(other) !== look(first))) return undefined;
+	const stripes: Stripe[] = [];
+	let top = -Infinity;
+	for (const { color, from = -Infinity, to = Infinity } of first.bands ?? [{ color: first.color! }]) {
+		if (from > top) stripes.push({ color: null, from: top });
+		stripes.push({ color, from });
+		top = to;
+	}
+	if (top < Infinity) stripes.push({ color: null, from: top });
+	return stripes;
+}
+
+/** Lightness and hue as the eye tells them apart, so that the distance of two colors says how different they look. */
+function lab(color: string): [number, number, number] {
+	const [r, g, b] = [1, 3, 5].map((at) => {
+		const value = parseInt(color.slice(at, at + 2), 16) / 255;
+		return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+	}) as [number, number, number];
+	const [x, y, z] = [(0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089].map(
+		(value) => (value > 0.008856 ? Math.cbrt(value) : 7.787 * value + 16 / 116),
+	) as [number, number, number];
+	return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+function closest<T extends { color: string | null }>(color: string, all: readonly T[]): T | undefined {
+	const wanted = lab(color);
+	const far = ({ color }: T) => (color ? Math.hypot(...lab(color).map((value, n) => value - wanted[n]!)) : Infinity);
+	return all.toSorted((a, b) => far(a) - far(b))[0];
+}
+
+const NAMES = Object.entries({
+	white: "#ffffff",
+	"light gray": "#c4c4c4",
+	gray: "#808080",
+	black: "#111111",
+	red: "#d8232a",
+	orange: "#ff7a1a",
+	yellow: "#ffd21f",
+	green: "#1f9d4d",
+	"light green": "#8fd14f",
+	teal: "#12a5a0",
+	"light blue": "#6cb8ee",
+	blue: "#1d5fd0",
+	"dark blue": "#152a6b",
+	purple: "#7a3fb8",
+	pink: "#f28ab5",
+	brown: "#7a4a28",
+	beige: "#e8d6b0",
+}).map(([name, color]) => ({ name, color }));
+export const colorName = (color: string | null) => (color ? closest(color, NAMES)!.name : "unknown color");
+
+/** The spool holder outside the AMS. A print can't change to or from it by itself. */
+export const EXTERNAL = 254;
+type Spool = DirectPrinter["trays"][number];
+/** The loaded spools of a material that so many colors can print from. */
+export const spoolsFor = <T extends Spool>(material: string, colors: number, trays: readonly T[]): T[] =>
+	trays.filter(({ id, type }) => type?.toUpperCase() === material.toUpperCase() && (colors === 1 || id !== EXTERNAL));
+
+/** What the design shows where no color was chosen. */
+export const PLAIN = "#ffd21f";
+/** The spool for each color: the chosen one while it is loaded, else the one that looks most like it. */
+export function chooseSpools(stripes: readonly Stripe[], spools: readonly Spool[], chosen: (color: string | null) => number | undefined): SpoolUse[] {
+	return [...new Set(stripes.map(({ color }) => color))].flatMap((design) => {
+		const wanted = chosen(design);
+		const spool = spools.find(({ id }) => id === wanted) ?? closest(design ?? PLAIN, spools);
+		return spool ? [{ design, tray: spool.id, name: spool.name, color: spool.color }] : [];
+	});
 }

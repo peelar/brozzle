@@ -1,7 +1,8 @@
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
-import type { Design, DesignRef, DirectPrinter, Mode, Slice } from "../../src/api.ts";
+import type { ColorCost, Design, DesignRef, DirectPrinter, Mode, Slice, SpoolUse } from "../../src/api.ts";
+import { chooseSpools, colorName, PLAIN, spoolsFor, stripesOf } from "../../src/colors.ts";
 import { subjectOf } from "../../src/design-name.ts";
 import { printerStatus } from "./printing.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
@@ -12,7 +13,7 @@ import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { crumbs, homeOf, PageHeader, wayBack } from "./trail.ts";
-import { Blank, duration, Icon, OneFilament, PlateStrip, Warnings, weight } from "./ui.ts";
+import { Blank, duration, Icon, OneFilament, PlateStrip, PrintColors, Swatch, Warnings, weight } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 import { newId } from "./insecure.ts";
 
@@ -27,6 +28,8 @@ const MODES = [
 type Job = {
 	fit?: string;
 	direct?: Slice["direct"];
+	spools?: SpoolUse[];
+	colorCost?: ColorCost;
 	id: string;
 	/** Its name when the design it is of doesn't give it one. */
 	title?: string;
@@ -100,6 +103,15 @@ const form = (
 	if (fit !== undefined && !strip) return Blank(h, "fit", "Fit test unavailable", "Open the saved design to choose a strip.");
 	const plate = strip ? undefined : (version.plates?.find((plate) => plate.number === number) ?? version.plates?.[0]);
 	const ref: DesignRef = { id: design.id, version: version.number, ...(plate && { plate: plate.number }) };
+	const paint = strip ? undefined : (plate ?? version).paint;
+	const stripes = target && stripesOf(paint);
+	const colors = new Set(stripes?.map(({ color }) => color)).size;
+	const loaded = target ? spoolsFor(filament, colors, target.trays) : [];
+	// One spool for several colors is a print in one filament, which has nothing to choose.
+	const spools =
+		stripes && loaded.length >= Math.min(colors, 2)
+			? chooseSpools(stripes, loaded, (color) => model.pickedSpools.find(({ design }) => design === color)?.tray)
+			: [];
 	const name = strip ? `Fit strip · ${design.name}` : design.name;
 	return h.section
 		.class("slice-form")
@@ -138,7 +150,6 @@ const form = (
 						),
 				),
 			h.p.class("meta").children(profile, " · ", printer.filaments[filament]!.split(" @")[0]),
-			!strip && (plate ?? version).paint && OneFilament(h),
 			isLocal(id) && targets.length > 0 && h.p.class("meta").children("Save this design to the studio to queue a print."),
 			h.div.class("field").children(
 				h.span.attr("id", "quality").children("Quality"),
@@ -173,6 +184,35 @@ const form = (
 							.children(materials.map((value) => group.item({ element: h.button.key(value), value }).children(value))),
 				}),
 			),
+			paint &&
+				(spools.length
+					? h.div
+							.class("field")
+							.attrs({ role: "group", "aria-labelledby": "colors" })
+							.children(
+								h.span.attr("id", "colors").children("Colors"),
+								h.div.class("spool-choices").children(
+									spools.map(({ design: color, tray, color: shown }) =>
+										h.div.key(color ?? "").children(
+											Swatch(h, color ?? PLAIN),
+											h.select
+												.attr("aria-label", `Spool for ${color ? colorName(color) : "the rest"}`)
+												.value(String(tray))
+												.on("change", ({ value }) => Message.PickedSpool({ design: color, tray: Number(value) }))
+												.children(
+													loaded.map((spool) =>
+														h.option
+															.key(String(spool.id))
+															.attrs({ value: String(spool.id), selected: spool.id === tray ? "" : undefined })
+															.children(`${spool.name} · ${colorName(spool.color)}`),
+													),
+												),
+											Swatch(h, shown),
+										),
+									),
+								),
+							)
+					: [OneFilament(h), colors > 1 && h.p.class("meta").children(`To print its colors, load at least two ${filament} spools in the AMS.`)]),
 			h.label.class("check").children(
 				h.input
 					.attrs({ type: "checkbox" })
@@ -201,6 +241,7 @@ const form = (
 								mode: settings.mode,
 								filament,
 								supports: settings.supports,
+								...(spools.length > 0 && { spools: spools.map(({ design, tray }) => ({ design, tray })) }),
 							},
 						})
 					: Message.ClickedSlice({
@@ -273,10 +314,11 @@ const detail = (
 			["Printer", direct?.name],
 		],
 		next: [
-			subject.isColored && !job.fit && !queued && OneFilament(h),
+			!job.fit && !queued && PrintColors(h, job, subject.isColored),
 			Warnings(h, job.warnings),
 			job.gcode &&
 				!queued &&
+				!job.spools &&
 				trays.length > 1 &&
 				h.label.class("field").children(
 					"Spool",
@@ -297,8 +339,10 @@ const detail = (
 						: direct &&
 								printer &&
 								Button(h, {
-									props: { disabled: model.queueAction !== null || (trays.length > 1 && !tray) },
-									onPress: Message.RequestedQueueAction({ action: { kind: "add", request: newId(), slice: job.id, ...(tray && { tray: tray.id }) } }),
+									props: { disabled: model.queueAction !== null || (!job.spools && trays.length > 1 && !tray) },
+									onPress: Message.RequestedQueueAction({
+										action: { kind: "add", request: newId(), slice: job.id, ...(!job.spools && tray && { tray: tray.id }) },
+									}),
 								})
 									.class("button primary")
 									.children(Icon(h, "plus"), adding ? "Adding…" : "Add to queue"),

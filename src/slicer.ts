@@ -1,9 +1,10 @@
 // Slices a model into a file a Bambu Lab printer takes, without any other server.
 import { createHash } from "node:crypto";
-import type { Mode, Verification } from "./api.ts";
+import type { ColorCost, Mode, SpoolUse, Verification } from "./api.ts";
+import { colorName, type Stripe } from "./colors.ts";
 import { MODES } from "./presets.ts";
 import { filamentOf, machineOf, pickPreset, presetNames, processSettings } from "./profiles.ts";
-import { pack, type Rotation } from "./project.ts";
+import { pack, type Place, type Presets, type Rotation, standingOf, towerPlaces } from "./project.ts";
 import { spawnWorker } from "./runtime.ts";
 import type { SliceInfo, SlicerAnswer } from "./slicer-process.ts";
 import { zipFiles } from "./zip.ts";
@@ -58,7 +59,12 @@ export type PrintFacts = {
 	pauses?: Pause[];
 	/** How the model was turned on the plate, when it was. */
 	rotation?: Rotation;
+	/** What it prints with, in the order the G-code numbers them, when spools were chosen for the colors of the design. */
+	filaments?: SlicedFilament[];
+	colorCost?: ColorCost;
 };
+/** One filament of a file: the spool it was sliced for, and the colors of the design it prints. */
+export type SlicedFilament = { tray: number; color: string | null; grams: number; design: (string | null)[] };
 /**
  * A pause before a layer starts. `height` is that layer's top in mm, `minutes` the estimate from the start of the print
  * to it, and `reason` what the person does there, such as "Load the white filament".
@@ -85,12 +91,19 @@ export type SliceJob = {
 	plate: string;
 	pauses?: PauseAt[] | undefined;
 	rotation?: Rotation | undefined;
+	/** The stripes of the design, in its own heights, and the spool for each of their colors. All of one material. */
+	colors?: { stripes: Stripe[]; spools: SpoolUse[] } | undefined;
 };
 
-/** The layers in Bambu's G-code with the estimated minutes from the start of the print to each, and the layers it pauses before. */
-export function layersOf(gcode: string): { layers: Pause[]; pauses: number[] } {
+type Change = { layer: number; filament: number };
+/**
+ * The layers in Bambu's G-code with the estimated minutes from the start of the print to each, the layers it pauses
+ * before, and those that begin with another filament.
+ */
+export function layersOf(gcode: string): { layers: Pause[]; pauses: number[]; changes: Change[] } {
 	const layers: Pause[] = [];
 	const pauses: number[] = [];
+	const changes: Change[] = [];
 	let total: number | undefined;
 	let left = 0;
 	let height = 0;
@@ -103,9 +116,35 @@ export function layersOf(gcode: string): { layers: Pause[]; pauses: number[] } {
 			if (layer > layers.length) layers.push({ layer, height, minutes: (total ?? 0) - left });
 		} else if (line.startsWith("; Z_HEIGHT: ")) height = Number(line.slice(12));
 		else if (line === "; PAUSE_PRINTING" && layers.length) pauses.push(layers.length);
+		// T255 and the like end the print.
+		else if (/^T\d{1,2}$/.test(line) && layers.length) changes.push({ layer: layers.length, filament: Number(line.slice(1)) });
 	}
-	return { layers, pauses };
+	return { layers, pauses, changes };
 }
+
+/** Which spool prints from which layer on, and what each prints. A layer takes the color its middle is in. */
+function changesIn(layers: Pause[], { stripes, spools }: NonNullable<SliceJob["colors"]>, bottom: number) {
+	const filaments: Omit<SlicedFilament, "grams">[] = [];
+	const changes: Change[] = [];
+	const printed = new Set<Stripe>();
+	for (const [i, { layer, height }] of layers.entries()) {
+		const middle = bottom + (height + (layers[i - 1]?.height ?? 0)) / 2;
+		const stripe = stripes.findLast(({ from }) => from <= middle + 1e-6)!;
+		printed.add(stripe);
+		const spool = spools.find(({ design }) => design === stripe.color);
+		if (!spool) throw new Error(`Choose a spool for ${colorName(stripe.color)}`);
+		let filament = filaments.findIndex(({ tray }) => tray === spool.tray);
+		if (filament < 0) filament = filaments.push({ tray: spool.tray, color: spool.color, design: [] }) - 1;
+		if (!filaments[filament]!.design.includes(stripe.color)) filaments[filament]!.design.push(stripe.color);
+		if (filament !== (changes.at(-1)?.filament ?? -1)) changes.push({ layer, filament });
+	}
+	const thin = stripes.find((stripe) => !printed.has(stripe));
+	if (thin) throw new Error(`The ${colorName(thin.color)} stripe is thinner than a layer, so it can't be printed. Choose a finer quality.`);
+	// The first layer begins with its filament. That is no change.
+	return { filaments, changes: changes.slice(1) };
+}
+/** What the engine says when the tower and the part are in each other's way or over the edge of the plate. */
+const NO_PLACE = /conflict|outside the printable|exclusion area/i;
 
 /**
  * The layer a pause asks for. A time counts from `since`, the minutes the print has been going. A height goes to the
@@ -187,38 +226,70 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 	const unknown = Object.keys(settings).filter((name) => !processSettings().has(name));
 	if (unknown.length) throw new Error(`Unknown process settings: ${unknown.join(", ")}. All settings: ${[...processSettings()].join(", ")}`);
 
-	const presets = {
+	const { type } = filamentOf(filament);
+	const presets: Presets = {
 		printer: job.printer,
 		model: machine.model,
 		nozzle: machine.nozzle,
 		space: machine.space,
 		process,
-		filament,
-		filamentType: filamentOf(filament).type,
+		filaments: [{ preset: filament, type }],
 		plate: job.plate,
 		settings,
 		...(job.rotation && { rotation: job.rotation }),
 	};
-	// A pause goes before a layer, so the layers come first: from the same slice without pauses.
+	if (job.colors && (job.rotation?.[0] || job.rotation?.[1])) throw new Error("The stripes lie in the layers only as the design stands. Turn it about Z only.");
+	// A pause and another color go before a layer, so the layers come first: from the same slice without either.
+	const isPlanned = !!job.pauses?.length || (job.colors?.stripes.length ?? 0) > 1;
 	let wanted: Pause[] = [];
-	if (job.pauses?.length) {
+	let layers: Pause[] = [];
+	let single: ColorCost | undefined;
+	if (isPlanned) {
 		const plain = await run(pack(stl, presets), (percent, stage) => onProgress(percent / 2, stage), signal);
-		if (plain.error || !plain.gcode) throw new Error(plain.error?.trim() ?? "The slicer made no print of this model");
-		const { layers } = layersOf(Buffer.from(plain.gcode).toString());
+		if (plain.error || !plain.gcode || !plain.info) throw new Error(plain.error?.trim() ?? "The slicer made no print of this model");
+		if (plain.info.outside) throw new Error("The model doesn't fit on the plate");
+		({ layers } = layersOf(Buffer.from(plain.gcode).toString()));
+		single = { minutes: Number(plain.info.prediction) / 60, grams: Number(plain.info.weight) };
 		// Two pauses that fall on one layer are one, for both reasons.
 		const reasons = new Map<number, string[]>();
-		for (const at of job.pauses) {
+		for (const at of job.pauses ?? []) {
 			const layer = pauseLayer(at, layers);
 			const reason = reasonOf(at.reason);
 			reasons.set(layer, [...(reasons.get(layer) ?? []), ...(reason ? [reason] : [])]);
 		}
 		wanted = [...reasons].sort(([a], [b]) => a - b).map(([layer, said]) => ({ ...layers[layer - 1]!, ...(said.length ? { reason: said.join(", ") } : {}) }));
 	}
-	const { gcode, info, error } = await run(
-		pack(stl, { ...presets, pauses: wanted.map(({ height }) => height) }),
-		wanted.length ? (percent, stage) => onProgress(50 + percent / 2, stage) : onProgress,
-		signal,
-	);
+	const { size, bottom } = standingOf(stl, job.rotation);
+	// One color has no layers to look for, so any will do.
+	const colors = job.colors && changesIn(layers.length ? layers : [{ layer: 1, height: size[2], minutes: 0 }], job.colors, bottom);
+	if (colors) presets.filaments = colors.filaments.map(({ color }) => ({ preset: filament, type, ...(color && { color }) }));
+	const changes = colors?.changes ?? [];
+	const attempt = (place?: Place) =>
+		run(
+			pack(stl, {
+				...presets,
+				place,
+				pauses: wanted.map(({ height }) => height),
+				changes: changes.map(({ layer, filament }) => ({ height: layers[layer - 1]!.height, filament })),
+			}),
+			isPlanned ? (percent, stage) => onProgress(50 + percent / 2, stage) : onProgress,
+			signal,
+		);
+	let made: Awaited<ReturnType<typeof run>> | undefined;
+	if (changes.length) {
+		for (const place of towerPlaces(size, machine.space)) {
+			made = await attempt(place);
+			if (made.gcode && !made.info?.outside) break;
+			if (made.error && !NO_PLACE.test(made.error)) throw new Error(made.error.trim());
+			made = undefined;
+		}
+		if (!made) {
+			throw new Error(
+				"There is no room on the plate for the waste tower that color changes need. Print it from one spool, make it smaller or use a larger printer.",
+			);
+		}
+	} else made = await attempt();
+	const { gcode, info, error } = made;
 	if (error || !gcode || !info) throw new Error(error?.trim() ?? "The slicer made no print of this model");
 	if (info.outside) throw new Error("The model doesn't fit on the plate");
 	const grams = Number(info.weight);
@@ -230,21 +301,33 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 	const ignored = Object.keys(settings).filter((name) => !config.has(name));
 	if (ignored.length) throw new Error(`The slicer doesn't know these settings: ${ignored.join(", ")}`);
 	// What the card shows comes from the G-code, not from what was asked.
-	const { layers, pauses } = layersOf(bytes.toString());
+	const { layers: printed, pauses, changes: changed } = layersOf(bytes.toString());
 	if (pauses.join() !== wanted.map(({ layer }) => layer).join()) throw new Error("The slicer didn't put the pauses where they were asked for");
+	if (JSON.stringify(changed) !== JSON.stringify(changes)) throw new Error("The slicer didn't change the filament where it was asked to");
+	const filaments = colors?.filaments.map((spool, n) => ({
+		...spool,
+		grams: Math.round((info.filaments.find(({ id }) => id === n + 1)?.used_g ?? 0) * 10) / 10,
+	}));
+	if (filaments?.some(({ grams }) => !grams)) throw new Error("The slicer left out one of the colors");
+	const minutes = Math.max(1, Math.round(Number(info.prediction) / 60));
 	if (pauses.length && !config.get("machine_pause_gcode")?.trim()) throw new Error(`The ${machine.model} profile has no pause G-code`);
 	const facts: PrintFacts = {
 		model: config.get("printer_model") ?? "",
 		nozzle: config.get("nozzle_diameter") ?? "",
-		minutes: Math.max(1, Math.round(Number(info.prediction) / 60)),
+		minutes,
 		grams,
-		filamentType: config.get("filament_type") ?? "",
+		filamentType: config.get("filament_type")?.split(";")[0] ?? "",
 		filamentId: info.filaments[0]?.tray_info_idx ?? "",
 		filament,
 		layer: `${config.get("layer_height")} mm`,
 		plate: config.get("curr_bed_type") ?? "",
 		// Where it pauses is the G-code's. Why is only what was asked for.
-		...(pauses.length ? { pauses: pauses.map((layer, index) => ({ ...layers[layer - 1]!, ...reasonIn(wanted[index]) })) } : {}),
+		...(pauses.length ? { pauses: pauses.map((layer, index) => ({ ...printed[layer - 1]!, ...reasonIn(wanted[index]) })) } : {}),
+		...(filaments && { filaments }),
+		...(changes.length &&
+			single && {
+				colorCost: { minutes: Math.max(0, minutes - Math.round(single.minutes)), grams: Math.max(0, Math.round((grams - single.grams) * 10) / 10) },
+			}),
 		...(turned && { rotation: job.rotation }),
 	};
 	if (facts.model !== machine.model || facts.nozzle !== machine.nozzle || !facts.filamentType) throw new Error("The slicer made a file for another printer");
@@ -330,16 +413,16 @@ function printFile(gcode: Uint8Array, info: SliceInfo, facts: PrintFacts, name: 
 			bbox_objects: [{ area: width * depth, bbox: box, id, layer_height: parseFloat(facts.layer), name }],
 			bed_type: PLATE_IDS[facts.plate] ?? "",
 			filament_colors: info.filaments.map(({ color }) => color),
-			filament_ids: [0],
+			filament_ids: info.filaments.map(({ id }) => id - 1),
 			first_extruder: 0,
 			first_layer_time: Number(info.first_layer_time),
 			is_seq_print: false,
 			nozzle_diameter: Number(facts.nozzle),
 			version: 2,
 		}),
-		"Metadata/model_settings.config": `${XML}<config><plate>${data("plater_id", 1)}${data("plater_name", "")}${data("locked", false)}${data("filament_map_mode", "Auto For Flush")}${data("filament_maps", 1)}${data("gcode_file", "Metadata/plate_1.gcode")}</plate></config>`,
+		"Metadata/model_settings.config": `${XML}<config><plate>${data("plater_id", 1)}${data("plater_name", "")}${data("locked", false)}${data("filament_map_mode", "Auto For Flush")}${data("filament_maps", info.filaments.map(() => 1).join(" "))}${data("gcode_file", "Metadata/plate_1.gcode")}</plate></config>`,
 		"Metadata/_rels/model_settings.config.rels": `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/Metadata/plate_1.gcode" Id="rel-1" Type="http://schemas.bambulab.com/package/2021/gcode"/></Relationships>`,
-		"Metadata/slice_info.config": `${XML}<config><header><header_item key="X-BBL-Client-Type" value="slicer"/><header_item key="X-BBL-Client-Version" value="02.08.02.61"/></header><plate>${data("index", 1)}${data("extruder_type", 0)}${data("nozzle_volume_type", 0)}${data("printer_model_id", MODEL_IDS[facts.model] ?? "")}${data("nozzle_diameters", facts.nozzle)}${data("timelapse_type", 0)}${data("prediction", info.prediction)}${data("weight", info.weight)}${data("first_layer_time", info.first_layer_time)}${data("outside", false)}${data("support_used", info.support_used)}${data("label_object_enabled", info.label_object_enabled)}${data("filament_maps", 1)}<object identify_id="${id}" name="${escape(name)}" skipped="false"/>${info.filaments
+		"Metadata/slice_info.config": `${XML}<config><header><header_item key="X-BBL-Client-Type" value="slicer"/><header_item key="X-BBL-Client-Version" value="02.08.02.61"/></header><plate>${data("index", 1)}${data("extruder_type", 0)}${data("nozzle_volume_type", 0)}${data("printer_model_id", MODEL_IDS[facts.model] ?? "")}${data("nozzle_diameters", facts.nozzle)}${data("timelapse_type", 0)}${data("prediction", info.prediction)}${data("weight", info.weight)}${data("first_layer_time", info.first_layer_time)}${data("outside", false)}${data("support_used", info.support_used)}${data("label_object_enabled", info.label_object_enabled)}${data("filament_maps", info.filaments.map(() => 1).join(" "))}<object identify_id="${id}" name="${escape(name)}" skipped="false"/>${info.filaments
 			.map(
 				(filament) =>
 					`<filament id="${filament.id}" tray_info_idx="${escape(filament.tray_info_idx)}" type="${escape(filament.type)}" color="${escape(filament.color)}" used_m="${filament.used_m.toFixed(2)}" used_g="${filament.used_g.toFixed(2)}"/>`,

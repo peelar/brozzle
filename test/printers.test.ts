@@ -257,7 +257,7 @@ describe("the studio's own printers", () => {
 			plate: "Textured PEI Plate",
 		};
 		const file = addFile("hook-v1.gcode.3mf", zipFiles({ "Metadata/plate_1.gcode": "G28" }), facts);
-		const job = () => addJob({ fileId: file.id, printerId: 1, printerName: "Garage", tray: 0, trayName: "AMS A1" }).id;
+		const job = () => addJob({ fileId: file.id, printerId: 1, printerName: "Garage", trays: [{ id: 0, name: "AMS A1" }] }).id;
 		const [ended, printing, held] = [job(), job(), job()];
 		// A crash after a refusal can replay the old task. Only a new approval may claim the job.
 		assert.equal(claimJob(ended, "refused"), true);

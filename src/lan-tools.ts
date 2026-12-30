@@ -2,11 +2,12 @@
 import { arr, bool, int, map, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
 import type { Context } from "@earendil-works/chord/context";
 import { defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import type { DesignRef, Slice } from "./api.ts";
+import type { DesignRef, Slice, SpoolUse } from "./api.ts";
+import { chooseSpools, colorName, paintOf, spoolsFor, type Stripe, stripesOf } from "./colors.ts";
 import { refOf } from "./design-name.ts";
 import { designFile, savedSource, toStl, versionFile } from "./designs.ts";
 import type { Command, Tray } from "./lan.ts";
-import { filamentProblem, misfit, requestLanPrint } from "./lan-print.ts";
+import { filamentProblem, hasSeveralSpools, misfit, requestLanPrint, spoolsOf } from "./lan-print.ts";
 import { addFile, addJob, cancelPause, deleteJob, getFile, getJob, type LibraryFile, listFiles, listJobs, listPauses, pathOf, readChecked } from "./library.ts";
 import { text, type Tool, unpack, type Output } from "./mcp.ts";
 import { recallChats } from "./memories.ts";
@@ -15,7 +16,7 @@ import { plannedPause, printOf, schedulePause } from "./pauses.ts";
 import { PLATES } from "./presets.ts";
 import { PrintsDoc, reviewPath } from "./print-job.ts";
 import { type Known, ownPrinter, ownPrinters, reach } from "./printers.ts";
-import { filamentOf, presetNames } from "./profiles.ts";
+import { filamentOf, pickPreset, presetNames } from "./profiles.ts";
 import { ChatsDoc } from "./chats.ts";
 import { clockIn, minutesUntil, zoneName } from "./clock.ts";
 import { type Pause, type PauseAt, slice as runSlicer } from "./slicer.ts";
@@ -125,6 +126,12 @@ const sliceFields = {
 				"Planned pauses, each said one way and with its reason. The printer waits before that layer until the user has done it and resumes. A clock time assumes the print starts now.",
 		}),
 	),
+	spools: opt(
+		arr(obj({ color: str({ description: "One of the design's colors, such as #d8232a, or 'rest' for what has none" }), tray_id: int() }), {
+			description:
+				"Print the stripes of a saved design in color, each from a loaded AMS spool of the material of filament_presets. Name only the colors that need a certain spool: the others get the one that looks most like them, so [] chooses them all. Left out, it prints in one filament.",
+		}),
+	),
 	...rotation,
 };
 const sliceParameters = obj({
@@ -132,13 +139,52 @@ const sliceParameters = obj({
 	printer: printerProfile,
 	estimate_only: opt(bool({ description: "Return time, grams and warnings without saving anything." })),
 });
-const planFields = { ...sliceFields, printer_id: printerId, tray_id: int({ description: "Spool to check, from get_printer_status" }) };
+const planFields = {
+	...sliceFields,
+	printer_id: printerId,
+	tray_id: opt(int({ description: "Spool to check, from get_printer_status. Needed unless you give spools" })),
+};
 const plan = obj(planFields);
 
 /** The version a slice was made from, as its card and the agent read it. */
 export const sliceDesign = ({ id, version, plate }: DesignRef) => ({ design_id: id, version, ...(plate !== undefined && { plate }) });
 
-async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecutionApi, context: Context, target?: { printerId: number; trayId: number }) {
+/** The stripes of a design and the loaded spool for each of their colors: the ones that were named, and the closest for the rest. */
+function colorsFor(
+	stripes: Stripe[] | undefined,
+	named: { color: string; tray_id: number }[],
+	preset: string,
+	printerId: number | undefined,
+	profile: string,
+): { stripes: Stripe[]; spools: SpoolUse[] } {
+	if (!stripes)
+		throw new Error(
+			"Only stripes can be printed in color: a saved design where each height has one color. This has no colors, or parts in different ones. Slice it without spools, in one filament, and tell the user so.",
+		);
+	const known = [...new Set(stripes.map(({ color }) => color))];
+	const keyOf = (color: string | null) => color?.toLowerCase() ?? "rest";
+	const fitting = printerId === undefined ? ownPrinters().filter((printer) => printer.profile === profile) : [pickPrinter(printerId)];
+	const [printer] = fitting;
+	if (!printer || fitting.length > 1) throw new Error("Spools are those of one printer. Use assess_print or prepare_print with its printer_id.");
+	if (!printer.status) throw new Error(`${printer.name} can't be reached, so its spools aren't known. ${printer.problem ?? ""}`);
+	const { type } = filamentOf(pickPreset("filament", preset, profile));
+	const loaded = spoolsFor(type, known.length, printer.status.trays);
+	const have = loaded.map(({ id, name, color }) => `tray ${id} (${name}, ${colorName(color)} ${color ?? ""})`).join(", ") || "none";
+	if (!loaded.length) throw new Error(`${printer.name} has no ${type} spool in its AMS for these colors. Slice it without spools, in one filament.`);
+	for (const { color, tray_id } of named) {
+		if (!known.some((own) => keyOf(own) === color.toLowerCase())) throw new Error(`The design has no color ${color}. It has ${known.map(keyOf).join(", ")}.`);
+		if (!loaded.some(({ id }) => id === tray_id)) throw new Error(`Tray ${tray_id} can't print these colors in ${type}. These can: ${have}.`);
+	}
+	const spools = chooseSpools(stripes, loaded, (own) => named.find(({ color }) => color.toLowerCase() === keyOf(own))?.tray_id);
+	return { stripes, spools };
+}
+
+async function slicePart(
+	args: Static<typeof sliceParameters>,
+	tool: ToolExecutionApi,
+	context: Context,
+	target?: { printerId: number; trayId: number | undefined },
+) {
 	const { mode } = args;
 	const signal = context.abortSignal;
 	const zone = (await tool.snapshot(ChatsDoc, context))?.chats[String(tool.conversationId)]?.zone;
@@ -148,6 +194,10 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 	const printer = pickProfile(args.printer);
 	const data = readChecked(file);
 	const source = await savedSource(file.name, data);
+	const version = source && (await versionFile(source.design, source.version));
+	const plate = version?.plates?.find(({ number }) => number === source?.plate);
+	const stripes = stripesOf(plate ? plate.paint : paintOf(version?.bodies));
+	const colors = args.spools && colorsFor(stripes, args.spools, args.filament_presets[0]!, target?.printerId, printer);
 	let slice: Slice = {
 		id: tool.callId,
 		...("agentName" in tool ? { agent: String(tool.agentName) } : {}),
@@ -164,6 +214,7 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 		grams: null,
 		libraryFileId: null,
 		at: new Date().toISOString(),
+		...(colors && { spools: colors.spools }),
 	};
 	const show = (change: Partial<Slice>) => void putSlice((slice = { ...slice, ...change }));
 	let isStarted = false;
@@ -171,21 +222,20 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 		const base = file.name.replace(/\.[^.]+$/, "");
 		const settings = settingsOf(args.settings);
 		const model = await toStl(data, pathOf(file));
-		const version = source && (await versionFile(source.design, source.version));
-		const verification = (source?.plate === undefined ? version : version?.plates?.find(({ number }) => number === source.plate))?.verification;
 		const sliced = await runSlicer(
 			model,
 			base,
 			{
 				printer,
 				mode,
-				verification,
+				verification: (plate ?? version)?.verification,
 				filament: args.filament_presets[0]!,
 				process: args.process_preset,
 				settings,
 				plate: args.build_plate ?? "Textured PEI Plate",
 				pauses: args.pauses?.map((at) => readAt(at, zone)),
 				rotation: turnOf(args),
+				colors,
 			},
 			(progress, stage) => {
 				if (args.estimate_only) return;
@@ -199,7 +249,8 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 		const risks = [...(warnings ?? [])];
 		if (target) {
 			const current = pickPrinter(target.printerId);
-			const tray = current.status?.trays.find((t) => t.id === target.trayId);
+			// Those chosen for the colors were loaded a moment ago, and are checked again for the approval.
+			const tray = current.status?.trays.find((t) => t.id === (colors ? colors.spools[0]!.tray : target.trayId));
 			const problem =
 				misfit({ facts }, current.id) ?? current.problem ?? (!current.status ? "Printer offline; cannot check the spool." : filamentProblem({ facts }, tray));
 			if (problem && !args.estimate_only) throw new Error(problem);
@@ -208,10 +259,26 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 			if (tray && !presetOf(tray, current.profile)) risks.push("Loaded filament preset is unknown. Check the spool.");
 			else if (tray && tray.filamentId !== facts.filamentId) risks.push("Loaded spool differs from the selected filament preset.");
 		}
-		const estimate = { print_time_minutes: facts.minutes, filament_grams: facts.grams };
+		const estimate = {
+			print_time_minutes: facts.minutes,
+			filament_grams: facts.grams,
+			...(colors && {
+				spools: colors.spools.map(({ design, tray, name, color }) => ({ color: design ?? "rest", tray_id: tray, tray: name, spool_color: color })),
+			}),
+			...(facts.colorCost && { color_changes_add: facts.colorCost }),
+			...(!colors && stripes && { note: "This prints in one filament. For the design's colors, slice it with spools." }),
+		};
 		if (args.estimate_only) return { ...estimate, warnings: risks };
 		const { id, name } = addFile(`${base}.gcode.3mf`, sliced.file, { ...facts, mode, source });
-		show({ status: "done", progress: 100, minutes: facts.minutes, grams: facts.grams, libraryFileId: id, ...(warnings && { warnings }) });
+		show({
+			status: "done",
+			progress: 100,
+			minutes: facts.minutes,
+			grams: facts.grams,
+			libraryFileId: id,
+			...(facts.colorCost && { colorCost: facts.colorCost }),
+			...(warnings && { warnings }),
+		});
 		return {
 			library_file_id: id,
 			name,
@@ -236,7 +303,7 @@ async function slicePart(args: Static<typeof sliceParameters>, tool: ToolExecuti
 
 const sliceModel = defineTool({
 	name: "slice_model",
-	description: `Slice an STL, STEP or 3MF from the library into a print-ready file, and get its print time and filament use. The model is printed in its saved orientation unless rotated, and in one filament. A pause stops it before a layer for something the user does by hand, such as loading another filament or putting a part in. Creates a new library file; prints nothing. Modes: prototype (0.28 mm layers, 2 walls, 8% infill), standard (Bambu's 0.20 mm defaults), production (0.08 mm high quality, 4 walls, 20% infill). ${ROTATION}`,
+	description: `Slice an STL, STEP or 3MF from the library into a print-ready file, and get its print time and filament use. The model is printed in its saved orientation unless rotated, and in one filament unless you give spools. A pause stops it before a layer for something the user does by hand, such as loading another filament or putting a part in. Creates a new library file; prints nothing. Modes: prototype (0.28 mm layers, 2 walls, 8% infill), standard (Bambu's 0.20 mm defaults), production (0.08 mm high quality, 4 walls, 20% infill). ${ROTATION}`,
 	parameters: sliceParameters,
 	replay: "safe",
 	execute: async (args, tool, context) => text(await slicePart(args, tool, context)),
@@ -244,8 +311,9 @@ const sliceModel = defineTool({
 
 async function plannedSlice({ printer_id, tray_id, ...args }: Static<typeof plan>, tool: ToolExecutionApi, context: Context, estimate_only: boolean) {
 	const printer = pickPrinter(printer_id);
+	if (tray_id === undefined && !args.spools) throw new Error("Give the tray_id to print from, or spools for the colors of the design.");
 	const result = await slicePart({ ...args, printer: printer.profile, estimate_only }, tool, context, { printerId: printer.id, trayId: tray_id });
-	return { printer_id: printer.id, tray_id, ...result };
+	return { printer_id: printer.id, ...(tray_id !== undefined && { tray_id }), ...result };
 }
 
 const assessPrint = defineTool({
@@ -390,7 +458,12 @@ const addToQueue = defineTool({
 	parameters: obj({
 		library_file_id: int(),
 		printer_id: printerId,
-		tray_id: opt(int({ description: "The spool to print from, see get_printer_status. Default: the one that holds the file's filament" })),
+		tray_id: opt(
+			int({
+				description:
+					"The spool to print from, see get_printer_status. Default: the one that holds the file's filament. A file sliced with spools prints from those",
+			}),
+		),
 	}),
 	execute: async ({ library_file_id, printer_id, tray_id }, tool, context) => {
 		const file = getFile(library_file_id);
@@ -402,8 +475,14 @@ const addToQueue = defineTool({
 		const { trays } = printer.status;
 		const list = (some: Tray[]) =>
 			some.map(({ id, name, type, color }) => `tray ${id} (${name}): ${type ?? "filament not known"}${color ? ` ${color}` : ""}`).join(", ") || "nothing";
+		let several: Tray[] | undefined;
 		let tray: Tray;
-		if (tray_id !== undefined) {
+		if (hasSeveralSpools(file)) {
+			several = spoolsOf(file, trays);
+			const wanted = file.facts!.filaments!.map(({ color }) => `${colorName(color)} ${color ?? ""}`).join(", ");
+			if (!several) return text(`${printer.name} doesn't have the spools this was sliced for: ${wanted}. It holds ${list(trays)}. Slice it again.`, true);
+			tray = several[0]!;
+		} else if (tray_id !== undefined) {
 			const found = trays.find(({ id }) => id === tray_id);
 			if (!found) return text(`${printer.name} has no tray ${tray_id}. It holds ${list(trays)}.`, true);
 			tray = found;
@@ -428,16 +507,15 @@ const addToQueue = defineTool({
 				material: tray.type,
 				...(facts.source && { source: facts.source }),
 			});
-		const { id } = addJob({ fileId: file.id, printerId: printer.id, printerName: printer.name, tray: tray.id, trayName: tray.name });
+		const { id } = addJob({ fileId: file.id, printerId: printer.id, printerName: printer.name, trays: several ?? [tray] });
 		return text({
 			queue_item_id: id,
 			warnings: facts.warnings,
 			previous_problem_job_id: previous?.job_id,
 			file: file.name,
 			printer: printer.name,
-			tray: tray.name,
+			...(several ? { trays: several.map(({ name, color }) => ({ name, color })) } : { tray: tray.name, color: tray.color }),
 			filament_there: tray.type,
-			color: tray.color,
 			state: "waits for request_print",
 		});
 	},
@@ -451,7 +529,8 @@ const preparePrint = defineTool({
 	execute: async (args, tool, context) => {
 		const sliced = await plannedSlice(args, tool, context, false);
 		if (!("library_file_id" in sliced)) throw new Error("No slice was saved.");
-		const { library_file_id, printer_id, tray_id } = sliced;
+		const { library_file_id, printer_id } = sliced;
+		const tray_id = sliced.spools?.[0]?.tray_id ?? sliced.tray_id;
 		context.abortSignal?.throwIfAborted();
 		const queued = unpack((await addToQueue.execute({ library_file_id, printer_id, tray_id }, tool, context)) as Output, []);
 		const { queue_item_id } = queued;

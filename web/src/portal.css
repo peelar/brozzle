@@ -1,6 +1,7 @@
 @import "./buttons.css";
 @import "./settings.css";
 @import "./warnings.css";
+@import "./print-colors.css";
 @import "./camera.css";
 
 /* The app's tokens, for these pages when they stand alone. In the app's settings they come from its page. */

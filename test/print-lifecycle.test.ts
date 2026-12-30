@@ -103,7 +103,7 @@ describe("the print lifecycle", () => {
 
 	it("attaches the studio's job to the print it sent, and leaves others without one", async () => {
 		const file = addFile("bracket.gcode.3mf", Buffer.from("not a real file"));
-		const job = addJob({ fileId: file.id, printerId: 1, printerName: "Garage", tray: 0, trayName: "AMS A1" });
+		const job = addJob({ fileId: file.id, printerId: 1, printerName: "Garage", trays: [{ id: 0, name: "AMS A1" }] });
 		assert.ok(claimJob(job.id, "4242"));
 		await printer.say({ gcode_state: "RUNNING", subtask_id: "4242", subtask_name: "brozzle-4242-bracket.gcode.3mf", gcode_start_time: "1700000500" });
 		await settle();

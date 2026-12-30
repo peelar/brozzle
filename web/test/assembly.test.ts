@@ -223,8 +223,7 @@ test("assembly inspection leaves the original triangles and the slicer project b
 		nozzle: "0.4",
 		process: "Standard",
 		plate: "PEI",
-		filament: "PLA",
-		filamentType: "PLA",
+		filaments: [{ preset: "PLA", type: "PLA" }],
 		space: [256, 256, 256],
 		settings: {},
 	};

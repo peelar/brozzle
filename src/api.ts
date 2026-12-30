@@ -255,6 +255,9 @@ export type Print = {
 		layer: string;
 		plate: string;
 		ignoresFilamentCheck: boolean;
+		/** The spools it prints from, when they were chosen for the colors of the design. */
+		spools?: SpoolUse[];
+		colorCost?: ColorCost;
 		/** Degrees about X, Y and Z, when the model was turned on the plate. */
 		rotation?: [number, number, number];
 		/** Pauses sliced into the file, with the minutes from the start of the print to each, and what each is for when that was said. */
@@ -606,6 +609,11 @@ export type Draft = {
 
 export type Mode = "prototype" | "standard" | "production";
 
+/** Which loaded spool prints a color of the design. `design` is null for what has no color of its own, and `color` is the spool's. */
+export type SpoolUse = { design: string | null; tray: number; name: string; color: string | null };
+/** What the color changes of a print take on top of the same print in one filament. */
+export type ColorCost = { minutes: number; grams: number };
+
 export type DirectPrinter = {
 	id: number;
 	name: string;
@@ -628,6 +636,9 @@ export type Slice = {
 	filament: string;
 	status: "slicing" | "done" | "failed";
 	stage: string | null;
+	/** The spools chosen for the colors of the design. Without them it is one filament. */
+	spools?: SpoolUse[];
+	colorCost?: ColorCost;
 	/** Percent. */
 	progress: number | null;
 	minutes: number | null;

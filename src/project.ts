@@ -94,18 +94,54 @@ function rotate(corners: Float32Array, [x, y, z]: Rotation): Float32Array {
 	return turned;
 }
 
-/** The mesh, in the middle of the plate and standing on it. */
-function mesh(corners: Float32Array, space: Space): string {
-	const low = [Infinity, Infinity, Infinity];
-	const high = [-Infinity, -Infinity, -Infinity];
+function boundsOf(corners: Float32Array) {
+	const low: Space = [Infinity, Infinity, Infinity];
+	const high: Space = [-Infinity, -Infinity, -Infinity];
 	corners.forEach((value, n) => {
 		low[n % 3] = Math.min(low[n % 3]!, value);
 		high[n % 3] = Math.max(high[n % 3]!, value);
 	});
-	const size = high.map((value, axis) => value - low[axis]!);
+	return { low, high, size: high.map((value, axis) => value - low[axis]!) as Space };
+}
+/** How large the model is on the plate, and the height in it that touches the plate. */
+export function standingOf(stl: Uint8Array, rotation: Rotation = [0, 0, 0]) {
+	const { low, size } = boundsOf(rotate(stlCorners(stl), rotation));
+	return { size, bottom: low[2] };
+}
+
+/** Room for the tower a print with several filaments wipes the nozzle on. It is 26 mm wide in 0.2 mm layers and 35 mm in 0.08 mm ones. */
+const TOWER = 40;
+const GAP = 8;
+const EDGE = 4;
+export type Place = { part: [x: number, y: number]; tower: [x: number, y: number] };
+/**
+ * Where the tower fits next to a part: behind, to the right, in front or to the left of it. The part stays in the middle
+ * unless it has to make room. `part` is the middle of the part and `tower` the lower corner of the tower, in mm on the plate.
+ */
+export function towerPlaces([width, depth]: Space, [plateWidth, plateDepth]: Space): Place[] {
+	/** Along one axis: the middle of the part, and the tower on its far side. */
+	const beside = (part: number, plate: number) => {
+		if (part + GAP + TOWER + 2 * EDGE > plate) return undefined;
+		const at = Math.min(plate / 2 + part / 2 + GAP, plate - EDGE - TOWER);
+		return { part: Math.min(plate / 2, at - GAP - part / 2), tower: at };
+	};
+	const [x, y] = [beside(width, plateWidth), beside(depth, plateDepth)];
+	const middle: Place["part"] = [plateWidth / 2, plateDepth / 2];
+	const [towerX, towerY] = middle.map((value) => value - TOWER / 2) as Place["tower"];
+	return [
+		...(y ? [{ part: [middle[0], y.part], tower: [towerX, y.tower] } satisfies Place] : []),
+		...(x ? [{ part: [x.part, middle[1]], tower: [x.tower, towerY] } satisfies Place] : []),
+		...(y ? [{ part: [middle[0], plateDepth - y.part], tower: [towerX, plateDepth - y.tower - TOWER] } satisfies Place] : []),
+		...(x ? [{ part: [plateWidth - x.part, middle[1]], tower: [plateWidth - x.tower - TOWER, towerY] } satisfies Place] : []),
+	];
+}
+
+/** The mesh, standing on the plate with its middle at `center`. */
+function mesh(corners: Float32Array, space: Space, center: Place["part"]): string {
+	const { low, high, size } = boundsOf(corners);
 	if (size.some((side, axis) => side > space[axis]!))
 		throw new Error(`The model is larger than the ${space.every((side) => side === space[0]) ? space[0] : space.join(" x ")} mm build space`);
-	const move = [space[0] / 2 - (low[0]! + high[0]!) / 2, space[1] / 2 - (low[1]! + high[1]!) / 2, -low[2]!];
+	const move = [center[0] - (low[0] + high[0]) / 2, center[1] - (low[1] + high[1]) / 2, -low[2]];
 	const indexes = new Map<string, number>();
 	const vertices: string[] = [];
 	const triangles: string[] = [];
@@ -175,42 +211,57 @@ export type Presets = {
 	nozzle: string;
 	space: Space;
 	process: string;
-	filament: string;
-	filamentType: string;
+	/** What it prints with, in the order the G-code numbers them. The first one starts. */
+	filaments: { preset: string; type: string; color?: string }[];
 	plate: string;
 	settings: Record<string, string>;
 	/** How to turn the model on the plate. */
 	rotation?: Rotation;
 	/** Heights in mm to pause at, before the layer there, as Bambu Studio's "Add pause" does. The engine writes the printer's pause G-code. */
 	pauses?: number[];
+	/** Layers, by the height of their top in mm, from which another of the filaments goes on. */
+	changes?: { height: number; filament: number }[];
+	/** Where the part and the tower stand. Without it, the part is in the middle. */
+	place?: Place | undefined;
 };
 
 export function pack(
 	stl: Uint8Array,
-	{ printer, model, nozzle, space, process, filament, filamentType, plate, settings, pauses = [], rotation = [0, 0, 0] }: Presets,
+	{ printer, model, nozzle, space, process, filaments, plate, settings, pauses = [], changes = [], place, rotation = [0, 0, 0] }: Presets,
 ): Uint8Array<ArrayBuffer> {
+	const colors = filaments.map(({ color = "#FF6A13" }) => color);
+	// Type 1 is a pause and type 2 a change of filament, as Bambu Studio writes them. For a pause the engine puts the
+	// printer profile's pause G-code there.
+	const stops = [
+		...pauses.map((z) => ({ z, layer: `type="1" extruder="1" color="" extra="" gcode=""` })),
+		...changes.map(({ height, filament }) => ({
+			z: height,
+			layer: `type="2" extruder="${filament + 1}" color="${colors[filament]}" extra="" gcode="tool_change"`,
+		})),
+	].sort((a, b) => a.z - b.z);
 	const config = {
 		printer_model: model,
 		printer_settings_id: printer,
 		print_settings_id: process,
-		filament_settings_id: [filament],
-		filament_type: [filamentType],
-		filament_colour: ["#FF6A13"],
+		filament_settings_id: filaments.map(({ preset }) => preset),
+		filament_type: filaments.map(({ type }) => type),
+		filament_colour: colors,
 		nozzle_diameter: [nozzle],
 		curr_bed_type: plate,
 		...settings,
+		// The tower's own corner is a little inside the room it takes.
+		...(place && { wipe_tower_x: [String(place.tower[0] + 3)], wipe_tower_y: [String(place.tower[1] + 5)] }),
 	};
 	return zip({
 		"[Content_Types].xml": `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="text/xml"/></Types>`,
 		"_rels/.rels": `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`,
-		"3D/3dmodel.model": `${XML}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.08.02.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources><object id="1" type="model">${mesh(rotate(stlCorners(stl), rotation), space)}</object><object id="2" type="model"><components><component objectid="1"/></components></object></resources><build><item objectid="2" printable="1"/></build></model>`,
+		"3D/3dmodel.model": `${XML}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.08.02.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><resources><object id="1" type="model">${mesh(rotate(stlCorners(stl), rotation), space, place?.part ?? [space[0] / 2, space[1] / 2])}</object><object id="2" type="model"><components><component objectid="1"/></components></object></resources><build><item objectid="2" printable="1"/></build></model>`,
 		"Metadata/model_settings.config": `${XML}<config><object id="2"><metadata key="name" value="Part"/><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"><metadata key="name" value="Part"/></part></object><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/><metadata key="locked" value="false"/><model_instance><metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/></model_instance></plate></config>`,
 		"Metadata/project_settings.config": JSON.stringify(config),
-		// Type 1 is a pause. Bambu Studio writes the same, and the engine puts the printer profile's pause G-code there.
-		...(pauses.length && {
-			"Metadata/custom_gcode_per_layer.xml": `${XML}<custom_gcodes_per_layer><plate><plate_info id="1"/>${pauses
-				.map((z) => `<layer top_z="${z}" type="1" extruder="1" color="" extra="" gcode=""/>`)
-				.join("")}<mode value="SingleExtruder"/></plate></custom_gcodes_per_layer>`,
+		...(stops.length && {
+			"Metadata/custom_gcode_per_layer.xml": `${XML}<custom_gcodes_per_layer><plate><plate_info id="1"/>${stops
+				.map(({ z, layer }) => `<layer top_z="${z}" ${layer}/>`)
+				.join("")}<mode value="${filaments.length > 1 ? "MultiAsSingle" : "SingleExtruder"}"/></plate></custom_gcodes_per_layer>`,
 		}),
 	});
 }
@@ -227,8 +278,7 @@ export function project(stl: Uint8Array, { profile, mode, filament, supports }: 
 		nozzle: "0.4",
 		space: printer.space,
 		process: `${(mode === "prototype" && printer.draft) || process} @BBL ${printer.process}`,
-		filament: material,
-		filamentType: filament,
+		filaments: [{ preset: material, type: filament }],
 		plate: "Textured PEI Plate",
 		settings: { enable_support: supports ? "1" : "0", ...Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, String(value)])) },
 	});

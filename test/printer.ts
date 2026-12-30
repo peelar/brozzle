@@ -45,7 +45,16 @@ function certificates(serial: string) {
 	}
 }
 
-type Start = { file: string; subtask_id: string; subtask_name: string; use_ams: boolean; ams_mapping: number[]; param: string; url: string };
+type Start = {
+	file: string;
+	subtask_id: string;
+	subtask_name: string;
+	use_ams: boolean;
+	ams_mapping: number[];
+	ams_mapping2: { ams_id: number; slot_id: number }[];
+	param: string;
+	url: string;
+};
 export type Simulated = Awaited<ReturnType<typeof createPrinter>>;
 
 export async function createPrinter(serial: string) {

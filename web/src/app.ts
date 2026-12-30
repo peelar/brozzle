@@ -307,6 +307,7 @@ const StudioNoDeps = StudioDef.make({
 			ownSlices: [],
 			targetPrinter: null,
 			selectedTray: null,
+			pickedSpools: [],
 			queueAction: null,
 			queueError: null,
 			alerts: [],
@@ -332,6 +333,7 @@ const StudioNoDeps = StudioDef.make({
 				voice: null,
 				queueError: null,
 				selectedTray: null,
+				pickedSpools: [],
 				...(chat !== undefined && chat !== $.model.chat && openChat(chat)),
 			});
 		},
@@ -405,8 +407,9 @@ const StudioNoDeps = StudioDef.make({
 		SelectedPrinter: ($, { defaults }) =>
 			$.evolve({ sliceSettings: (now) => ({ ...now, ...defaults }) }).run(RememberPrinter.make({ defaults }).pipe(Command.asNoop)),
 		ChangedSliceSettings: ($, { settings }) => $.evolve({ sliceSettings: (now) => ({ ...now, ...settings }) }),
-		SelectedTarget: ($, { printer }) => $.evolve({ targetPrinter: printer, queueError: null }),
+		SelectedTarget: ($, { printer }) => $.evolve({ targetPrinter: printer, pickedSpools: [], queueError: null }),
 		SelectedTray: ($, { tray }) => $.evolve({ selectedTray: tray, queueError: null }),
+		PickedSpool: ($, { design, tray }) => $.evolve({ pickedSpools: (now) => [...now.filter((spool) => spool.design !== design), { design, tray }] }),
 		RequestedQueueAction: ($, { action }) => {
 			if ($.model.queueAction) return $.model;
 			const next = $.evolve({ queueAction: action, queueError: null }).run(QueueRequest.make({ action }));

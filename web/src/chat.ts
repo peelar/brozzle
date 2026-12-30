@@ -29,7 +29,7 @@ import {
 	Blank,
 	clock,
 	DesignPicture,
-	OneFilament,
+	PrintColors,
 	duration,
 	FileName,
 	Icon,
@@ -761,7 +761,7 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 							print.camera && LiveCamera(h, print.camera, facts.printer, "Build plate · Live"),
 						),
 				),
-				subject.isColored && OneFilament(h),
+				PrintColors(h, facts, subject.isColored),
 				...pauses(h, print),
 				Warnings(h, print.warnings, facts.ignoresFilamentCheck),
 			],
@@ -793,7 +793,7 @@ const printJob = (h: H, job: string, print: Print, model: StudioModel, designs: 
 		],
 		next: isAsking
 			? [
-					subject.isColored && OneFilament(h),
+					PrintColors(h, facts, subject.isColored),
 					...pauses(h, print),
 					Warnings(h, print.warnings, facts.ignoresFilamentCheck),
 					camera && LiveCamera(h, camera, facts.printer, "The plate now, live"),

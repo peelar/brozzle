@@ -5,7 +5,7 @@ import type { PlateArea, Print } from "../../src/api.ts";
 import { cadWords, type Subject, wordedCheck } from "../../src/design-name.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
 import { LiveCamera } from "./camera.ts";
-import { IconLink, OneFilament, plannedPause, turned, Warnings } from "./ui.ts";
+import { IconLink, plannedPause, PrintColors, turned, Warnings } from "./ui.ts";
 import css from "./portal.css?inline";
 
 // Built with the app's, so that both share buttons.css.
@@ -237,7 +237,7 @@ function review(h: H, card: Review, busy: boolean) {
 		h.p.children(card.note, card.progress == null ? "" : ` ${card.progress}%`),
 		card.status === "awaiting_approval"
 			? [
-					card.isColored && OneFilament(h),
+					PrintColors(h, f, card.isColored),
 					Warnings(h, card.warnings, f.ignoresFilamentCheck),
 					card.camera && LiveCamera(h, "/" + card.camera, f.printer, "The plate now, live"),
 					h.p.children("Check that the plate is clear."),

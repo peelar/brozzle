@@ -1,0 +1,46 @@
+/* Which spool prints each color of a design: to choose before slicing, and to read before approving, in the app and on the review page. */
+.swatch {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	border: 1.5px solid var(--ink);
+	border-radius: 4px;
+}
+.swatch[data-unknown] {
+	background: repeating-linear-gradient(45deg, transparent 0 4px, currentColor 4px 5px);
+}
+.spool-choices {
+	display: grid;
+	gap: 8px;
+}
+.spool-choices > div {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 12px;
+}
+.approval .print-colors {
+	margin-bottom: 16px;
+}
+.print-colors ul {
+	max-width: 360px;
+	display: grid;
+	gap: 8px;
+	margin: 0 0 10px;
+	padding: 0;
+	list-style: none;
+}
+.print-colors li {
+	display: grid;
+	grid-template-columns: auto minmax(5em, 0.6fr) auto auto minmax(0, 1fr);
+	align-items: center;
+	gap: 10px;
+	line-height: 1.3;
+}
+.print-colors .icon {
+	width: 18px;
+	height: 18px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+}

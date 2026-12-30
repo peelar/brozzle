@@ -663,6 +663,56 @@ describe("a print on the studio's own printer needs one approval and starts once
 		assert.equal(printer.starts.length, 0);
 	});
 
+	it("prints a file in several colors from the spools on the card, and asks again when any of them changed", async () => {
+		const spool = (id: number, tray_color: string) => ({ id: String(id), tray_type: "PLA", tray_info_idx: "GFA00", tray_color });
+		const { ams } = printer.report.ams;
+		const before = ams[0].tray;
+		try {
+			ams[0].tray = [spool(0, "FF0000FF"), spool(1, "0000FFFF"), spool(2, "FFFFFFFF"), { id: "3" }];
+			await printer.say({}, true);
+			const filaments = [
+				{ tray: 2, color: "#FFFFFF", grams: 2, design: ["#fafafa"] },
+				{ tray: 0, color: "#FF0000", grams: 1, design: ["#d8232a", null] },
+			];
+			const item = await queue({ filaments, colorCost: { minutes: 5, grams: 1 } });
+			// The second one, which the file starts without.
+			const job = await request(item);
+			assert.deepEqual((await card(item)).facts.spools, [
+				{ design: "#fafafa", tray: 2, name: "AMS A3", color: "#FFFFFF" },
+				{ design: "#d8232a", tray: 0, name: "AMS A1", color: "#FF0000" },
+				{ design: null, tray: 0, name: "AMS A1", color: "#FF0000" },
+			]);
+			printer.onUpload = () => {
+				ams[0].tray[0] = spool(0, "00FF00FF");
+			};
+			await ask("decide", { job, allow: true });
+			await status(item, "done");
+			assert.equal((await card(item)).note, "Changed after approval");
+			assert.equal(printer.starts.length, 0);
+			printer.onUpload = undefined;
+			ams[0].tray[0] = spool(0, "FF0000FF");
+			await printer.say({}, true);
+			await until("the studio sees the red spool", async () =>
+				JSON.parse((await use("get_printer_status", { printer_id: 1 })).text)[0].trays.some(({ color }: { color: string }) => color === "#FF0000"),
+			);
+			await approve(item);
+			await status(item, "printing");
+			assert.deepEqual([printer.starts[0]!.use_ams, printer.starts[0]!.ams_mapping], [true, [2, 0]]);
+			assert.deepEqual(printer.starts[0]!.ams_mapping2, [
+				{ ams_id: 0, slot_id: 2 },
+				{ ams_id: 0, slot_id: 0 },
+			]);
+
+			// Nor does it queue a file whose colors aren't loaded.
+			filaments[1]!.color = "#123456";
+			const id = await ask<number>("file", { name: "other.gcode.3mf", data: "other", facts: { ...P1S, filaments } });
+			const { text, isError } = await use("add_to_queue", { library_file_id: id, printer_id: 1 });
+			assert.ok(isError && /doesn't have the spools/.test(text), text);
+		} finally {
+			ams[0].tray = before;
+		}
+	});
+
 	it("checks the nozzle and spool color again after uploading", async () => {
 		const item = await queue();
 		printer.onUpload = () => {

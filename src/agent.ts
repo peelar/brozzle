@@ -131,7 +131,7 @@ Only the user starts a print, with the button on the approval card. A "yes" in c
 /** The printers the studio works by itself. */
 const ownPrinterNotes = () => `The user's printers are these, connected to the studio directly. Design and slice for them:
 ${printerLines()}
-A model is printed as it stands and in one filament, also when its design has several colors: neither the slice nor the AMS gets them. Say so once when such a design goes to print, and never that it will come out in color. For colors one above the other, offer pauses at those heights, where the user changes the filament by hand. For the AMS, they can assign the colors in Bambu Studio.
+A model is printed as it stands. Stripes, where each height of the design has one color, print in color from the AMS: give spools to assess_print or prepare_print, [] for the closest loaded ones, all of one material. Tell the user which spool prints each color, and what the changes add in time and filament. Before their first color print, tell them to stay near the printer. Everything else prints in one filament: colors side by side at one height, or without a loaded AMS spool for them. Say so once when such a design goes to print, and never that it will come out in color. Without an AMS, offer pauses at the heights of the stripes, where the user changes the filament by hand.
 
 # Planned pauses
 For a requested pause at a known point, use the layer, height or time, not sleep. Include the user's reason as a short instruction. Before printing, slice_model pauses stop exactly before the layer. During a print, pause_print sends the command once the layer starts. Report the layer, height and expected time. The user resumes at the printer. Use sleep when the decision needs another observation.`;

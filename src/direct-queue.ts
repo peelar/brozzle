@@ -2,12 +2,13 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Connection, DesignRef, DirectPrinter, Mode, Slice } from "./api.ts";
+import type { Connection, DesignRef, DirectPrinter, Mode, Slice, SpoolUse } from "./api.ts";
 import { printerCapabilities } from "./capabilities.ts";
+import { chooseSpools, spoolsFor, stripesOf } from "./colors.ts";
 import { fileNameOf, subjectOf } from "./design-name.ts";
 import { createQueue, DESIGNS, listDesigns } from "./designs.ts";
 import { fitStl, getFit } from "./fit.ts";
-import { filamentProblem, misfit } from "./lan-print.ts";
+import { filamentProblem, hasSeveralSpools, misfit, spoolsOf } from "./lan-print.ts";
 import { addFile, addJob, claimPrepared, getFile, getJob, keepPrepared, listJobs, prepared, readChecked } from "./library.ts";
 import { getRecord } from "./print-lifecycle.ts";
 import { Refused } from "./portable.ts";
@@ -41,11 +42,27 @@ function printerFor(connection: Connection, id: unknown) {
 	return printer;
 }
 
+type Choice = { design: string | null; tray: number };
+const isChoice = (value: unknown): value is Choice => {
+	const { design, tray } = (value ?? {}) as Partial<Choice>;
+	return (design === null || typeof design === "string") && Number.isSafeInteger(tray);
+};
+/** The stripes of a design with the spools the person saw next to them. Every color has one, and each is loaded. */
+function colorsFor(paint: Parameters<typeof stripesOf>[0], chosen: Choice[], material: string, printer: DirectPrinter) {
+	const stripes = stripesOf(paint);
+	if (!stripes) throw new Refused("The colors of this design changed. Open it again.");
+	const trayFor = (color: string | null) => chosen.find(({ design }) => design === color)?.tray;
+	const loaded = spoolsFor(material, new Set(stripes.map(({ color }) => color)).size, printer.trays);
+	const spools: SpoolUse[] = chooseSpools(stripes, loaded, trayFor);
+	if (!spools.length || spools.some(({ design, tray }) => tray !== trayFor(design))) throw new Refused("The spools on the printer changed. Choose them again.");
+	return { stripes, spools };
+}
+
 const serial = createQueue();
 
 export async function preparePrint(connection: Connection, input: unknown): Promise<Slice> {
 	if (!input || typeof input !== "object") throw new Refused("Choose a design and printer.");
-	const { request, design, version, plate, printer, mode, filament, supports, fit } = input as Record<string, unknown>;
+	const { request, design, version, plate, printer, mode, filament, supports, fit, spools } = input as Record<string, unknown>;
 	if (
 		!isRequest(request) ||
 		typeof design !== "string" ||
@@ -56,7 +73,8 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		typeof mode !== "string" ||
 		!Object.hasOwn(MODES, mode) ||
 		!FILAMENT_NAMES.includes(filament as Filament) ||
-		typeof supports !== "boolean"
+		typeof supports !== "boolean" ||
+		(spools !== undefined && !(Array.isArray(spools) && spools.length && spools.every(isChoice)))
 	)
 		throw new Refused("Invalid print settings.");
 	const target = printerFor(connection, printer);
@@ -72,6 +90,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		supports,
 		...(fit ? [fit] : []),
 		...(plate === undefined ? [] : [{ plate }]),
+		...(spools ? [{ spools }] : []),
 	]);
 	return serial(async () => {
 		const old = prepared(request);
@@ -90,6 +109,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		if (strip && (strip.design !== design || strip.version !== version)) throw new Refused("Choose a test from this design version.");
 		const name = fileNameOf(ref) + (strip ? `-fit-${strip.id.slice(0, 8)}` : "");
 		const title = strip ? `Fit strip · ${saved.name} v${version} · ${strip.widths.join(" / ")} mm` : subjectOf(name, ref, [saved]).name;
+		const colors = spools && !strip ? colorsFor(part.paint, spools, filament as string, target) : undefined;
 		const direct = { title, printer: target.id, name: target.name, material: filament as Filament, warnings: [] };
 		let preview: Slice = {
 			id: request,
@@ -108,6 +128,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 			libraryFileId: null,
 			at: new Date().toISOString(),
 			direct,
+			...(colors && { spools: colors.spools }),
 		};
 		const update = (changes: Partial<Slice>) => putSlice((preview = { ...preview, ...changes }));
 		try {
@@ -125,6 +146,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 					plate: "Textured PEI Plate",
 					verification: strip ? undefined : part.verification,
 					settings: { enable_support: supports ? "1" : "0" },
+					colors,
 				},
 				(progress, stage) => {
 					if (progress !== preview.progress || stage !== preview.stage) void update({ progress, stage });
@@ -144,6 +166,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 				minutes: result.facts.minutes,
 				grams: result.facts.grams,
 				libraryFileId: file.id,
+				...(result.facts.colorCost && { colorCost: result.facts.colorCost }),
 				direct: { ...direct, warnings: result.facts.warnings ?? [] },
 			});
 			return preview;
@@ -166,11 +189,18 @@ function heldLocal({ fileId, sha256 }: { fileId: number; sha256: string }, print
 	}
 	const wrong = misfit(file, printer.id);
 	if (wrong) throw new Refused(wrong);
+	const queued = { fileId, printerId: printer.id, printerName: printer.name };
+	if (hasSeveralSpools(file)) {
+		const spools = spoolsOf(file, target.status.trays);
+		if (!spools || spools.some(({ id }, n) => id !== file.facts!.filaments![n]!.tray))
+			throw new Refused("The spools on the printer changed. Slice the design again to choose them.");
+		return { ...queued, trays: spools };
+	}
 	const trays = target.status.trays.filter((t) => !filamentProblem(file, t));
 	if (trayId === undefined && trays.length > 1) throw new Refused("Choose which spool to use.");
 	const tray = trayId === undefined ? trays[0] : trays.find((t) => t.id === trayId);
 	if (!tray) throw new Refused(`Choose a loaded ${file.facts!.filamentType} spool on ${printer.name}.`);
-	return { fileId, printerId: printer.id, printerName: printer.name, tray: tray.id, trayName: tray.name };
+	return { ...queued, trays: [tray] };
 }
 
 const enqueue = createQueue();
@@ -191,7 +221,7 @@ export async function enqueuePrint(connection: Connection, input: unknown) {
 		if (row.request !== null) throw new Refused("Check the queue before trying again. The last request may have succeeded.");
 		const printer = printerFor(connection, preview.direct.printer);
 		if (printer.profile !== preview.profile || printer.name !== preview.direct.name) throw new Refused("The printer changed. Slice the design again.");
-		const job = claimPrepared(id, request, heldLocal(row, printer, tray));
+		const job = claimPrepared(id, request, heldLocal(row, printer, tray ?? preview.spools?.[0]?.tray));
 		if (job === "duplicate") throw new Refused("This print request has already been submitted.");
 		await putSlice({ ...preview, direct: { ...preview.direct, queueItemId: job } });
 		return { queueItemId: job };
@@ -221,9 +251,15 @@ export function queueReprint(input: unknown): number {
 	// A second tap finds the job of the first.
 	const held = listJobs().find((job) => job.state === "held" && job.fileId === file.id && job.printerId === printer.id);
 	if (held) return held.id;
+	const queued = { fileId: file.id, printerId: printer.id, printerName: printer.name };
+	if (hasSeveralSpools(file)) {
+		const spools = spoolsOf(file, printer.status.trays);
+		if (!spools) throw new Refused(`${printer.name} doesn't have the spools of that print any more. Load them, or slice the design again.`);
+		return addJob({ ...queued, trays: spools }).id;
+	}
 	const trays = printer.status.trays.filter((tray) => !filamentProblem(file, tray));
 	const before = record.jobId === null ? undefined : getJob(record.jobId);
 	const tray = trays.find(({ id }) => id === before?.tray) ?? trays[0];
 	if (!tray) throw new Refused(`Load ${file.facts.filamentType} on ${printer.name} first.`);
-	return addJob({ fileId: file.id, printerId: printer.id, printerName: printer.name, tray: tray.id, trayName: tray.name }).id;
+	return addJob({ ...queued, trays: [tray] }).id;
 }

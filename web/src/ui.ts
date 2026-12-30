@@ -2,7 +2,8 @@ import { Effect } from "effect";
 import { Mount, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { DesignVersion, PrintCode } from "../../src/api.ts";
+import type { ColorCost, DesignVersion, PrintCode, SpoolUse } from "../../src/api.ts";
+import { colorName, PLAIN } from "../../src/colors.ts";
 
 export const DeveloperMode = <M>(h: Html.H<M>) =>
 	h.a
@@ -237,6 +238,39 @@ const HideBroken = Mount.make("HideBroken", {}, (image: HTMLImageElement) =>
 
 /** Where a design with colors is sliced or approved, whose picture would promise more than the printer does. */
 export const OneFilament = <M>(h: Html.H<M>) => h.p.class("meta").children("Prints in one filament, without the design’s colors.");
+
+export const Swatch = <M>(h: Html.H<M>, color: string | null) =>
+	h.span.class("swatch").attrs({ "aria-hidden": "true", ...(color ? { style: `background: ${color}` } : { "data-unknown": "" }) });
+
+/** The spool that prints each color of the design, and what the changes cost. A design in colors without them says that it prints in one. */
+export const PrintColors = <M>(h: Html.H<M>, { spools, colorCost }: { spools?: readonly SpoolUse[]; colorCost?: ColorCost }, isColored = false) => {
+	if (!spools) return isColored && OneFilament(h);
+	return h.div
+		.class("print-colors")
+		.children(
+			h.ul
+				.attr("aria-label", "Spools")
+				.children(
+					spools.map(({ design, name, color }) =>
+						h.li
+							.key(design ?? "")
+							.children(
+								Swatch(h, design ?? PLAIN),
+								h.span(design ? sentence(colorName(design)) : "The rest"),
+								Icon(h, "next"),
+								Swatch(h, color),
+								h.span.children(h.strong(name), ` ${colorName(color)}`),
+							),
+					),
+				),
+			colorCost
+				? h.p
+						.class("meta")
+						.children(`Color changes add ${duration(colorCost.minutes)} and ${weight(colorCost.grams)}. Stay near the printer for your first color print.`)
+				: spools.length > 1 && new Set(spools.map(({ tray }) => tray)).size === 1 && OneFilament(h),
+		);
+};
+const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
 /** What a slice or a print is of, next to its name. Its icon shows where there is no picture, or none that loads. */
 export const DesignPicture = <M>(h: Html.H<M>, src: string | null, icon: IconName = "designs") =>
