@@ -15,11 +15,13 @@ It can't print on printers with two nozzles. Only a P1 or A1 sends camera pictur
 
 ### Print in color
 
-A design with stripes, where each height has one color, prints in color from the spools in an AMS. When you slice it for a printer, brozzle picks the loaded spool that looks most like each color, and you can pick another. All spools are of one material. The approval card lists every spool, and brozzle checks each one again right before the start: when one changed, it asks you again.
+A design with colors, in stripes or on separate parts, prints in them from the spools in an AMS. When you slice it for a printer, brozzle picks the loaded spool that looks most like each color, and you can pick another. All spools are of one material. The approval card lists every spool, and brozzle checks each one again right before the start: when one changed, it asks you again.
 
-At each change the printer cleans its nozzle on a waste tower next to the part, which costs time and filament. The slice says how much. When the tower doesn't fit on the plate, brozzle says so and slices nothing. It needs 56 mm of the plate next to the part, on one side.
+At each change the printer cleans its nozzle on a waste tower next to the part, which costs time and filament. The slice says how much. When the tower doesn't fit on the plate, brozzle says so and slices nothing. For stripes in 0.2 mm layers it needs about 45 mm of the plate next to the part, on one side, and more for thinner layers or several colors at one height.
 
-Colors side by side at one height, such as letters in another color, print in one filament so far. Printing in color is new and was tested with the real slicer and simulated printers only, so stay near the printer for your first color print.
+Stripes one above the other need one change each. Colors side by side at one height, such as letters set into a sign, need changes in every layer: a small block in four colors took three hours and 37 g instead of 13 minutes and 4 g. Raised letters on a flat plate need only one.
+
+Printing in color is new and was tested with the real slicer and simulated printers only, so stay near the printer for your first color print.
 
 ### Test printer control
 

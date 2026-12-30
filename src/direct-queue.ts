@@ -2,9 +2,9 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Connection, DesignRef, DirectPrinter, Mode, Slice, SpoolUse } from "./api.ts";
+import type { Connection, DesignRef, DirectPrinter, Mode, Paint, Slice, SpoolUse } from "./api.ts";
 import { printerCapabilities } from "./capabilities.ts";
-import { chooseSpools, spoolsFor, stripesOf } from "./colors.ts";
+import { chooseSpools, colorsIn, spoolsFor } from "./colors.ts";
 import { fileNameOf, subjectOf } from "./design-name.ts";
 import { createQueue, DESIGNS, listDesigns } from "./designs.ts";
 import { fitStl, getFit } from "./fit.ts";
@@ -47,15 +47,15 @@ const isChoice = (value: unknown): value is Choice => {
 	const { design, tray } = (value ?? {}) as Partial<Choice>;
 	return (design === null || typeof design === "string") && Number.isSafeInteger(tray);
 };
-/** The stripes of a design with the spools the person saw next to them. Every color has one, and each is loaded. */
-function colorsFor(paint: Parameters<typeof stripesOf>[0], chosen: Choice[], material: string, printer: DirectPrinter) {
-	const stripes = stripesOf(paint);
-	if (!stripes) throw new Refused("The colors of this design changed. Open it again.");
+/** The colors of a design with the spools the person saw next to them. Every color has one, and each is loaded. */
+function colorsFor(paint: readonly Paint[] | undefined, chosen: Choice[], material: string, printer: DirectPrinter) {
+	if (!paint) throw new Refused("The colors of this design changed. Open it again.");
 	const trayFor = (color: string | null) => chosen.find(({ design }) => design === color)?.tray;
-	const loaded = spoolsFor(material, new Set(stripes.map(({ color }) => color)).size, printer.trays);
-	const spools: SpoolUse[] = chooseSpools(stripes, loaded, trayFor);
+	const colors = colorsIn(paint);
+	const loaded = spoolsFor(material, colors.length, printer.trays);
+	const spools: SpoolUse[] = chooseSpools(colors, loaded, trayFor);
 	if (!spools.length || spools.some(({ design, tray }) => tray !== trayFor(design))) throw new Refused("The spools on the printer changed. Choose them again.");
-	return { stripes, spools };
+	return { paint, spools };
 }
 
 const serial = createQueue();

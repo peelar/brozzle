@@ -2,8 +2,8 @@
 import { arr, bool, int, map, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-schema";
 import type { Context } from "@earendil-works/chord/context";
 import { defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import type { DesignRef, Slice, SpoolUse } from "./api.ts";
-import { chooseSpools, colorName, paintOf, spoolsFor, type Stripe, stripesOf } from "./colors.ts";
+import type { DesignRef, Paint, Slice, SpoolUse } from "./api.ts";
+import { chooseSpools, colorName, colorsIn, paintOf, spoolsFor } from "./colors.ts";
 import { refOf } from "./design-name.ts";
 import { designFile, savedSource, toStl, versionFile } from "./designs.ts";
 import type { Command, Tray } from "./lan.ts";
@@ -129,7 +129,7 @@ const sliceFields = {
 	spools: opt(
 		arr(obj({ color: str({ description: "One of the design's colors, such as #d8232a, or 'rest' for what has none" }), tray_id: int() }), {
 			description:
-				"Print the stripes of a saved design in color, each from a loaded AMS spool of the material of filament_presets. Name only the colors that need a certain spool: the others get the one that looks most like them, so [] chooses them all. Left out, it prints in one filament.",
+				"Print the colors of a saved design, each from a loaded AMS spool of the material of filament_presets. Name only the colors that need a certain spool: the others get the one that looks most like them, so [] chooses them all. Left out, it prints in one filament.",
 		}),
 	),
 	...rotation,
@@ -149,19 +149,19 @@ const plan = obj(planFields);
 /** The version a slice was made from, as its card and the agent read it. */
 export const sliceDesign = ({ id, version, plate }: DesignRef) => ({ design_id: id, version, ...(plate !== undefined && { plate }) });
 
-/** The stripes of a design and the loaded spool for each of their colors: the ones that were named, and the closest for the rest. */
+/** The colors of a design and the loaded spool for each: the ones that were named, and the closest for the rest. */
 function colorsFor(
-	stripes: Stripe[] | undefined,
+	paint: Paint[] | undefined,
 	named: { color: string; tray_id: number }[],
 	preset: string,
 	printerId: number | undefined,
 	profile: string,
-): { stripes: Stripe[]; spools: SpoolUse[] } {
-	if (!stripes)
+): { paint: Paint[]; spools: SpoolUse[] } {
+	if (!paint)
 		throw new Error(
-			"Only stripes can be printed in color: a saved design where each height has one color. This has no colors, or parts in different ones. Slice it without spools, in one filament, and tell the user so.",
+			"Spools are for the colors of a saved design, and this has none. Slice it without spools, or give the design colors with set_colors and save it first.",
 		);
-	const known = [...new Set(stripes.map(({ color }) => color))];
+	const known = colorsIn(paint);
 	const keyOf = (color: string | null) => color?.toLowerCase() ?? "rest";
 	const fitting = printerId === undefined ? ownPrinters().filter((printer) => printer.profile === profile) : [pickPrinter(printerId)];
 	const [printer] = fitting;
@@ -175,8 +175,8 @@ function colorsFor(
 		if (!known.some((own) => keyOf(own) === color.toLowerCase())) throw new Error(`The design has no color ${color}. It has ${known.map(keyOf).join(", ")}.`);
 		if (!loaded.some(({ id }) => id === tray_id)) throw new Error(`Tray ${tray_id} can't print these colors in ${type}. These can: ${have}.`);
 	}
-	const spools = chooseSpools(stripes, loaded, (own) => named.find(({ color }) => color.toLowerCase() === keyOf(own))?.tray_id);
-	return { stripes, spools };
+	const spools = chooseSpools(known, loaded, (own) => named.find(({ color }) => color.toLowerCase() === keyOf(own))?.tray_id);
+	return { paint, spools };
 }
 
 async function slicePart(
@@ -196,8 +196,8 @@ async function slicePart(
 	const source = await savedSource(file.name, data);
 	const version = source && (await versionFile(source.design, source.version));
 	const plate = version?.plates?.find(({ number }) => number === source?.plate);
-	const stripes = stripesOf(plate ? plate.paint : paintOf(version?.bodies));
-	const colors = args.spools && colorsFor(stripes, args.spools, args.filament_presets[0]!, target?.printerId, printer);
+	const paint = plate ? plate.paint : paintOf(version?.bodies);
+	const colors = args.spools && colorsFor(paint, args.spools, args.filament_presets[0]!, target?.printerId, printer);
 	let slice: Slice = {
 		id: tool.callId,
 		...("agentName" in tool ? { agent: String(tool.agentName) } : {}),
@@ -266,7 +266,7 @@ async function slicePart(
 				spools: colors.spools.map(({ design, tray, name, color }) => ({ color: design ?? "rest", tray_id: tray, tray: name, spool_color: color })),
 			}),
 			...(facts.colorCost && { color_changes_add: facts.colorCost }),
-			...(!colors && stripes && { note: "This prints in one filament. For the design's colors, slice it with spools." }),
+			...(!colors && paint && { note: "This prints in one filament. For the design's colors, slice it with spools." }),
 		};
 		if (args.estimate_only) return { ...estimate, warnings: risks };
 		const { id, name } = addFile(`${base}.gcode.3mf`, sliced.file, { ...facts, mode, source });

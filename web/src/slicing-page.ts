@@ -2,7 +2,7 @@ import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
 import type { ColorCost, Design, DesignRef, DirectPrinter, Mode, Slice, SpoolUse } from "../../src/api.ts";
-import { chooseSpools, colorName, PLAIN, spoolsFor, stripesOf } from "../../src/colors.ts";
+import { chooseSpools, colorName, colorsIn, PLAIN, spoolsFor } from "../../src/colors.ts";
 import { subjectOf } from "../../src/design-name.ts";
 import { printerStatus } from "./printing.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
@@ -104,13 +104,12 @@ const form = (
 	const plate = strip ? undefined : (version.plates?.find((plate) => plate.number === number) ?? version.plates?.[0]);
 	const ref: DesignRef = { id: design.id, version: version.number, ...(plate && { plate: plate.number }) };
 	const paint = strip ? undefined : (plate ?? version).paint;
-	const stripes = target && stripesOf(paint);
-	const colors = new Set(stripes?.map(({ color }) => color)).size;
-	const loaded = target ? spoolsFor(filament, colors, target.trays) : [];
+	const colors = target && paint ? colorsIn(paint) : [];
+	const loaded = target ? spoolsFor(filament, colors.length, target.trays) : [];
 	// One spool for several colors is a print in one filament, which has nothing to choose.
 	const spools =
-		stripes && loaded.length >= Math.min(colors, 2)
-			? chooseSpools(stripes, loaded, (color) => model.pickedSpools.find(({ design }) => design === color)?.tray)
+		colors.length > 0 && loaded.length >= Math.min(colors.length, 2)
+			? chooseSpools(colors, loaded, (color) => model.pickedSpools.find(({ design }) => design === color)?.tray)
 			: [];
 	const name = strip ? `Fit strip · ${design.name}` : design.name;
 	return h.section
@@ -212,7 +211,7 @@ const form = (
 									),
 								),
 							)
-					: [OneFilament(h), colors > 1 && h.p.class("meta").children(`To print its colors, load at least two ${filament} spools in the AMS.`)]),
+					: [OneFilament(h), colors.length > 1 && h.p.class("meta").children(`To print its colors, load at least two ${filament} spools in the AMS.`)]),
 			h.label.class("check").children(
 				h.input
 					.attrs({ type: "checkbox" })

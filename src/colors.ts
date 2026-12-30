@@ -170,23 +170,59 @@ export function painted(corners: Float32Array, paints: readonly Paint[], rest: s
 	return { corners: new Float32Array(out), colors };
 }
 
-/** The color of a design from this height up to the next stripe, in mm. The first one begins at the bottom. */
-export type Stripe = { color: string | null; from: number };
-
-/** The stripes a printer can lay one above the other. Nothing when parts differ in color, which may stand side by side. */
-export function stripesOf(paint: readonly Paint[] | undefined): Stripe[] | undefined {
-	const [first, ...others] = paint ?? [];
-	const look = ({ color, bands }: Paint) => JSON.stringify([color, bands]);
-	if (!first || others.some((other) => look(other) !== look(first))) return undefined;
+/** The color of a body from this height up to the next stripe, in mm. The first one begins at the bottom. */
+type Stripe = { color: string | null; from: number };
+function stripesOf({ color, bands }: Paint): Stripe[] {
 	const stripes: Stripe[] = [];
 	let top = -Infinity;
-	for (const { color, from = -Infinity, to = Infinity } of first.bands ?? [{ color: first.color! }]) {
+	for (const { color: own, from = -Infinity, to = Infinity } of bands ?? [{ color: color ?? null }]) {
 		if (from > top) stripes.push({ color: null, from: top });
-		stripes.push({ color, from });
+		stripes.push({ color: own, from });
 		top = to;
 	}
 	if (top < Infinity) stripes.push({ color: null, from: top });
 	return stripes;
+}
+/** Every color of a mesh that has some. Null stands for what has none of its own. */
+export const colorsIn = (paint: readonly Paint[]) => [...new Set(paint.flatMap(stripesOf).map(({ color }) => color))];
+
+/** What one filament prints of one body: a closed mesh. */
+export type Piece = { filament: number; corners: Float32Array; color: string | null };
+/**
+ * Takes a mesh apart by what prints it. A striped body is cut where its filament changes, and what lies beyond a cut is
+ * laid flat onto it. That closes each piece: seen from above, the flattened faces cover the cut exactly.
+ */
+export function piecesOf(corners: Float32Array, paints: readonly Paint[], filamentOf: (color: string | null) => number): Piece[] {
+	if (paints.reduce((sum, { triangles }) => sum + triangles, 0) * 9 !== corners.length) throw new Error("The colors don't belong to this model");
+	let next = 0;
+	return paints.flatMap((paint) => {
+		const body = corners.subarray(next, (next += paint.triangles * 9));
+		let [bottom, top] = [Infinity, -Infinity];
+		for (let n = 2; n < body.length; n += 3) [bottom, top] = [Math.min(bottom, body[n]!), Math.max(top, body[n]!)];
+		const stripes = stripesOf(paint)
+			.map(({ color, from }) => ({ color, from, filament: filamentOf(color) }))
+			.filter(({ filament }, n, all) => filament !== all[n - 1]?.filament);
+		if (stripes.length === 1) return [{ filament: stripes[0]!.filament, corners: body, color: stripes[0]!.color }];
+		const cuts = stripes.slice(1).map(({ from }) => from);
+		const faces: Corner[][] = [];
+		for (let at = 0; at < body.length; at += 9) {
+			let left = [0, 3, 6].map((n): Corner => [body[at + n]!, body[at + n + 1]!, body[at + n + 2]!, body[at + n + 2]!]);
+			for (const height of cuts) {
+				if (left.every(([, , , h]) => h >= height - SAME) || left.every(([, , , h]) => h <= height + SAME)) continue;
+				faces.push(cut(left, height, -1));
+				left = cut(left, height, 1);
+			}
+			faces.push(left);
+		}
+		return stripes.map(({ color, from, filament }, n) => {
+			const [low, high] = [Math.max(from, bottom), Math.min(cuts[n] ?? top, top)];
+			const piece: number[] = [];
+			for (const face of faces)
+				for (let n = 1; n < face.length - 1; n++)
+					for (const [x, y, z] of [face[0]!, face[n]!, face[n + 1]!]) piece.push(x, y, Math.min(high, Math.max(low, z)));
+			return { filament, corners: new Float32Array(piece), color };
+		});
+	});
 }
 
 /** Lightness and hue as the eye tells them apart, so that the distance of two colors says how different they look. */
@@ -237,8 +273,8 @@ export const spoolsFor = <T extends Spool>(material: string, colors: number, tra
 /** What the design shows where no color was chosen. */
 export const PLAIN = "#ffd21f";
 /** The spool for each color: the chosen one while it is loaded, else the one that looks most like it. */
-export function chooseSpools(stripes: readonly Stripe[], spools: readonly Spool[], chosen: (color: string | null) => number | undefined): SpoolUse[] {
-	return [...new Set(stripes.map(({ color }) => color))].flatMap((design) => {
+export function chooseSpools(colors: readonly (string | null)[], spools: readonly Spool[], chosen: (color: string | null) => number | undefined): SpoolUse[] {
+	return colors.flatMap((design) => {
 		const wanted = chosen(design);
 		const spool = spools.find(({ id }) => id === wanted) ?? closest(design ?? PLAIN, spools);
 		return spool ? [{ design, tray: spool.id, name: spool.name, color: spool.color }] : [];

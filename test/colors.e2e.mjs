@@ -1,5 +1,5 @@
-// The colors of a design from the agent's tools to every place that shows it, and on to a print: stripes from a spool
-// each, and colors side by side in one filament, which it says. With the real CAD program and slicer, and a simulated printer.
+// The colors of a design from the agent's tools to every place that shows it, and on to a print from a spool for each
+// color, or in one filament, which it says. With the real CAD program and slicer, and a simulated printer.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { fork } from "node:child_process";
@@ -85,7 +85,7 @@ const answers = {
 	],
 };
 
-test("a design shows the colors it was given everywhere, and its stripes print from the spools the person approved", { timeout: 300000 }, async (t) => {
+test("a design shows the colors it was given everywhere, and prints in them from the spools the person approved", { timeout: 300000 }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-colors-"));
 	const printer = await createPrinter("03000A000000007");
 	let left = [];
@@ -383,23 +383,24 @@ return await studio.prepare_print({ file_id: file.library_file_id, mode: "protot
 	await spools.scrollIntoViewIfNeeded();
 	await shot("chat-approval");
 
-	// Colors side by side print in one filament so far, and a design without colors says nothing about them.
-	for (const [design, name, isColored] of [
-		["door-sign", "Door sign", true],
-		["plain-block", "Plain block", false],
-	]) {
-		const noted = async () => {
-			if (isColored) await note.waitFor();
-			else assert.equal(await note.count(), 0);
-			assert.equal((await choices.count()) + (await spools.count()), 0);
-		};
-		await form(design);
-		await noted();
-		await slice();
-		await noted();
-		await page.getByRole("combobox", { name: "Spool" }).selectOption("0");
-		await queue(name);
-		await noted();
-	}
+	// Separate parts print in their colors the same way.
+	await form("door-sign");
+	assert.deepEqual(await Promise.all(["blue", "red", "green"].map((color) => spool(color).inputValue())), ["2", "0", "1"]);
+	await slice();
+	const sign = ["Blue AMS A3 blue", "Red AMS A1 red", "Green AMS A2 green"];
+	assert.deepEqual(await listed(), sign);
+	await queue("Door sign");
+	assert.deepEqual(await listed(), sign);
+	assert.equal(await note.count(), 0);
+
+	// A design without colors says nothing about them.
+	const noted = async () => assert.equal((await choices.count()) + (await spools.count()) + (await note.count()), 0);
+	await form("plain-block");
+	await noted();
+	await slice();
+	await noted();
+	await page.getByRole("combobox", { name: "Spool" }).selectOption("0");
+	await queue("Plain block");
+	await noted();
 	assert.equal(printer.starts.length, 1);
 });

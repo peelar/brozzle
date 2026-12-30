@@ -1,10 +1,10 @@
 // Slices a model into a file a Bambu Lab printer takes, without any other server.
 import { createHash } from "node:crypto";
-import type { ColorCost, Mode, SpoolUse, Verification } from "./api.ts";
-import { colorName, type Stripe } from "./colors.ts";
+import type { ColorCost, Mode, Paint, SpoolUse, Verification } from "./api.ts";
+import { colorName, colorsIn, type Piece, piecesOf } from "./colors.ts";
 import { MODES } from "./presets.ts";
 import { filamentOf, machineOf, pickPreset, presetNames, processSettings } from "./profiles.ts";
-import { pack, type Place, type Presets, type Rotation, standingOf, towerPlaces } from "./project.ts";
+import { pack, type Place, type Presets, type Rotation, standingOf, stlCorners, towerPlaces, towerSize } from "./project.ts";
 import { spawnWorker } from "./runtime.ts";
 import type { SliceInfo, SlicerAnswer } from "./slicer-process.ts";
 import { zipFiles } from "./zip.ts";
@@ -91,8 +91,8 @@ export type SliceJob = {
 	plate: string;
 	pauses?: PauseAt[] | undefined;
 	rotation?: Rotation | undefined;
-	/** The stripes of the design, in its own heights, and the spool for each of their colors. All of one material. */
-	colors?: { stripes: Stripe[]; spools: SpoolUse[] } | undefined;
+	/** The colors of the model, and the spool for each of them. All of one material. */
+	colors?: { paint: readonly Paint[]; spools: SpoolUse[] } | undefined;
 };
 
 type Change = { layer: number; filament: number };
@@ -122,26 +122,25 @@ export function layersOf(gcode: string): { layers: Pause[]; pauses: number[]; ch
 	return { layers, pauses, changes };
 }
 
-/** Which spool prints from which layer on, and what each prints. A layer takes the color its middle is in. */
-function changesIn(layers: Pause[], { stripes, spools }: NonNullable<SliceJob["colors"]>, bottom: number) {
+/** What each spool prints, numbered as the G-code will. */
+function spread(corners: Float32Array, { paint, spools }: NonNullable<SliceJob["colors"]>) {
 	const filaments: Omit<SlicedFilament, "grams">[] = [];
-	const changes: Change[] = [];
-	const printed = new Set<Stripe>();
-	for (const [i, { layer, height }] of layers.entries()) {
-		const middle = bottom + (height + (layers[i - 1]?.height ?? 0)) / 2;
-		const stripe = stripes.findLast(({ from }) => from <= middle + 1e-6)!;
-		printed.add(stripe);
-		const spool = spools.find(({ design }) => design === stripe.color);
-		if (!spool) throw new Error(`Choose a spool for ${colorName(stripe.color)}`);
-		let filament = filaments.findIndex(({ tray }) => tray === spool.tray);
-		if (filament < 0) filament = filaments.push({ tray: spool.tray, color: spool.color, design: [] }) - 1;
-		if (!filaments[filament]!.design.includes(stripe.color)) filaments[filament]!.design.push(stripe.color);
-		if (filament !== (changes.at(-1)?.filament ?? -1)) changes.push({ layer, filament });
+	for (const color of colorsIn(paint)) {
+		const spool = spools.find(({ design }) => design === color);
+		if (!spool) throw new Error(`Choose a spool for ${colorName(color)}`);
+		const known = filaments.find(({ tray }) => tray === spool.tray);
+		if (known) known.design.push(color);
+		else filaments.push({ tray: spool.tray, color: spool.color, design: [color] });
 	}
-	const thin = stripes.find((stripe) => !printed.has(stripe));
-	if (thin) throw new Error(`The ${colorName(thin.color)} stripe is thinner than a layer, so it can't be printed. Choose a finer quality.`);
-	// The first layer begins with its filament. That is no change.
-	return { filaments, changes: changes.slice(1) };
+	return { filaments, pieces: piecesOf(corners, paint, (color) => filaments.findIndex(({ design }) => design.includes(color))) };
+}
+/** The most filaments one layer needs. A piece that lies between the middles of two layers would be left out without a word. */
+function mostInLayer(layers: Pause[], bottom: number, all: Piece[], rotation: Rotation | undefined): number {
+	const pieces = all.map(({ filament, color, corners }) => ({ filament, color, ...standingOf(corners, rotation) }));
+	const middles = layers.map(({ height }, n) => bottom + (height + (layers[n - 1]?.height ?? 0)) / 2);
+	const thin = pieces.find(({ low, high }) => !middles.some((middle) => middle >= low && middle <= high));
+	if (thin) throw new Error(`Something ${colorName(thin.color)} is thinner than a layer, so it can't be printed. Choose a finer quality.`);
+	return Math.max(...middles.map((middle) => new Set(pieces.filter(({ low, high }) => middle >= low && middle <= high).map(({ filament }) => filament)).size));
 }
 /** What the engine says when the tower and the part are in each other's way or over the edge of the plate. */
 const NO_PLACE = /conflict|outside the printable|exclusion area/i;
@@ -238,18 +237,26 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		settings,
 		...(job.rotation && { rotation: job.rotation }),
 	};
-	if (job.colors && (job.rotation?.[0] || job.rotation?.[1])) throw new Error("The stripes lie in the layers only as the design stands. Turn it about Z only.");
-	// A pause and another color go before a layer, so the layers come first: from the same slice without either.
-	const isPlanned = !!job.pauses?.length || (job.colors?.stripes.length ?? 0) > 1;
+	const colors = job.colors && spread(stlCorners(stl), job.colors);
+	const isMixed = !!colors && colors.filaments.length > 1;
+	if (isMixed && colors.pieces.length > job.colors!.paint.length && (job.rotation?.[0] || job.rotation?.[1]))
+		throw new Error("The stripes lie in the layers only as the design stands. Turn it about Z only.");
+	// A pause goes before a layer, so the layers come first: from the same slice in one filament and without pauses.
+	const isPlanned = !!job.pauses?.length || isMixed;
 	let wanted: Pause[] = [];
-	let layers: Pause[] = [];
+	let places: Place[] = [];
 	let single: ColorCost | undefined;
 	if (isPlanned) {
 		const plain = await run(pack(stl, presets), (percent, stage) => onProgress(percent / 2, stage), signal);
 		if (plain.error || !plain.gcode || !plain.info) throw new Error(plain.error?.trim() ?? "The slicer made no print of this model");
 		if (plain.info.outside) throw new Error("The model doesn't fit on the plate");
-		({ layers } = layersOf(Buffer.from(plain.gcode).toString()));
+		const { layers } = layersOf(Buffer.from(plain.gcode).toString());
 		single = { minutes: Number(plain.info.prediction) / 60, grams: Number(plain.info.weight) };
+		if (isMixed) {
+			const { size, low } = standingOf(stlCorners(stl), job.rotation);
+			const most = mostInLayer(layers, low, colors.pieces, job.rotation);
+			places = towerPlaces(size, machine.space, towerSize(most, Number(configOf(Buffer.from(plain.gcode)).get("layer_height"))));
+		}
 		// Two pauses that fall on one layer are one, for both reasons.
 		const reasons = new Map<number, string[]>();
 		for (const at of job.pauses ?? []) {
@@ -259,25 +266,24 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		}
 		wanted = [...reasons].sort(([a], [b]) => a - b).map(([layer, said]) => ({ ...layers[layer - 1]!, ...(said.length ? { reason: said.join(", ") } : {}) }));
 	}
-	const { size, bottom } = standingOf(stl, job.rotation);
-	// One color has no layers to look for, so any will do.
-	const colors = job.colors && changesIn(layers.length ? layers : [{ layer: 1, height: size[2], minutes: 0 }], job.colors, bottom);
 	if (colors) presets.filaments = colors.filaments.map(({ color }) => ({ preset: filament, type, ...(color && { color }) }));
-	const changes = colors?.changes ?? [];
+	const parts = isMixed
+		? colors.filaments.map((_, n) => {
+				const own = colors.pieces.filter((piece) => piece.filament === n).map((piece) => piece.corners);
+				const all = new Float32Array(own.reduce((sum, { length }) => sum + length, 0));
+				own.reduce((at, piece) => (all.set(piece, at), at + piece.length), 0);
+				return all;
+			})
+		: undefined;
 	const attempt = (place?: Place) =>
 		run(
-			pack(stl, {
-				...presets,
-				place,
-				pauses: wanted.map(({ height }) => height),
-				changes: changes.map(({ layer, filament }) => ({ height: layers[layer - 1]!.height, filament })),
-			}),
+			pack(stl, { ...presets, place, parts, pauses: wanted.map(({ height }) => height) }),
 			isPlanned ? (percent, stage) => onProgress(50 + percent / 2, stage) : onProgress,
 			signal,
 		);
 	let made: Awaited<ReturnType<typeof run>> | undefined;
-	if (changes.length) {
-		for (const place of towerPlaces(size, machine.space)) {
+	if (isMixed) {
+		for (const place of places) {
 			made = await attempt(place);
 			if (made.gcode && !made.info?.outside) break;
 			if (made.error && !NO_PLACE.test(made.error)) throw new Error(made.error.trim());
@@ -301,14 +307,14 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 	const ignored = Object.keys(settings).filter((name) => !config.has(name));
 	if (ignored.length) throw new Error(`The slicer doesn't know these settings: ${ignored.join(", ")}`);
 	// What the card shows comes from the G-code, not from what was asked.
-	const { layers: printed, pauses, changes: changed } = layersOf(bytes.toString());
+	const { layers, pauses, changes } = layersOf(bytes.toString());
 	if (pauses.join() !== wanted.map(({ layer }) => layer).join()) throw new Error("The slicer didn't put the pauses where they were asked for");
-	if (JSON.stringify(changed) !== JSON.stringify(changes)) throw new Error("The slicer didn't change the filament where it was asked to");
+	if (isMixed !== changes.length > 0) throw new Error("The slicer didn't change the filament where it was asked to");
 	const filaments = colors?.filaments.map((spool, n) => ({
 		...spool,
 		grams: Math.round((info.filaments.find(({ id }) => id === n + 1)?.used_g ?? 0) * 10) / 10,
 	}));
-	if (filaments?.some(({ grams }) => !grams)) throw new Error("The slicer left out one of the colors");
+	if (filaments?.some(({ grams }) => !grams)) throw new Error("One of the colors is too small to print. Choose a finer quality or make it larger.");
 	const minutes = Math.max(1, Math.round(Number(info.prediction) / 60));
 	if (pauses.length && !config.get("machine_pause_gcode")?.trim()) throw new Error(`The ${machine.model} profile has no pause G-code`);
 	const facts: PrintFacts = {
@@ -322,9 +328,9 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		layer: `${config.get("layer_height")} mm`,
 		plate: config.get("curr_bed_type") ?? "",
 		// Where it pauses is the G-code's. Why is only what was asked for.
-		...(pauses.length ? { pauses: pauses.map((layer, index) => ({ ...printed[layer - 1]!, ...reasonIn(wanted[index]) })) } : {}),
+		...(pauses.length ? { pauses: pauses.map((layer, index) => ({ ...layers[layer - 1]!, ...reasonIn(wanted[index]) })) } : {}),
 		...(filaments && { filaments }),
-		...(changes.length &&
+		...(isMixed &&
 			single && {
 				colorCost: { minutes: Math.max(0, minutes - Math.round(single.minutes)), grams: Math.max(0, Math.round((grams - single.grams) * 10) / 10) },
 			}),

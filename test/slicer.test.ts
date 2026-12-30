@@ -10,11 +10,14 @@ import { unzip, zipEntries } from "../src/zip.ts";
 
 const block = readFileSync(new URL("../web/verify/fixtures/block.stl", import.meta.url));
 const job: SliceJob = { printer: PRINTER, mode: "standard", filament: "Generic PLA", plate: "Textured PEI Plate" };
-/** The block, as many times as wide and deep. */
-function scaled(...by: [number, number]): Buffer {
+/** The block, as many times as wide and deep, and moved to the right. */
+function scaled(wider: number, deeper: number, right = 0): Buffer {
 	const wide = Buffer.from(block);
 	for (let at = 84 + 12; at < wide.length; at += 50)
-		for (let n = 0; n < 3; n++) for (const axis of [0, 1]) wide.writeFloatLE(wide.readFloatLE(at + n * 12 + axis * 4) * by[axis]!, at + n * 12 + axis * 4);
+		for (let n = at; n < at + 36; n += 12) {
+			wide.writeFloatLE(wide.readFloatLE(n) * wider + right, n);
+			wide.writeFloatLE(wide.readFloatLE(n + 4) * deeper, n + 4);
+		}
 	return wide;
 }
 const open = (file: Buffer) => Object.fromEntries(zipEntries(file).map((entry) => [entry.name, unzip(entry).toString()]));
@@ -109,32 +112,38 @@ describe("slicing without another server", { skip: !hasSlicer() && "the slicer i
 		await assert.rejects(slice(block, "block", { ...job, pauses: [{ layer: 5, height_mm: 1 }] }), /one of layer/);
 	});
 
-	it("changes the spool where a stripe begins, next to a waste tower that has room", async () => {
-		const spools = ["#ffffff", "#d8232a", null].map((design, n) => ({ design, tray: 2 - n, name: "", color: ["#FFFFFF", "#D8232A", null][n]! }));
-		// The block is 10 mm of 0.2 mm layers. 3.1 mm is the middle of layer 16, which belongs to what begins there.
-		const stripes = [
-			{ color: "#ffffff", from: -Infinity },
-			{ color: "#d8232a", from: 3.1 },
-			{ color: null, from: 6 },
-			{ color: "#ffffff", from: 8 },
+	it("prints stripes and separate parts from a spool each, next to a waste tower that has room", async () => {
+		const [WHITE, RED] = ["#ffffff", "#d8232a"];
+		const spools = [WHITE, RED, null].map((design, n) => ({ design, tray: 2 - n, name: "", color: ["#FFFFFF", "#D8232A", null][n]! }));
+		// The block is 10 mm of 0.2 mm layers. 3.1 mm is the middle of layer 16, which belongs to one side or the other.
+		const triangles = block.readUInt32LE(80);
+		const paint = [
+			{
+				triangles,
+				bands: [
+					{ color: WHITE!, to: 3.12 },
+					{ color: RED!, from: 3.12, to: 6 },
+					{ color: WHITE!, from: 8 },
+				],
+			},
 		];
 		const mini = { ...job, printer: "Bambu Lab A1 mini 0.4 nozzle", filament: "Generic PLA @BBL A1M" };
-		const { file, facts } = await slice(block, "block", { ...mini, colors: { stripes, spools }, pauses: [{ layer: 31 }] });
+		const { file, facts } = await slice(block, "block", { ...mini, colors: { paint, spools }, pauses: [{ layer: 31 }] });
 		const parts = open(file);
-		const { changes, layers } = layersOf(parts["Metadata/plate_1.gcode"]!);
-		assert.deepEqual(
-			changes.map(({ layer, filament }) => [layer, filament, layers[layer - 1]!.height]),
-			[
-				[16, 1, 3.2],
-				[31, 2, 6.2],
-				[41, 0, 8.2],
-			],
-		);
+		const changesOf = (gcode: string) => {
+			const { changes, layers } = layersOf(gcode);
+			return changes.map(({ layer, filament }) => [layer, filament, layers[layer - 1]!.height]);
+		};
+		assert.deepEqual(changesOf(parts["Metadata/plate_1.gcode"]!), [
+			[17, 1, 3.4],
+			[31, 2, 6.2],
+			[41, 0, 8.2],
+		]);
 		assert.deepEqual(
 			facts.filaments!.map(({ tray, design }) => [tray, design]),
 			[
-				[2, ["#ffffff"]],
-				[1, ["#d8232a"]],
+				[2, [WHITE]],
+				[1, [RED]],
 				[0, [null]],
 			],
 		);
@@ -148,14 +157,54 @@ describe("slicing without another server", { skip: !hasSlicer() && "the slicer i
 
 		// All of them from one spool is the print there always was.
 		const one = spools.map((spool) => ({ ...spool, tray: 0 }));
-		const single = await slice(block, "block", { ...mini, colors: { stripes, spools: one } });
+		const single = await slice(block, "block", { ...mini, colors: { paint, spools: one } });
 		const plain = await slice(block, "block", mini);
 		assert.deepEqual([single.facts.minutes, single.facts.grams, single.facts.colorCost], [plain.facts.minutes, plain.facts.grams, undefined]);
 
-		await assert.rejects(slice(scaled(5.5, 8), "wide", { ...mini, colors: { stripes, spools } }), /no room on the plate for the waste tower/);
-		await assert.rejects(slice(block, "block", { ...mini, colors: { stripes, spools }, rotation: [90, 0, 0] }), /about Z only/);
-		const thin = [stripes[0]!, { color: "#d8232a", from: 5 }, { color: null, from: 5.05 }];
-		await assert.rejects(slice(block, "block", { ...mini, colors: { stripes: thin, spools } }), /red stripe is thinner than a layer/);
+		// Two blocks next to each other: both filaments in every layer, and none on the wrong side.
+		const two = Buffer.concat([block, scaled(1, 1, 60).subarray(84)]);
+		two.writeUInt32LE(2 * triangles, 80);
+		const beside = await slice(two, "two", {
+			...mini,
+			colors: {
+				paint: [
+					{ triangles, color: WHITE! },
+					{ triangles, color: RED! },
+				],
+				spools,
+			},
+		});
+		const gcode = open(beside.file)["Metadata/plate_1.gcode"]!;
+		const { changes, layers } = layersOf(gcode);
+		assert.equal(new Set(changes.map(({ layer }) => layer)).size, layers.length);
+		const reach = [
+			[Infinity, -Infinity],
+			[Infinity, -Infinity],
+		];
+		let [filament, isPart] = [0, false];
+		for (const line of gcode.slice(gcode.indexOf("; CHANGE_LAYER")).split("\n")) {
+			if (/^T[01]$/.test(line)) [filament, isPart] = [Number(line.slice(1)), false];
+			else if (line.startsWith("; FEATURE: ")) isPart = !/Prime tower|Custom/.test(line);
+			else if (line.startsWith("; CHANGE_LAYER")) isPart = false;
+			const x = isPart && /^G1 X([\d.]+) .*E\d*\.?\d+/.exec(line)?.[1];
+			if (x) reach[filament] = [Math.min(reach[filament]![0]!, Number(x)), Math.max(reach[filament]![1]!, Number(x))];
+		}
+		assert.ok(reach[0]![1]! < reach[1]![0]!, JSON.stringify(reach));
+
+		await assert.rejects(slice(scaled(5.5, 8), "wide", { ...mini, colors: { paint, spools } }), /no room on the plate for the waste tower/);
+		await assert.rejects(slice(block, "block", { ...mini, colors: { paint, spools }, rotation: [90, 0, 0] }), /about Z only/);
+		const thin = [
+			{
+				triangles,
+				bands: [
+					{ color: WHITE!, to: 5.02 },
+					{ color: RED!, from: 5.02, to: 5.07 },
+					{ color: WHITE!, from: 5.07 },
+				],
+			},
+		];
+		await assert.rejects(slice(block, "block", { ...mini, colors: { paint: thin, spools } }), /red is thinner than a layer/);
+		await assert.rejects(slice(block, "block", { ...mini, colors: { paint: [{ triangles: 1, color: RED! }], spools } }), /don't belong to this model/);
 	});
 
 	it("refuses what doesn't fit, isn't known or would put G-code of its own into the print", async () => {

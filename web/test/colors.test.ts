@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseSpools, painted, shownColors, spoolsFor, storedBands, stripesOf } from "../../src/colors.ts";
+import { chooseSpools, colorsIn, painted, piecesOf, shownColors, spoolsFor, storedBands } from "../../src/colors.ts";
 
 const [RED, BLUE, GREEN] = ["#ff0000", "#0000ff", "#00ff00"];
 
@@ -70,34 +70,51 @@ test("a shared file can't bring anything but colors and heights", () => {
 	assert.deepEqual(storedBands(undefined), []);
 });
 
-test("stripes cover the whole height, and parts in different colors have none", () => {
-	const bands = [
-		{ color: RED, from: 2, to: 4 },
-		{ color: BLUE, from: 6 },
+/** The volume a mesh encloses in mm³, and how far its faces are from closing it. */
+function solid(corners: Float32Array) {
+	let volume = 0;
+	const open = [0, 0, 0];
+	for (let n = 0; n < corners.length; n += 9) {
+		const [a, b, c] = [0, 3, 6].map((at) => corners.subarray(n + at, n + at + 3)) as [Float32Array, Float32Array, Float32Array];
+		const cross = (p: Float32Array, q: Float32Array) => [0, 1, 2].map((i) => p[(i + 1) % 3]! * q[(i + 2) % 3]! - p[(i + 2) % 3]! * q[(i + 1) % 3]!);
+		const normal = [cross(a, b), cross(b, c), cross(c, a)].reduce((sum, part) => sum.map((value, i) => value + part[i]!), [0, 0, 0]);
+		normal.forEach((value, i) => (open[i]! += value));
+		volume += cross(b, c).reduce((sum, value, i) => sum + value * a[i]!, 0) / 6;
+	}
+	return { volume: Number(volume.toFixed(2)), open: Number(Math.hypot(...open).toFixed(3)) };
+}
+
+test("each filament gets closed pieces of the bodies and stripes in its colors", () => {
+	const [first, second] = [box([10, 20, 10]), box([4, 4, 8])];
+	const corners = new Float32Array([...first, ...second]);
+	const paint = [
+		{
+			triangles: 12,
+			bands: [
+				{ color: RED, from: 2, to: 4 },
+				{ color: BLUE, from: 6 },
+			],
+		},
+		{ triangles: 12, color: BLUE },
 	];
-	const stripes = [
-		{ color: null, from: -Infinity },
-		{ color: RED, from: 2 },
-		{ color: null, from: 4 },
-		{ color: BLUE, from: 6 },
-	];
-	assert.deepEqual(stripesOf([{ triangles: 12, bands }]), stripes);
+	assert.deepEqual(colorsIn(paint), [null, RED, BLUE]);
+	const pieces = piecesOf(corners, paint, (color) => [null, RED, BLUE].indexOf(color));
 	assert.deepEqual(
-		stripesOf([
-			{ triangles: 12, bands },
-			{ triangles: 8, bands },
-		]),
-		stripes,
+		pieces.map(({ filament, corners }) => [filament, solid(corners)]),
+		[
+			[0, { volume: 400, open: 0 }],
+			[1, { volume: 400, open: 0 }],
+			[0, { volume: 400, open: 0 }],
+			[2, { volume: 800, open: 0 }],
+			[2, { volume: 128, open: 0 }],
+		],
 	);
-	assert.deepEqual(stripesOf([{ triangles: 12, color: RED }]), [{ color: RED, from: -Infinity }]);
-	assert.equal(
-		stripesOf([
-			{ triangles: 12, color: RED },
-			{ triangles: 12, color: BLUE },
-		]),
-		undefined,
+	// Stripes from one spool stay one piece, as they are.
+	assert.deepEqual(
+		piecesOf(corners, paint, () => 0).map(({ corners }) => corners),
+		[first, second],
 	);
-	assert.equal(stripesOf(undefined), undefined);
+	assert.throws(() => piecesOf(corners, paint.slice(1), () => 0), /don't belong/);
 });
 
 test("each color gets the loaded spool that looks most like it, unless another was picked", () => {
@@ -110,12 +127,8 @@ test("each color gets the loaded spool that looks most like it, unless another w
 		[0, 1, 2, 4],
 	);
 	assert.ok(spoolsFor("PLA", 1, trays).some(({ id }) => id === 254));
-	const stripes = [
-		{ color: "#d8232a", from: -Infinity },
-		{ color: "#1d5fd0", from: 2 },
-		{ color: "#d8232a", from: 4 },
-	];
-	const pick = (chosen: Record<string, number>) => chooseSpools(stripes, loaded, (color) => chosen[color!]).map(({ design, tray }) => [design, tray]);
+	const pick = (chosen: Record<string, number>) =>
+		chooseSpools(["#d8232a", "#1d5fd0"], loaded, (color) => chosen[color!]).map(({ design, tray }) => [design, tray]);
 	assert.deepEqual(pick({}), [
 		["#d8232a", 1],
 		["#1d5fd0", 2],
