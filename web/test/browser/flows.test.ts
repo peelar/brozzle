@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
-import { type Browser, type Locator, type Page } from "playwright";
+import { type Browser, type BrowserContext, type Locator, type Page } from "playwright";
 import { FILES } from "../../src/nano/files.ts";
 import type { Project } from "../../../src/api.ts";
 import { close, open } from "./fake-server.ts";
-import { isWebkit, launch, openMenu, reportPicker } from "./launch.ts";
+import { isWebkit, launch, launchProfile, openMenu, reportPicker } from "./launch.ts";
 
 const SHOTS = join(import.meta.dirname, "../../screenshots");
 let browser: Browser;
@@ -112,16 +112,16 @@ for (const [label, viewport, mobile] of [
 		let send: Locator;
 		let crashes: string[];
 
-		beforeEach(async () => {
-			const context = await browser.newContext({
-				viewport,
-				// Far from the server's zone, so that a time read on the wrong clock shows.
-				timezoneId: "Pacific/Kiritimati",
-				hasTouch: mobile,
-				isMobile: mobile,
-				deviceScaleFactor: mobile ? 2 : 1,
-				acceptDownloads: true,
-			});
+		const options = {
+			viewport,
+			// Far from the server's zone, so that a time read on the wrong clock shows.
+			timezoneId: "Pacific/Kiritimati",
+			hasTouch: mobile,
+			isMobile: mobile,
+			deviceScaleFactor: mobile ? 2 : 1,
+			acceptDownloads: true,
+		};
+		const openPage = async (context: BrowserContext) => {
 			page = await context.newPage();
 			await reportPicker(page);
 			page.setDefaultTimeout(5000);
@@ -129,7 +129,8 @@ for (const [label, viewport, mobile] of [
 			page.on("pageerror", ({ message }) => crashes.push(message));
 			box = page.getByLabel("Message", { exact: true });
 			send = page.locator(".send");
-		});
+		};
+		beforeEach(async () => openPage(await browser.newContext(options)));
 		afterEach(async () => {
 			await page.context().close();
 			assert.deepEqual(crashes, []);
@@ -184,10 +185,14 @@ for (const [label, viewport, mobile] of [
 		});
 
 		it("offers the speech model once, and downloads it while the person goes elsewhere", async () => {
+			await page.context().close();
+			await openPage(await launchProfile(options));
 			// The test browser has no graphics device that can run it. This studio never answers, so a reload cuts the download off.
 			await page.addInitScript(() =>
 				Object.defineProperty(navigator, "gpu", { value: { requestAdapter: async () => ({ features: new Set(["shader-f16"]) }) }, configurable: true }),
 			);
+			// It would load the downloaded model.
+			await page.route("**/nano.worker-*.js", (route) => route.fulfill({ contentType: "text/javascript", body: "postMessage({ ready: true })" }));
 			const model = "**/api/dictation/model/*";
 			await page.route(model, () => {});
 			const offer = page.getByRole("region", { name: "Faster dictation" });
