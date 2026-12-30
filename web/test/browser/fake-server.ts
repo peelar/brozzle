@@ -16,6 +16,7 @@ import type {
 	MessageReference,
 	ChatUpdate,
 	Connection,
+	Deleted,
 	Design,
 	DesignVersion,
 	Draft,
@@ -58,6 +59,8 @@ type State = {
 	prints: Record<string, Print>;
 	slices: Slice[];
 	projects: Project[];
+	/** With what comes back when it is restored. */
+	deleted: (Deleted & { projects: Project[]; gone: Design[] })[];
 	account: Account;
 	connection: Connection;
 	claude: { count: number; link?: string; here?: boolean; ended?: boolean; percent?: number };
@@ -673,6 +676,9 @@ function reset(empty = false) {
 					sliced({ id: "clip", file: "cable-clip-v1.stl", design: { id: "cable-clip", version: 1 }, libraryFileId: 1_000_019, minutes: 12, grams: 2.1 }),
 				],
 		projects: empty ? [] : projects(),
+		deleted: empty
+			? []
+			: [{ id: "gone-fan", name: "Quiet fan mount", designs: 2, until: new Date(Date.now() + 5.5 * 86_400_000).toISOString(), projects: [], gone: [] }],
 		account: defaultAccount(true, false),
 		agents: planModels(),
 		connection: { step: "ready", printers: [{ id: 1, name: "Workshop", model: "P1S", state: "ready" }], slicer: true },
@@ -1298,6 +1304,11 @@ const server = createServer(async (request, response) => {
 		case "/api/projects":
 			if (request.method === "GET") return json(200, s.projects);
 			break;
+		case "/api/projects/deleted":
+			return json(
+				200,
+				s.deleted.map(({ projects: _projects, gone: _gone, ...item }) => item),
+			);
 		case "/api/queue/printers":
 			return json(200, [{ id: 1, name: "Workshop", profile: "Bambu Lab P1S 0.4 nozzle", trays: [] }]);
 		case "/api/board":
@@ -1449,13 +1460,26 @@ const server = createServer(async (request, response) => {
 			for (const topic of ["projects", "designs"] as const) clients.forEach((client) => emit(client, topic, null));
 			return json(200, saved);
 		}
+		const until = new Date(Date.now() + 30 * 86_400_000).toISOString();
+		if (name === "projects/restore") {
+			const back = s.deleted.find(({ id }) => id === data.id)!;
+			s.deleted = s.deleted.filter((item) => item !== back);
+			s.projects = [...back.projects, ...s.projects];
+			s.designs = [...back.gone, ...s.designs];
+			for (const topic of ["projects", "designs"] as const) clients.forEach((client) => emit(client, topic, null));
+		}
 		if (name === "projects/delete") {
 			const gone = s.projects.find(({ id }) => id === data.id)!;
+			const designs = s.designs.filter(({ id }) => gone.designs.some(({ design }) => design === id));
+			s.deleted = [{ id: `gone-${gone.id}`, name: gone.name, designs: designs.length, until, projects: [gone], gone: designs }, ...s.deleted];
 			s.projects = s.projects.filter((project) => project !== gone);
 			s.designs = s.designs.filter(({ id }) => !gone.designs.some(({ design }) => design === id));
 			for (const topic of ["projects", "designs"] as const) clients.forEach((client) => emit(client, topic, null));
 		}
 		if (name === "designs/delete") {
+			const gone = s.designs.filter(({ id }) => id === data.design);
+			s.deleted = [{ id: `gone-${data.design}`, name: gone[0]!.name, design: data.design, designs: 1, until, projects: [], gone }, ...s.deleted];
+			clients.forEach((client) => emit(client, "projects", null));
 			s.designs = s.designs.filter(({ id }) => id !== data.design);
 			clients.forEach((client) => emit(client, "designs", null));
 		}

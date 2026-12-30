@@ -102,7 +102,7 @@ const nameOf = (route: AnyRoute, { chats }: StudioModel, designs: readonly Desig
 		case "Design":
 			return designs.find(({ id }) => id === route.params.id)?.name ?? "Design";
 		case "Projects":
-			return route.search.view === "shopping" ? "Shopping list" : "All projects";
+			return route.search.view === "shopping" ? "Shopping list" : route.search.view === "deleted" ? "Recently deleted" : "All projects";
 		case "Slicing":
 			return route.search.job ? "Print job" : "New print";
 		default:

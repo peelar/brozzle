@@ -17,6 +17,7 @@ import type {
 	ChatUpdate,
 	Connection,
 	DecisionRequest,
+	Deleted,
 	Design,
 	DirectPrinter,
 	Draft as OpenDesign,
@@ -50,7 +51,7 @@ export const AppRoute = Route.union({
 	Chat: Route.make("/chats/:id", { params: { id: Schema.String } }),
 	/** The design that is open in a chat. */
 	Draft: Route.make("/chats/:id/draft", { params: { id: Schema.String } }),
-	/** `view=shopping` is the shopping list of every project, filtered by `project` and `store`. `q` searches the projects and what is in them. */
+	/** `view=shopping` is the shopping list of every project, filtered by `project` and `store`. `view=deleted` has what can be restored. `q` searches the projects and what is in them. */
 	Projects: Route.make("/projects", {
 		search: {
 			view: Schema.optional(Schema.String),
@@ -604,6 +605,15 @@ export class Projects extends Query.Service<Projects>()("Projects", {
 	static readonly layer = this.toLayer(() => load<readonly Project[]>("/api/projects"));
 }
 
+/** What can be restored. */
+export class DeletedProjects extends Query.Service<DeletedProjects>()("DeletedProjects", {
+	success: wire<readonly Deleted[]>(),
+	error: Schema.String,
+	staleTime: Duration.infinity,
+}) {
+	static readonly layer = this.toLayer(() => load<readonly Deleted[]>("/api/projects/deleted"));
+}
+
 /** What the connected account offers, and what chats start with. Read again whenever a message box shows, as Settings may have changed it. */
 export class AgentModels extends Query.Service<AgentModels>()("AgentModels", {
 	success: wire<AgentChoices>(),
@@ -616,7 +626,7 @@ export class ReloadAgentModels extends Command.Service<ReloadAgentModels>()("Rel
 	static readonly layer = this.toLayer(() => Effect.void);
 }
 
-export class ReloadProjects extends Command.Service<ReloadProjects>()("ReloadProjects", { invalidates: () => [Projects] }) {
+export class ReloadProjects extends Command.Service<ReloadProjects>()("ReloadProjects", { invalidates: () => [Projects, DeletedProjects] }) {
 	static readonly layer = this.toLayer(() => Effect.void);
 }
 
@@ -848,6 +858,7 @@ export const StudioDef = Html.component({
 			restore: false,
 		},
 		designs: { query: Designs, args: () => ({}), restore: false },
+		deleted: { query: DeletedProjects, args: ({ model }) => (model.route._tag === "Projects" ? {} : undefined), restore: false },
 		agents: {
 			query: AgentModels,
 			args: ({ model }) => (["Chat", "NewChat", "ProjectChat", "Draft"].includes(model.route._tag) && model.account?.signedIn ? {} : undefined),

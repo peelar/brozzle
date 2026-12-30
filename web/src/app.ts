@@ -60,6 +60,7 @@ import {
 	PutPrinterOff,
 	RememberMcp,
 	ReadPairing,
+	DeletedProjects,
 	Projects,
 	ReloadProjects,
 	CheckBuild,
@@ -899,6 +900,7 @@ export const Studio = StudioNoDeps.pipe(
 	Component.provide(
 		Layer.mergeAll(
 			Projects.layer,
+			DeletedProjects.layer,
 			ReloadProjects.layer,
 			Surroundings.layer,
 			Designs.layer,

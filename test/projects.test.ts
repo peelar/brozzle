@@ -6,7 +6,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Print, Project } from "../src/api.ts";
+import type { Deleted, Print, Project } from "../src/api.ts";
 import { printsOf, standing } from "../src/pieces.ts";
 import { stlCorners } from "../src/project.ts";
 import { access, signInOwner } from "./access.ts";
@@ -556,7 +556,7 @@ test("every design gets a project: from the chat that saves it, and at the start
 	assert.deepEqual(await all(), after);
 });
 
-test("deleting a project deletes its designs, but not one that another project has", { timeout: 60000 }, async (t) => {
+test("deleting a project deletes its designs, and both can be restored", { timeout: 60000 }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-projects-"));
 	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
 		env: { PATH: process.env.PATH, SOLIDCRAFT: process.env.SOLIDCRAFT, PORT: "0", BROZZLE_DESKTOP: "1", DATA_DIR: data },
@@ -605,8 +605,32 @@ test("deleting a project deletes its designs, but not one that another project h
 	const { id, revision } = left!;
 	assert.equal((await post("projects/delete", { id, revision })).status, 409);
 	assert.deepEqual([(await projects()).length, await saved()], [1, ["caps"]]);
+	const { id: shared } = await (await post("../links", { project: id, days: 0 })).json();
+	const look = async () => (await fetch(origin + "/shared/" + shared)).status;
+	assert.equal(await look(), 200);
 	assert.ok((await post("projects/delete", { id, revision, designs: true })).ok);
-	assert.deepEqual([await projects(), await saved()], [[], []]);
+	assert.deepEqual([await projects(), await saved(), await look()], [[], [], 404]);
+
+	// The project comes back as it was, and then the design deleted from it before, with its part in place again.
+	const deleted = async () => (await get("projects/deleted")) as Deleted[];
+	const restore = async (name: string) => post("projects/restore", { id: (await deleted()).find((one) => one.name === name)!.id });
+	assert.deepEqual(
+		(await deleted()).map(({ name, design, designs }) => [name, design, designs]),
+		[
+			["Click Six", undefined, 1],
+			["clip", "clip", 1],
+			["pad", "pad", 1],
+		],
+	);
+	assert.ok((await restore("Click Six")).ok);
+	assert.deepEqual([await projects(), await saved(), await look()], [[left], ["caps"], 200]);
+	assert.ok((await restore("pad")).ok);
+	const [back] = await projects();
+	assert.deepEqual([back!.id, back!.designs.map(({ design }) => design).sort(), back!.parts], [id, ["caps", "pad"], six.parts]);
+	assert.deepEqual(
+		(await deleted()).map(({ name }) => name),
+		["clip"],
+	);
 });
 
 test("a piece's standing comes from the prints a person approved, and only the owner's word says it worked", () => {

@@ -86,6 +86,8 @@ const RULED = [
 	"/designs/headphone-hook|Design actions|Share",
 	"/designs/headphone-hook|Design actions|Move to a project",
 	"/designs/headphone-hook|Design actions|Copy to a project",
+	"/projects?view=deleted",
+	"empty:/projects?view=deleted",
 	"/projects|New",
 	"/projects|New|Empty project",
 	"/projects/lamp|Project actions",

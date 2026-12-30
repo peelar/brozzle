@@ -3,9 +3,9 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button, Popover } from "effect/ui/kit";
-import type { Design, Project, PurchasedPart } from "../../src/api.ts";
+import type { Deleted, Design, Project, PurchasedPart } from "../../src/api.ts";
 import { designOf } from "../../src/assembly.ts";
-import { type PiecePrint, printsOf, standing } from "../../src/pieces.ts";
+import { KEPT_DAYS, type PiecePrint, printsOf, standing } from "../../src/pieces.ts";
 import { workspace } from "./account-panel.ts";
 import { BuildWarnings } from "./assembly-view.ts";
 import { instructionsLink } from "./instructions.ts";
@@ -22,6 +22,10 @@ import { crumbs, PageHeader, Way, wayBack } from "./trail.ts";
 import { Blank, Failed, Icon, IconButton, type IconName, Picture, size } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
+function daysLeft(until: string) {
+	const days = Math.max(1, Math.ceil((Date.parse(until) - Date.now()) / 86_400_000));
+	return `${count(days, "day")} left`;
+}
 const empty: Project = { id: "", revision: 0, name: "", chats: [], designs: [], parts: [] };
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 type Search = { view?: string | undefined; pin?: string | undefined; project?: string | undefined; store?: string | undefined; q?: string | undefined };
@@ -34,16 +38,23 @@ export const projectsView = StudioDef.fragment(
 		const { chat, openDesign: draft } = model;
 		const chats = model.chats ?? [];
 		const project = projects.find((p) => p.id === id) ?? empty;
-		const failed = AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs);
+		const isDeleted = view === "deleted";
+		const failed =
+			AsyncResult.isFailure(h.queries.projects) || AsyncResult.isFailure(h.queries.designs) || (isDeleted && AsyncResult.isFailure(h.queries.deleted));
 		const back = wayBack(model, designs, AppRoute.Projects({ search: {} }));
-		if (!failed && (AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs)))
+		if (
+			!failed &&
+			(AsyncResult.isInitial(h.queries.projects) || AsyncResult.isInitial(h.queries.designs) || (isDeleted && AsyncResult.isInitial(h.queries.deleted)))
+		)
 			return h.main
 				.class("page projects")
 				.attrs({ "aria-busy": "true", "aria-label": id ? "Loading the project" : "Loading projects" })
 				.children(
 					id
 						? PageHeader(h, { back, of: crumbs.projects(), title: project.name || "Project", name: !!project.name })
-						: h.header.class("bar").children(h.h1.class("tag").children("Projects")),
+						: isDeleted
+							? PageHeader(h, { back, of: crumbs.projects(), title: "Recently deleted" })
+							: h.header.class("bar").children(h.h1.class("tag").children("Projects")),
 				);
 		return Projects(h, {
 			key: id ?? "projects",
@@ -57,6 +68,7 @@ export const projectsView = StudioDef.fragment(
 				local: all.filter((d) => isLocal(d.id)),
 				open: chat !== null && draft && draft.bodies > 0 ? { chat, name: draft.name, from: draft.base?.version ?? null, busy: model.live.busy } : null,
 				canOpen,
+				deleted: AsyncResult.getOrElse(h.queries.deleted, () => []),
 				filter: { project: id ?? only, store },
 				failed,
 				back,
@@ -178,6 +190,8 @@ const Page = UiSchema.TaggedEnum({
 	Fold: { section: Schema.String },
 	/** Shows the parts in another design. */
 	Show: { pin: Schema.String },
+	Restore: { item: wire<Deleted>() },
+	Restored: { item: wire<Deleted>() },
 });
 const Copy = Command.make("CopyShoppingList", { args: { list: Schema.String } }, ({ list }) =>
 	Effect.promise(async () => {
@@ -187,6 +201,11 @@ const Copy = Command.make("CopyShoppingList", { args: { list: Schema.String } },
 const Toggle = Command.make("TogglePart", { args: { project: wire<Project>(), part: Schema.String }, group: ["part"] }, ({ project }) =>
 	Effect.tryPromise({ try: (signal) => post("projects", project, signal), catch: (error) => (error as Error).message }).pipe(
 		Effect.match({ onSuccess: () => Page.Finished({ status: "" }), onFailure: (status) => Page.Finished({ status }) }),
+	),
+);
+const Restore = Command.make("RestoreDeleted", { args: { item: wire<Deleted>(), id: Schema.String }, group: ["id"] }, ({ item, id }) =>
+	Effect.tryPromise({ try: (signal) => post("projects/restore", { id }, signal), catch: (error) => (error as Error).message }).pipe(
+		Effect.match({ onSuccess: () => Page.Restored({ item }), onFailure: (status) => Page.Finished({ status }) }),
 	),
 );
 // A restarting studio may drop a poll. Stop polling when the list closes.
@@ -210,6 +229,8 @@ const Model = Schema.Struct({
 	/** The design whose parts show under the warnings, as its id and version. */
 	pin: Schema.UndefinedOr(Schema.String),
 	drafts: wire<AgentDraft[]>(),
+	/** What was restored here, which leaves the list before the studio sends a new one. */
+	restored: Schema.Array(Schema.String),
 });
 const ProjectsDef = Html.component({
 	name: "Projects",
@@ -227,6 +248,8 @@ const ProjectsDef = Html.component({
 		open: Schema.NullOr(Schema.Struct({ chat: Schema.String, name: Schema.String, from: Schema.NullOr(Schema.Number), busy: Schema.Boolean })),
 		/** Whether a design file can be opened here. */
 		canOpen: Schema.Boolean,
+		/** What can be restored. */
+		deleted: wire<readonly Deleted[]>(),
 		/** On a project's page, `project` is that project. */
 		filter: Schema.Struct({ project: Schema.UndefinedOr(Schema.String), store: Schema.UndefinedOr(Schema.String) }),
 		failed: Schema.Boolean,
@@ -251,6 +274,7 @@ const Projects = ProjectsDef.make({
 		open: props.view === "notes" ? ["notes"] : props.view === "assembly" ? ["warnings"] : [],
 		pin: props.pin,
 		drafts: [],
+		restored: [],
 	}),
 	update: {
 		Reload: ($) => $.emit(Events.Reload()),
@@ -293,6 +317,8 @@ const Projects = ProjectsDef.make({
 		Share: ($, { open }) => $.evolve({ sharing: open, menu: false }),
 		Adding: ($, { open }) => $.evolve({ adding: open }),
 		Show: ($, { pin }) => $.evolve({ pin }),
+		Restore: ($, { item }) => $.evolve({ status: "" }).run(Restore.make({ item, id: item.id })),
+		Restored: ($, { item }) => $.evolve({ status: `${item.name} is back.`, restored: [...$.model.restored, item.id] }),
 		Fold: ($, { section }) => {
 			const { open } = $.model;
 			return $.evolve({ open: open.includes(section) ? open.filter((one) => one !== section) : [...open, section] });
@@ -310,6 +336,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		failed,
 		context: { project, projects, designs, chats },
 	} = h.props;
+	const deleted = h.props.deleted.filter((item) => !model.restored.includes(item.id));
 	const action = (action: Edit["action"] | "copy", label: string, icon: IconName, index = -1, labelled = false, owner = "") =>
 		h.button
 			.class(labelled ? "button bar-action" : "icon-button")
@@ -395,47 +422,77 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 	// A project says that it is one of the projects above its name, which stands as its owner wrote it.
 	const header = id
 		? PageHeader(h, { back: h.props.back, of: crumbs.projects(), title: project.name || "Project", name: !!project.name }, actions)
-		: h.header.class("bar").children(
-				h.h1.class("tag").children("Projects"),
-				h.span.class("gap"),
-				Popover(h, {
-					key: "new",
-					props: { open: model.adding, align: "end", sideOffset: 4 },
-					onEmit: {
-						RequestedOpen: () => Page.Adding({ open: true }),
-						RequestedClose: () => Page.Adding({ open: false }),
-						Settled: () => undefined,
-					},
-					view: (popup) =>
-						h.div.children(
-							popup
-								.trigger({ element: h.button.class("button bar-action").attrs({ "aria-label": "New", title: "New" }) })
-								.children(Icon(h, "plus"), h.span.class("bar-action-label").children("New")),
-							popup.portal(h.div)?.children(
-								popup.positioner(h.div).children(
-									popup.popup(h.div.class("design-actions")).children(
-										popup.title(h.h2.class("hidden")).children("New"),
-										Button(h, { onPress: Page.Describe() }).class("design-action").children(Icon(h, "chat"), "Describe a design in chat"),
-										h.props.canOpen &&
-											h.a
+		: view === "deleted"
+			? PageHeader(h, { back: h.props.back, of: crumbs.projects(), title: "Recently deleted" })
+			: h.header.class("bar").children(
+					h.h1.class("tag").children("Projects"),
+					h.span.class("gap"),
+					Popover(h, {
+						key: "new",
+						props: { open: model.adding, align: "end", sideOffset: 4 },
+						onEmit: {
+							RequestedOpen: () => Page.Adding({ open: true }),
+							RequestedClose: () => Page.Adding({ open: false }),
+							Settled: () => undefined,
+						},
+						view: (popup) =>
+							h.div.children(
+								popup
+									.trigger({ element: h.button.class("button bar-action").attrs({ "aria-label": "New", title: "New" }) })
+									.children(Icon(h, "plus"), h.span.class("bar-action-label").children("New")),
+								popup.portal(h.div)?.children(
+									popup.positioner(h.div).children(
+										popup.popup(h.div.class("design-actions")).children(
+											popup.title(h.h2.class("hidden")).children("New"),
+											Button(h, { onPress: Page.Describe() }).class("design-action").children(Icon(h, "chat"), "Describe a design in chat"),
+											h.props.canOpen &&
+												h.a
+													.class("design-action")
+													.attr("href", AppRoute.Open.href())
+													.on("click", () => Page.Adding({ open: false }))
+													.children(Icon(h, "designs"), "Open a design file"),
+											Button(h, { onPress: Page.Open({ action: "name", index: -1, project: "" }) })
 												.class("design-action")
-												.attr("href", AppRoute.Open.href())
-												.on("click", () => Page.Adding({ open: false }))
-												.children(Icon(h, "designs"), "Open a design file"),
-										Button(h, { onPress: Page.Open({ action: "name", index: -1, project: "" }) })
-											.class("design-action")
-											.children(Icon(h, "open"), "Empty project"),
+												.children(Icon(h, "open"), "Empty project"),
+										),
 									),
 								),
 							),
-						),
-				}),
-			);
+					}),
+				);
 	const main = h.main.class("page projects");
 	const editor = model.edit && ProjectEditor(h, { key: "editor", props: { edit: model.edit }, onEmit: { Closed: (e) => Page.Closed(e) } });
 	if (failed) return main.children(header, editor, Failed(h, "Couldn’t load your projects.", Page.Reload()));
 	if (id && !project.id) return main.children(header, editor, Blank(h, "open", "Project missing", "It was deleted, or the link is wrong."));
 	const status = [editor, h.p.class("project-status").attr("role", "status").children(model.status)];
+	if (!id && view === "deleted")
+		return main.children(
+			header,
+			status,
+			deleted.length
+				? [
+						h.p.class("meta").children(`Kept for ${KEPT_DAYS} days, then gone for good.`),
+						h.ul.class("project-index project-deleted").children(
+							deleted.map((item) =>
+								h.li.key(item.id).children(
+									h.div.children(
+										h.strong(item.name),
+										h.p
+											.class("meta")
+											.children([item.design === undefined ? `Project · ${count(item.designs, "design")}` : "Design", daysLeft(item.until)].join(" · ")),
+									),
+									h.button
+										.class("button")
+										.attr("aria-label", `Restore ${item.name}`)
+										.disabled(h.isRunning(Restore, { id: item.id }))
+										.on("click", () => Page.Restore({ item }))
+										.children(Icon(h, "undo"), "Restore"),
+								),
+							),
+						),
+					]
+				: !model.status && Blank(h, "trash", "Nothing deleted", `What you delete stays here for ${KEPT_DAYS} days.`),
+		);
 	const isShopping = view === "shopping";
 	const tab = (label: string, href: string, active: boolean) => h.a.attrs({ href, "aria-current": active ? "page" : undefined }).children(label);
 	const section = (name: string, button: ReturnType<typeof action> | false) => h.header.class("project-heading").children(h.h2(name), button);
@@ -733,6 +790,18 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 						h.header.class("project-heading").children(h.h2("Saved in this browser")),
 						h.p.class("meta").children("Gone when you clear its data. To keep one in the studio, open it, choose Adjust and save it to the studio."),
 						h.ul.class("project-index").children(local.map((design) => looseLine(design, ""))),
+					),
+			!isShopping &&
+				!isSearching &&
+				deleted.length > 0 &&
+				h.p
+					.key("deleted")
+					.class("deleted-link")
+					.children(
+						h.a
+							.class("text-button")
+							.attr("href", AppRoute.Projects.href({ search: { view: "deleted" } }))
+							.children(Icon(h, "trash"), "Recently deleted"),
 					),
 		);
 	}
