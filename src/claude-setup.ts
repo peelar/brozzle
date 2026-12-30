@@ -6,7 +6,7 @@ import { delimiter, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { ClaudeSetup } from "./api.ts";
-import { claudeDownloadSize, installClaude } from "./claude-install.ts";
+import { canInstallClaude, installClaude, updateClaude } from "./claude-install.ts";
 import { Refused } from "./portable.ts";
 
 const run = promisify(execFile);
@@ -18,10 +18,10 @@ export const claudeEnv = {
 	PATH: [bin, "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH ?? "/usr/bin:/bin"].filter(Boolean).join(delimiter),
 };
 
-async function probe(cwd: string) {
+async function probe(cwd: string, claude = "claude") {
 	mkdirSync(cwd, { recursive: true, mode: 0o700 });
 	const options = { cwd, env: claudeEnv, timeout: 10_000, maxBuffer: 64 * 1024, killSignal: "SIGKILL" as const };
-	const version = await run("claude", ["--version"], options).then(
+	const version = await run(claude, ["--version"], options).then(
 		() => "working" as const,
 		(error: { code?: string }) => {
 			// ENOENT also means a broken symlink or an executable whose interpreter is missing.
@@ -30,7 +30,7 @@ async function probe(cwd: string) {
 		},
 	);
 	if (version !== "working") return version;
-	const result = await run("claude", ["auth", "status", "--json"], options).then(
+	const result = await run(claude, ["auth", "status", "--json"], options).then(
 		({ stdout }) => ({ code: 0, stdout }),
 		(error: { code?: number; stdout?: string }) => error,
 	);
@@ -53,10 +53,10 @@ export function claudeInstall() {
 }
 
 /** The version behind each alias, such as "Opus 5.6" for opus. Asks the CLI without sending a message, so it uses no tokens. */
-export async function claudeVersions(cwd: string) {
+export async function claudeVersions(cwd: string, claude = "claude") {
 	const args = ["--print", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json"];
 	args.push("--no-session-persistence", "--restricted", "--tools", "", "--strict-mcp-config");
-	const asked = run("claude", args, { cwd, env: claudeEnv, timeout: 5_000, killSignal: "SIGKILL" });
+	const asked = run(claude, args, { cwd, env: claudeEnv, timeout: 5_000, killSignal: "SIGKILL" });
 	asked.child.stdin?.on("error", () => {});
 	asked.child.stdin?.end(`${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`);
 	const events = (await asked).stdout.split("\n").flatMap((line) => (line ? [JSON.parse(line)] : []));
@@ -189,6 +189,8 @@ export function createClaudeSetup(cwd: string, enable: () => Promise<void>, chan
 	let installError: string | undefined;
 	let active: (ReturnType<typeof startLogin> & { browser: string }) | undefined;
 	const signedOut = new Set<string>();
+	const note = join(cwd, "installed");
+	let updating = false;
 	// A studio that stops doesn't leave a sign-in running.
 	process.once("exit", () => void active?.stop());
 
@@ -204,7 +206,7 @@ export function createClaudeSetup(cwd: string, enable: () => Promise<void>, chan
 					"Claude Code is installed, but the studio couldn’t check it. Run claude --version and claude auth status --json as the studio user, then check again.",
 			};
 		if (status === "missing") {
-			if (bin && claudeDownloadSize) return { step: "missing", downloadMB: claudeDownloadSize, ...(installError && { error: installError }) };
+			if (bin && canInstallClaude) return { step: "missing", ...(installError && { error: installError }) };
 			return { step: "manual", error: "This studio can’t install Claude Code automatically. Install it as the studio user, then check again." };
 		}
 		return { step: "sign-in" };
@@ -222,7 +224,7 @@ export function createClaudeSetup(cwd: string, enable: () => Promise<void>, chan
 		if (!installing) {
 			const progress = (installing = { percent: 0 });
 			installError = undefined;
-			void installClaude(join(bin, "claude"), (percent) => (progress.percent = percent))
+			void installClaude(join(bin, "claude"), note, (percent) => (progress.percent = percent))
 				.catch(() => {
 					installError = "The studio couldn’t install Claude Code. Check its internet connection and disk space, then try again.";
 				})
@@ -230,8 +232,25 @@ export function createClaudeSetup(cwd: string, enable: () => Promise<void>, chan
 		}
 		return { step: "installing", ...installing };
 	}
+	/** Keeps the copy Brozzle installed current. That one can't update itself. */
+	async function update() {
+		if (!bin || !canInstallClaude || installing || updating) return;
+		updating = true;
+		try {
+			await updateClaude(join(bin, "claude"), note, async (file) => {
+				// It must find the same sign-in and answer as the studio asks.
+				const [now, next] = [await probe(cwd), await probe(cwd, file)];
+				return (next === "ready" || next === now) && (await claudeVersions(cwd, file)).size > 0;
+			});
+		} catch (error) {
+			console.error("Couldn't update Claude Code, so the studio keeps the one it has:", error);
+		} finally {
+			updating = false;
+		}
+	}
 	return {
 		connect,
+		update,
 		/** The sign-in this browser started, for its row in Settings. No other device sees the link. */
 		link: (browser?: string) => (active?.browser === browser ? active?.link()?.url : undefined),
 		/** Ends what a removed device started. A finished sign-in belongs to the studio and stays. */

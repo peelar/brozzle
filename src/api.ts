@@ -75,7 +75,7 @@ export type ProviderStatus = {
  * itself, for a browser on the studio's own computer. Only the browser that started a sign-in gets its links.
  */
 export type ClaudeSetup = (
-	| { step: "missing"; downloadMB: number }
+	| { step: "missing" }
 	| { step: "installing"; percent: number }
 	/** `ready` is signed in to Claude, which connects only when asked to. */
 	| { step: "manual" | "sign-in" | "ready" | "connected" }

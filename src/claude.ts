@@ -59,6 +59,9 @@ type Studio = { chats: ReturnType<typeof createChats>; harness: Harness };
 const cwd = join(DATA_DIR, CLAUDE);
 const enabled = join(cwd, "connected");
 
+/** How often the studio looks for a newer Claude Code. */
+const UPDATE_EVERY = 6 * 60 * 60_000;
+
 /** How many photos of earlier messages go along, and how much base64 with those of the current one. The API takes 32 MB. */
 const PHOTOS = 20;
 const PHOTO_BYTES = 20 * 1024 * 1024;
@@ -161,6 +164,11 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		);
 		reading = { install, done };
 		return done;
+	}
+	async function update() {
+		if (!connected) return;
+		await setup.update();
+		await readVersions();
 	}
 	const stream: ProviderStreams["streamSimple"] = (model, transcript, options) => {
 		const out = createAssistantMessageEventStream();
@@ -342,7 +350,11 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		ownsPiProvider: (id) => id === CLAUDE,
 		piProviderIds: () => [CLAUDE],
 		// Ahead of the first message box, which would wait for it.
-		check: async () => void readVersions(),
+		check: async () => {
+			void readVersions();
+			void update();
+			setInterval(() => void update(), UPDATE_EVERY).unref();
+		},
 		async signIn() {
 			const result = await setup.connect();
 			if (result.step !== "connected") throw new Refused(result.error ?? "Connect Claude Code in Settings → Agents.");

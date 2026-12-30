@@ -220,7 +220,7 @@ export const ClaudeCodeSetup = Html.component({
 			.key("prepare")
 			.children(
 				alert,
-				missing && h.p(`Downloads ${result.downloadMB} MB from Anthropic to your studio.`),
+				missing && h.p("Downloads about 340 MB from Anthropic to your studio."),
 				h.div
 					.class("actions")
 					.children(

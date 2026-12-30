@@ -1506,7 +1506,7 @@ const server = createServer(async (request, response) => {
 				clients.forEach((client) => emit(client, "account", s.account));
 			};
 			const open = () => ({ step: "open", id: s.claude.link, url: `https://claude.ai/${s.claude.link}`, ...(here && { here: "https://claude.com/here" }) });
-			if (data.action === "check" && failsNow("claude")) return json(200, { step: "missing", downloadMB: 320 });
+			if (data.action === "check" && failsNow("claude")) return json(200, { step: "missing" });
 			if (data.action === "install") {
 				s.claude.percent = 0;
 				return json(200, { step: "installing", percent: 0 });
