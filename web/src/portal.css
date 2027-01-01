@@ -239,7 +239,7 @@ summary {
 	margin-bottom: 14px;
 }
 .settings-heading h2 {
-	margin: 0;
+	margin: 0 auto 0 0;
 }
 .settings-heading small {
 	font-weight: 500;

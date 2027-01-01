@@ -290,7 +290,8 @@ export const Memories = Html.component({
 			notice(h, error),
 			h.section.children(
 				h.div.class("settings-heading").children(
-					h.h2("Use memories"),
+					h.h2.children("Memories ", h.small(`${memories.length} / 24`)),
+					editing === null && memories.length > 0 && memories.length < 24 && button("add", "Add memory"),
 					h.button
 						.class("switch")
 						.disabled(busy)
@@ -303,14 +304,6 @@ export const Memories = Html.component({
 						enabled
 							? "Brozzle remembers your preferences and can search past chats, including archived ones. Your AI provider can see relevant messages, pictures and print outcomes."
 							: "Brozzle won’t save preferences or look up past chats and prints. Your history stays here.",
-					),
-			),
-			h.section.children(
-				h.div
-					.class("settings-heading")
-					.children(
-						h.h2.children("Saved memories ", h.small(`${memories.length} / 24`)),
-						editing === null && memories.length > 0 && memories.length < 24 && button("add", "Add memory"),
 					),
 				editing === "" && editor(),
 				memories.map((item) =>

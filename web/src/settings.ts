@@ -98,7 +98,8 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 						.class("settings-tabs")
 						.attr("aria-label", "Settings tabs")
 						.children(local.map((key) => tabLink(h, key, tab))),
-		workspace() && overflow.includes(tab) && h.h2.class("settings-subtitle").children(tabs[tab]),
+		// Names the tab when it is behind More. The card in Memories already does.
+		workspace() && tab === "Integrations" && h.h2.class("settings-subtitle").children(tabs[tab]),
 		!connecting && map,
 		devices &&
 			!connecting &&
