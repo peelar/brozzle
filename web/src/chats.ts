@@ -82,6 +82,63 @@ const SwipeAway = Mount.makeStream("SwipeAway", {}, (row: HTMLLIElement) =>
 	),
 );
 
+/** How far a finger goes to the right across the conversation before the menu opens. */
+const REACH = 48;
+
+/** Whether what a finger touches uses a move to the right itself: it turns, scrolls back, takes text, or lies over the page. */
+const keepsSwipe = (target: Element, page: HTMLElement) => {
+	if (target.closest("[data-swipe-ignore], [role=dialog], input, textarea, select") || !getSelection()?.isCollapsed) return true;
+	for (let element: Element | null = target; element && element !== page; element = element.parentElement) {
+		// Scrolled sideways, such as a wide table. At its start there is nothing to scroll back to.
+		if (element.scrollLeft > 0) return true;
+		// A design that turns under the finger leaves the browser the scroll up and down at most.
+		if (/^(none|pan-y)$/.test(getComputedStyle(element).touchAction)) return true;
+	}
+	return false;
+};
+
+/** Reports a swipe to the right across the page, where the chats are in the menu and not next to it. */
+export const SwipeToMenu = Mount.makeStream("SwipeToMenu", {}, (page: HTMLElement) =>
+	Stream.callback<void>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const narrow = matchMedia("(max-width: 899px)");
+				const listening = new AbortController();
+				const { signal } = listening;
+				let start: { x: number; y: number } | null = null;
+				let sideways = false;
+				const onStart = (event: TouchEvent) => {
+					const touch = event.touches[0]!;
+					sideways = false;
+					start = narrow.matches && event.touches.length === 1 && !keepsSwipe(event.target as Element, page) ? { x: touch.clientX, y: touch.clientY } : null;
+				};
+				const onMove = (event: TouchEvent) => {
+					if (!start) return;
+					const dx = event.touches[0]!.clientX - start.x;
+					const dy = event.touches[0]!.clientY - start.y;
+					// The first clear move decides. One that scrolls the conversation never opens the menu.
+					if (!sideways) {
+						if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+						sideways = dx > Math.abs(dy);
+						if (!sideways) return void (start = null);
+					}
+					if (event.cancelable) event.preventDefault();
+					if (dx < REACH) return;
+					start = null;
+					Queue.offerUnsafe(queue, undefined);
+				};
+				const onEnd = () => void (start = null);
+				page.addEventListener("touchstart", onStart, { passive: true, signal });
+				page.addEventListener("touchmove", onMove, { passive: false, signal });
+				page.addEventListener("touchend", onEnd, { signal });
+				page.addEventListener("touchcancel", onEnd, { signal });
+				return listening;
+			}),
+			(listening) => Effect.sync(() => listening.abort()),
+		),
+	),
+);
+
 /** On a chat the agent works in, in every list of chats. */
 export const busyDot = (h: H) => h.span.class("chat-busy").attrs({ role: "img", "aria-label": "On it", title: "On it" });
 

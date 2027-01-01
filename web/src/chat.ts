@@ -19,7 +19,7 @@ import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboard } from "effect/ui/kit";
 import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, MessageReference, Project, Print, Slice } from "../../src/api.ts";
 import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
-import { awaiting } from "./chats.ts";
+import { awaiting, SwipeToMenu } from "./chats.ts";
 import { designOf, printSubject, refOf, subjectOf } from "../../src/design-name.ts";
 import { isDeclined } from "./printing.ts";
 import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
@@ -1624,6 +1624,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 			h.div
 				.key("log")
 				.class("log-frame")
+				.onMount(SwipeToMenu({}).pipe(Mount.map(() => Message.ToggledMenu({ open: true }))))
 				.children(
 					log(h, model),
 					model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),

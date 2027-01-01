@@ -976,6 +976,7 @@ for (const [label, viewport, mobile] of [
 					await page.waitForTimeout(400);
 				};
 				await swipe(120, 0);
+				assert.equal(await page.locator(".menu").count(), 0, "turning a design leaves the menu closed");
 				assert.notEqual(await pixels(), still, "a sideways swipe turns the design");
 				assert.equal(await top(), before);
 				await swipe(0, 150);
@@ -1162,6 +1163,73 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "Half a thought");
 			// Closing the page under a route that is still answering would throw.
 			await page.unrouteAll({ behavior: "wait" });
+		});
+
+		it("opens the menu with a swipe to the right across the chat, on a phone only", async () => {
+			await start();
+			const menu = page.locator(".menu");
+			// Playwright has a real finger in Chromium only. In WebKit the page is told of one.
+			const cdp = isWebkit ? null : await page.context().newCDPSession(page);
+			const swipe = async (target: Locator, dx: number, dy: number) => {
+				const { x, y, width, height } = (await target.boundingBox())!;
+				const from = { x: x + width / 3, y: y + height / 2 };
+				for (let step = 0; step <= 11; step++) {
+					const type = step === 0 ? "touchStart" : step === 11 ? "touchEnd" : "touchMove";
+					const at = { x: from.x + (dx * step) / 10, y: from.y + (dy * step) / 10 };
+					if (cdp) await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: step === 11 ? [] : [at] });
+					else
+						await target.evaluate(
+							(node, { type, touches }) => node.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches })),
+							{ type: type.toLowerCase(), touches: step === 11 ? [] : [{ identifier: 0, clientX: at.x, clientY: at.y }] },
+						);
+					await page.waitForTimeout(16);
+				}
+				await page.waitForTimeout(400);
+			};
+			const chat = page.locator(".log");
+			if (!mobile) {
+				await swipe(chat, 200, 0);
+				assert.equal(await menu.count(), 0, "the chats are next to the page already");
+				return;
+			}
+			const before = await top();
+			// A thumb that scrolls drifts to the side.
+			await swipe(chat, 70, 200);
+			if (cdp) assert.ok((await top()) < before - 80, "the chat scrolls");
+			assert.equal(await menu.count(), 0, "scrolling leaves the menu closed");
+			await swipe(chat, -200, 0);
+			assert.equal(await menu.count(), 0, "a swipe to the left leaves the menu closed");
+			await swipe(chat, 25, 0);
+			assert.equal(await menu.count(), 0, "a short move leaves the menu closed");
+
+			// A wide table scrolls back first, and opens the menu once it is at its start.
+			await chat.evaluate((log) => {
+				const table = document.createElement("div");
+				table.className = "table";
+				table.id = "wide";
+				table.innerHTML = '<div style="width: 1200px; height: 120px"></div>';
+				log.querySelector(".log-content")!.append(table);
+				table.scrollIntoView();
+				table.scrollLeft = 300;
+			});
+			const table = page.locator("#wide");
+			await swipe(table, 200, 0);
+			assert.equal(await menu.count(), 0, "a table scrolled sideways keeps the swipe");
+			await table.evaluate((node) => node.scrollTo(0, 0));
+			await swipe(table, 200, 0);
+			await menu.waitFor();
+			await menu.getByRole("button", { name: "Close the menu" }).click();
+			await menu.waitFor({ state: "detached" });
+
+			await swipe(chat, 200, 20);
+			await menu.waitFor();
+			assert.equal(await menu.evaluate((node) => node.getBoundingClientRect().left), 0);
+			await shot("menu-swiped");
+			await menu.getByRole("button", { name: "Close the menu" }).click();
+			await menu.waitFor({ state: "detached" });
+			await start("/");
+			await swipe(chat, 200, 0);
+			await menu.waitFor();
 		});
 
 		it("archives a chat from the list, takes it back with Undo, and brings it back from Archived", async () => {
