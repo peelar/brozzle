@@ -72,6 +72,14 @@ describe("slicing without another server", { skip: !hasSlicer() && "the slicer i
 		assert.match(facts.warnings[1]!, /target 40/);
 	});
 
+	it("finds the presets of every brand, also those Bambu Studio keeps in a folder of their own", () => {
+		for (const brand of ["Bambu", "Generic", "eSUN", "Overture", "PolyTerra", "SUNLU"])
+			assert.ok(
+				presetNames("filament", PRINTER).some((name) => name.startsWith(brand)),
+				brand,
+			);
+	});
+
 	it("slices in every mode for every printer it can connect to", async () => {
 		for (const model of ["X1 Carbon", "X1", "X1E", "P1P", "P1S", "P2S", "A1", "A1 mini", "A2L", "H2S"]) {
 			const printer = `Bambu Lab ${model} 0.4 nozzle`;

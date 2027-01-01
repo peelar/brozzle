@@ -38,7 +38,7 @@ function load() {
 	for (let at = 0; at + 512 <= tar.length && tar[at];) {
 		const size = parseInt(field(at + 124, 12).trim() || "0", 8);
 		const prefix = field(at + 345, 155);
-		const kind = FOLDERS[/^BBL\/(\w+)\/[^/]+\.json$/.exec(`${prefix ? `${prefix}/` : ""}${field(at, 100)}`)?.[1] ?? ""];
+		const kind = FOLDERS[/^BBL\/(\w+)\/.+\.json$/.exec(`${prefix ? `${prefix}/` : ""}${field(at, 100)}`)?.[1] ?? ""];
 		if (kind) {
 			const preset = JSON.parse(tar.toString("utf8", at + 512, at + 512 + size)) as Preset;
 			presets[kind].set(preset.name, preset);
