@@ -842,30 +842,19 @@ code {
 	padding: 12px 12px max(12px, var(--home));
 	border-top: 1px solid rgb(241 238 228 / 0.16);
 }
-.menu footer a {
-	min-height: 48px;
-}
 .menu footer .button {
-	flex: 1;
+	min-height: 48px;
 	justify-content: center;
-	padding: 8px 16px;
 	color: var(--ink);
 	font-weight: 650;
 }
-.menu footer .icon-button {
-	display: grid;
+.menu footer .primary {
+	flex: 1;
+	padding: 8px 16px;
+}
+.menu footer .button:not(.primary) {
 	width: 48px;
 	padding: 0;
-}
-/* Also under the pointer, where the icon button's own hover would take the yellow away. */
-.menu footer [aria-current],
-.menu footer [aria-current]:hover {
-	background: var(--accent);
-	color: var(--ink);
-}
-/* Apart from the button, which is as yellow on its own page. */
-.menu footer .icon-button:focus-visible {
-	outline-offset: 2px;
 }
 .notice {
 	position: relative;

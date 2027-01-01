@@ -269,7 +269,7 @@ const menu = StudioDef.fragment((h, model: StudioModel) => {
 											h.div.class("menu-scroll").children(navigation(h, model, "menu")),
 											h.footer.children(
 												h.a.class("button primary").attr("href", AppRoute.NewChat.href()).on("click", close).children(Icon(h, "compose"), "New chat"),
-												settingsLink(h, model).on("click", close),
+												settingsLink(h, model, "menu").on("click", close),
 											),
 										),
 								),

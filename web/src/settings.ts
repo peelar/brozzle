@@ -19,12 +19,14 @@ const keys = Object.keys(tabs) as Tab[];
 /** Without a workspace there are no accounts, and a browser on its own has no agent. */
 const local: Tab[] = ["Agents", "Printer"];
 /** A cog, except at the foot of the sidebar, where nothing stands next to it and it is a named row. */
-export const settingsLink = (h: Html.H<typeof Message.Type>, model: StudioModel, place?: "rail") => {
+export const settingsLink = (h: Html.H<typeof Message.Type>, model: StudioModel, place?: "rail" | "menu") => {
 	const href = workspace() ? AppRoute.Devices.href() : document.documentElement.dataset.library ? AppRoute.Printer.href() : AppRoute.Agents.href();
 	const link =
 		place === "rail"
 			? h.a.class("settings-row").attr("href", href).children(Icon(h, "settings"), "Settings")
-			: IconLink(h, { icon: "settings", label: "Settings", href });
+			: place === "menu"
+				? h.a.class("button").attrs({ href, "aria-label": "Settings", title: "Settings" }).children(Icon(h, "settings"))
+				: IconLink(h, { icon: "settings", label: "Settings", href });
 	return link.attr(
 		"aria-current",
 		Object.hasOwn(tabs, model.route._tag) || model.route._tag === "Connections" || model.route._tag === "Connect" ? "page" : undefined,

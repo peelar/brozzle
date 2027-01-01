@@ -1397,7 +1397,7 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".welcome").waitFor();
 		});
 
-		it("keeps the settings cog yellow under the pointer while Settings is open", async () => {
+		it("keeps Settings secondary in the phone menu and highlights the current page in the desktop sidebar", async () => {
 			const cog = page.locator(".side footer").getByRole("link", { name: "Settings" }).filter({ visible: true });
 			// The sidebar on a wide screen, the menu on a narrow one.
 			async function pointAt(path: string) {
@@ -1410,10 +1410,15 @@ for (const [label, viewport, mobile] of [
 				return { still, hovered: await paint() };
 			}
 			const open = await pointAt("/agents");
+			if (mobile) {
+				assert.equal(open.still[0], "rgb(255, 253, 246)");
+				assert.deepEqual((await pointAt("/chats/7")).still, open.still);
+				return;
+			}
 			assert.equal(open.still[0], "rgb(255, 210, 31)");
 			assert.deepEqual(open.hovered, open.still);
 			// Elsewhere the pointer turns the sidebar's cog and name yellow.
-			if (!mobile) assert.deepEqual((await pointAt("/chats/7")).hovered, ["rgba(0, 0, 0, 0)", "rgb(255, 210, 31)"]);
+			assert.deepEqual((await pointAt("/chats/7")).hovered, ["rgba(0, 0, 0, 0)", "rgb(255, 210, 31)"]);
 		});
 
 		it("keeps the Mac download at the foot of the desktop sidebar", { skip: mobile }, async () => {
@@ -1532,7 +1537,8 @@ for (const [label, viewport, mobile] of [
 			assert.ok((await edges(".prompt"))[1]! >= 20);
 			await openMenu(page);
 			assert.ok((await edges(".menu header .icon-button"))[0]! >= 59);
-			assert.ok((await edges(".menu footer .button"))[1]! >= 20);
+			assert.ok((await edges(".menu footer .primary"))[1]! >= 20);
+			assert.ok((await edges('.menu footer [aria-label="Settings"]'))[1]! >= 20);
 			await shot("menu-safe-areas");
 		});
 
