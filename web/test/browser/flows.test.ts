@@ -1106,10 +1106,15 @@ for (const [label, viewport, mobile] of [
 			await start("/chats/5");
 			await page.getByLabel("Message", { exact: true }).fill("Half a thought");
 			let build = "";
+			let revision = "";
 			await page.route(`${url}/`, async (route) => {
 				if (!build) return route.continue();
 				const response = await route.fetch();
-				await route.fulfill({ response, body: (await response.text()).replace(/\/assets\/index-[^"]+\.js/, `/assets/index-${build}.js`) });
+				const html = (await response.text())
+					.replace(/<meta name="revision"[^>]*>/, "")
+					.replace(/\/assets\/index-[^"]+\.js/, `/assets/index-${build}.js`)
+					.replace("</head>", (end) => (revision ? `<meta name="revision" content="${revision}">${end}` : end));
+				await route.fulfill({ response, body: html });
 			});
 			// As a phone does with an app that was in the background.
 			const comeBack = async () => {
@@ -1134,13 +1139,21 @@ for (const [label, viewport, mobile] of [
 			build = "newer";
 			await comeBack();
 			await toast.getByText("Brozzle updated").waitFor();
-			await shot("updated");
+			await toast.getByText("Fresh off the plate.", { exact: true }).waitFor();
 			await toast.getByRole("button", { name: "Dismiss" }).click();
 			await toast.waitFor({ state: "detached" });
 			await comeBack();
 			assert.equal(await toast.count(), 0, "a dismissed build isn't offered again");
-			build = "newest";
+			build = "release";
+			revision = "v1.2.3";
 			await comeBack();
+			await toast.getByText("Studio v1.2.3, fresh off the plate.").waitFor();
+			await shot("updated-release");
+			build = "newest";
+			revision = "0123456789abcdef0123456789abcdef01234567";
+			await comeBack();
+			await toast.getByText("Studio build 0123456, fresh off the plate.").waitFor();
+			await shot("updated");
 			await page.waitForTimeout(6000);
 			const loaded = page.waitForEvent("load");
 			await toast.getByRole("button", { name: "Reload" }).click();

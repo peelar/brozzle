@@ -3,7 +3,7 @@ import { AccountPanel, workspace } from "./account-panel.ts";
 import type { Html } from "effect/ui/html";
 import { agentsView, printerView } from "./connections.ts";
 import { devicesView } from "./devices.ts";
-import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
+import { AppRoute, Message, type Setup, StudioDef, studioBuild, type StudioModel } from "./studio.ts";
 import { AsyncResult } from "effect/reactivity";
 import { Icon, IconLink } from "./ui.ts";
 
@@ -81,8 +81,7 @@ export const settingsView = StudioDef.fragment((h, model: StudioModel, setup: Se
 	const alone = AsyncResult.match(h.queries.place, { onInitial: () => false, onFailure: () => false, onSuccess: ({ value }) => value.sessions.length < 2 });
 	const map = devices && devicesView(h, model, h.queries.place, !connecting && !alone);
 	const desktop = globalThis.window?.brozzleDesktop?.version;
-	const revision = (import.meta.env.VITE_REVISION as string | undefined)?.slice(0, 7);
-	const version = desktop ? `Mac v${desktop}` : revision && `Studio build ${revision}`;
+	const version = desktop ? `Mac v${desktop}` : studioBuild(import.meta.env.VITE_REVISION as string | undefined);
 	return h.main.class("page settings").children(
 		h.header.class("bar").children(h.h1.class("tag").children("Settings"), version && h.small.class("build-version").children(version)),
 		workspace()

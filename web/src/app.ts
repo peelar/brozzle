@@ -346,7 +346,11 @@ const StudioNoDeps = StudioDef.make({
 		ToggledMenu: ($, { open }) => $.evolve({ menu: open, settingsMenu: false }),
 		ToggledSettingsMenu: ($, { open }) => $.evolve({ settingsMenu: open }),
 		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make(), CheckBuild.make({})),
-		FoundBuild: ($) => $.send(ToastProvider, post({ id: BUILD, title: "Brozzle updated", description: "Fresh off the plate.", type: "success" })),
+		FoundBuild: ($, { build }) =>
+			$.send(
+				ToastProvider,
+				post({ id: BUILD, title: "Brozzle updated", description: build ? `${build}, fresh off the plate.` : "Fresh off the plate.", type: "success" }),
+			),
 		LostEvents: ($) => $.evolve({ lost: true }),
 		ReceivedChat: ($, { chat, update }) => {
 			if (chat !== $.model.chat) return $.model;

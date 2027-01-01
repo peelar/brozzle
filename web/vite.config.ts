@@ -10,6 +10,12 @@ export default defineConfig({
 	worker: { format: "es" },
 	plugins: [
 		{
+			name: "build-revision",
+			// An open page reads it from the newer page the studio serves, to say which build that is.
+			transformIndexHtml: () =>
+				process.env.VITE_REVISION ? [{ tag: "meta", attrs: { name: "revision", content: process.env.VITE_REVISION }, injectTo: "head" as const }] : [],
+		},
+		{
 			name: "claude-desktop-extension",
 			async generateBundle() {
 				const dir = join(import.meta.dirname, "../claude-desktop");
