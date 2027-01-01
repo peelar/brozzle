@@ -1,6 +1,7 @@
 // What a saved version looks like in use: the real bodies in their filament, the bought parts around them at their real
 // size, and a table or wall. The agent says what is there. CAD exports the saved shapes and checks where the bought parts
 // sit, and the page draws it with light and shadow. No image model takes part, so the print can't come out different.
+// A version without one shows the same way as it is saved, which the page does by itself.
 import { createHash, randomUUID } from "node:crypto";
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -9,6 +10,7 @@ import { arr, compile, num, obj, oneOf, opt, type Static, str } from "@earendil-
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { PlateArea, Scene } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
+import { besideOf } from "./beside.ts";
 import { boughtFor, lying, resizedIn } from "./bought.ts";
 import { command, measureBodies, measurePrintable, run } from "./cad.ts";
 import { colorsOf, oneAtATime, readJson, versionFile, withCad } from "./designs.ts";
@@ -243,8 +245,7 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 					(error: Error) => console.error("The check of a picture in use wasn't drawn:", error.message),
 				);
 				return {
-					// A small print next to a mug, or a large one next to a battery, would say little.
-					beside: setting === "wall" ? ("switch" as const) : longest <= 70 ? ("battery" as const) : longest <= 140 ? ("pencil" as const) : ("mug" as const),
+					beside: setting === "wall" ? ("switch" as const) : besideOf(longest),
 					printed: printed.map((name, i) => {
 						const [layers, bands] = [layersOf(own.get(name)?.turn), colors[i]?.bands];
 						return { name, color: colorOf(i), layers, ...(bands && { bands, base: standing(stood[i]!.bbox, sits.get(name)!, layers).base }) };
@@ -279,7 +280,7 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 export const showInUse = defineTool({
 	name: "show_in_use",
 	description:
-		"Show the person a realistic picture of a saved version in use: its real bodies in the colors of the design or the filament, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says under it what is the design and what isn't. The picture you get back is a plain check of colors and places, without colors by height: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates. The plates of a design with several are brought close together by themselves, with what you put on them.",
+		"Show the person a realistic picture of a saved version in use. Without this, a saved version shows like a photo of the print alone, as it is saved. This shows its real bodies in the colors of the design or the filament, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says under it what is the design and what isn't. The picture you get back is a plain check of colors and places, without colors by height: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates. The plates of a design with several are brought close together by themselves, with what you put on them.",
 	parameters,
 	replay: "safe",
 	executionMode: "sequential",

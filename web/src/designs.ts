@@ -20,7 +20,7 @@ import { LinksDialog } from "./links.ts";
 import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
 import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
 import { isInstalled } from "./notifications.ts";
-import { sceneFacts, SceneView } from "./scene.ts";
+import { lookOf, sceneFacts, SceneView, whereIn } from "./scene.ts";
 import { holdersOf, PlaceDesign, orphansNote, restoreNote } from "./place-design.ts";
 import { ShareDialog } from "./save.ts";
 import { deleteLocal, isLocal } from "./store.ts";
@@ -190,7 +190,8 @@ const DesignPage = Html.component({
 		SelectedVersion: ($, { number }) => $.evolve({ menu: null }).run(showVersion($.props.design.id, number)),
 		WentToVersion: ($, { number }) => $.run(showVersion($.props.design.id, number)).emit(PageEvents.Went({ version: number })),
 		SelectedPlate: ($, { plate }) =>
-			$.evolve({ picture: null, zoomed: false }).run(
+			// A plate has other pictures from CAD, and one in use of its own.
+			$.evolve({ picture: $.model.picture === "use" ? "use" : null, zoomed: false }).run(
 				Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { plate }).pipe(Command.asNoop),
 			),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
@@ -249,10 +250,8 @@ const DesignPage = Html.component({
 		const prepare = AppRoute.Slicing.href({ search: { design: design.id, v: version.number, plate: plate?.number } });
 		const failure = model.previewFailure;
 		const failed = failure !== null && (failure.stl === null || failure.stl === part.stl);
-		// It is of the whole version, so not of one plate.
-		const scene = plate ? undefined : design.scenes?.find((s) => s.version === version.number);
-		const inUse = model.picture === "use" ? scene : undefined;
-		// What shows next may have no picture in use. It then shows in 3D.
+		const look = lookOf(design, version, plate);
+		const inUse = model.picture === "use" ? look : undefined;
 		const chosen = model.picture === "use" ? null : model.picture;
 		const fallback = chosen === null && failed && !inUse;
 		const selected = chosen ?? (fallback ? 0 : null);
@@ -470,7 +469,7 @@ const DesignPage = Html.component({
 						})
 					: h.div.class("stage-view").children(
 							inUse
-								? SceneView(h, inUse, { label: `${title} in use`, still: false })
+								? SceneView(h, inUse, { label: `${title} ${whereIn(inUse)}`, still: false })
 								: unavailable
 									? h.div.class("model-view stage-unavailable").children(h.p.attr("role", "status").children("3D preview unavailable."), retryButton())
 									: picture === undefined
@@ -539,7 +538,7 @@ const DesignPage = Html.component({
 				inUse &&
 					!model.marking && [
 						h.p.key("facts").class("meta scene-facts").children(sceneFacts(inUse)),
-						Warnings(h, [...(inUse.resized ? [resizedNote(inUse.resized, "picture")] : []), ...inUse.warnings]),
+						inUse.scene && Warnings(h, [...(inUse.scene.resized ? [resizedNote(inUse.scene.resized, "picture")] : []), ...inUse.scene.warnings]),
 					],
 				h.div.class("thumbs").children(
 					h.button
@@ -553,13 +552,12 @@ const DesignPage = Html.component({
 						})
 						.on("click", failed ? retry : PageMessage.SelectedPicture({ index: null }))
 						.children(Icon(h, "designs"), h.span.class("stencil").children("3D")),
-					scene &&
-						h.button
-							.key("use")
-							.class("thumb thumb-3d")
-							.attrs({ type: "button", "aria-label": "View in use", "aria-pressed": `${!!inUse}`, disabled: model.marking ? "" : undefined })
-							.on("click", PageMessage.SelectedPicture({ index: "use" }))
-							.children(Icon(h, "photo"), h.span.class("stencil").children("In use")),
+					h.button
+						.key("use")
+						.class("thumb thumb-3d")
+						.attrs({ type: "button", "aria-label": `View ${whereIn(look)}`, "aria-pressed": `${!!inUse}`, disabled: model.marking ? "" : undefined })
+						.on("click", PageMessage.SelectedPicture({ index: "use" }))
+						.children(Icon(h, "photo"), h.span.class("stencil").children(look.scene ? "In use" : "On a table")),
 					part.pictures.map((src, i) =>
 						h.button
 							.key(`${i}`)

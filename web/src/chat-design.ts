@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { ChatEntry, Design, Draft, GoRequest, Paint, PlateArea, Project, Scene, Visual } from "../../src/api.ts";
+import type { ChatEntry, Design, Draft, GoRequest, Paint, PlateArea, Project, Visual } from "../../src/api.ts";
 import { changesSince, groupsOf } from "../../src/bodies.ts";
 import { subjectOf } from "../../src/design-name.ts";
 import { colorsOf } from "./apart.ts";
@@ -13,7 +13,7 @@ import { instructionsLink } from "./instructions.ts";
 import { liveModel, ModelView, PreviewFailure } from "./model-view.ts";
 import { projectLink } from "./project-editor.ts";
 import type { Parts } from "./parts-view.ts";
-import { sceneFacts, SceneView } from "./scene.ts";
+import { type Look, lookOf, sceneFacts, SceneView, whereIn } from "./scene.ts";
 import { AppRoute, type Result, wire } from "./studio.ts";
 import { DesignPicture, Icon, IconButton, size, Warnings, resizedNote } from "./ui.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
@@ -210,7 +210,7 @@ const ViewMessage = UiSchema.TaggedEnum({
 	Pulled: { isApart: Schema.Boolean },
 });
 
-/** The design in 3D, or its picture and a way to try again. With a `scene` it also shows in use. */
+/** The design in 3D, or its picture and a way to try again. With a `look` it also shows like a photo. */
 const DesignView = Html.component({
 	name: "DesignView",
 	props: Schema.Struct({
@@ -220,10 +220,10 @@ const DesignView = Html.component({
 		paint: Schema.optional(wire<readonly Paint[]>()),
 		label: Schema.String,
 		still: Schema.NullOr(Schema.String),
-		scene: Schema.optional(wire<Scene>()),
+		look: Schema.optional(wire<Look>()),
 		/** The parts of a design that has several. */
 		parts: Schema.optional(wire<Omit<Parts, "isApart">>()),
-		/** Starts with the scene, because the request asked for it. */
+		/** Starts like a photo, because the request asked for a scene. */
 		inUse: Schema.Boolean,
 	}),
 	model: Schema.Struct({
@@ -246,12 +246,12 @@ const DesignView = Html.component({
 			$.model.failure?.reason === "viewer" ? $.evolve({ reloading: true }).run(ReloadPreview.make()) : $.evolve({ failure: null, fresh: stl }),
 	},
 	view: (h, { failure, fresh, reloading, inUse: chosen, isApart }) => {
-		const { stl, steps, plates, paint, label, still, scene, parts } = h.props;
-		const inUse = !!scene && (chosen ?? h.props.inUse);
+		const { stl, steps, plates, paint, label, still, look, parts } = h.props;
+		const inUse = !!look && (chosen ?? h.props.inUse);
 		const isShown = stl === null || !failure || (failure.stl !== null && failure.stl !== stl);
-		return h.div.attr("data-scene", scene ? "" : undefined).children(
+		return h.div.children(
 			inUse
-				? SceneView(h, scene, { label: label.replace(/in 3D$/, "in use"), still: true })
+				? SceneView(h, look, { label: label.replace(/in 3D$/, whereIn(look)), still: true })
 				: isShown
 					? ModelView(
 							h,
@@ -285,10 +285,10 @@ const DesignView = Html.component({
 				Button(h, { onPress: ViewMessage.Pulled({ isApart: !isApart }) })
 					.class("text-button stage-apart")
 					.children(isApart ? "Put together" : "Take apart"),
-			scene &&
+			look &&
 				IconButton(h, {
 					icon: inUse ? "designs" : "photo",
-					label: inUse ? "Show in 3D" : "Show in use",
+					label: inUse ? "Show in 3D" : `Show ${whereIn(look)}`,
 					onPress: ViewMessage.Switched({ inUse: !inUse }),
 				}).class("stage-markup"),
 		);
@@ -346,8 +346,8 @@ export const designCard = <M>(
 	const isLarge = isOpen && !isDeleted;
 	const scenes = (!isDeleted && design && design.scenes) || [];
 	// Always of the version that shows: another one may have another shape.
-	const scene = isLarge && !live ? scenes.find((scene) => scene.version === saved?.version) : undefined;
-	const pictured = scene ?? scenes.find(({ id }) => id === inUse?.id);
+	const look = isLarge && !live && design && version ? lookOf(design, version) : undefined;
+	const pictured = look?.scene ?? scenes.find(({ id }) => id === inUse?.id);
 	const found = model ? openDesign!.parts : version?.bodies;
 	// The project's places are in the version it is on, which the agent works on from there.
 	const shown = live ? base && { design: base.id, version: base.version } : saved;
@@ -405,7 +405,7 @@ export const designCard = <M>(
 							paint: model ? model.paint : version?.paint,
 							label: `${name} in 3D`,
 							still: live ? `api/draft/${chat}/${live.revision}/preview.png` : still,
-							...(scene && { scene }),
+							...(look && { look }),
 							...(parts && { parts }),
 							inUse: !!inUse,
 						},
@@ -438,19 +438,19 @@ export const designCard = <M>(
 						missing.length > 0 &&
 							h.span.children(`Place not known yet: ${[...missing.slice(0, 4), ...(missing.length > 4 ? [`${missing.length - 4} more`] : [])].join(", ")}`),
 					),
-			scene &&
+			look &&
 				h.div
 					.class("chat-design-scene")
 					.children(
-						h.p.class("meta").children(sceneFacts(scene)),
-						Warnings(h, [...(scene.resized ? [resizedNote(scene.resized, "picture")] : []), ...scene.warnings]),
+						h.p.class("meta").children(sceneFacts(look)),
+						look.scene && Warnings(h, [...(look.scene.resized ? [resizedNote(look.scene.resized, "picture")] : []), ...look.scene.warnings]),
 					),
 			pictured &&
 				extra(
 					"in-use",
 					AppRoute.Design.href({ params: { id: pictured.design }, search: { v: pictured.version, chat, view: "use" } }),
 					"In use",
-					scene ? "Look around" : `v${pictured.version}`,
+					look?.scene ? "Look around" : `v${pictured.version}`,
 				),
 			!isDeleted &&
 				guides.map(({ id, design, version }) => {

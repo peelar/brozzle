@@ -4116,13 +4116,6 @@ a.job-link:hover {
 .remarks > div {
 	padding: 4px 0 8px;
 }
-/* The picture is 4:3, and so is the model it takes turns with, so that switching moves nothing. */
-.chat-design [data-scene] > .model-view {
-	width: 100%;
-	height: auto;
-	max-height: 60dvh;
-	aspect-ratio: 4 / 3;
-}
 /* Whatever is behind them in the picture. */
 .scene-view ~ .version-steps,
 .chat-design-stage:has(.scene-view) > .version-steps {
@@ -4142,6 +4135,10 @@ a.job-link:hover {
 }
 .chat-design-scene > * {
 	margin: 0;
+}
+/* It is about the picture, so it goes when the model shows. */
+.chat-design:not(:has(.scene-view)) .chat-design-scene {
+	display: none;
 }
 .scene-facts {
 	margin: 10px 0 0;

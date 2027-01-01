@@ -1,4 +1,4 @@
-// Draws a saved version in use like a photo. The shapes are the saved ones. Light, table and scale object are ours.
+// Draws a saved version like a photo. The shapes are the saved ones. Light, table and scale object are ours.
 //
 // One picture is the average of many quick ones. Each has the lamp and the sky's light at another place, so shadows get
 // soft and corners dark, and moves the lens a little, which smooths edges and puts the far end of the table out of focus.
@@ -42,11 +42,13 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
-import type { Scene } from "../../src/api.ts";
-import { stlCorners } from "../../src/project.ts";
+import type { Paint, Scene } from "../../src/api.ts";
 import { paintedGeometry } from "./paint.ts";
 
 type Bought = Scene["bought"][number];
+type Up = readonly [number, number, number];
+/** A printed mesh where it sits. `layers` is the way it was printed up. `paint` are the colors of its triangles when some were chosen, and `color` that of the rest. */
+export type Shape = { corners: Float32Array; color: string; layers: Up; paint?: readonly Paint[] | undefined };
 
 /** How many quick pictures make one. */
 const SHOTS = 96;
@@ -123,7 +125,7 @@ function wood([light, dark]: typeof OAK | typeof WALNUT): CanvasTexture<Offscree
 }
 
 /** Printed plastic: it shines where the lamp is mirrored, and has a line for each layer once the camera is near enough to see one. */
-function printedMaterial(color: string, isPainted: boolean, layers: Scene["printed"][number]["layers"]) {
+function printedMaterial(color: string, isPainted: boolean, layers: Up) {
 	const material = new MeshStandardMaterial({ color: isPainted ? "#ffffff" : color, vertexColors: isPainted, roughness: PRINTED });
 	material.onBeforeCompile = (shader) => {
 		shader.uniforms.up = { value: new Vector3(...layers) };
@@ -142,15 +144,12 @@ function printedMaterial(color: string, isPainted: boolean, layers: Scene["print
 	return material;
 }
 
-function printedMesh(stl: Uint8Array, { color, layers, bands, base = 0 }: Scene["printed"][number]) {
-	const corners = stlCorners(stl);
-	const flat = bands
-		? paintedGeometry(corners, [{ triangles: corners.length / 9, bands, up: layers, base }], color)
-		: new BufferGeometry().setAttribute("position", new BufferAttribute(corners, 3));
+function printedMesh({ corners, color, layers, paint }: Shape) {
+	const flat = paint ? paintedGeometry(corners, paint, color) : new BufferGeometry().setAttribute("position", new BufferAttribute(corners, 3));
 	flat.computeVertexNormals();
 	// Curves are smooth in life, and edges sharp.
 	const geometry = toCreasedNormals(flat, MathUtils.degToRad(28));
-	return new Mesh(geometry, printedMaterial(color, !!bands, layers));
+	return new Mesh(geometry, printedMaterial(color, !!paint, layers));
 }
 
 /** Words or an emoji for the top of a bought part, as large as fits. */
@@ -336,7 +335,12 @@ export type SceneViewer = {
  * It draws beside the page and copies what is ready. A browser without a GPU waits for a 3D canvas on the page every time
  * it shows a frame, which froze the page for seconds.
  */
-export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls: Uint8Array[], still?: { width: number; height: number }): SceneViewer {
+export function createSceneViewer(
+	canvas: HTMLCanvasElement,
+	scene: Pick<Scene, "setting" | "beside" | "stands" | "bought">,
+	printed: readonly Shape[],
+	still?: { width: number; height: number },
+): SceneViewer {
 	const stage = new OffscreenCanvas(still?.width ?? 1, still?.height ?? 1);
 	const shown = canvas.getContext("2d")!;
 	const renderer = new WebGLRenderer({ canvas: stage, antialias: false, preserveDrawingBuffer: true });
@@ -346,7 +350,7 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 	const isWall = scene.setting === "wall";
 
 	const object = new Group();
-	for (const [i, part] of scene.printed.entries()) object.add(printedMesh(stls[i]!, part));
+	for (const shape of printed) object.add(printedMesh(shape));
 	for (const part of scene.bought) object.add(boughtMeshes(part));
 	object.rotation.copy(degrees(scene.stands));
 	object.updateMatrixWorld(true);
@@ -380,7 +384,9 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 
 	const reach = longest + 400;
 	// A light print stands out on dark wood, and a dark one on light.
-	const shades = scene.printed.flatMap(({ color, bands }) => (bands ?? [{ color }]).map(({ color }) => new Color(color).getHSL({ h: 0, s: 0, l: 0 }).l));
+	const shades = printed
+		.flatMap(({ color, paint }) => paint?.flatMap((run) => run.bands?.map((band) => band.color) ?? [run.color ?? color]) ?? [color])
+		.map((color) => new Color(color).getHSL({ h: 0, s: 0, l: 0 }).l);
 	const boards = shades.reduce((sum, l) => sum + l, 0) / shades.length > 0.62 ? WALNUT : OAK;
 	const texture = isWall ? undefined : wood(boards);
 	texture?.repeat.set((reach * 40) / 256, (reach * 40) / 256);

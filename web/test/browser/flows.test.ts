@@ -1594,13 +1594,13 @@ for (const [label, viewport, mobile] of [
 
 		it("shows a design's views and versions, downloads it and takes it to the chat", async () => {
 			await start("/designs/headphone-hook");
-			await page.locator(".thumb").nth(1).click();
+			await page.getByRole("button", { name: "View 1 of" }).click();
 			await page.getByRole("button", { name: "Design version v3" }).click();
 			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: /^v2/ }).click();
 			await page.getByRole("button", { name: "Design version v2" }).waitFor();
 			await page.getByRole("list", { name: "Versions" }).waitFor({ state: "hidden" });
 			await page.waitForURL(/v=2/);
-			assert.equal(await page.locator(".thumb").nth(1).getAttribute("aria-pressed"), "true");
+			assert.equal(await page.getByRole("button", { name: "View 1 of" }).getAttribute("aria-pressed"), "true");
 			const [download] = await Promise.all([page.waitForEvent("download"), page.getByLabel("Download STL").click()]);
 			assert.equal(download.suggestedFilename(), "model.stl");
 			await page.getByLabel("Enlarge the picture").click();
@@ -1775,7 +1775,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("button", { name: "Design version v3" }).click();
 			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: /^v2/ }).click();
 			await page.waitForURL(/v=2&chat=7$/);
-			await page.locator(".thumb").nth(1).click();
+			await page.getByRole("button", { name: "View 1 of" }).click();
 			await page.getByRole("link", { name: "Adjust" }).click();
 			await page.waitForURL(/\/adjust\?v=2$/);
 			assert.equal(await arrow().getAttribute("aria-label"), "Headphone hook");

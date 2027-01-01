@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
-import { type Browser, type Page } from "playwright";
+import { type Browser, type Locator, type Page } from "playwright";
 import type { Design } from "../../../src/api.ts";
 import { close, open } from "./fake-server.ts";
 import { launch, openMenu, reportPicker, without } from "./launch.ts";
@@ -459,7 +459,7 @@ for (const [label, viewport, mobile] of [
 			await card.getByRole("button", { name: "Back to v1" }).and(page.locator(":disabled")).waitFor();
 		});
 
-		it("shows the picture in use only with the version it was made of, in the chat and on the page", async () => {
+		it("shows every saved version like a photo, in the chat and on the page, and in use where the agent made a scene of it", async () => {
 			const id = "e".repeat(32);
 			const scene = {
 				id,
@@ -489,27 +489,39 @@ for (const [label, viewport, mobile] of [
 			await page.route(`**/api/scenes/${id}/0.stl`, async (route) =>
 				route.fulfill({ response: await route.fetch({ url: `${url}/api/designs/hh/v2/model.stl` }) }),
 			);
+			// A canvas is 300 wide until the first picture of the saved shape is on it. Without a GPU that takes seconds, and longer
+			// while the other tests draw too.
+			const drawn = async (view: Locator) =>
+				page.waitForFunction(
+					(canvas) => (canvas as HTMLCanvasElement).width !== 300,
+					await view.locator(".scene-view canvas:not([data-failed])").elementHandle(),
+					{ timeout: 30_000 },
+				);
 			await start("/chats/7");
 			const card = page.locator(".chat-design[data-open]");
 			await card.getByText("v3 · 62 × 40 × 48 mm").waitFor();
-			assert.equal(await card.getByRole("button", { name: "Show in use" }).count(), 0);
+			// Nobody asked for a picture of v3. It shows as it is saved, which isn't in use, and says what the gray is.
+			await card.getByRole("button", { name: "Show on a table" }).click();
+			await drawn(card);
+			await card.getByText("The AA battery is 50 mm long. Gray means no color was chosen.").waitFor();
+			assert.equal(await card.getByRole("link", { name: "In use" }).count(), 0);
+			// The agent made a scene of v2, with what is bought for it.
 			await card.getByRole("button", { name: "Back to v2" }).click();
-			await card.getByRole("button", { name: "Show in use" }).click();
-			await card.locator(".scene-view").waitFor();
 			await card.getByText("Not printed: Screw.").waitFor();
 			assert.ok(await card.getByText("Screw is 3 mm away").isHidden());
 			await card.getByText("Warnings (1)").click();
 			await card.getByText("Screw is 3 mm away").waitFor();
-			await card.getByRole("button", { name: "Forward to v3" }).click();
+			// What is said about a picture goes when the model shows.
+			await card.getByRole("button", { name: "Show in 3D" }).click();
 			await card.locator("canvas[data-triangles]").waitFor();
-			assert.equal(await card.locator(".scene-view").count(), 0);
-			await card.getByRole("button", { name: "Back to v2" }).click();
+			assert.ok(await card.getByText("Not printed: Screw.").isHidden());
 			await card.getByRole("link", { name: "In use" }).click();
 			await page.waitForURL("**/designs/headphone-hook?v=2*");
 			await page.locator(".stage-view .scene-view").waitFor();
+			await page.getByText("The print has v2’s real shape.").waitFor();
 			await page.getByRole("button", { name: "Forward to v3" }).click();
-			await model();
-			assert.equal(await page.getByRole("button", { name: "View in use" }).count(), 0);
+			await page.getByText("The AA battery is 50 mm long.").waitFor();
+			assert.equal(await page.getByText("Not printed: Screw.").count(), 0);
 			// A version that is only looked at shows its own picture, and the design stays where it is.
 			await page.getByRole("button", { name: "Design version v3" }).click();
 			await page.getByRole("list", { name: "Versions" }).getByRole("button", { name: "v2" }).click();
@@ -518,12 +530,13 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Warnings (1)").click();
 			await page.getByText("Screw is 3 mm away").waitFor();
 			await page.getByRole("button", { name: "Set as main version" }).waitFor();
-			// It is of all plates together, so one plate shows without it.
+			// The scene is of all plates together. One plate shows as it is saved.
 			await page.goto(`${url}/designs/cable-box?v=1&view=use`);
-			await page.locator(".stage-view .scene-view").waitFor();
+			await page.getByText("Not printed: Screw.").waitFor();
 			await page.getByRole("group", { name: "Plates" }).getByRole("button", { name: "Lid" }).click();
-			await model();
-			assert.equal(await page.getByRole("button", { name: "View in use" }).count(), 0);
+			await page.getByText("The AA battery is 50 mm long.").waitFor();
+			assert.equal(await page.getByText("Not printed: Screw.").count(), 0);
+			await drawn(page.locator(".stage-view"));
 		});
 
 		it("keeps the print preview of a job whose slicing left the recent list", async () => {

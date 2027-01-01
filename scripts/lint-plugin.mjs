@@ -4,6 +4,7 @@ import { isBuiltin } from "node:module";
 const projectPath = (file) => relative(process.cwd(), file).replaceAll("\\", "/");
 const shared = new Set([
 	"src/assembly.ts",
+	"src/beside.ts",
 	"src/bodies.ts",
 	"src/capabilities.ts",
 	"src/check-slice.ts",
