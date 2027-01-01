@@ -59,7 +59,7 @@ if (args === 'auth status --json') {
 }
 if (args.startsWith('--print')) {
   const [opus, sonnet] = existsSync(process.env.HOME + '/updated') ? ['claude-opus-5-6', 'claude-sonnet-6'] : ['claude-opus-5-5', undefined];
-  const models = [{ value: 'opus', resolvedModel: opus }, { value: 'sonnet', resolvedModel: sonnet }, { value: 'haiku', resolvedModel: 'claude-haiku-4-5-20251001' }];
+  const models = [{ value: 'opus', resolvedModel: opus }, { value: 'sonnet', resolvedModel: sonnet }, { value: 'haiku', resolvedModel: 'claude-haiku-4-5-20251001' }, ...(sonnet ? ['claude-fable-5-2', 'claude-fable-5-1'].map((value) => ({ value, resolvedModel: value })) : [])];
   for await (const line of process.stdin) if (JSON.parse(line).request.subtype === 'initialize') console.log(JSON.stringify({ type: 'control_response', response: { response: { models } } }));
   process.exit(0);
 }
@@ -165,16 +165,20 @@ for await (const line of process.stdin) {
 	assert.deepEqual(
 		models.filter((model) => model.recommendation).map(({ provider, id, recommendation }) => [provider, id, recommendation?.caption]),
 		[
-			["claude-code", "sonnet", "For everyday designs"],
 			["claude-code", "opus", "For complex designs"],
+			["claude-code", "sonnet", "For everyday designs"],
 			["claude-code", "haiku", "For simple designs"],
 		],
 	);
 	const names = async () => (await settings()).models.filter(({ provider }) => provider === "claude-code").map(({ name }) => name);
-	assert.deepEqual(await names(), ["Sonnet", "Opus 5.5", "Haiku 4.5"], "an alias the CLI gives no version for keeps its plain name");
+	assert.deepEqual(
+		await names(),
+		["Opus 5.5", "Sonnet", "Haiku 4.5"],
+		"an alias the CLI gives no version for keeps its plain name, and Fable needs an account that has it",
+	);
 	writeFileSync(join(data, "updated"), "");
 	utimesSync(cli, 1, 1);
-	assert.deepEqual(await names(), ["Sonnet 6", "Opus 5.6", "Haiku 4.5"], "updating Claude Code updates the names without a restart");
+	assert.deepEqual(await names(), ["Fable 5.2", "Opus 5.6", "Sonnet 6", "Haiku 4.5"], "updating Claude Code updates the names without a restart");
 	assert.equal((await row(remaining.cookie)).connected, true, "signing out a device leaves the completed studio login in place");
 	const opus = { provider: "claude-code", model: "opus", effort: "high" };
 	assert.ok((await access(origin, "/api/chat-model", { chat: opus }, remaining.cookie)).ok);

@@ -174,6 +174,7 @@ for (const [label, viewport, mobile] of [
 			const chat = page.locator('[name="chat-model"]');
 			await chat.selectOption("claude-code/opus");
 			assert.deepEqual(await chat.locator('option[value^="claude-code/"]').evaluateAll((options) => options.map((o) => (o as HTMLOptionElement).value)), [
+				"claude-code/fable",
 				"claude-code/opus",
 				"claude-code/sonnet",
 				"claude-code/haiku",
@@ -255,6 +256,8 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("button", { name: /Model: Opus 5\.6/ }).click();
 			const picker = page.locator("#agent-menu");
 			await picker.getByText("Sonnet 5.6").waitFor();
+			await picker.getByText("Fable 5.2").waitFor();
+			if (process.env.PROOF) await page.screenshot({ path: `${process.env.PROOF}/picker-${mobile ? "phone" : "desktop"}.png` });
 			await picker.getByRole("button", { name: "Haiku 5.5" }).click();
 			await message().fill("Design a headphone hook");
 			await button("Send").click();

@@ -30,10 +30,13 @@ export function findModel(models: readonly AgentModel[], name: string): AgentMod
 	return matching.toSorted((a, b) => versionOf(b) - versionOf(a) || words(a.name).length - words(b.name).length)[0];
 }
 
+/** Claude Code says “Fable 5.2” where others say “Claude Fable 5.2”. */
+const plain = (name: string) => name.replace(/^Claude /, "");
+
 /** The models worth proposing, one of each family, then the recommended ones. */
 export function racersToName(models: readonly AgentModel[]): AgentModel[] {
 	const recommended = models.filter(({ recommendation }) => recommendation).toSorted((a, b) => a.recommendation!.rank - b.recommendation!.rank);
 	const named = [...FAMILIES.flatMap((family) => findModel(models, family) ?? []), ...recommended];
-	const unique = named.filter((model, index) => named.findIndex(({ name }) => name === model.name) === index);
+	const unique = named.filter((model, index) => named.findIndex(({ name }) => plain(name) === plain(model.name)) === index);
 	return (unique.length >= 2 ? unique : models).slice(0, MOST_NAMED);
 }

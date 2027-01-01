@@ -54,7 +54,7 @@ export function claudeInstall() {
 	}
 }
 
-/** The version behind each alias, such as "Opus 5.6" for opus. Asks the CLI without sending a message, so it uses no tokens. */
+/** The version behind each alias the account can use, such as "Opus 5.6" for opus. Asks the CLI without sending a message, so it uses no tokens. */
 export async function claudeVersions(cwd: string, claude = "claude") {
 	const args = ["--print", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json"];
 	args.push("--no-session-persistence", "--restricted", "--tools", "", "--strict-mcp-config");
@@ -63,13 +63,17 @@ export async function claudeVersions(cwd: string, claude = "claude") {
 	asked.child.stdin?.end(`${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`);
 	const events = (await asked).stdout.split("\n").flatMap((line) => (line ? [JSON.parse(line)] : []));
 	const models: { value: string; resolvedModel?: string }[] = events.find(({ type }) => type === "control_response").response.response.models;
-	return new Map(
-		models.flatMap(({ value, resolvedModel }) => {
-			// An older model's ID can end in a date, as in claude-haiku-4-5-20251001. CLIs before 2.1.197 give no ID.
-			const [, family, major, minor] = /claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(resolvedModel ?? "") ?? [];
-			return family ? [[value, `${family[0]!.toUpperCase()}${family.slice(1)} ${minor ? `${major}.${minor}` : major}`] as const] : [];
-		}),
-	);
+	const versions = new Map<string, string>();
+	for (const { value, resolvedModel } of models) {
+		// An older model's ID can end in a date, as in claude-haiku-4-5-20251001. CLIs before 2.1.197 give no ID.
+		const [, family, major, minor] = /claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(resolvedModel ?? "") ?? [];
+		if (!family) continue;
+		const version = `${family[0]!.toUpperCase()}${family.slice(1)} ${minor ? `${major}.${minor}` : major}`;
+		versions.set(value, version);
+		// The CLI lists Fable by its ID and takes the alias all the same. The newest of a family comes first.
+		if (value === resolvedModel && !versions.has(family)) versions.set(family, version);
+	}
+	return versions;
 }
 
 type Link = Extract<ClaudeSetup, { step: "open" }>;

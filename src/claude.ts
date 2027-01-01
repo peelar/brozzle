@@ -149,7 +149,7 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		},
 		changed,
 	);
-	const models = ["Sonnet", "Opus", "Haiku"].map((label) => ({
+	const models = ["Fable", "Opus", "Sonnet", "Haiku"].map((label) => ({
 		provider: CLAUDE,
 		providerName: name,
 		id: label.toLowerCase(),
@@ -355,7 +355,12 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		busy: () => false,
 		setup,
 		models: () =>
-			connected ? models.map((model) => ({ ...model, name: versions.get(model.id) ?? model.name, recommendation: modelRecommendation(CLAUDE, model.id) })) : [],
+			connected
+				? models
+						// Not every account and CLI has Fable. Until the CLI has said so, a chat that runs on it keeps it.
+						.filter(({ id }) => id !== "fable" || !versions.size || versions.has(id))
+						.map((model) => ({ ...model, name: versions.get(model.id) ?? model.name, recommendation: modelRecommendation(CLAUDE, model.id) }))
+				: [],
 		defaults: () => ({ provider: CLAUDE, model: "sonnet", effort: "medium" }),
 		modelRef: (modelId) => ({ provider: CLAUDE, modelId }),
 		ownsPiProvider: (id) => id === CLAUDE,

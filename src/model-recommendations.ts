@@ -1,6 +1,7 @@
 // In picker order. See docs/development.md#model-recommendations for the evidence and tested efforts.
 const catalog = [
 	{ id: "gpt-6.3-astra", openRouter: "openai/gpt-6.3-astra", caption: "For complex designs" },
+	{ claude: "fable", openRouter: "anthropic/claude-fable-5.2", zen: "claude-fable-5-2", caption: "For the hardest designs" },
 	{ claude: "opus", caption: "For complex designs" },
 	{ id: "gpt-6.2-sol", openRouter: "openai/gpt-6.2-sol", caption: "For everyday designs" },
 	{ id: "gpt-6-luna", openRouter: "openai/gpt-6-luna", caption: "For simple designs", apiCaption: "Good value" },
