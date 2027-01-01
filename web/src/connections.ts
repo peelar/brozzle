@@ -360,7 +360,12 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 							.class("account-panel")
 							.onMount(AccountPanel({ path: "/watching" })),
 				),
-				!!connection?.printers.length && connection.slicer !== false && FilamentProfiles(h, { key: "filament-profiles", props: {} }),
+				!!connection?.printers.length &&
+					connection.slicer !== false &&
+					FilamentProfiles(h, {
+						key: JSON.stringify(connection.printers.map(({ id, model, state, problem }) => [id, model, state === "offline", problem])),
+						props: {},
+					}),
 			),
 );
 

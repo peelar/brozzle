@@ -337,6 +337,7 @@ const StudioNoDeps = StudioDef.make({
 				voice: null,
 				queueError: null,
 				selectedTray: null,
+				pickedPreset: null,
 				pickedSpools: [],
 				...(chat !== undefined && chat !== $.model.chat && openChat(chat)),
 			});

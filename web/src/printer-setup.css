@@ -12,6 +12,20 @@
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
-.actions.filament-files {
-	justify-content: start;
+.filament-defaults {
+	width: 100%;
+	display: grid;
+	gap: 10px;
+}
+.filament-defaults .field {
+	grid-template-columns: minmax(70px, 24%) minmax(0, 1fr);
+	align-items: center;
+	overflow-wrap: anywhere;
+}
+.filament-defaults select {
+	min-width: 0;
+	text-overflow: ellipsis;
+}
+.filament-status:empty {
+	display: none;
 }

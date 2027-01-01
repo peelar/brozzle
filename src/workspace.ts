@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { type Conversation, type ConversationView, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
-import { addFilaments, listAdded, MAX_FILAMENTS, removeFilament } from "./filaments.ts";
+import { addFilaments, listAdded, MAX_FILAMENTS, removeFilament, setFilamentDefault } from "./filaments.ts";
 import { printerSetup } from "./printer-setup.ts";
 import { agentPictures, programCards } from "./program.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
@@ -784,6 +784,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return previewRemix(await body.json());
 		case "/api/remix/save":
 			return housed(await saveRemix(await body.json()));
+		case "/api/filaments/default":
+			return setFilamentDefault(await body.json().catch(() => null));
 		case "/api/filaments/add":
 			return addFilaments((await body.formData().catch(() => null))?.get("file"));
 		case "/api/filaments/remove":

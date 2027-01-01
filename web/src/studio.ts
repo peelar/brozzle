@@ -251,7 +251,7 @@ const StudioModel = Schema.Struct({
 	selectedTray: Schema.NullOr(Schema.Number),
 	/** The material picked for a printer, when only an added preset is for it. */
 	pickedMaterial: Schema.NullOr(Schema.String),
-	/** The filament preset the person picked, instead of Bambu's own. */
+	/** The filament preset the person picked, instead of the studio default. */
 	pickedPreset: Schema.NullOr(Schema.String),
 	/** The spools the person picked for colors of the design, instead of the closest ones. */
 	pickedSpools: wire<readonly { design: string | null; tray: number }[]>(),
@@ -663,7 +663,7 @@ export const availablePrinters = () => load<readonly DirectPrinter[]>("/api/queu
 export class QueuePrinters extends Query.Service<QueuePrinters>()("QueuePrinters", {
 	success: wire<readonly DirectPrinter[]>(),
 	error: Schema.String,
-	staleTime: "5 seconds",
+	staleTime: 0,
 	refetchInterval: "10 seconds",
 }) {
 	static readonly layer = this.toLayer(availablePrinters);

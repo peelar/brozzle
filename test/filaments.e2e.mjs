@@ -67,16 +67,26 @@ test("add a manufacturer's filament profile and slice with it", { timeout: 18000
 		const button = (name) => page.getByRole("button", { name, exact: true });
 		const shot = async (step) => {
 			assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), step);
+			if (proof && (await section.isVisible()) && step !== "7-remove")
+				await section.screenshot({ path: join(proof, `${device}-section-${step}.png`), animations: "disabled" });
 			if (proof) await page.screenshot({ path: join(proof, `${device}-${step}.png`), fullPage: true, animations: "disabled" });
 		};
 
 		await page.goto(origin + "/printer");
 		const section = page.getByRole("region", { name: "Filament profiles" });
 		const add = async (content) => {
-			const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button("Add profile file").click()]);
+			const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button("Import profile").click()]);
 			await chooser.setFiles({ name: "acme.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(content)) });
 		};
-		await button("Add profile file").waitFor();
+		const pla = section.getByRole("combobox", { name: "PLA", exact: true });
+		const selected = (field) => field.evaluate((select) => select.selectedOptions[0].textContent);
+		assert.equal(await selected(pla), "Bambu PLA Basic");
+		const setDefault = async (label) => {
+			await pla.selectOption({ label });
+			await section.getByText("Default saved.").waitFor();
+			await page.reload();
+			assert.equal(await selected(pla), label);
+		};
 		await shot("1-none");
 		await add({ ...acme, nozzle_temperature: ["2310"] });
 		await section.getByRole("alert").getByText("outside 150 to 350").waitFor();
@@ -99,7 +109,17 @@ test("add a manufacturer's filament profile and slice with it", { timeout: 18000
 		await button("PETG").click();
 		assert.equal(await chosen(), "Bambu PETG Basic");
 		await button("PLA").click();
-		await profile.selectOption({ label: "Acme Silk" });
+		await page.goto(origin + "/printer");
+		await setDefault("eSUN PLA+");
+		await shot("4-esun");
+		await page.goto(origin + "/slicing?design=mounting-plate&v=1");
+		assert.equal(await chosen(), "eSUN PLA+");
+		await profile.selectOption({ label: "Bambu PLA Basic" });
+		await page.reload();
+		assert.equal(await chosen(), "eSUN PLA+");
+		await page.goto(origin + "/printer");
+		await setDefault("Acme Silk");
+		await page.goto(origin + "/slicing?design=mounting-plate&v=1");
 		assert.equal(await chosen(), "Acme Silk");
 		await shot("5-picked");
 		// Only the usual four materials have a button of their own, so the added profile brings this one.
@@ -125,6 +145,7 @@ test("add a manufacturer's filament profile and slice with it", { timeout: 18000
 		await shot("7-remove");
 		await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
 		await section.getByText("PLA · A1 mini").waitFor({ state: "detached" });
+		assert.equal(await selected(pla), "Bambu PLA Basic");
 		await button("Remove Acme Carbon @BBL A1M").click();
 		await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
 		await section.getByText("PLA-CF · A1 mini").waitFor({ state: "detached" });

@@ -25,9 +25,9 @@ Printing in color is new and was tested with the real slicer and simulated print
 
 ### Print another brand's filament
 
-**New print** offers the slicer's filament profiles for the printer: Bambu Lab's, generic ones, and those of brands such as eSUN, Overture, Polymaker and SUNLU. Nothing needs setting up: it starts with Bambu Lab's for the material, and you can pick another. In the chat, name the filament.
+**New print** offers the slicer's filament profiles for the printer: Bambu Lab's, generic ones, and those of brands such as eSUN, Overture, Polymaker and SUNLU. Bambu Lab is the default. In **Settings → Printer → Filament profiles**, choose a default for each material. Printers of the same model and nozzle size share these defaults across the studio. Picking another profile in **New print** changes only that print. In the chat, name the filament.
 
-You only need this for a filament that isn't in that list. Many manufacturers publish profiles for more of theirs. Download the one for your printer and Bambu Studio, for example from [eSUN](https://www.esun3d.com/parameters-download/) or [Polymaker](https://presets.polymaker.com/), and add the `.json` or `.zip` file in **Settings → Printer → Filament profiles**. New print and the agent offer it from then on, also when it is for a material New print has no button for otherwise, such as ASA.
+If your filament is missing, download a Bambu Studio profile for your printer, for example from [eSUN](https://www.esun3d.com/parameters-download/) or [Polymaker](https://presets.polymaker.com/), and choose **Import** in **Filament profiles** to add the `.json` or `.zip` file. New print and the agent offer it from then on, also when it is for a material New print has no button for otherwise, such as ASA.
 
 brozzle takes the temperatures, speeds, cooling and flow from the file. It leaves out G-code, which would reach the printer as it is, and uses that of the slicer's own profile for the material. Like printing in color, this was tested with the real slicer and simulated printers only, so stay near the printer for the first print with an added profile. Process profiles in the file are left out too. A preview sliced in the browser uses Bambu Lab's profiles only.
 

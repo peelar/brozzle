@@ -2,13 +2,15 @@ import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { AlertDialog, Button } from "effect/ui/kit";
-import type { AddedFilament } from "../../src/api.ts";
-import { load, post, request, wire } from "./studio.ts";
+import type { AddedFilament, DirectPrinter } from "../../src/api.ts";
+import { materialsFor, presetFor, ProfileSelect } from "./filament-choice.ts";
+import { availablePrinters, load, post, request, wire } from "./studio.ts";
 import { Icon, IconButton } from "./ui.ts";
 
 const FileInput = Html.ref("FilamentFile", "input");
 const Change = UiSchema.TaggedEnum({
-	Loaded: { filaments: wire<readonly AddedFilament[]>(), said: Schema.String },
+	Default: { profile: Schema.String, type: Schema.String, name: Schema.String },
+	Loaded: { printers: wire<readonly DirectPrinter[]>(), filaments: wire<readonly AddedFilament[]>(), said: Schema.String },
 	Failed: { error: Schema.String },
 	Choose: {},
 	Picked: { file: Schema.instanceOf(File) },
@@ -17,9 +19,9 @@ const Change = UiSchema.TaggedEnum({
 });
 
 const refresh = (said: string) =>
-	load<readonly AddedFilament[]>("/api/filaments").pipe(
+	Effect.all({ filaments: load<readonly AddedFilament[]>("/api/filaments"), printers: availablePrinters() }).pipe(
 		Effect.mapError(() => "Couldn’t load the filament profiles. Try again."),
-		Effect.map((filaments) => Change.Loaded({ filaments, said })),
+		Effect.map((data) => Change.Loaded({ ...data, said })),
 	);
 const settle = Effect.catch((error: string) => Effect.succeed(Change.Failed({ error })));
 const Read = Command.make("ReadFilaments", {}, () => refresh("").pipe(settle));
@@ -44,14 +46,22 @@ const Remove = Command.make("RemoveFilament", { args: { name: Schema.String } },
 );
 
 const printerNames = (printers: readonly string[]) => printers.map((printer) => printer.replace("Bambu Lab ", "").replace(" 0.4 nozzle", "")).join(", ");
-const outside = (href: string) => ({ href, target: "_blank", rel: "noopener noreferrer" });
+const SaveDefault = Command.make(
+	"SaveFilamentDefault",
+	{ args: { profile: Schema.String, type: Schema.String, name: Schema.String } },
+	({ profile, type, name }) =>
+		request("filaments/default", { profile, type, name }).pipe(
+			Effect.flatMap(() => refresh("Default saved.")),
+			settle,
+		),
+);
 
-/** Settings → Printer: the filament presets added from manufacturers' files. New print and the agent offer them. */
 export const FilamentProfiles = Html.component({
 	name: "FilamentProfiles",
 	props: Schema.Struct({}),
 	message: Change,
 	model: Schema.Struct({
+		printers: wire<readonly DirectPrinter[]>(),
 		filaments: Schema.NullOr(wire<readonly AddedFilament[]>()),
 		busy: Schema.Boolean,
 		said: Schema.String,
@@ -61,9 +71,10 @@ export const FilamentProfiles = Html.component({
 	}),
 	restore: false,
 }).make({
-	init: ($) => $.set({ filaments: null, busy: true, said: "", error: "", removing: null }).run(Read.make()),
+	init: ($) => $.set({ printers: [], filaments: null, busy: true, said: "", error: "", removing: null }).run(Read.make()),
 	update: {
-		Loaded: ($, { filaments, said }) => $.evolve({ filaments, said, busy: false, error: "" }),
+		Default: ($, { profile, type, name }) => $.evolve({ busy: true, said: "", error: "" }).run(SaveDefault.make({ profile, type, name })),
+		Loaded: ($, { printers, filaments, said }) => $.evolve({ printers, filaments, said, busy: false, error: "" }),
 		Failed: ($, { error }) => $.evolve({ busy: false, said: "", error }),
 		Choose: ($) => $.run(HtmlCommand.ShowPicker.make({ ref: FileInput }).pipe(Command.asNoop)),
 		Picked: ($, { file }) => $.evolve({ busy: true, said: "", error: "" }).run(Add.make({ file })),
@@ -71,26 +82,44 @@ export const FilamentProfiles = Html.component({
 		ConfirmedRemove: ($) =>
 			$.model.removing === null ? $.model : $.evolve({ removing: null, busy: true, said: "", error: "" }).run(Remove.make({ name: $.model.removing })),
 	},
-	view: (h, { filaments, busy, said, error, removing }) =>
+	view: (h, { printers, filaments, busy, said, error, removing }) =>
 		h.section.attr("aria-labelledby", "filament-profiles").children(
-			h.header(h.h2.attr("id", "filament-profiles").children("Filament profiles")),
+			h.header(
+				h.h2.attr("id", "filament-profiles").children("Filament profiles"),
+				h.span.class("gap"),
+				Button(h, { onPress: Change.Choose(), props: { disabled: busy } })
+					.class("button")
+					.attrs({ "aria-label": "Import profile", title: "Import a Bambu Studio profile (.json or .zip)" })
+					.children(Icon(h, "plus"), "Import"),
+			),
 			h.input
 				.ref(FileInput)
 				.attrs({ type: "file", hidden: "", accept: ".json,.zip,.bbsflmt", "aria-label": "Filament profile file" })
 				.value("")
 				.on("change", ({ files: [file] }) => (file ? Change.Picked({ file }) : undefined)),
-			h.p(
-				"Nothing to set up. Prints use Bambu Lab’s profile for the material. Overture, Polymaker, SUNLU, eSUN and generic ones are built in too, to pick in New print.",
+			filaments && !printers.length && h.p.class("meta").children("Connect a supported printer to choose defaults for new prints."),
+			[...new Map(printers.map((p) => [p.profile, p])).values()].map((target) =>
+				h.div
+					.key(target.profile)
+					.class("filament-defaults")
+					.children(
+						h.p.class("meta").children(`Defaults for new prints on ${printerNames([target.profile])}`),
+						materialsFor(target.profile, target).map((type) => {
+							const { preset, presets } = presetFor(target, type, null);
+							return (
+								preset &&
+								h.label
+									.key(type)
+									.class("field")
+									.children(
+										h.span(type),
+										ProfileSelect(h, type, preset, presets, (name) => Change.Default({ profile: target.profile, type, name }), busy),
+									)
+							);
+						}),
+					),
 			),
-			h.h3("Is your filament missing?"),
-			h.p.class("meta").children("Some makers publish a profile for Bambu Studio. Download the one for your printer and add the file here."),
-			h.div.class("actions", "filament-files").children(
-				Button(h, { onPress: Change.Choose(), props: { disabled: busy } })
-					.class("button")
-					.children(Icon(h, "plus"), "Add profile file"),
-				h.a.class("text-button").attrs(outside("https://www.esun3d.com/parameters-download/")).children("eSUN downloads"),
-				h.a.class("text-button").attrs(outside("https://presets.polymaker.com/")).children("Polymaker downloads"),
-			),
+			!!filaments?.length && h.h3("Imported profiles"),
 			!!filaments?.length &&
 				h.ul
 					.class("printers", "filament-profiles")
@@ -105,7 +134,7 @@ export const FilamentProfiles = Html.component({
 								),
 						),
 					),
-			h.p.class("meta").attr("role", "status").children(said),
+			h.p.class("meta", "filament-status").attr("role", "status").children(said),
 			error && h.p.class("note-error").attr("role", "alert").children(error),
 			AlertDialog(h, {
 				key: "remove",

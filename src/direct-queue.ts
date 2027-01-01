@@ -16,7 +16,7 @@ import { Refused } from "./portable.ts";
 import { MODES } from "./presets.ts";
 import { ownPrinter } from "./printers.ts";
 import { hasSlicer } from "./profiles.ts";
-import { FILAMENT_NAMES, type Filament, PROFILES } from "./project.ts";
+import { type Filament, PROFILES } from "./project.ts";
 import { slice } from "./slicer.ts";
 import { getSlices, putSlice } from "./slices.ts";
 
@@ -74,13 +74,13 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		typeof mode !== "string" ||
 		!Object.hasOwn(MODES, mode) ||
 		typeof filament !== "string" ||
-		(picked === undefined && !FILAMENT_NAMES.includes(filament as Filament)) ||
 		typeof supports !== "boolean" ||
 		(spools !== undefined && !(Array.isArray(spools) && spools.length && spools.every(isChoice)))
 	)
 		throw new Refused("Invalid print settings.");
 	const target = printerFor(connection, printer);
-	const wanted = picked === undefined ? PROFILES[target.profile]!.filaments[filament as Filament] : picked;
+	const savedDefault = target.filaments.find((item) => item.type === filament && item.default);
+	const wanted = picked === undefined ? (savedDefault?.name ?? PROFILES[target.profile]!.filaments[filament as Filament]) : picked;
 	const preset = target.filaments.find(({ name, type }) => name === wanted && type === filament)?.name;
 	if (preset === undefined)
 		throw new Refused(picked === undefined ? "Choose a material supported by this printer." : "Choose a filament profile for this printer and material.");
@@ -95,7 +95,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		...(fit ? [fit] : []),
 		...(plate === undefined ? [] : [{ plate }]),
 		...(spools ? [{ spools }] : []),
-		...(picked === undefined ? [] : [{ preset }]),
+		{ preset },
 	]);
 	return serial(async () => {
 		const old = prepared(request);

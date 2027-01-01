@@ -5,6 +5,7 @@ import type { AddedFilament, FilamentPreset } from "./api.ts";
 import { DATA_DIR, writeSecret } from "./auth.ts";
 import { Refused } from "./portable.ts";
 import { addedPresets, filamentOf, filamentSettings, hasSlicer, ownFilament, type Preset, presetNames, useAdded } from "./profiles.ts";
+import { PROFILES } from "./project.ts";
 import { unzip, zipEntries } from "./zip.ts";
 
 const FILE = join(DATA_DIR, "filaments.json");
@@ -12,12 +13,18 @@ const MOST = 500;
 export const MAX_FILAMENTS = 20 * 1024 * 1024;
 const MAX_PRESET = 256 * 1024;
 
+type Choice = { profile: string; type: string; name: string };
+let defaults: Choice[] = [];
+
 export function readAdded(): void {
 	try {
-		useAdded(JSON.parse(readFileSync(FILE, "utf8")));
+		const stored: Preset[] | { presets: Preset[]; defaults: Choice[] } = JSON.parse(readFileSync(FILE, "utf8"));
+		useAdded(Array.isArray(stored) ? stored : stored.presets);
+		defaults = Array.isArray(stored) ? [] : stored.defaults;
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		useAdded([]);
+		defaults = [];
 	}
 }
 readAdded();
@@ -26,9 +33,12 @@ readAdded();
 const labelOf = (name: string) => name.split(" @")[0]!;
 /** The presets to choose from on a printer. Two of one filament keep their full names. */
 export function filamentPresets(printer: string): FilamentPreset[] {
+	const selected = new Map(defaults.filter(({ profile }) => profile === printer).map(({ type, name }) => [type, name]));
 	const all = presetNames("filament", printer).flatMap((name) => {
 		const { type, vendor, isSupport } = filamentOf(name);
-		return isSupport ? [] : [{ name, label: labelOf(name), type, vendor, ...(!ownFilament(name) && { added: true }) }];
+		return isSupport
+			? []
+			: [{ name, label: labelOf(name), type, vendor, ...(selected.get(type) === name && { default: true }), ...(!ownFilament(name) && { added: true }) }];
 	});
 	return all.map((preset) => (all.some((other) => other !== preset && other.label === preset.label) ? { ...preset, label: preset.name } : preset));
 }
@@ -161,7 +171,29 @@ export async function addFilaments(file: unknown): Promise<{ added: string[] }> 
 export function removeFilament(name: unknown): void {
 	save(addedPresets().filter((preset) => preset.name !== name));
 }
-function save(presets: readonly Preset[]) {
-	writeSecret(FILE, presets);
+export function setFilamentDefault(input: unknown): void {
+	const { profile, type, name } = isObject(input) ? input : {};
+	if (!hasSlicer()) throw new Refused("The slicer isn’t installed.");
+	if (
+		typeof profile !== "string" ||
+		!Object.hasOwn(PROFILES, profile) ||
+		typeof type !== "string" ||
+		typeof name !== "string" ||
+		!filamentPresets(profile).some((preset) => preset.type === type && preset.name === name)
+	)
+		throw new Refused("Choose a filament profile for this printer and material.");
+	const others = defaults.filter((item) => item.profile !== profile || item.type !== type);
+	save(addedPresets(), [...others, { profile, type, name }]);
+}
+
+function save(presets: readonly Preset[], choices = defaults) {
+	// Removing a profile or replacing it with one for another printer or material clears its defaults.
+	const kept = choices.filter(
+		({ profile, type, name }) =>
+			ownFilament(name) ||
+			presets.some((preset) => preset.name === name && preset.compatible_printers?.includes(profile) && (preset.filament_type as string[])[0] === type),
+	);
+	writeSecret(FILE, { presets, defaults: kept });
+	defaults = kept;
 	useAdded(presets);
 }

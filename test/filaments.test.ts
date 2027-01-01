@@ -42,6 +42,25 @@ describe("filament presets from a file", { skip: !hasSlicer() && "the slicer isn
 		return { facts, gcode, of: (name: string) => new RegExp(`^; ${name} = (.*)$`, "m").exec(gcode)?.[1] };
 	};
 
+	it("keeps a default per printer profile and material until the profile is removed", async () => {
+		const { addFilaments, filamentPresets, readAdded, removeFilament, setFilamentDefault } = await import("../src/filaments.ts");
+		const selected = (printer: string) =>
+			filamentPresets(printer)
+				.filter((item) => item.default)
+				.map(({ name }) => name);
+		const choice = { profile: P1S, type: "PLA", name: silk.name };
+		await addFilaments(fileOf(silk));
+		setFilamentDefault(choice);
+		readAdded();
+		assert.deepEqual(selected(P1S), [silk.name]);
+		assert.deepEqual(selected("Bambu Lab X1 Carbon 0.4 nozzle"), []);
+		for (const invalid of [null, { ...choice, profile: H2S }, { ...choice, type: "PETG" }, { ...choice, name: "Unknown" }])
+			assert.throws(() => setFilamentDefault(invalid), /Choose a filament profile/);
+		removeFilament(silk.name);
+		await addFilaments(fileOf(silk));
+		assert.deepEqual(selected(P1S), []);
+	});
+
 	it("slices with what the file says, and never with its G-code", async () => {
 		const { addFilaments, filamentPresets, listAdded, readAdded, removeFilament } = await import("../src/filaments.ts");
 		assert.deepEqual(await addFilaments(fileOf(silk)), { added: [silk.name] });

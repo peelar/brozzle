@@ -60,7 +60,11 @@ it("a saved version makes one held job across retries, only on the chosen printe
 	await assert.rejects(preparePrint(connection, { ...input, printer: 2 }), /connected printer/);
 	for (const preset of ["Generic PLA", "Generic PETG @BBL A1M", "../block"])
 		await assert.rejects(preparePrint(connection, { ...input, preset }), /filament profile for this printer/);
+	const { setFilamentDefault } = await import("../src/filaments.ts");
+	const generic = choice.filaments.find(({ label }) => label === "Generic PLA")!;
+	setFilamentDefault({ profile: choice.profile, type: "PLA", name: generic.name });
 	const preview = await preparePrint(connection, input);
+	assert.equal(preview.filament, generic.name);
 	assert.equal(preview.status, "done");
 	assert.equal(preview.direct?.material, "PLA");
 	assert.match(preview.direct!.warnings.join(" "), /thin wall.*0\.8 mm/);
