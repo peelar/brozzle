@@ -1,7 +1,7 @@
 // What a saved version looks like in use: the real bodies in their filament, the bought parts around them at their real
 // size, and a table or wall. The agent says what is there. CAD exports the saved shapes and checks where the bought parts
 // sit, and the page draws it with light and shadow. No image model takes part, so the print can't come out different.
-// A version without one shows the same way as it is saved, which the page does by itself.
+// A version that has one opens on it. One without shows the same way as it is saved, which the page does by itself.
 import { createHash, randomUUID } from "node:crypto";
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -63,7 +63,11 @@ const parameters = obj({
 			turn: opt(mm("Degrees about X, then Y, then Z, about `at`")),
 			labels: opt(arr(str({ maxLength: 40 }), { maxItems: MOST, description: "What the top of each shows: a few words or an emoji, one for each place" })),
 		}),
-		{ maxItems: 20, description: "What the user adds to the print in use, such as keycaps, cards or a display. Leave out what stays hidden inside" },
+		{
+			maxItems: 20,
+			description:
+				"What the print holds or the user adds to it in use, such as a phone, keycaps, cards or a display, and only what the user or the project names. Leave out what stays hidden inside",
+		},
 	),
 });
 const schema = compile(parameters);
@@ -280,7 +284,7 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 export const showInUse = defineTool({
 	name: "show_in_use",
 	description:
-		"Show the person a realistic picture of a saved version in use. Without this, a saved version shows like a photo of the print alone, as it is saved. This shows its real bodies in the colors of the design or the filament, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says under it what is the design and what isn't. The picture you get back is a plain check of colors and places, without colors by height: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates. The plates of a design with several are brought close together by themselves, with what you put on them.",
+		"Show the person a realistic picture of a saved version in use. Without this, a saved version shows like a photo of the print alone, as it is saved. With it, the version opens on this picture, and its model shows with a tap. This shows its real bodies in the colors of the design or the filament, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says under it what is the design and what isn't. The picture you get back is a plain check of colors and places, without colors by height: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates. The plates of a design with several are brought close together by themselves, with what you put on them.",
 	parameters,
 	replay: "safe",
 	executionMode: "sequential",
