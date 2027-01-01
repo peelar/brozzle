@@ -44,6 +44,8 @@ import { areasOf, together } from "./plates.ts";
 import { Refused } from "./portable.ts";
 import { adoptDesign, checkPlacements, ProjectsDoc } from "./projects.ts";
 import { checkOwn, homeOf, keepSaved, racerIn } from "./races.ts";
+import { mechanicalFields } from "./mechanics.ts";
+import { toolpathFields } from "./toolpaths.ts";
 import { motionFields } from "./motion.ts";
 import { combineRequirements, unmet } from "./requirements.ts";
 import { impact } from "./impact.ts";
@@ -252,7 +254,7 @@ async function keep(
 	const { draft } = session.notes;
 	const revision = Math.max(Date.now(), draft.revision + 1);
 	const before = session.features;
-	const { features, ...shape } = await inspect(client);
+	const { features, snapIds: _snapIds, ...shape } = await inspect(client);
 	session.features = features;
 	const isSame = isDeepStrictEqual(before, features) && shape.undo === draft.undo && isDeepStrictEqual(shape.parameters, draft.parameters);
 	let unsaved = draft.unsaved;
@@ -711,6 +713,22 @@ const sourceId = str({ pattern: "^[a-z0-9][a-z0-9-]*$", maxLength: 100 });
 const targets = obj(
 	{
 		...motionFields,
+		...mechanicalFields,
+		...toolpathFields,
+		trial: opt(
+			obj(
+				{
+					printer: str({ minLength: 1, maxLength: 160 }),
+					filament: str({ minLength: 1, maxLength: 160 }),
+					mode: oneOf(["prototype", "standard", "production"]),
+					supports: opt(bool()),
+				},
+				{
+					description:
+						"Exact slicer presets for the private verification slice. Use the intended printer and material. Without a setup, mechanical and toolpath checks use a reference P1S 0.4 mm with the arm material or PLA. No library file or queue entry.",
+				},
+			),
+		),
 		support_free: opt(bool({ description: "Require no isolated starts or overhangs beyond 45° in the modeled pose." })),
 		wall: opt(num({ minimum: 0.01, maximum: 100, description: "Required minimum wall in mm, if specified. Otherwise use three nozzle widths as guidance." })),
 		nozzle: opt(num({ minimum: 0.1, maximum: 2, description: "Printer nozzle in mm, when known. Default 0.4." })),
@@ -723,13 +741,19 @@ const targets = obj(
 		matches: opt(
 			arr(
 				union([
-					obj({ name: dimensionName, design: sourceId, parameter: dimensionName, offset: opt(num({ minimum: -100000, maximum: 100000 })) }),
-					obj({ body: dimensionName, design: sourceId, source_body: dimensionName }),
+					obj({
+						name: dimensionName,
+						design: sourceId,
+						version: opt(int({ minimum: 1 })),
+						parameter: dimensionName,
+						offset: opt(num({ minimum: -100000, maximum: 100000 })),
+					}),
+					obj({ body: dimensionName, design: sourceId, version: opt(int({ minimum: 1 })), source_body: dimensionName }),
 				]),
 				{
 					maxItems: 32,
 					description:
-						"Match another design’s main version. Use name for a literal length equal to its parameter plus offset in mm. Use body for an identical mesh in the same position as source_body.",
+						"Match another design’s main version, or specify version for a physical part already printed. Use name for a literal length equal to its parameter plus offset in mm. Use body for an identical mesh in the same position as source_body.",
 				},
 			),
 		),

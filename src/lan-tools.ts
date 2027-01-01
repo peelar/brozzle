@@ -258,6 +258,7 @@ async function slicePart(
 				risks.push("Loaded spool differs from the selected filament preset.");
 		}
 		const estimate = {
+			...(sliced.toolpaths && { toolpaths: sliced.toolpaths }),
 			print_time_minutes: facts.minutes,
 			filament_grams: facts.grams,
 			...(colors && {

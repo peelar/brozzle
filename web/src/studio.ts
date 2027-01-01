@@ -33,6 +33,7 @@ import type {
 	DesignRef,
 	Slice,
 	StopRequest,
+	Verification,
 } from "../../src/api.ts";
 import { copy, newId } from "./insecure.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
@@ -148,6 +149,7 @@ export type ChatTool = { kind: "measure"; photo: boolean } | { kind: "markup"; d
 
 /** A slicing in this browser. The agent's come from the server as `Slice`. */
 export type OwnSlice = {
+	verification?: Verification;
 	fit?: string;
 	id: string;
 	design: DesignRef;
@@ -302,6 +304,7 @@ export const Message = UiSchema.TaggedEnum({
 	SelectedSliceDesign: { design: Schema.String },
 	SelectedSlicePlate: { design: Schema.String, version: Schema.Number, plate: Schema.Number },
 	ClickedSlice: {
+		verification: Schema.optional(wire<Verification>()),
 		fit: Schema.optional(Schema.String),
 		id: Schema.String,
 		design: wire<DesignRef>(),
@@ -877,7 +880,7 @@ export const looking = (chat: string | null) =>
 	);
 
 /** Slices in this browser, one at a time. A tab change doesn't end it, since the studio holds it and not the page. */
-export const slicing = ({ id, stl, settings }: OwnSlice) =>
+export const slicing = ({ id, stl, settings, verification }: OwnSlice) =>
 	Subscription.make("slice", [id, stl, settings.profile, settings.mode, settings.filament, settings.supports], () =>
 		Stream.callback<typeof Message.Type>((queue) =>
 			Effect.tryPromise({
@@ -890,6 +893,7 @@ export const slicing = ({ id, stl, settings }: OwnSlice) =>
 						settings,
 						(progress, stage) => tell({ progress, stage }),
 						signal,
+						verification,
 					);
 					tell({ status: "done", progress: 100, result: { ...result, gcode: URL.createObjectURL(new Blob([gcode], { type: "text/plain" })) } });
 				},

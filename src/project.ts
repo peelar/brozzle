@@ -75,7 +75,7 @@ export type Space = [number, number, number];
 /** Degrees about X, then Y, then Z. The saved model stays as it is; only the copy on the plate turns. */
 export type Rotation = [number, number, number];
 
-function rotate(corners: Float32Array, [x, y, z]: Rotation): Float32Array {
+export function rotate(corners: Float32Array, [x, y, z]: Rotation): Float32Array {
 	if (!x && !y && !z) return corners;
 	const [cx, sx, cy, sy, cz, sz] = [x, y, z].flatMap((degrees) => {
 		const radians = (degrees * Math.PI) / 180;
@@ -141,7 +141,7 @@ export function towerPlaces([width, depth]: Space, [plateWidth, plateDepth]: Spa
 }
 
 /** How to move the model so that it stands on the plate with its middle at `center`. */
-function moveTo(corners: Float32Array, space: Space, center: Place["part"]): Space {
+export function moveTo(corners: Float32Array, space: Space, center: Place["part"]): Space {
 	const { low, high, size } = boundsOf(corners);
 	if (size.some((side, axis) => side > space[axis]!))
 		throw new Error(`The model is larger than the ${space.every((side) => side === space[0]) ? space[0] : space.join(" x ")} mm build space`);

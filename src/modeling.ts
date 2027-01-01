@@ -1,7 +1,8 @@
-import { designReview } from "./requirements.ts";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { designTools, openDraft, restDraft, type SaveDetails } from "./draft.ts";
 import type { Tool } from "./mcp.ts";
+import { mechanicalReview } from "./mechanics.ts";
+import { designReview } from "./requirements.ts";
 
 /** How to model a part. Part of what the chat agent knows. */
 export const MODELING = `# Model a part
@@ -18,6 +19,9 @@ Messages may arrive from the user while you work. Take from them what changes th
 - Layers split before plastic does: keep loads along the layers, and round inner corners that carry them.
 - Drive each dimension the user may change or test by a named parameter, from the first version on. The user reads these names: use full words that say what is measured on which part, such as corner_radius, flower_diameter or plate_thickness, never cornerRad, flowerD or plate.
 - Name each body after what it is, such as Lid, when a design has more than one. The user reads these too.
+
+# Mechanical features
+${mechanicalReview}
 
 # Colors
 When the request is about color, such as a test of an AMS, a sign with letters in another color or parts in different filaments, choose the colors yourself and give them with set_colors before you save. Give the filament colors the user named or has loaded, else ones that are easy to tell apart. One solid body with stripes takes one color for each range of heights, tied to the parameters, so that the stripes stay right when a size changes. Colors side by side at one height need a body of their own each. Leave the colors out when they don't matter. appearance.assign and colors on single faces are for your own screenshots; the user doesn't see face colors.

@@ -3,8 +3,16 @@ import { spawnSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { Design, Draft } from "../src/api.ts";
+import { combineRequirements } from "../src/requirements.ts";
 import { createStudio } from "./driver.ts";
 
+it("can fix a trial preset without dropping the critical region", () => {
+	const trial = { printer: "Printer", filament: "Unknown", mode: "standard" as const };
+	const toolpaths = [{ name: "Gasket channel", kind: "clear" as const, at: [0, 0, 0], size: [2, 2, 2] }];
+	const corrected = { ...trial, filament: "Generic PLA" };
+	assert.deepEqual(combineRequirements({ trial, toolpaths }, { trial: corrected }), { trial: corrected, toolpaths });
+	assert.throws(() => combineRequirements({ trial, toolpaths }, { trial: corrected, toolpaths: [] }), /Keep the original toolpaths/);
+});
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 describe("Checking a design before handing it over", { skip: !hasCad && "solidcraft-cli is not installed" }, () => {
 	let studio: ReturnType<typeof createStudio>;
@@ -80,6 +88,20 @@ describe("Checking a design before handing it over", { skip: !hasCad && "solidcr
 		assert.equal((await linked()).status, "pass");
 	});
 
+	it("fits replacements to the version the owner kept even after the main version changes", async () => {
+		await plate("Base", 40);
+		await save("Base");
+		await change(42);
+		await save("Base", { design_id: "base" });
+		await plate("Lid", 40.4);
+		const targets = { matches: [{ name: "span", design: "base", version: 1, parameter: "span", offset: 0.4 }] };
+		await save("Lid", { targets });
+		const check = (await designs()).find((d) => d.id === "lid")!.versions[0]!.verification!.checks.find((c) => c.kind === "match")!;
+		assert.equal(check.status, "pass");
+		assert.match(check.detail, /base v1/);
+		await plate("Spare", 40.4);
+		assert.match(await save("Spare", { targets: { matches: [{ ...targets.matches[0], version: 99 }] } }, true), /Cannot check/);
+	});
 	it("reuses the mounting body and detects a moved hole even when the size is unchanged", async () => {
 		await plate("Mount", 40);
 		await save("Mount");

@@ -1,5 +1,6 @@
 // Runs Bambu Studio's slicing engine in the browser. It is a separate program under the AGPL, loaded from /engines at
 // run time and never part of this bundle.
+import type { Verification } from "../../../src/api.ts";
 import { type Layer } from "./gcode.ts";
 import { project, type SliceSettings } from "../../../src/project.ts";
 
@@ -36,6 +37,7 @@ export async function slice(
 	settings: SliceSettings,
 	onProgress: (percent: number, stage: string) => void,
 	signal: AbortSignal,
+	verification?: Verification,
 ): Promise<Sliced> {
 	onProgress(0, "Loading the slicer");
 	const input = project(stl, settings);
@@ -60,16 +62,36 @@ export async function slice(
 		const grams = Number(info?.weight);
 		if (result.return_code !== 0 || !plate || !grams) throw new Error(result.error_string || "The slicer made no print of this model");
 		if (info?.outside) throw new Error("The model doesn't fit on the plate");
+		worker.terminate();
+		const targets = verification?.targets;
+		const checked = targets?.toolpaths?.length || targets?.mechanics?.length || targets?.support_free;
 		const total = /^; total layer number: (\d+)/m.exec(new TextDecoder().decode(plate.gcode.subarray(0, 4096)));
 		return {
 			minutes: Math.max(1, Math.round(Number(info?.prediction) / 60)),
 			grams,
 			layers: Number(total?.[1] ?? 0),
-			gcode: plate.gcode,
+			gcode: checked ? await verify(plate.gcode, stl, settings.profile, verification!, signal) : plate.gcode,
 			warnings: (info?.warnings ?? []).flatMap(({ msg }) => (msg ? [msg] : [])),
 		};
 	} finally {
 		signal.removeEventListener("abort", stop);
+		worker.terminate();
+	}
+}
+
+// Only load the checks when the design has requirements. Keep large G-code off the UI thread.
+async function verify(gcode: Sliced["gcode"], stl: Uint8Array, profile: string, verification: Verification, signal: AbortSignal): Promise<Sliced["gcode"]> {
+	signal.throwIfAborted();
+	const worker = new Worker(new URL("./verify-worker.ts", import.meta.url), { type: "module" });
+	try {
+		return await new Promise((resolve, reject) => {
+			signal.addEventListener("abort", () => reject(signal.reason));
+			worker.onerror = ({ message }) => reject(new Error(message));
+			worker.onmessage = ({ data }: MessageEvent<{ gcode?: Sliced["gcode"]; error?: string }>) =>
+				data.gcode ? resolve(data.gcode) : reject(new Error(data.error));
+			worker.postMessage({ gcode, stl, profile, verification }, [gcode.buffer]);
+		});
+	} finally {
 		worker.terminate();
 	}
 }

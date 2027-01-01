@@ -32,6 +32,8 @@ import { BED_FILE, checkPlates, movesTogether, PLATES_FILE, readPlates, splitPla
 import { cleanText, designKind, portable, Refused } from "./portable.ts";
 import { hasOwnPrinters } from "./printers.ts";
 import { stlCorners } from "./project.ts";
+import { checkMechanics, snapCoverage } from "./mechanics.ts";
+import { checkTrial } from "./trial.ts";
 import { checkMotion } from "./motion.ts";
 import { printability } from "./printability.ts";
 import { lengthsOf, matchChecks, refreshMatches } from "./requirements.ts";
@@ -233,7 +235,7 @@ export async function writeVersion(
 ): Promise<Written> {
 	const extents = await measurePrintable(client);
 	const size = extents.map((mm) => Number(mm.toFixed(1))) as DesignVersion["size"];
-	const { parameters: rows, bodies, problems } = await inspect(client);
+	const { parameters: rows, bodies, problems, snapIds } = await inspect(client);
 	if (review && problems.length) throw new Refused("Correct the failed CAD steps before saving: " + problems.join(". "));
 	const parameters = rows.flatMap(fitParameter);
 	if (design !== null && !(isId(design) && (await versionNumbers(design)).length)) throw new Refused(`There is no design ${design}`);
@@ -262,19 +264,31 @@ export async function writeVersion(
 		made = await bodiesIn(client, folder, stl).catch(() => undefined);
 		const paint = paintOf(made);
 		verification = await verify(client, bodies, extents, targets);
+		if (review && snapIds.length) verification.checks.push(...(await snapCoverage(client, snapIds, targets)));
 		if (targets) {
 			verification.checks.push(...lengthsOf(targets, parameters));
+			if (targets.mechanics?.length) {
+				verification.mechanicalParameters = rows.flatMap(({ name, value, error, unit }) =>
+					unit === "mm" && !error && value !== null ? [{ name, value }] : [],
+				);
+				verification.checks.push(...checkMechanics(targets, verification.mechanicalParameters));
+			}
 			if (targets.matches?.length) {
 				const sources = new Map<string, VersionFile>();
-				for (const { design: source } of targets.matches) {
+				for (const { design: source, version } of targets.matches) {
 					if (source === id || !isId(source)) throw new Refused("Match a length of another saved design.");
-					if (!sources.has(source) && (await versionNumbers(source)).length) sources.set(source, await versionFile(source, await currentVersion(source)));
+					const key = source + "@" + (version ?? "main");
+					if (sources.has(key)) continue;
+					const saved = await versionNumbers(source);
+					if (version === undefined ? saved.length : saved.includes(version))
+						sources.set(key, await versionFile(source, version ?? (await currentVersion(source))));
 				}
-				verification.checks.push(...matchChecks(targets, { parameters, bodies: made }, (source) => sources.get(source)));
+				verification.checks.push(...matchChecks(targets, { parameters, bodies: made }, (source, v) => sources.get(source + "@" + (v ?? "main"))));
 			}
 			if (targets.spaces?.length || targets.motions?.length) verification.checks.push(...(await checkMotion(join(folder, "model.sc"), targets)));
 		}
 		if (!plates?.length) verification.checks.push(...printability(stl, targets?.nozzle ?? 0.4));
+		await checkTrial(verification, stl, !!plates?.length);
 		await review?.(verification, join(folder, "model.stl"));
 		const printed = await writePlates(folder, plates ?? [], paint, targets?.nozzle);
 		if (!printed.length && !(hasBands(paint) && (await paintPictures(folder, stl, paint!)))) await takePictures(client, folder);

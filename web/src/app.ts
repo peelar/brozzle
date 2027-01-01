@@ -447,13 +447,14 @@ const StudioNoDeps = StudioDef.make({
 		},
 		SelectedSliceDesign: ($, { design }) => $.run(Navigation.Slicing.replace({ search: { design } }).pipe(Command.asNoop)),
 		SelectedSlicePlate: ($, { design, version, plate }) => $.run(Navigation.Slicing.replace({ search: { design, v: version, plate } }).pipe(Command.asNoop)),
-		ClickedSlice: ($, { id, design, title, stl, fit }) =>
+		ClickedSlice: ($, { id, design, title, stl, fit, verification }) =>
 			$.evolve({
 				targetPrinter: null,
 				ownSlices: (slices) => [
 					{
 						id,
 						...(fit && { fit }),
+						...(verification && { verification }),
 						design,
 						title,
 						stl,

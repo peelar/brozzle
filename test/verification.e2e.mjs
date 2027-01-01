@@ -12,22 +12,46 @@ import { signInOwner } from "./access.ts";
 
 const save = { name: "Mounting plate", kind: "ongoing", note: "A 40 mm plate with two mounting holes." };
 const span = (value) => ({ command: "parameters.change", params: { name: "span", value: value + " mm" } });
-const bore = (x) => ({ command: "solid.cylinder", params: { radius: 2, base: [x, 10, 0], height: 4, operation: "cut" } });
+const bore = (x) => ({ command: "solid.cylinder", params: { radius: "bore_diameter / 2", base: [x, 10, 0], height: 4, operation: "cut" } });
 const steps = [
 	["new_design", { name: save.name }],
 	[
 		"batch",
-		{ commands: [span(40.4), { command: "solid.box", params: { length: "span", width: 20, height: 4, body_name: "Plate" } }, bore(8), bore("span - 8")] },
+		{
+			commands: [
+				span(40.4),
+				{ command: "parameters.change", params: { name: "shank", value: "3.5 mm" } },
+				{ command: "parameters.change", params: { name: "bore_diameter", value: "shank + 0.5 mm" } },
+				{ command: "solid.box", params: { length: "span", width: 20, height: 4, body_name: "Plate" } },
+				bore(8),
+				bore("span - 8"),
+			],
+		},
 	],
-	["save_version", { ...save, targets: { x: 40, y: 20, z: 4, holes: [8, 32].map((x) => ({ body: "Plate", x, y: 10, diameter: 4 })) } }],
+	[
+		"save_version",
+		{
+			...save,
+			targets: {
+				x: 40,
+				y: 20,
+				z: 4,
+				mechanics: [{ kind: "fastener", name: "Mounting screw", shank: "shank", bore: "bore_diameter", clearance: 0.2 }],
+				toolpaths: [{ name: "Cable slot", kind: "clear", at: [18, 0.12, 0.4], size: [4, 0.3, 3] }],
+				holes: [8, 32].map((x) => ({ body: "Plate", x, y: 10, diameter: 4 })),
+			},
+		},
+	],
 	["batch", { commands: [span(40)] }],
 	["save_version", save],
+	["batch", { commands: [{ command: "solid.box", params: { corner: [17, -1, 0], length: 6, width: 3, height: 4, operation: "cut" } }] }],
+	["save_version", save],
 ];
-const reply = "I checked the 40 × 20 × 4 mm plate. Both 4 mm holes line up, 24 mm apart. It prints flat.";
+const reply = "I checked the 40 × 20 × 4 mm plate. Both 4 mm holes line up, 24 mm apart. The sliced layers leave the cable slot open.";
 test("the agent gets a chance to correct an unmet requirement before the first version appears", { timeout: 90000 }, async (t) => {
 	const data = await mkdtemp(join(tmpdir(), "brozzle-review-"));
 	const left = [...steps];
-	let rejection;
+	let rejection, blocked;
 	const provider = createServer(async (req, res) => {
 		if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: "gpt-4.1" }] }));
 		let body = "";
@@ -41,12 +65,13 @@ test("the agent gets a chance to correct an unmet requirement before the first v
 			rejection = JSON.stringify(input.messages.at(-1));
 			if (!rejection.includes("Draft only")) return res.end();
 		}
+		if (call === steps[5]) blocked = JSON.stringify(input.messages.at(-1));
 		const delta = call
 			? {
 					role: "assistant",
 					tool_calls: [{ index: 0, id: "call_" + left.length, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }],
 				}
-			: { role: "assistant", content: reply };
+			: { role: "assistant", content: input.tools ? reply : "Mounting plate" };
 		res.writeHead(200, { "Content-Type": "text/event-stream" });
 		res.end("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] }) + "\n\ndata: [DONE]\n\n");
 	});
@@ -86,7 +111,12 @@ test("the agent gets a chance to correct an unmet requirement before the first v
 	const post = (path, options) => phone.request.post(origin + path, { headers: { origin }, ...options });
 	assert.ok((await post("/api/token", { data: { key: crypto.randomUUID() } })).ok());
 	const { chat } = await (
-		await post("/api/messages", { multipart: { id: crypto.randomUUID(), text: "Make a 40 × 20 × 4 mm plate with two 4 mm holes, 8 mm from either end." } })
+		await post("/api/messages", {
+			multipart: {
+				id: crypto.randomUUID(),
+				text: "Make a 40 × 20 × 4 mm plate with two 4 mm holes, 8 mm from either end, for 3.5 mm screws. Leave the slot for the cable open.",
+			},
+		})
 	).json();
 
 	await phone.goto(origin + "/chats/" + chat);
@@ -98,20 +128,30 @@ test("the agent gets a chance to correct an unmet requirement before the first v
 		});
 	assert.match(rejection, /40\.4/);
 	assert.match(rejection, /32\.4/);
+	assert.match(blocked, /Draft only/);
+	assert.match(blocked, /Cable slot/);
 	assert.equal(left.length, 0);
 	await phone.locator(".chat-design").getByText("v1 · 40 × 20 × 4 mm").waitFor();
 	assert.equal(await phone.getByText("Draft only", { exact: false }).count(), 0);
+	const designs = await (await phone.request.get(origin + "/api/designs")).json();
+	assert.deepEqual(
+		designs.map((d) => d.versions.map((v) => v.number)),
+		[[1]],
+	);
+	assert.deepEqual((await (await phone.request.get(origin + "/api/board")).json()).planned, []);
 	await Promise.all(
 		[phone, desktop].map(async (page) => {
 			await page.goto(origin + "/designs/mounting-plate");
 			await page.locator("canvas[data-triangles]").first().waitFor();
 			const checks = page.locator(".geometry-checks");
-			await checks.getByText("v1 · 7 checked").waitFor();
+			await checks.getByText("v1 · 10 checked").waitFor();
 			await checks.locator("summary").click();
 			await checks.getByText(/2 required holes match/).waitFor();
+			await checks.getByText(/Mounting screw/).waitFor();
+			await checks.getByText(/Cable slot/).waitFor();
 			if (process.env.PROOF) {
 				await page.evaluate(() => document.fonts.ready);
-				await checks.evaluate((el) => el.scrollIntoView({ block: "start" }));
+				await checks.evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }));
 				await page.screenshot({ path: join(process.env.PROOF, "checks-" + page.viewportSize().width + ".png") });
 			}
 		}),

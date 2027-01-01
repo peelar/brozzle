@@ -257,6 +257,7 @@ const form = (
 							design: ref,
 							title: plate ? subjectOf("", ref, designs).name : `${name} v${version.number}`,
 							...(strip && { fit: strip.id }),
+							verification: strip ? undefined : (plate ?? version).verification,
 							stl: strip ? stripUrl(strip.id) : (plate ?? version).stl,
 						}),
 			})

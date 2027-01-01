@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import type { ColorCost, Mode, Paint, SpoolUse, Verification } from "./api.ts";
 import { colorName, colorsIn, type Piece, piecesOf } from "./colors.ts";
+import { configOf, verifySlice } from "./check-slice.ts";
 import { MODES } from "./presets.ts";
 import { addedPresets, filamentOf, machineOf, pickPreset, presetNames, processSettings } from "./profiles.ts";
 import { pack, type Place, type Presets, type Rotation, standingOf, stlCorners, towerPlaces, towerSize } from "./project.ts";
@@ -168,7 +169,7 @@ export function pauseLayer(at: PauseAt, layers: Pause[], since = 0): number {
 	return found.layer;
 }
 const reasonIn = (pause: Pause | undefined) => (pause?.reason ? { reason: pause.reason } : {});
-export type Sliced = { file: Buffer; facts: PrintFacts; process: string };
+export type Sliced = { file: Buffer; facts: PrintFacts; process: string; toolpaths?: Verification["checks"] };
 
 /** The process preset of a mode. Not every printer has Bambu's thickest one. */
 function processOf(mode: Mode, printer: string): string {
@@ -180,25 +181,17 @@ function processOf(mode: Mode, printer: string): string {
 	);
 }
 
-/** The settings the G-code was made with, which the engine writes into it. */
-function configOf(gcode: Buffer): Map<string, string> {
-	const start = gcode.indexOf("; CONFIG_BLOCK_START");
-	const end = gcode.indexOf("; CONFIG_BLOCK_END", start);
-	const lines = start < 0 || end < 0 ? [] : gcode.toString("utf8", start, end).split("\n");
-	return new Map(
-		lines.flatMap((line): [string, string][] => {
-			const [, name, value] = /^; (\w+) = (.*)$/.exec(line) ?? [];
-			return name ? [[name, value!]] : [];
-		}),
-	);
-}
-
 function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, verification: Verification | undefined, turned: boolean) {
 	const warnings = new Set<string>();
 	// The CAD overhang check measured the saved orientation. A turned part has only the slicer's evidence.
 	const checks =
-		verification?.checks.filter((check) => check.status === "warning" && !(turned && ["overhang", "warping", "floating", "stability"].includes(check.kind))) ??
-		[];
+		verification?.checks.filter(
+			(check) =>
+				check.status === "warning" &&
+				!(check.kind === "mechanics" && verification.targets?.mechanics?.length) &&
+				!(check.kind === "toolpath" && verification.targets?.toolpaths?.length) &&
+				!(turned && ["overhang", "warping", "floating", "stability"].includes(check.kind)),
+		) ?? [];
 	// The engine reports support_used even when supports were enabled but none were generated.
 	const overhang = checks.some(({ kind }) => kind === "overhang") || gcode.includes("\n; FEATURE: Overhang wall");
 	if (overhang && !gcode.includes("\n; FEATURE: Support")) {
@@ -209,6 +202,8 @@ function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, 
 		);
 	}
 	const advice = {
+		mechanics: "Check the mechanical fit.",
+		toolpath: "Check the sliced layers.",
 		thickness: "Check the thin wall in the layer preview.",
 		interference: "Check that these parts should fuse.",
 		dimensions: "Check the size before printing.",
@@ -293,10 +288,14 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 			signal,
 		);
 	let made: Awaited<ReturnType<typeof run>> | undefined;
+	let placement: Place | undefined;
 	if (isMixed) {
 		for (const place of places) {
 			made = await attempt(place);
-			if (made.gcode && !made.info?.outside) break;
+			if (made.gcode && !made.info?.outside) {
+				placement = place;
+				break;
+			}
 			if (made.error && !NO_PLACE.test(made.error)) throw new Error(made.error.trim());
 			made = undefined;
 		}
@@ -348,9 +347,10 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		...(turned && { rotation: job.rotation }),
 	};
 	if (facts.model !== machine.model || facts.nozzle !== machine.nozzle || !facts.filamentType) throw new Error("The slicer made a file for another printer");
+	const toolpaths = verifySlice(bytes, stl, { ...presets, place: placement }, job.verification, config, bytes.includes("\n; FEATURE: Support"));
 	const warnings = preflight(bytes, config, info, job.verification, turned);
 	if (warnings.length) facts.warnings = warnings;
-	return { file: printFile(gcode, info, facts, name), facts, process };
+	return { file: printFile(gcode, info, facts, name), facts, process, ...(toolpaths.length && { toolpaths }) };
 }
 
 const escape = (text: string) => text.replace(/[<>&"']/g, (char) => `&#${char.charCodeAt(0)};`);

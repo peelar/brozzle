@@ -1,4 +1,6 @@
 // What the server sends the web app and gets back.
+import type { MechanicalTargets } from "./mechanics.ts";
+import type { ToolpathTargets } from "./toolpaths.ts";
 import type { DesignKind } from "./portable.ts";
 
 /**
@@ -437,27 +439,34 @@ export type MotionTargets = {
 };
 
 /** CAD dimensions in mm, before slicing. Hole centres refer to the XY plane of the saved model. */
-export type DesignTargets = MotionTargets & {
-	/** Minimum wall and nozzle diameter, in mm. */
-	wall?: number;
-	nozzle?: number;
-	/** Fixed named dimensions and dimensions that follow the main version of another design. */
-	lengths?: { name: string; value: number }[];
-	matches?: ({ name: string; design: string; parameter: string; offset?: number } | { body: string; design: string; source_body: string })[];
-	/** Require a clear, support-free orientation in the modeled pose. */
-	support_free?: boolean;
-	x?: number;
-	y?: number;
-	z?: number;
-	holes?: { body: string; x: number; y: number; diameter: number }[];
-	tolerance?: number;
-};
+export type DesignTargets = MotionTargets &
+	MechanicalTargets &
+	ToolpathTargets & {
+		/** Slicer setup for the private check before a save. */
+		trial?: { printer: string; filament: string; mode: Mode; supports?: boolean };
+		/** Minimum wall and nozzle diameter, in mm. */
+		wall?: number;
+		nozzle?: number;
+		/** Fixed named dimensions and dimensions that follow a pinned or main version of another design. */
+		lengths?: { name: string; value: number }[];
+		matches?: ({ design: string; version?: number } & ({ name: string; parameter: string; offset?: number } | { body: string; source_body: string }))[];
+		/** Require a clear, support-free orientation in the modeled pose. */
+		support_free?: boolean;
+		x?: number;
+		y?: number;
+		z?: number;
+		holes?: { body: string; x: number; y: number; diameter: number }[];
+		tolerance?: number;
+	};
 
 export type Verification = {
+	mechanicalParameters?: DesignVersion["parameters"];
 	targets?: DesignTargets;
 	engine: string;
 	checks: {
 		kind:
+			| "toolpath"
+			| "mechanics"
 			| "thickness"
 			| "overhang"
 			| "interference"

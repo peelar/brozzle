@@ -58,7 +58,7 @@ type Inspected = {
 	name: string;
 	bodies: Body[];
 	params: { name: string; expression: string; value: number | null; unit: string; model: boolean; comment: string; error: string | null }[];
-	timeline?: { id?: number; name?: string; error?: string | null }[];
+	timeline?: { id?: number; name?: string; type?: string; suppressed?: boolean; rolled_back?: boolean; error?: string | null }[];
 	marker?: number;
 	undo: number;
 	redo: number;
@@ -76,6 +76,9 @@ export async function inspect(client: Client) {
 			model ? [] : [{ name, expression, value, unit, comment, ...(error ? { error } : {}) }],
 		),
 		problems: (timeline ?? []).flatMap((step) => (step.error ? [`${step.name}: ${step.error}`] : [])),
+		snapIds: (timeline ?? []).flatMap(({ id, type, suppressed, rolled_back }) =>
+			id !== undefined && type === "SnapFitFeature" && !suppressed && !rolled_back ? [id] : [],
+		),
 		/** The steps of the history, when all of them are built. */
 		features: marker === features.length ? features : undefined,
 	};

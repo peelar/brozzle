@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { type Browser, type Page } from "playwright";
+import type { Design } from "../../../src/api.ts";
 import { close, open } from "./fake-server.ts";
 import { launch, openMenu, reportPicker, without } from "./launch.ts";
 
@@ -992,6 +993,38 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Projects" }).click();
 			await page.getByRole("link", { name: /Desk lamp/ }).click();
 			await page.locator(".project-piece").getByText("Drill guide").waitFor();
+		});
+
+		it("checks the printed walls before offering a local G-code download", { skip: without("slicer") }, async () => {
+			await page.route("**/api/designs", async (route) => {
+				const response = await route.fetch();
+				const designs = (await response.json()) as Design[];
+				const hook = designs.find(({ id }) => id === "headphone-hook")!;
+				for (const version of hook.versions) {
+					const lines = version.number === 2 ? 3 : 2;
+					const wall = { name: "Hook root", kind: "walls" as const, along: "x" as const, at: [3, 0, 1], size: [10, 1.3, 2], lines };
+					version.verification = { engine: "SolidCraft", checks: [], targets: { toolpaths: [wall] } };
+				}
+				await route.fulfill({ response, json: designs });
+			});
+			const download = page.getByRole("link", { name: "G-code", exact: true });
+			for (const v of [2, 3]) {
+				await start("/designs/headphone-hook?v=" + v);
+				await page.getByRole("link", { name: "Slice", exact: true }).click();
+				await page.getByRole("combobox", { name: "Printer", exact: true }).selectOption("0");
+				await page.getByRole("region", { name: "Slice a design" }).getByRole("button", { name: "Slice", exact: true }).click();
+				await page.waitForURL(/job=/);
+				if (v === 2) {
+					const alert = page.getByRole("alert");
+					await alert.waitFor({ timeout: 60_000 });
+					assert.match(await alert.innerText(), /Hook root.*2 continuous wall lines.*3/);
+					assert.equal(await download.count(), 0);
+					await shot("toolpath-issue");
+				} else {
+					await download.waitFor({ timeout: 60_000 });
+					await shot("toolpath-checked");
+				}
+			}
 		});
 
 		it("slices in the browser while another tab is shown", { skip: without("slicer") }, async () => {

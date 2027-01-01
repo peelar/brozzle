@@ -40,6 +40,22 @@ Give `designs.save` the dimensions the user asked for in millimetres. Use `holes
 
 Use `lengths` for critical parameters and `matches` to follow a size in another design. For example, `{matches:[{name:"slot",design:"clip",parameter:"width",offset:0.4}]}` keeps the slot 0.4 mm wider than the clip. To keep a mounting clip intact, open its design, leave the clip in place and save the accessory as a new design with `{matches:[{body:"Clip",design:"mount",source_body:"Clip"}]}`. Both meshes must match in the same position. When the main version changes, read the related checks again. Balance, unsupported starts and corner lift are estimates for the modeled orientation. A test print can confirm the fit.
 
+For a replacement lid that must fit the enclosure on someone's desk, add `version` to the match. For example, `{matches:[{name:"inside",design:"enclosure",version:2,parameter:"outside",offset:0.4}]}` keeps checking v2 even if the main version changes.
+
+Use `mechanics` for cantilever snaps and flexures, hinge pins, screw clearance and counterbores, external spur gears and round seals in rectangular grooves. Size fields refer to the names of actual CAD lengths. Give clearance per side in millimetres. Use the actual tip travel, print direction and material for a clip. These estimates cannot establish fatigue life, pressure capacity or physical fit.
+
+For example, the following targets check a screw and the inside of a cable slot on a plate. The slot must remain clear of both model and support extrusions.
+
+```js
+const targets = {
+  mechanics: [{kind:"fastener", name:"Mounting screw", shank:"shank", bore:"bore_diameter", clearance:0.2}],
+  toolpaths: [{name:"Cable slot", kind:"clear", at:[18,0.12,0.4], size:[4,0.3,3]}],
+  trial: {printer:"Bambu Lab P1S 0.4 nozzle", filament:"Generic PLA", mode:"standard", supports:false}
+}
+```
+
+`at` is the minimum corner and `size` the XYZ spans in the saved pose. Use `material` to require extrusion in each layer, `walls` with `along:"x"` and `lines:2` to count continuous walls, or `no_support` to keep supports out. Choose small boxes inside the critical features. The private slice checks a single plate and creates no library file or queue entry. Use the intended printer and filament presets. With no setup, the reference slice uses a P1S with a 0.4 mm nozzle and the arm material or PLA. Correct a faulty preset by supplying a new `trial`. Keep the regions fixed while correcting the draft. The final slice checks them again.
+
 Await one operation at a time. Return compact JSON. Screenshots arrive as MCP image blocks. Use `cad.inspect()` and `cad.topology()` to choose features. For another iteration, reopen the saved version with `await designs.open("sample",1)` or keep using the current document. Without a number it opens the main version, the one the user is on, which `designs.list()` calls `current`. Saving appends a version, also from an older one, and the design is on the new one then. `await designs.save("Sample copy","Apart","one-off",{new_design:true})` makes a design of its own. When the user asks for an earlier or later version, `await designs.go("sample","back")` makes it the main version. It takes `"back"`, `"forward"` or a number, and every version stays. If another client saved first, read `designs.versions("sample")`, open the latest and reapply the intended change. Avoid overwriting someone else's edits.
 
 When a design is meant to have colors, give them with `cad.colors` before you save. It takes the whole list each time: `await cad.colors([{color:"#ffffff"},{color:"#d8232a",body:"Lid"},{color:"#1d5fd0",body:"Tray",from:"tray_height - 5 mm",to:"tray_height - 3 mm"}])`. Without `from` and `to` a color is that of a whole body, or of every body. With them it is a stripe between two heights. The studio shows the colors wherever the design appears. To print in color, give `spools` to `printers.assess` or `printers.prepare`: `[]` takes the loaded AMS spool closest to each color, and `[{color:"#d8232a",tray_id:2}]` names one. Without `spools` it prints in one filament. Colors side by side change the filament in every layer, so check `color_changes_add` before you ask for approval.
