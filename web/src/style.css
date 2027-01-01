@@ -2456,6 +2456,7 @@ button.design-version[aria-expanded="true"] {
 	width: min(328px, calc(100vw - 32px));
 }
 .design-actions {
+	color: var(--ink);
 	/* As wide as its longest action, so none wraps. */
 	width: max-content;
 	min-width: min(226px, calc(100vw - 32px));
@@ -3668,9 +3669,6 @@ main[aria-busy="true"] > .bar:only-child {
 	}
 	.chat .bar .icon-button {
 		color: inherit;
-	}
-	.chat .bar .icon-button:hover {
-		color: var(--ink);
 	}
 	.chat {
 		padding-bottom: 24px;

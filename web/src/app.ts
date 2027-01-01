@@ -292,6 +292,7 @@ const StudioNoDeps = StudioDef.make({
 			toolsMenu: false,
 			choosingDesign: false,
 			picker: null,
+			chatMenu: false,
 			agentMenu: false,
 			providerPanel: null,
 			newAgent: {},
@@ -335,6 +336,7 @@ const StudioNoDeps = StudioDef.make({
 				toolsMenu: false,
 				choosingDesign: false,
 				picker: null,
+				chatMenu: false,
 				agentMenu: false,
 				providerPanel: null,
 				voice: null,
@@ -628,7 +630,7 @@ const StudioNoDeps = StudioDef.make({
 		ClickedArchive: ($, { chat, archived }) => {
 			const { chats, route } = $.model;
 			const shown = (chats ?? []).filter((other) => !other.archived);
-			const next = $.evolve({ chats: (chats ?? []).map((other) => (other.id === chat ? { ...other, archived } : other)) }).run(
+			const next = $.evolve({ chatMenu: false, chats: (chats ?? []).map((other) => (other.id === chat ? { ...other, archived } : other)) }).run(
 				Archive.make({ chat, archived }),
 			);
 			// With the last one back, the next one archived doesn't show the archived ones at once.
@@ -664,6 +666,7 @@ const StudioNoDeps = StudioDef.make({
 		ScrolledLog: ($, { atBottom }) => $.evolve({ atBottom, unread: !atBottom && $.model.unread }),
 		ClickedLatest: ($) => $.run(HtmlCommand.ScrollIntoView.make({ ref: LogEnd }).pipe(Command.asNoop)),
 		ToggledTools: ($, { open }) => $.evolve({ toolsMenu: open }),
+		ToggledChatMenu: ($, { open }) => $.evolve({ chatMenu: open }),
 		ToggledAgentMenu: ($, { open }) => $.evolve({ agentMenu: open }),
 		PickedAgent: ($, { pick }) => {
 			const { chat, chats, newAgent } = $.model;

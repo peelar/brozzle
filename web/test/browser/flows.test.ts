@@ -80,6 +80,7 @@ const RULED = [
 	"alone:/open",
 	"alone:/designs",
 	"/prints|Menu",
+	"/chats/7|Chat actions",
 	"/chats/7|Add",
 	"/chats/5|Add|Designs Draw on one or add it",
 	"/designs/headphone-hook|Design version v3",
@@ -1053,12 +1054,11 @@ for (const [label, viewport, mobile] of [
 			await page.waitForURL("**/chats/*");
 			await page.locator(".menu").waitFor({ state: "detached" });
 		};
-		const newChat = () =>
-			page
-				.locator("a:visible")
-				.and(page.getByRole("link", { name: "New chat" }))
-				.first()
-				.click();
+		const chatActions = () => page.getByRole("button", { name: "Chat actions" });
+		const newChat = async () => {
+			if (mobile) await chatActions().click();
+			await page.getByRole("link", { name: "New chat" }).click();
+		};
 
 		it("starts a chat with the first message, and only one when it is sent again", async () => {
 			await start("/");
@@ -1087,6 +1087,7 @@ for (const [label, viewport, mobile] of [
 			await box.fill("Half a thought");
 			await newChat();
 			await page.locator(".welcome").waitFor();
+			assert.equal(await chatActions().count(), 0);
 			if (!mobile) assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
 			assert.equal(await box.inputValue(), "");
 			assert.equal(await page.getByText("On it…").count(), 0);
@@ -1234,6 +1235,38 @@ for (const [label, viewport, mobile] of [
 			await start("/");
 			await swipe(chat, 200, 0);
 			await menu.waitFor();
+		});
+
+		it("archives and unarchives the open chat from its header", async () => {
+			await start("/chats/5");
+			const archive = page.getByRole("button", { name: "Archive", exact: true });
+			await chatActions().click();
+			await archive.waitFor();
+			const [text, background] = await archive.evaluate((button) => [
+				getComputedStyle(button).color,
+				getComputedStyle(button.closest(".design-actions")!).backgroundColor,
+			]);
+			assert.notEqual(text, background);
+			await shot("chat-actions");
+			await page.keyboard.press("Escape");
+			await archive.waitFor({ state: "hidden" });
+			await chatActions().click();
+			await Promise.all([page.waitForResponse("**/api/chats/archive"), archive.click()]);
+			await page.locator(".toast").getByText("Chat archived").waitFor();
+			await page.waitForURL("**/chats/3");
+			await archive.waitFor({ state: "hidden" });
+
+			await page.goto(url + "/chats/5");
+			await chatActions().click();
+			const unarchive = page.getByRole("button", { name: "Unarchive", exact: true });
+			await unarchive.waitFor();
+			await shot("chat-actions-archived");
+			await unarchive.click();
+			await unarchive.waitFor({ state: "hidden" });
+			await page.locator(".archived-toggle").waitFor({ state: "detached" });
+			await chatActions().click();
+			await archive.waitFor();
+			assert.equal(new URL(page.url()).pathname, "/chats/5");
 		});
 
 		it("archives a chat from the list, takes it back with Undo, and brings it back from Archived", async () => {

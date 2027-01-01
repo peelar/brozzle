@@ -35,7 +35,6 @@ import {
 	FileName,
 	Icon,
 	IconButton,
-	IconLink,
 	type IconName,
 	PrintNote,
 	turned,
@@ -1613,7 +1612,8 @@ export const withComposer = StudioDef.fragment((h, model: StudioModel, content: 
 
 export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 	const isNew = model.chat === null;
-	const title = isNew ? "New chat" : (model.chats?.find(({ id }) => id === model.chat)?.title ?? "");
+	const chat = model.chats?.find(({ id }) => id === model.chat);
+	const title = isNew ? "New chat" : (chat?.title ?? "");
 	const { route } = model;
 	// The project the chat belongs to, or the one a new chat starts in.
 	const project = AsyncResult.getOrElse(h.queries.projects, () => []).find(({ id, chats }) =>
@@ -1637,7 +1637,34 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 									.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title),
 								h.span.class("gap"),
 							],
-					!isNew && IconLink(h, { icon: "compose", label: "New chat", href: AppRoute.NewChat.href() }).class("only-narrow"),
+					!isNew &&
+						Popover(h, {
+							key: "chat-actions",
+							props: { open: model.chatMenu, id: "chat-actions", triggerId: "chat-actions-trigger", align: "end", sideOffset: 4 },
+							onEmit: {
+								RequestedOpen: () => Message.ToggledChatMenu({ open: true }),
+								RequestedClose: () => Message.ToggledChatMenu({ open: false }),
+								Settled: () => undefined,
+							},
+							view: (popup) =>
+								h.div.children(
+									popup
+										.trigger({ element: h.button.class("icon-button").attrs({ id: "chat-actions-trigger", "aria-label": "Chat actions" }) })
+										.children(Icon(h, "more")),
+									popup.portal(h.div)?.children(
+										popup.positioner(h.div).children(
+											popup.popup(h.div.class("design-actions")).children(
+												popup.title(h.h2.class("hidden")).children(title),
+												h.a.class("design-action").attr("href", AppRoute.NewChat.href()).children(Icon(h, "compose"), "New chat"),
+												chat &&
+													Button(h, { onPress: Message.ClickedArchive({ chat: chat.id, archived: !chat.archived }) })
+														.class("design-action")
+														.children(Icon(h, chat.archived ? "unarchive" : "archive"), chat.archived ? "Unarchive" : "Archive"),
+											),
+										),
+									),
+								),
+						}),
 				),
 			h.div
 				.key("log")

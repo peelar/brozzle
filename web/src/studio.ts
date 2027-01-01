@@ -208,6 +208,7 @@ const StudioModel = Schema.Struct({
 	/** The @ search in the message. `designs` is false when Reference opened it, because the + menu has Designs for those. */
 	picker: Schema.NullOr(Schema.Struct({ start: Schema.Number, end: Schema.Number, index: Schema.Number, designs: Schema.Boolean })),
 	/** The model menu of the message box is open. */
+	chatMenu: Schema.Boolean,
 	agentMenu: Schema.Boolean,
 	providerPanel: Schema.NullOr(Schema.String),
 	/** The model and effort picked for a new chat, sent with its first message. */
@@ -356,6 +357,7 @@ export const Message = UiSchema.TaggedEnum({
 	ScrolledLog: { atBottom: Schema.Boolean },
 	ClickedLatest: {},
 	ToggledTools: { open: Schema.Boolean },
+	ToggledChatMenu: { open: Schema.Boolean },
 	ToggledAgentMenu: { open: Schema.Boolean },
 	ToggledProvider: { id: Schema.String },
 	/** A model or effort picked in the message box, for the open chat from its next message on. */
