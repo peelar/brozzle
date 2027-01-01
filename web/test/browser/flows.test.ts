@@ -2030,6 +2030,7 @@ for (const [label, viewport, mobile] of [
 			const offer = page.getByRole("region", { name: "Race between models" });
 			const models = offer.getByRole("combobox");
 			await offer.getByText("Race: Headphone stand").waitFor();
+			await shot("race-offer-three");
 			assert.equal(await models.count(), 3);
 			// A model that races already isn't on the other lists.
 			await models.nth(2).locator("option", { hasText: "GPT-6.1 Sol" }).waitFor({ state: "attached" });
@@ -2037,6 +2038,7 @@ for (const [label, viewport, mobile] of [
 			await models.nth(2).selectOption({ label: "GPT-6.1 Sol" });
 			await offer.getByRole("button", { name: "Add a model" }).click();
 			assert.equal(await models.count(), 4);
+			assert.equal(await offer.getByRole("button", { name: "Add a model" }).count(), 0, "four fill the race");
 			await shot("race-offer");
 			await offer.getByRole("button", { name: "Leave out GPT-6.2 Sol" }).click();
 			await offer.getByRole("button", { name: "Start the race" }).click();

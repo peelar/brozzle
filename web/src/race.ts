@@ -89,29 +89,32 @@ export const RaceOffer = Html.component({
 			.children(
 				h.p.class("race-title").children(`Race: ${title}`),
 				h.p.class("meta").children("Each model makes its own design. You pick one. All of them use your plan or key."),
-				h.ol
-					.class("race-entrants")
-					.children(
-						racers.map((racer, index) =>
-							h.li
-								.key(`${index}`)
-								.children(
-									h.div.class("field").children(choice(racer, index)),
-									racers.length > 2 &&
-										IconButton(h, { icon: "close", label: `Leave out ${racer.name}`, disabled: busy, onPress: OfferMessage.Removed({ index }) }),
-									!!racer.why && h.p.class("meta").children(racer.why),
-								),
-						),
+				h.ol.class("race-entrants").children(
+					...racers.map((racer, index) =>
+						h.li
+							.key(`${index}`)
+							.children(
+								h.div.class("field").children(choice(racer, index)),
+								racers.length > 2 &&
+									IconButton(h, { icon: "close", label: `Leave out ${racer.name}`, disabled: busy, onPress: OfferMessage.Removed({ index }) }),
+								!!racer.why && h.p.class("meta").children(racer.why),
+							),
 					),
+					racers.length < MOST &&
+						!!next &&
+						h.li
+							.key("add")
+							.attr("data-open", "")
+							.children(
+								Button(h, { onPress: OfferMessage.Added({ racer: pickOf(next) }), props: { disabled: busy } })
+									.class("race-add")
+									.children(Icon(h, "plus"), "Add a model"),
+							),
+				),
 				h.div.class("actions").children(
 					Button(h, { onPress: OfferMessage.Answered({ accept: true }), props: { disabled: busy } })
 						.class("button primary")
 						.children("Start the race"),
-					racers.length < MOST &&
-						next &&
-						Button(h, { onPress: OfferMessage.Added({ racer: pickOf(next) }), props: { disabled: busy } })
-							.class("text-button")
-							.children("Add a model"),
 					Button(h, { onPress: OfferMessage.Answered({ accept: false }), props: { disabled: busy } })
 						.class("text-button")
 						.children("Not now"),

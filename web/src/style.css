@@ -5512,6 +5512,34 @@ a.job-link:hover {
 .race-entrants .meta {
 	grid-column: 1 / -1;
 }
+/* An open place in the race, as wide as the lists above it beside their ✕. */
+.race-entrants li[data-open] {
+	grid-template-columns: minmax(0, 1fr) 44px;
+}
+.race-add {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 44px;
+	padding: 6px 10px;
+	border: 1.5px dashed var(--dust);
+	border-radius: 8px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.race-add:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+@media (hover: hover) {
+	.race-add:hover:not(:disabled) {
+		border-style: solid;
+		border-color: var(--line);
+	}
+}
 .race-offer .actions,
 .race .actions {
 	justify-content: flex-start;
