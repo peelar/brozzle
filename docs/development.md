@@ -40,6 +40,33 @@ The chat agent uses `search` to discover methods and `execute` to run JavaScript
 
 For new capabilities, first check whether a program can combine existing methods. Add a method for a missing operation, and a separate tool for a boundary such as a human decision, a printer command or a durable wait. `sleep` gives the agent a later turn with fresh status. `pause_print` uses the printer's layer reports when timing matters, without waiting for a model turn.
 
+## The design eval
+
+`bun run eval` shows whether Brozzle designs better parts than Claude Code does by itself. Both get the same brief, model and effort:
+
+- **claude-code** runs in an empty folder with its built-in file and shell tools. It gets none of its owner's instructions, skills or MCP servers, and installs what it wants to model with.
+- **brozzle** is a new studio without data, with the source in this checkout. It gets the brief as a chat message.
+
+It needs `claude` signed in, `solidcraft-cli` (or `SOLIDCRAFT`) and, for the slicing check, `bun run engines -- slicer` (or `ENGINES_DIR`). It uses your Claude plan or API credit.
+
+```sh
+bun run eval --task board-box --task phone-stand
+bun run eval --trials 3 --model opus
+bun run eval --grade eval-results/<folder>
+```
+
+`--help` lists the tasks and options. The last command grades saved parts again without using Claude, such as after a change to the grader.
+
+Each run writes a folder in `eval-results/`, which git ignores. Open its `report.html` for pictures of both parts and every check. A part counts only if it passes all of them.
+
+The grader in `test/eval/` measures the exported STL: it puts the board in the box, closes the lid, snaps in the pipe and folds the hinge. It uses none of the checks Brozzle shows its agent. Only the slicing check uses Brozzle's slicer, for both. `bun run test:eval` tests the grader without a model.
+
+Look at the part before you believe a failed check: the grader can be wrong about a solution nobody thought of. Fix it with a test, then grade both sides again.
+
+One trial per task is an anecdote. Compare at least three before you call a change better or worse. To compare two versions of Brozzle, run `--side brozzle` in a checkout of each. Time includes what Claude Code installs, and more `--jobs` slow every attempt. An attempt that runs out of time shows too low a cost, as Claude Code reports it at the end.
+
+To add a task, give its brief every size the grader measures. Add a part to `test/eval/grader.test.ts` that passes, and one for each mistake the task is meant to catch.
+
 ## Pages and buttons
 
 Every page of the app and the settings pages follows these rules. The button levels themselves are in [`web/src/buttons.css`](../web/src/buttons.css). The browser test "follows the page rules on every page" in `web/test/browser/flows.test.ts` checks each rule marked *checked* on every page, and on the menus and dialogs that open on them. Add a new page or dialog to its list.

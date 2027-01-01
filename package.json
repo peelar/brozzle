@@ -36,7 +36,9 @@
 		"access": "bun scripts/access.ts",
 		"brozzle": "bun scripts/brozzle.ts",
 		"test:e2e": "node --test test/*.e2e.mjs",
-		"benchmark": "node test/benchmark.mjs"
+		"benchmark": "node test/benchmark.mjs",
+		"eval": "node test/eval/run.ts",
+		"test:eval": "node --test test/eval/grader.test.ts"
 	},
 	"dependencies": {
 		"@better-auth/api-key": "1.7.30",

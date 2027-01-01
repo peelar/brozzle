@@ -8,6 +8,7 @@ web/screenshots
 cad/.solidcraft
 cad/target
 /standalone
+/eval-results
 /desktop/dist
 .amp/portals/
 *.tsbuildinfo

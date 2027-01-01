@@ -26,6 +26,8 @@ CI only runs `bun run check`, and no release waits for it. Keep it this small. A
 | `bun run test` | Approving and starting prints, also across crashes, on simulated printers. Needs `solidcraft-cli`, `openssl` and `bun run engines -- slicer` |
 | `bun run --cwd web build && bun run test:e2e` | End to end: the real studio in a browser, with a scripted AI and simulated printers. Needs `solidcraft-cli`, `openssl`, `espeak-ng`, `bun run engines` and Playwright's Chromium |
 
+`bun run eval` is not a check. It has Claude Code design the same parts alone and in Brozzle, and grades both. Run it when a change is meant to make designs better or could make them worse: the agent's prompts and tools, or what it is told when a save fails a check. It spends the owner's Claude usage, so start with the one or two tasks the change is about, and ask before more trials or a larger model. [How to run and read it](docs/development.md#the-design-eval).
+
 `.agents/setup` installs all of this in an orb, except what `bun run cad` builds.
 
 Passing tests are not enough. Deliver irrefutable proof that what you built works: use it the way a person would, in a browser on a phone and a desktop width, and show screenshots of every state you changed and a video of every interaction.
