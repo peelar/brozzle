@@ -22,6 +22,7 @@ test(
 		const referenced = Promise.withResolvers<string>();
 		/** Which model and effort each request of the chat asked for. */
 		const asked: { model: string; effort?: string }[] = [];
+		const reviewed: { model: string; effort?: string }[] = [];
 		const named: { model: string; reasoning_effort?: string; max_completion_tokens?: number }[] = [];
 		const calls = [
 			["new_design", { name: "Box" }],
@@ -47,6 +48,12 @@ test(
 				return response.end(JSON.stringify({ error: { message: "You exceeded your current quota (insufficient_quota)", type: "insufficient_quota" } }));
 			}
 			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			if (input.messages[0]?.content?.startsWith?.("You independently review")) {
+				reviewed.push({ model: input.model, effort: input.reasoning_effort });
+				const content = JSON.stringify({ verdict: "match", finding: "" });
+				const chunk = { choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: "stop" }] };
+				return response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+			}
 			if (JSON.stringify(input.messages).includes("You name chats")) {
 				// The chat's own model names it from the first message, with room to reason, and its Markdown never reaches the list.
 				if (JSON.stringify(input.messages).includes("Design a box")) {
@@ -174,6 +181,7 @@ test(
 		// Picked in the message box of the new chat, before its first message.
 		const chat = await say("Design a box", { model: "gpt-5.6-sol", effort: "high" });
 		await finished.promise;
+		assert.deepEqual(reviewed, [{ model: "gpt-5.6-sol", effort: "low" }]);
 		assert.deepEqual(
 			asked,
 			Array.from({ length: 4 }, () => ({ model: "gpt-5.6-sol", effort: "high" })),

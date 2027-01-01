@@ -60,6 +60,30 @@ describe("the agent designs in its chat, without a printer", { skip: !hasCad && 
 		assert.equal((await studio.ask<Design[]>("saved")).length, 1);
 	});
 
+	it("a slow review neither blocks another chat nor publishes after cancellation", { timeout: 45000 }, async () => {
+		await studio.ask("begin", { text: "design box 20", userText: "hold review" });
+		await until("the reviewer has the rendered box", () => studio.ask<boolean>("reviewing"), 20);
+		assert.deepEqual(await studio.ask("saved"), []);
+		await studio.ask("say", { chat: "other", text: "design box 30" });
+		const boxes = async () => (await studio.ask<Design[]>("saved")).map((d) => d.versions[0]!.size);
+		assert.deepEqual(await boxes(), [[30, 30, 5]]);
+		await studio.ask("stop");
+		await studio.ask("resumeReview");
+		await studio.ask("idle");
+		assert.deepEqual(await boxes(), [[30, 30, 5]]);
+	});
+
+	it("a malformed visual verdict stays uncertain and a reset leaves that request behind", async () => {
+		const status = async (size: number) =>
+			(await studio.ask<Design[]>("saved")).find((d) => d.versions[0]!.size[0] === size)?.versions[0]?.verification?.checks.find((c) => c.kind === "visual")
+				?.status;
+		await studio.ask("say", { text: "design box 20", userText: "broken review" });
+		assert.equal(await status(20), "unknown");
+		await studio.ask("reset");
+		await studio.ask("say", { text: "design box 30" });
+		assert.equal(await status(30), "pass");
+	});
+
 	it("takes over the open design and the design model of a studio with a separate designer", async () => {
 		await studio.ask("say", { text: "design box 20" });
 		const before = await studio.ask<Draft>("draft");

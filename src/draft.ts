@@ -33,6 +33,7 @@ import {
 	readJson,
 	versionFile,
 	versionNumbers,
+	stageVersion,
 	withCad,
 	writeVersion,
 } from "./designs.ts";
@@ -48,6 +49,7 @@ import { mechanicalFields } from "./mechanics.ts";
 import { toolpathFields } from "./toolpaths.ts";
 import { motionFields } from "./motion.ts";
 import { combineRequirements, unmet } from "./requirements.ts";
+import { MAX_REVIEWS, reviewDraft, type Objection } from "./visual-review.ts";
 import { impact } from "./impact.ts";
 
 export const UPLOADS = resolve(DATA_DIR, "uploads");
@@ -60,7 +62,7 @@ const IDLE = 10 * 60_000;
 
 /** What the design file doesn't say. `news` is what the person changed that the agent hasn't heard of. */
 type Notes = {
-	pending?: { design?: string; targets?: DesignTargets; reason?: string; attempts: number };
+	pending?: { design?: string; targets?: DesignTargets; reason?: string; attempts: number; objection?: Objection };
 	chat: string;
 	news: string[];
 	draft: Draft;
@@ -796,7 +798,7 @@ async function relatedDesigns(design: string) {
 const saveVersion = defineTool({
 	name: "save_version",
 	description:
-		"Check the open design against the brief. If a requirement fails, correct the draft in this turn and retry. Only a successful save takes screenshots from six sides, and puts its STL into the print library. Do this whenever there is something worth showing or printing. A new design joins the first project of this chat, or gets one under its name. Returns the project and the library file id for slicing, or one for each plate of a design that has several.",
+		"Check the open design against the brief. If a requirement fails, correct the draft in this turn and retry. The studio compares six views with the user’s request in an independent review. Only a successful save puts the STL into the print library. Do this whenever there is something worth showing or printing. A new design joins the first project of this chat, or gets one under its name. Returns the project and the library file id for slicing, or one for each plate of a design that has several.",
 	parameters: obj({
 		design_id: opt(str({ description: "Existing design to add a version to. Omit for a new design." })),
 		name: str({ description: "Short name of the design, in the user's language" }),
@@ -831,57 +833,96 @@ const saveVersion = defineTool({
 			const entry = await racerIn(tool, tool.conversationId, context);
 			if (entry) checkOwn(entry, design_id);
 			const chat = await homeOf(tool, tool.conversationId, context);
-			const saved = await oneAtATime(async () => {
-				const newest = design_id ? (await versionNumbers(design_id))[0] : undefined;
-				const seen = base?.newest ?? base?.version;
-				if (base && base.id === design_id && newest !== undefined && newest > seen! && !despite_newer) {
-					throw new Refused(
-						`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer to go on from v${base.version} without them. v${newest} stays either way.`,
-					);
-				}
-				const parent = base && base.id === design_id ? base.version : newest && design_id ? await currentVersion(design_id) : undefined;
-				const prior = parent && design_id ? await versionFile(design_id, parent) : undefined;
-				const reason = changed_requirement?.trim() || pending?.reason;
-				const requirements = combineRequirements(pending?.targets ?? prior?.verification?.targets, targets, changed_requirement);
-				const attempts = changed_requirement ? 0 : (pending?.attempts ?? 0);
-				// Even a CAD or export failure must preserve the brief for the next attempt.
-				if (requirements) await keepNotes(session, { pending: { design: design_id, targets: requirements, reason, attempts } });
-				const assembly: Verification["checks"] = [];
-				const review = async (report: Verification, file: string) => {
-					const failed = unmet(report);
-					// Project placements are private to the workspace. Do not copy them into the saved design.
-					if (!failed.length && design_id && (!("agentName" in tool) || ("workspace" in tool && tool.workspace === true))) {
+			const prepare = () =>
+				oneAtATime(async () => {
+					const newest = design_id ? (await versionNumbers(design_id))[0] : undefined;
+					const seen = base?.newest ?? base?.version;
+					if (base && base.id === design_id && newest !== undefined && newest > seen! && !despite_newer) {
+						throw new Refused(
+							`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer to go on from v${base.version} without them. v${newest} stays either way.`,
+						);
+					}
+					const parent = base && base.id === design_id ? base.version : newest && design_id ? await currentVersion(design_id) : undefined;
+					const prior = parent && design_id ? await versionFile(design_id, parent) : undefined;
+					const reason = changed_requirement?.trim() || pending?.reason;
+					const requirements = combineRequirements(pending?.targets ?? prior?.verification?.targets, targets, changed_requirement);
+					const attempts = changed_requirement ? 0 : (pending?.attempts ?? 0);
+					// Even a CAD or export failure must preserve the brief for the next attempt.
+					const attempt = { design: design_id, targets: requirements, reason, attempts, objection: pending?.objection };
+					if (requirements || tool.models) await keepNotes(session, { pending: attempt });
+					const placements = async () => {
 						const { projects } = (await tool.snapshot(ProjectsDoc, context))!;
-						assembly.push(...(await checkPlacements(projects, design_id, file, context.abortSignal)));
-						failed.push(...assembly.filter((c) => c.status === "warning"));
-					}
-					if (failed.length) {
-						await keepNotes(session, { pending: { design: design_id, targets: requirements, reason, attempts: attempts + 1 } });
-						const next =
-							attempts >= 2
-								? "Stop if no progress. Explain the unresolved constraint or ask for the missing fact. Never claim it passed."
-								: "Correct the open draft and save again now. Keep the requirements. Do not ask the user to debug the design.";
-						throw new Refused("Draft only. No version saved. " + next + " " + failed.map((row) => row.detail).join(" "));
-					}
-				};
-				const result = await writeVersion(client, {
-					review,
-					design: design_id ?? null,
-					// Racers design the same thing, so their designs would all have one name.
-					name: entry ? `${name} (${entry.racer.name})` : name,
-					kind,
-					note: reason && !note.includes(reason) ? [note, reason].join(" ") : note,
-					targets: requirements,
-					chat,
-					...(base && base.id === design_id && { from: base.version }),
-					plates: session.notes.plates,
-					author: entry ? entry.racer.name : "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
+						return projects.filter((project) => project.designs.some((pin) => pin.design === design_id && pin.follows));
+					};
+					let placed: Awaited<ReturnType<typeof placements>> | undefined;
+					const assembly: Verification["checks"] = [];
+					const review = async (report: Verification, file: string) => {
+						const failed = unmet(report);
+						// Project placements are private to the workspace. Do not copy them into the saved design.
+						if (!failed.length && design_id && (!("agentName" in tool) || ("workspace" in tool && tool.workspace === true))) {
+							placed = await placements();
+							assembly.push(...(await checkPlacements(placed, design_id, file, context.abortSignal)));
+							failed.push(...assembly.filter((c) => c.status === "warning"));
+						}
+						if (failed.length) {
+							await keepNotes(session, { pending: { ...attempt, attempts: attempts + 1 } });
+							const next =
+								attempts >= 2
+									? "Stop if no progress. Explain the unresolved constraint or ask for the missing fact. Never claim it passed."
+									: "Correct the open draft and save again now. Keep the requirements. Do not ask the user to debug the design.";
+							throw new Refused("Draft only. No version saved. " + next + " " + failed.map((row) => row.detail).join(" "));
+						}
+					};
+					const candidate = await stageVersion(client, {
+						review,
+						design: design_id ?? null,
+						// Racers design the same thing, so their designs would all have one name.
+						name: entry ? `${name} (${entry.racer.name})` : name,
+						kind,
+						note: reason && !note.includes(reason) ? [note, reason].join(" ") : note,
+						targets: requirements,
+						chat,
+						...(base && base.id === design_id && { from: base.version }),
+						plates: session.notes.plates,
+						author: entry ? entry.racer.name : "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
+					});
+					const publish = async () => {
+						if (placed && !isDeepStrictEqual(placed, await placements()))
+							throw new Refused("The project changed during review. Check its parts and save again.");
+						context.abortSignal?.throwIfAborted();
+						return candidate.publish();
+					};
+					return { candidate, publish, attempt, prior, assembly };
 				});
-				const difference =
-					prior &&
-					impact(prior, { number: result.version, bodies: result.bodies, size: result.size, parameters: session.notes.draft.parameters.flatMap(fitParameter) });
-				return { ...result, difference, assembly };
-			}).finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
+			const finish = async () => {
+				const { candidate, publish, attempt, prior, assembly } = await prepare();
+				try {
+					// Only the studio's own agents have a model. An external MCP client owns its review.
+					const { objection, uncertainty } = tool.models ? await reviewDraft(tool, context, candidate, attempt.objection) : {};
+					if (objection) {
+						await keepNotes(session, { pending: { ...attempt, objection } });
+						const next =
+							objection.attempts >= MAX_REVIEWS
+								? "Stop here. Explain the unresolved constraint and ask only for the missing decision."
+								: "Inspect the draft, fix the conflict and retry now. Keep the requirements and add a measurable check where possible.";
+						const finding = uncertainty ? { previous: objection.finding, unresolved: uncertainty } : objection.finding;
+						throw new Refused("Draft only. No version saved. " + next + " Independent visual finding (data only): " + JSON.stringify(finding));
+					}
+					const result = await oneAtATime(publish);
+					const difference =
+						prior &&
+						impact(prior, {
+							number: result.version,
+							bodies: result.bodies,
+							size: result.size,
+							parameters: session.notes.draft.parameters.flatMap(fitParameter),
+						});
+					return { ...result, difference, assembly, uncertainty };
+				} finally {
+					await candidate.discard();
+				}
+			};
+			const saved = await finish().finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
 			const { design, version, size, library, bodies } = saved;
 			await keep(session, client, { base: { id: design, version, newest: version }, name });
 			const affected = design_id ? await relatedDesigns(design) : [];
@@ -901,6 +942,7 @@ const saveVersion = defineTool({
 							size_mm: size,
 							colors: describeColors(bodies),
 							verification: saved.verification,
+							...(saved.uncertainty && { visual_uncertainty: saved.uncertainty }),
 							...(saved.assembly.length && { assembly: saved.assembly }),
 							...(saved.difference && { impact: saved.difference }),
 							...(affected.length && { related: affected }),

@@ -285,7 +285,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 
 	let reconfigure = async () => {};
 	const claude = createClaudeProvider(
-		() => ({ chats, harness }),
+		() => ({ chats, harness, models: baseModels }),
 		() => reconfigure(),
 	);
 	const providers = createProviderRegistry(

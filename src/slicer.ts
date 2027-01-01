@@ -202,6 +202,7 @@ function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, 
 		);
 	}
 	const advice = {
+		visual: "Check the shape against the request.",
 		mechanics: "Check the mechanical fit.",
 		toolpath: "Check the sliced layers.",
 		thickness: "Check the thin wall in the layer preview.",

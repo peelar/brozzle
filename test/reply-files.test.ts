@@ -24,7 +24,11 @@ test("an answer shows the pictures its chat took, and no other file", { timeout:
 		for await (const part of request) body += part;
 		const input = JSON.parse(body);
 		if (!input.stream) return response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
-		const next = JSON.stringify(input.messages).includes("You name chats") ? "Frame" : script.shift()!;
+		const next = input.tools
+			? script.shift()!
+			: input.messages[0]?.content?.startsWith("You independently review")
+				? JSON.stringify({ verdict: "match", finding: "" })
+				: "Frame";
 		const delta =
 			typeof next === "string"
 				? { content: next }

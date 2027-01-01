@@ -26,6 +26,7 @@ import { followPrinters } from "../src/notices.ts";
 import { addDevice, removeDevices } from "../src/push.ts";
 import { look } from "../src/replies.ts";
 import { dismiss, isWatching, openAlerts, pause, setWatching } from "../src/alerts.ts";
+import { REVIEW_PROMPT } from "../src/visual-review.ts";
 import { askModel, WATCHER_PROMPT, watchPrints } from "../src/watcher.ts";
 
 type Messages = readonly { role: string; content: unknown; isError?: boolean }[];
@@ -114,9 +115,21 @@ function watcher(messages: Messages) {
 		),
 	);
 }
+let reviewing = false;
+const resumeReview = Promise.withResolvers<void>();
+async function review(messages: Messages) {
+	const input = JSON.stringify(messages.find(({ role }) => role === "user")?.content);
+	if (input.includes("hold review")) {
+		reviewing = true;
+		await resumeReview.promise;
+	}
+	if (input.includes("broken review")) return fauxAssistantMessage("not a verdict");
+	return fauxAssistantMessage(JSON.stringify({ verdict: "match", finding: "" }));
+}
 faux.setResponses(
 	Array.from({ length: 2000 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, { id: model }: { id: string }) => {
 		const prompt = getCurrentSystemPrompt(messages);
+		if (prompt === REVIEW_PROMPT) return review(messages);
 		if (prompt === WATCHER_PROMPT) return watcher(messages);
 		if (prompt === NAMING) return namer(messages);
 		if (prompt.includes("context summarization assistant")) return fauxAssistantMessage("They talked.");
@@ -170,6 +183,8 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		begin: async () => {
 			await say(args.text);
 		},
+		reviewing: async () => reviewing,
+		resumeReview: async () => resumeReview.resolve(),
 		stop: () => chat.abort(context),
 		idle: () => chat.waitForIdle(context),
 		reset: () => chat.reset(undefined, context),

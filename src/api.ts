@@ -474,6 +474,7 @@ export type Verification = {
 	engine: string;
 	checks: {
 		kind:
+			| "visual"
 			| "toolpath"
 			| "mechanics"
 			| "thickness"

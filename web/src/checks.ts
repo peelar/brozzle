@@ -7,6 +7,7 @@ import { ModelView } from "./model-view.ts";
 import { wire } from "./studio.ts";
 
 const titles = {
+	visual: "Visual review",
 	mechanics: "Mechanical estimate",
 	toolpath: "Sliced layers",
 	length: "Required size",
@@ -82,7 +83,10 @@ export const Checks = Html.component({
 				),
 				h.p
 					.class("meta")
-					.children(engine, checks.some(({ kind }) => kind === "mechanics" || kind === "toolpath") ? " · Physical fit unconfirmed" : " · Geometry only"),
+					.children(
+						engine,
+						checks.some(({ kind }) => kind === "mechanics" || kind === "toolpath" || kind === "visual") ? " · Physical fit unconfirmed" : " · Geometry only",
+					),
 			);
 	},
 });

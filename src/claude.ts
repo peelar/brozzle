@@ -12,6 +12,7 @@ import {
 	createProvider,
 	type AssistantMessage,
 	type ImageContent,
+	type Models,
 	type ProviderStreams,
 	type ToolCall,
 	type TranscriptContext,
@@ -63,7 +64,7 @@ export const claudeChat = defineExtension({
 	],
 });
 
-type Studio = { chats: ReturnType<typeof createChats>; harness: Harness };
+type Studio = { chats: ReturnType<typeof createChats>; harness: Harness; models: Models };
 const cwd = join(DATA_DIR, CLAUDE);
 const enabled = join(cwd, "connected");
 
@@ -201,7 +202,7 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 		async function run() {
 			const id = await options?.onPayload?.({}, model);
 			if (!connected) throw new Refused("Connect Claude Code in Settings → Agents to chat.");
-			const { chats, harness } = studio();
+			const { chats, harness, models: catalog } = studio();
 			// A request from outside a chat, such as for its name, gets no tools.
 			const chat = typeof id === "string" ? await chats.find(id) : undefined;
 			if (id !== undefined && !chat) throw new Refused("Open a studio chat to use Claude Code.");
@@ -221,7 +222,7 @@ export function createClaudeProvider(studio: () => Studio, configure: () => Prom
 				if (signal.aborted || req.headers.authorization !== `Bearer ${token}` || req.headers.origin || req.url !== "/mcp") return res.writeHead(403).end();
 				if (req.method !== "POST") return res.writeHead(405).end();
 				if (!chat) return res.writeHead(403).end();
-				void serveMcp(req, res, "", chats, harness, chat, { tools: isRacer ? [] : tools, ask, isRacer }).catch(() => res.destroy());
+				void serveMcp(req, res, "", chats, harness, chat, { tools: isRacer ? [] : tools, ask, isRacer, models: catalog }).catch(() => res.destroy());
 			});
 			try {
 				server.listen(0, "127.0.0.1");

@@ -240,6 +240,7 @@ async function invoke(
 	agent: string,
 	harness: Harness,
 	workspace = false,
+	models?: ToolExecutionApi["models"],
 ) {
 	const schema = compile(tool.parameters);
 	if (!schema.check(args)) throw new Error(JSON.stringify(schema.errors(args)));
@@ -248,6 +249,7 @@ async function invoke(
 		callId: randomUUID(),
 		taskId: randomUUID(),
 		agentName: agent,
+		...(models && { models, agent: owner.agent.bind(owner) }),
 		workspace,
 		commit: owner.commit.bind(owner),
 		snapshot: harness.snapshot.bind(harness),
@@ -284,7 +286,7 @@ export async function serveMcp(
 	harness: Harness,
 	chat?: Conversation,
 	/** What a studio chat adds to the tools for its design. `ask` takes a question to the person, which ends the turn. A racer only models. */
-	own?: { tools: readonly Capability[]; ask(name: string, args: JsonObject): Output | undefined; isRacer: boolean },
+	own?: { models: ToolExecutionApi["models"]; tools: readonly Capability[]; ask(name: string, args: JsonObject): Output | undefined; isRacer: boolean },
 ) {
 	const agent: AgentAccess = chat
 		? { id: `chat-${chat.id}`, name: "Claude Code", workspace: !own?.isRacer, print: !own?.isRacer }
@@ -451,7 +453,7 @@ export async function serveMcp(
 			if ("path" in input || "document" in input || "attachment" in input) throw new Error("Files and document selection are managed by Brozzle");
 			const tool = available.get(method);
 			if (!tool) throw new Error("Unknown method");
-			const value = await invoke(tool, input, owner, images, signal, agent.name, harness, agent.workspace);
+			const value = await invoke(tool, input, owner, images, signal, agent.name, harness, agent.workspace, own?.models);
 			if (method === "printers.prepare") return { ...value, url: origin + value.url };
 			if (method === "designs.checks") {
 				const fits = (value.fits as FitTest[]).filter((f) => f.version === input.version).map(({ result: _result, ...proposal }) => proposal);

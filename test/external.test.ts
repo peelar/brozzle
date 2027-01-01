@@ -101,6 +101,7 @@ for (const connected of [false, true])
 			assert.deepEqual(await run("return await designs.list()"), []);
 			const design = await run('return await designs.save("Block","First version")');
 			assert.deepEqual(design.size_mm, [20, 20, 5]);
+			assert.ok(!design.verification.checks.some(({ kind }: { kind: string }) => kind === "visual"), "The external client owns the AI review.");
 			assert.ok((await fetch(design.stl, { headers: { cookie } })).ok);
 			assert.equal((await run("return await designs.list()"))[0].design_id, design.design_id);
 			if (!printer) {

@@ -83,7 +83,8 @@ const seen = content.at(-1).text?.includes('The race starts.') && {
   api: (await call('tools/call', { name: 'search', arguments: { query: 'api' } })).content[0].text,
 };
 appendFileSync(${JSON.stringify(LOG)}, JSON.stringify({ ...seen, tools: !!brozzle, content, model: args[args.indexOf('--model') + 1], prompt: args[args.indexOf('--append-system-prompt') + 1] }) + '\\n');
-let result = 'Done.';
+let result = !brozzle && args[args.indexOf('--system-prompt') + 1]?.startsWith('You independently review')
+	? JSON.stringify({ verdict: 'match', finding: '' }) : 'Done.';
 const [, name, params] = /^(?:\\[Studio event\\] The race starts\\. The brief:\\n)?call (\\w+) (.*)$/s.exec(content.at(-1).text ?? '') ?? [];
 if (brozzle && name) {
   send({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'Calling. ' } } });
@@ -206,10 +207,11 @@ it("Claude offers next steps, and comes back to a chat by itself", async () => {
 });
 
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
-it("Claude offers a race, and its own models run in it with the tools to model only", { skip: !hasCad && "solidcraft-cli is not installed" }, async () => {
+it("Claude offers a race, and its own models run in it with the tools to model only", { skip: !hasCad && "solidcraft-cli is not installed" }, async (t) => {
 	const { RaceOffer, checkRacers } = await import("../src/race.ts");
 	const { RacesDoc } = await import("../src/races.ts");
 	const chat = await studio.chats.start("race", "Race", false);
+	t.after(async () => (await import("../src/draft.ts")).closeDraft(chat.id));
 	const code = `const denied = [];
 await designs.open("base");
 for (const call of [() => slicer.slice({}), () => printers.status(), () => designs.list(), () => designs.save("Base", "Over the one the person has")]) try { await call(); denied.push(""); } catch (error) { denied.push(error.message); }
@@ -254,9 +256,21 @@ return { denied, saved: await designs.save("Box", "A box", "one-off", { new_desi
 		);
 	}
 	const { listDesigns } = await import("../src/designs.ts");
-	assert.equal((await listDesigns()).find(({ id }) => id === "base")!.versions.length, 1, "the person's own design stays as it was");
-	// Its CAD program would keep this process running.
-	await (await import("../src/draft.ts")).closeDraft(chat.id);
+	const designs = await listDesigns();
+	assert.equal(designs.find(({ id }) => id === "base")!.versions.length, 1, "the person's own design stays as it was");
+	for (const id of ["base", ...race.racers.map((racer) => racer.saved!.design)]) {
+		const version = designs.find((design) => design.id === id)!.versions[0]!;
+		assert.equal(version.verification?.checks.find((c) => c.kind === "visual")?.status, "pass");
+	}
+	const reviews = runs().filter((run) => !run.tools && photosOf(run).length === 6);
+	assert.deepEqual(
+		reviews
+			.slice(-2)
+			.map((run) => run.model)
+			.sort(),
+		["opus", "sonnet"],
+	);
+	for (const { content } of reviews.slice(-2)) assert.ok(content.some((b) => b.type === "text" && b.text.includes("offer_race")));
 	await chat.waitForIdle(context);
 	assert.ok(
 		chatRuns().some(({ content }) => JSON.stringify(content.at(-1)).includes("is over.")),

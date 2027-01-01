@@ -342,7 +342,7 @@ export async function stageVersion(
 			for (const listener of saved) listener(id, number);
 			return { design: id, version: number, size, library, verification, bodies: made };
 		};
-		return { publish, discard, folder, verification, size };
+		return { publish, discard, folder, views: VIEWS, verification, size };
 	} catch (error) {
 		await discard();
 		throw error;

@@ -165,7 +165,9 @@ If `OPENAI_BASE_URL` already points to OpenRouter, the **OpenAI compatible** con
 
 With ChatGPT, Grok or an OpenAI API key, chats search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI or xAI runs the search; a workspace whose admin turned it off goes on without. With a key for another provider they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
 
-Neither is needed when [your own AI client](agents.md) does the thinking over MCP.
+When a studio chat saves a CAD design, Brozzle asks the chat model to compare six views and measurements with your recent requests and up to three reference images. This separate call has no tools and counts toward model usage. A clear mismatch keeps the draft open for correction. **Design checks** shows **Uncertain** when the review is inconclusive, unavailable or the model takes only text.
+
+Manual saves and [external MCP clients](agents.md) need no model connection in Brozzle.
 
 ### Models, effort and fallback
 
