@@ -231,7 +231,7 @@ const form = (
 				Object.hasOwn(printer.filaments, filament) &&
 				Compare(h, {
 					key: JSON.stringify([strip.id, profile, filament, settings.mode, settings.supports]),
-					props: { strip: stripUrl(strip.id), whole: version.stl, engine: browser, settings: { ...settings, profile, filament: filament as Filament } },
+					props: { before: stripUrl(strip.id), after: version.stl, engine: browser, settings: { ...settings, profile, filament: filament as Filament } },
 				}),
 			Button(h, {
 				props: { disabled: loading || (!target && !browser) || model.queueAction !== null },

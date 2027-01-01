@@ -6,6 +6,7 @@ import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
 import type { Chat, Credit, Design, DirectPrinter, Project } from "../../src/api.ts";
 import { fileNameOf } from "../../src/design-name.ts";
 import { currentOf } from "../../src/history.ts";
+import { printsOf } from "../../src/pieces.ts";
 import { portable } from "../../src/portable.ts";
 import { workspace } from "./account-panel.ts";
 import { Bench } from "./bench.ts";
@@ -13,6 +14,7 @@ import { cadFor, readVersion } from "./cad.ts";
 import { Fit } from "./fit.ts";
 import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
+import { Impact } from "./impact.ts";
 import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
 import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
@@ -36,6 +38,7 @@ const Shown = Schema.NullOr(Schema.Union([Schema.Number, Schema.Literal("use")])
 /** Moving it to another project, or putting a copy there. */
 const Placing = Schema.Literals(["move", "copy"]);
 const PageMessage = UiSchema.TaggedEnum({
+	SavedParts: { design: Schema.String, version: Schema.Number },
 	/** Picked in the menu, only to look at. */
 	SelectedVersion: { number: Schema.Number },
 	/** Gone to, so the design is on it. */
@@ -65,6 +68,7 @@ const PageMessage = UiSchema.TaggedEnum({
 	Removed: {},
 });
 const PageEvents = UiSchema.TaggedEnum({
+	Saved: { design: Schema.String, version: Schema.Number },
 	Target: { printer: Schema.Number },
 	Discussed: { text: Schema.String, files: Schema.Array(Schema.instanceOf(File)) },
 	Deleted: {},
@@ -121,6 +125,8 @@ const DesignPage = Html.component({
 	name: "DesignPage",
 	props: Schema.Struct({
 		design: wire<Design>(),
+		settings: wire<StudioModel["sliceSettings"]>(),
+		printed: Schema.UndefinedOr(Schema.Number),
 		version: Schema.optional(Schema.Number),
 		/** The number of the plate that shows, instead of all of them. */
 		plate: Schema.optional(Schema.Number),
@@ -179,6 +185,7 @@ const DesignPage = Html.component({
 		placing: null,
 	}),
 	update: {
+		SavedParts: ($, { design, version }) => $.emit(PageEvents.Saved({ design, version })),
 		SelectedVersion: ($, { number }) => $.evolve({ menu: null }).run(showVersion($.props.design.id, number)),
 		WentToVersion: ($, { number }) => $.run(showVersion($.props.design.id, number)).emit(PageEvents.Went({ version: number })),
 		SelectedPlate: ($, { plate }) =>
@@ -607,6 +614,13 @@ const DesignPage = Html.component({
 							.attrs({ href: version.source, download: "", "aria-label": "Download source" })
 							.children(Icon(h, "code"), "Source"),
 					),
+					!plate &&
+						design.versions.length > 1 &&
+						Impact(h, {
+							key: `${version.number}/${h.props.printed}`,
+							props: { design, version, settings: h.props.settings, printed: h.props.printed, setup },
+							onEmit: { Saved: ({ saved }) => PageMessage.SavedParts(saved) },
+						}),
 					guidesOf(design, version.number).map((guide) =>
 						h.a
 							.key(guide.id)
@@ -775,11 +789,14 @@ export const designView = StudioDef.fragment(
 				if (design && view === "adjust")
 					return Bench(h, { key: `${id}/${number}`, props: { from: { design, version: number! }, setup: setup!, back, of }, onEmit });
 				if (design && view === "editor") return Editor(h, { key: `${id}/${number}`, props: { design, version: number!, setup: setup!, back, of }, onEmit });
+				const printed = number && printsOf(model.prints, id).find((p) => p.state === "completed" && p.plate === undefined && p.version <= number);
 				return design
 					? DesignPage(h, {
 							key: id,
 							props: {
 								design,
+								settings: model.sliceSettings,
+								printed: printed && printed.version !== number && (!printed.outcome || printed.outcome.result === "worked") ? printed.version : undefined,
 								setup,
 								printer,
 								back,
@@ -791,6 +808,7 @@ export const designView = StudioDef.fragment(
 								...(origin && { origin: { id: origin.id, title: origin.title } }),
 							},
 							onEmit: {
+								...onEmit,
 								Target: ({ printer }) => Message.SelectedTarget({ printer }),
 								Discussed: (discussed) => Message.ClickedDiscuss({ ...discussed, ...(chat && { chat: chat.id }) }),
 								Deleted: () => Message.DeletedDesign(),

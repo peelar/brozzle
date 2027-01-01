@@ -101,7 +101,13 @@ const Save = Command.make("Save", { args: { job: wire<Job>() } }, ({ job }) =>
 
 export const SaveDialog = Html.component({
 	name: "SaveDialog",
-	props: Schema.Struct({ origin: wire<Origin>(), current: wire<Current>(), studio: Schema.Boolean, disabled: Schema.Boolean }),
+	props: Schema.Struct({
+		origin: wire<Origin>(),
+		current: wire<Current>(),
+		studio: Schema.Boolean,
+		disabled: Schema.Boolean,
+		asCopy: Schema.optional(Schema.Boolean),
+	}),
 	model: Schema.Struct({
 		open: Schema.Boolean,
 		name: Schema.String,
@@ -153,12 +159,14 @@ export const SaveDialog = Html.component({
 			},
 			view: (dialog) =>
 				h.div.children(
-					dialog.trigger(h.button.class("button primary save-button").attr("disabled", h.props.disabled ? "" : undefined)).children(Icon(h, "save"), "Save"),
+					dialog
+						.trigger(h.button.class(h.props.asCopy ? "text-button" : "button primary save-button").attr("disabled", h.props.disabled ? "" : undefined))
+						.children(Icon(h, "save"), h.props.asCopy ? "Save as a new design" : "Save"),
 					dialog.portal(h.div)?.children(
 						dialog.backdrop(h.div.class("backdrop")),
 						dialog.viewport(h.div.class("viewport")).children(
 							dialog.popup(h.div.class("popup")).children(
-								dialog.title(h.h2.class("tag")).children("Save a version"),
+								dialog.title(h.h2.class("tag")).children(h.props.asCopy ? "Save a new design" : "Save a version"),
 								h.form
 									.class("fields")
 									.on("submit", () => submit(error?.stale ?? false))

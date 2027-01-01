@@ -1,0 +1,28 @@
+.revision-impact {
+	margin-top: 16px;
+	padding-top: 10px;
+	border-top: 1.5px solid var(--ink);
+	overflow-wrap: anywhere;
+}
+.revision-impact .estimate-pair {
+	font-size: 15px;
+	font-variant-numeric: tabular-nums;
+}
+.revision-impact .estimate-pair strong {
+	text-align: right;
+}
+.revision-impact .estimate-pair > strong {
+	display: block;
+	text-align: left;
+	margin-block: 12px 4px;
+}
+.changed-parts {
+	border-top: 1px solid var(--wall-dark);
+	margin-top: 10px;
+	padding-top: 12px;
+	font-size: 15px;
+}
+.changed-parts > :is(a, div) {
+	display: inline-flex;
+	margin-right: 14px;
+}
