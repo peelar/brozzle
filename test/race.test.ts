@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { AgentModel, Chat, Design, Draft, Project, Race } from "../src/api.ts";
-import { findModel, racersToName } from "../src/racers.ts";
+import { canSuggest, findModel, racersToName } from "../src/racers.ts";
 import { createStudio, until } from "./driver.ts";
 
 const model = (name: string, id = name.toLowerCase(), more: Partial<AgentModel> = {}): AgentModel => ({
@@ -35,6 +35,11 @@ it("a name means the newest model of it, and the plain one of its kinds", () => 
 	);
 });
 
+it("the agent offers a race by itself only between providers", () => {
+	assert.equal(canSuggest([model("Claude Fable 5.2"), model("Grok 4.7")]), false);
+	assert.equal(canSuggest([model("Claude Fable 5.2"), model("GPT-6.3 Astra", "gpt-6.3-astra", { provider: "chatgpt" })]), true);
+});
+
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 type Card = { task: string; racers: { provider: string; model: string; name: string; why: string }[] };
 
@@ -61,6 +66,22 @@ describe("models race", { skip: !hasCad && "solidcraft-cli is not installed" }, 
 	};
 	const over = () => until("the race is over", async () => ((await race())?.endedAt ? race() : undefined), 60);
 
+	it("isn't offered unasked with one provider connected", async () => {
+		await offer("A design box 20", false);
+		await studio.ask("idle");
+		assert.equal(await studio.ask("offered"), undefined);
+		await studio.ask("connectAnother");
+		await offer("A design box 20", false);
+		await studio.ask("race", { task: (await card()).task });
+		await studio.ask("idle");
+		// Once is enough, unless the user asks.
+		await offer("A design box 20", false);
+		await studio.ask("idle");
+		assert.equal(await studio.ask("offered"), undefined);
+		await offer("A design box 20");
+		await card();
+	});
+
 	it("starts nothing before the person taps, and nothing when they say no", async () => {
 		await offer("A design box 20");
 		const { task, racers } = await card();
@@ -72,10 +93,6 @@ describe("models race", { skip: !hasCad && "solidcraft-cli is not installed" }, 
 		await studio.ask("race", { task });
 		await studio.ask("idle");
 		assert.deepEqual(await studio.ask("races"), []);
-		// Once is enough, unless the user asks.
-		await offer("A design box 20", false);
-		await studio.ask("idle");
-		assert.equal(await studio.ask("offered"), undefined);
 	});
 
 	it("every model makes a design of its own, and the chat goes on with the picked one", async () => {

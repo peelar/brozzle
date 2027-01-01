@@ -40,7 +40,7 @@ const offer = {
 		{ model: "astra", why: "Strong at clean shapes" },
 		{ model: "grok", why: "Tends to try something else" },
 	],
-	asked: false,
+	asked: true,
 };
 const words = ({ content }) => (typeof content === "string" ? content : content.map(({ text }) => text ?? "").join("\n"));
 
@@ -131,7 +131,9 @@ test("models race for a design, and the chat goes on with the picked one", { tim
 	};
 	const post = (path, options) => phone.request.post(origin + path, { headers: { origin }, ...options });
 	assert.ok((await post("/api/token", { data: { key: crypto.randomUUID() } })).ok());
-	const { chat } = await (await post("/api/messages", { multipart: { id: crypto.randomUUID(), text: "I want a nice phone stand for my desk" } })).json();
+	const { chat } = await (
+		await post("/api/messages", { multipart: { id: crypto.randomUUID(), text: "Let three models try a nice phone stand for my desk" } })
+	).json();
 	const both = (act) => Promise.all(Object.values(pages).map(act));
 	await both((page) => page.goto(`${origin}/chats/${chat}`));
 	await both((page) => page.getByRole("button", { name: "Start the race" }).waitFor());

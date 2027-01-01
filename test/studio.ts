@@ -14,7 +14,7 @@ import { changeDraft, draftStep, getDraft, goTo, onDraftChanged, takeNews } from
 import { queueReprint } from "../src/direct-queue.ts";
 import { requestQueueReview } from "../src/external.ts";
 import { addFile } from "../src/library.ts";
-import { checkRacers, pickRacer, RaceOffer, stopRace } from "../src/race.ts";
+import { checkRacers, pickRacer, RaceOffer, racing, stopRace } from "../src/race.ts";
 import { RacesDoc } from "../src/races.ts";
 import { changeMemories, MemoriesDoc } from "../src/memories.ts";
 import { recordHistoryOutcome, recordOutcome } from "../src/outcomes.ts";
@@ -249,6 +249,11 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			await chat.waitForIdle(context);
 			const result = (await read()).find(({ model }) => model?.[0]?.role === "toolResult")?.model?.[0] as { content: { text?: string }[] };
 			return result.content.map(({ text }) => text ?? "").join("\n");
+		},
+		/** A model of a second provider, to offer but not to run. */
+		connectAnother: async () => {
+			const { offered } = racing;
+			racing.offered = () => [...offered(), { provider: "openrouter", providerName: "OpenRouter", id: "x-ai/grok-4.7", name: "Grok 4.7", efforts: ["off"] }];
 		},
 		/** The models on the race card the agent shows. */
 		offered: async () =>

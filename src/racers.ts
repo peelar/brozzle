@@ -30,6 +30,9 @@ export function findModel(models: readonly AgentModel[], name: string): AgentMod
 	return matching.toSorted((a, b) => versionOf(b) - versionOf(a) || words(a.name).length - words(b.name).length)[0];
 }
 
+/** Whether the agent may offer a race by itself: only between models of more than one provider. */
+export const canSuggest = (models: readonly AgentModel[]) => new Set(models.map(({ provider }) => provider)).size > 1;
+
 /** Claude Code says “Fable 5.2” where others say “Claude Fable 5.2”. */
 const plain = (name: string) => name.replace(/^Claude /, "");
 

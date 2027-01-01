@@ -25,7 +25,7 @@ import { chatModeling, MODELING } from "./modeling.ts";
 import { Refused } from "./portable.ts";
 import { event } from "./print-job.ts";
 import { projectContext } from "./projects.ts";
-import { findModel, racersToName } from "./racers.ts";
+import { canSuggest, findModel, racersToName } from "./racers.ts";
 import { RacesDoc } from "./races.ts";
 import { tell, tellQuestion } from "./replies.ts";
 
@@ -64,7 +64,10 @@ export const raceSection = section("race", async ({ read, conversationId }, cont
 	if (models.length < 2) return undefined;
 	const named = racersToName(models);
 	const more = models.length - named.length;
-	return `Several models can design the same thing at once, and the user picks the best one. That is a race. It shows real alternatives when the shape is open: a stand, a handle, an organizer, something decorative, or a design that several attempts didn't get right. Once it is clear what to make and there is more than one good way to do it, call offer_race instead of designing at once, or right after your first version. Offer it by yourself once per chat, and not for a part with one obvious shape, a change of size or a fix. When the user asks for a race, or for several models to try, call offer_race whatever the part.
+	const when = canSuggest(models)
+		? `It shows real alternatives when the shape is open: a stand, a handle, an organizer, something decorative, or a design that several attempts didn't get right. Once it is clear what to make and there is more than one good way to do it, call offer_race instead of designing at once, or right after your first version. Offer it by yourself once per chat, and not for a part with one obvious shape, a change of size or a fix.`
+		: "Only one provider is connected, so never offer or mention it by yourself.";
+	return `Several models can design the same thing at once, and the user picks the best one. That is a race. ${when} When the user asks for a race, or for several models to try, call offer_race whatever the part.
 Propose three models, strong ones from different makers, unless the user named them. They can swap them on the card, and only their tap starts the race. Say first in a sentence what the models would be designing. Each of them uses the user's tokens, so never say that it is free.
 Models to propose: ${named.map(({ name, providerName }) => `${name} (${providerName})`).join(", ")}.${more ? ` ${more} more can race too, by the name the user gives them.` : ""}`;
 });
@@ -128,6 +131,8 @@ export const offerRace = defineTool({
 		if (answer?.kind !== "value") {
 			const models = able();
 			if (models.length < 2) return text("Only one model is connected, so nothing can race. More are added in Settings → Agents.", true);
+			if (!asked && !canSuggest(models))
+				return text("Only one provider is connected, and the user hasn't asked for a race. Nothing is shown. Design it yourself.");
 			const proposed: RacerPick[] = [];
 			for (const { model, why } of racers) {
 				const found = findModel(models, model);
