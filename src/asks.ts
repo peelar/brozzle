@@ -144,7 +144,7 @@ export const askMarkup = defineTool({
 
 /** When to call suggest_replies. Part of what every chat agent knows, whichever provider runs it. */
 export const REPLIES = `Whenever your message asks the user something and you can name the few answers they are likely to give, call suggest_replies with those answers, so they can tap one. This includes a small question at the end of a longer message: which of two ways, which material, yes or no. When you made, changed or sliced something, or report a blocker you cannot resolve, call it with the next step they would ask for: one by default, or two when both are useful. Name the part or version when it matters, such as “Retry slicing the board” after a timeout or “Prepare the board for printing” once its design is ready.
-Leave it out when you only answered the user's question and ask nothing back; when only they know the answer, such as what to make, a name or a measurement; when a form, drawing request, project offer or print approval card already asks; and when a reply would add nothing, such as thanks, OK or tell me more.`;
+Leave it out when you only answered the user's question and ask nothing back; when only they know the answer, such as what to make, a name or a measurement; when a form, drawing request, project offer, race offer or print approval card already asks; and when a reply would add nothing, such as thanks, OK or tell me more.`;
 
 export const suggestReplies = defineTool({
 	name: "suggest_replies",

@@ -1,5 +1,6 @@
 // Studio chats that run Claude Code, with a scripted CLI. The studio, its transcript and its MCP tools are real.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,8 +9,8 @@ import { type Conversation, LiveDoc, type TaskId } from "@earendil-works/pi-dura
 import { until } from "./driver.ts";
 
 type Block = { type: "text"; text: string } | { type: "image"; source: { data: string } };
-/** One run of the CLI: whether it had the studio's tools, and what it was asked. */
-type Run = { tools: boolean; content: Block[] };
+/** One run of the CLI: whether it had the studio's tools, what it was asked, and with which model and instructions. */
+type Run = { tools: boolean; content: Block[]; model: string; prompt: string; offered?: string[]; api?: string };
 
 const data = mkdtempSync(join(tmpdir(), "claude-chat-"));
 const LOG = join(data, "runs.jsonl");
@@ -72,9 +73,18 @@ if (args[0] === 'auth') { send({ loggedIn: true }); process.exit(0); }
 let input = ''; for await (const chunk of process.stdin) input += chunk;
 const { content } = JSON.parse(input).message;
 const { brozzle } = JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers;
-appendFileSync(${JSON.stringify(LOG)}, JSON.stringify({ tools: !!brozzle, content }) + '\\n');
+const call = async (method, params) => (await (await fetch(brozzle.url, {
+  method: 'POST',
+  headers: { authorization: 'Bearer ' + process.env.BROZZLE_MCP_TOKEN, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+})).json()).result;
+const seen = content.at(-1).text?.includes('The race starts.') && {
+  offered: (await call('tools/list', {})).tools.map(({ name }) => name),
+  api: (await call('tools/call', { name: 'search', arguments: { query: 'api' } })).content[0].text,
+};
+appendFileSync(${JSON.stringify(LOG)}, JSON.stringify({ ...seen, tools: !!brozzle, content, model: args[args.indexOf('--model') + 1], prompt: args[args.indexOf('--append-system-prompt') + 1] }) + '\\n');
 let result = 'Done.';
-const [, name, params] = /^call (\\w+) (.*)$/s.exec(content.at(-1).text ?? '') ?? [];
+const [, name, params] = /^(?:\\[Studio event\\] The race starts\\. The brief:\\n)?call (\\w+) (.*)$/s.exec(content.at(-1).text ?? '') ?? [];
 if (brozzle && name) {
   send({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'Calling. ' } } });
   const response = await fetch(brozzle.url, {
@@ -85,7 +95,7 @@ if (brozzle && name) {
     signal: AbortSignal.timeout(Math.max(60_000, brozzle.timeout ?? 0) / 20),
   });
   const answer = (await response.json()).result;
-  if (name.startsWith('ask_') && !answer.isError) await new Promise(() => setInterval(() => {}, 1000)); // The studio ends the turn.
+  if (/^ask_|^offer_race$/.test(name) && !answer.isError) await new Promise(() => setInterval(() => {}, 1000)); // The studio ends the turn.
   result = answer.content[0].text;
   send({ type: 'stream_event', event: { delta: { type: 'text_delta', text: result } } });
 }
@@ -193,4 +203,61 @@ it("Claude offers next steps, and comes back to a chat by itself", async () => {
 	assert.match(await say(chat, 'call notify_user {"title":"Brim lifts","body":"Look at it"}'), /No phone or browser has notifications on/);
 	await say(chat, 'call sleep {"minutes":60,"note":"Later"}');
 	assert.match(await say(chat, "call cancel_sleep {}"), /Cancelled/);
+});
+
+const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
+it("Claude offers a race, and its own models run in it with the tools to model only", { skip: !hasCad && "solidcraft-cli is not installed" }, async () => {
+	const { RaceOffer, checkRacers } = await import("../src/race.ts");
+	const { RacesDoc } = await import("../src/races.ts");
+	const chat = await studio.chats.start("race", "Race", false);
+	const code = `const denied = [];
+await designs.open("base");
+for (const call of [() => slicer.slice({}), () => printers.status(), () => designs.list(), () => designs.save("Base", "Over the one the person has")]) try { await call(); denied.push(""); } catch (error) { denied.push(error.message); }
+return { denied, saved: await designs.save("Box", "A box", "one-off", { new_design: true }) };`;
+	const base = `await cad.newDesign("Base"); await cad.command("solid.box", { length: 20, width: 20, height: 20 }); return designs.save("Base", "A box");`;
+	await say(chat, `call execute ${JSON.stringify({ request_id: crypto.randomUUID(), code: base })}`);
+	const brief = `call execute ${JSON.stringify({ request_id: crypto.randomUUID(), code })}`;
+	const racers = ["opus", "sonnet"].map((model) => ({ model, why: "Strong at shapes" }));
+	await begin(chat, `call offer_race ${JSON.stringify({ title: "Box", brief, racers, asked: true })}`);
+	const { details } = await card(chat);
+	const offered = (details as unknown as { racers: { provider: string; model: string }[] }).racers;
+	assert.deepEqual(
+		offered.map(({ provider }) => provider),
+		["claude-code", "claude-code"],
+	);
+	const before = chatRuns().length;
+	const chosen = checkRacers(offered.map(({ provider, model }) => ({ provider, model })));
+	await studio.harness.signal(details.task, RaceOffer, "offer", { accept: true, racers: chosen }, context);
+	const race = await until(
+		"the race is over",
+		async () => Object.values((await studio.harness.snapshot(RacesDoc, context))!.races).find(({ endedAt }) => endedAt),
+		60,
+	);
+	for (const { state, saved, said } of race.racers) {
+		assert.deepEqual([state, saved?.version, saved?.size], ["done", 1, [20, 20, 20]], said);
+		const { denied } = JSON.parse(said!.slice(said!.indexOf("{")));
+		assert.ok(denied.every(Boolean), denied.join("\n"));
+		assert.match(denied[3], /In a race you save a design of your own/);
+	}
+	assert.equal(new Set(race.racers.map(({ saved }) => saved!.design)).size, 2);
+	const raced = chatRuns()
+		.slice(before)
+		.filter(({ content }) => JSON.stringify(content.at(-1)).includes("The race starts."));
+	assert.equal(new Set(raced.map(({ model }) => model)).size, 2, "each ran on its own model");
+	for (const { prompt, offered, api } of raced) {
+		assert.match(prompt, /You are one of several models/);
+		assert.deepEqual(offered?.toSorted(), ["execute", "search"]);
+		const methods = api!.split("\n").flatMap((line) => /^((?:cad|designs|slicer|printers|queue|projects|fits|remix)\.\w+)\(/.exec(line)?.[1] ?? []);
+		assert.deepEqual(
+			methods.filter((name) => !name.startsWith("cad.")),
+			["designs.open", "designs.save"],
+		);
+	}
+	const { listDesigns } = await import("../src/designs.ts");
+	assert.equal((await listDesigns()).find(({ id }) => id === "base")!.versions.length, 1, "the person's own design stays as it was");
+	await chat.waitForIdle(context);
+	assert.ok(
+		chatRuns().some(({ content }) => JSON.stringify(content.at(-1)).includes("is over.")),
+		"the chat hears how it ended",
+	);
 });

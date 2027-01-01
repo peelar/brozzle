@@ -17,6 +17,7 @@ import { byAgent, sizeProblem, sizesOf } from "./part-sizes.ts";
 import { KEPT_DAYS, printsOf, standing } from "./pieces.ts";
 import { cleanText, Refused } from "./portable.ts";
 import { PrintsDoc } from "./print-job.ts";
+import { homeOf } from "./races.ts";
 import { verifyReference } from "./references.ts";
 import { copyScenes } from "./scenes.ts";
 import { show } from "./visuals.ts";
@@ -740,7 +741,8 @@ async function summarize(project: Project, isUnnamed: boolean, prints: Parameter
 
 export const projectContext = section("projects", async ({ read, conversationId }, context) => {
 	const doc = await read.snapshot(ProjectsDoc, context);
-	const linked = doc?.projects.filter((p) => p.chats.includes(String(conversationId)));
+	const chat = await homeOf(read, conversationId, context);
+	const linked = doc?.projects.filter((p) => p.chats.includes(chat));
 	if (!doc || !linked?.length) return;
 	const { prints } = (await read.snapshot(PrintsDoc, context)) ?? { prints: {} };
 	const projects = await Promise.all(linked.slice(0, 3).map((project) => summarize(project, isUnnamed(doc, project), prints)));

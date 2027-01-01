@@ -43,6 +43,7 @@ import { callMcp, mcpTools, type Output, text, type Tool } from "./mcp.ts";
 import { areasOf, together } from "./plates.ts";
 import { Refused } from "./portable.ts";
 import { adoptDesign, checkPlacements, ProjectsDoc } from "./projects.ts";
+import { checkOwn, homeOf, keepSaved, racerIn } from "./races.ts";
 import { motionFields } from "./motion.ts";
 import { combineRequirements, unmet } from "./requirements.ts";
 import { impact } from "./impact.ts";
@@ -176,6 +177,12 @@ export function restDraft(owner: ConversationId): void {
 	if (!session) return;
 	session.isWorking = false;
 	closeWhenIdle(session);
+}
+
+/** Nobody goes on with this design in its own chat, so its CAD program closes at once. */
+export async function closeDraft(owner: ConversationId): Promise<void> {
+	const session = [...sessions.values()].find((session) => session.owner === owner);
+	if (session) await inTurn(session.notes.chat, () => closeProgram(session));
 }
 
 function closeWhenIdle(session: Session): void {
@@ -564,7 +571,7 @@ function tell(result: Output, facts: object): Output {
 	return Object.keys(facts).length ? { ...result, output: [...text(facts).output, ...result.output] } : result;
 }
 const keptAs = (saved: SavedVersion | undefined) => (saved ? { unsaved_changes_kept_as: { design_id: saved.design, version: saved.version } } : {});
-/** Makes room for another design. Says for the agent what became of the open one. */
+/** Makes room for another design. Says for the agent what became of the open one. A racer's attempts are not kept. */
 async function replaced(session: Session, client: Client, discard: boolean | undefined): Promise<object> {
 	try {
 		return keptAs(discard ? undefined : await keepUnsaved(session, client));
@@ -581,9 +588,9 @@ const newDesign = defineTool({
 	name: "new_design",
 	description: "Start from an empty design. Unsaved changes of the open one are kept as a version.",
 	parameters: obj({ name: str(), discard_unsaved }),
-	execute: ({ name, discard_unsaved: discard }, { conversationId }) =>
-		change(conversationId, async (client, session) => {
-			const kept = await replaced(session, client, discard);
+	execute: ({ name, discard_unsaved: discard }, tool, context) =>
+		change(tool.conversationId, async (client, session) => {
+			const kept = await replaced(session, client, discard || !!(await racerIn(tool, tool.conversationId, context)));
 			const result = await run(client, "new_design", { name });
 			await keepNotes(session, { plates: [] });
 			await keep(session, client, { base: null, name });
@@ -601,11 +608,11 @@ const openDesign = defineTool({
 		version: opt(int({ description: "Default: the one the user is on" })),
 		discard_unsaved,
 	}),
-	execute: async ({ attachment, design_id: id, version, discard_unsaved: discard }, { conversationId }) => {
+	execute: async ({ attachment, design_id: id, version, discard_unsaved: discard }, tool, context) => {
 		const found = attachment ? undefined : await findVersion(id, version);
 		if (!attachment && !found) throw new Error("There is no such design or version. list_designs names them.");
-		return change(conversationId, async (client, session) => {
-			const kept = await replaced(session, client, discard);
+		return change(tool.conversationId, async (client, session) => {
+			const kept = await replaced(session, client, discard || !!(await racerIn(tool, tool.conversationId, context)));
 			if (found) await openVersion(session, client, { design: id!, version: found.number });
 			else {
 				await run(client, "open", { path: attachment! });
@@ -797,6 +804,9 @@ const saveVersion = defineTool({
 			if (pending && requested !== undefined && requested !== pending.design)
 				throw new Refused("Correct the open draft before saving it to a different design.");
 			const design_id = requested ?? pending?.design;
+			const entry = await racerIn(tool, tool.conversationId, context);
+			if (entry) checkOwn(entry, design_id);
+			const chat = await homeOf(tool, tool.conversationId, context);
 			const saved = await oneAtATime(async () => {
 				const newest = design_id ? (await versionNumbers(design_id))[0] : undefined;
 				const seen = base?.newest ?? base?.version;
@@ -833,14 +843,15 @@ const saveVersion = defineTool({
 				const result = await writeVersion(client, {
 					review,
 					design: design_id ?? null,
-					name,
+					// Racers design the same thing, so their designs would all have one name.
+					name: entry ? `${name} (${entry.racer.name})` : name,
 					kind,
 					note: reason && !note.includes(reason) ? [note, reason].join(" ") : note,
 					targets: requirements,
-					chat: session.notes.chat,
+					chat,
 					...(base && base.id === design_id && { from: base.version }),
 					plates: session.notes.plates,
-					author: "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
+					author: entry ? entry.racer.name : "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
 				});
 				const difference =
 					prior &&
@@ -849,9 +860,11 @@ const saveVersion = defineTool({
 			}).finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
 			const { design, version, size, library, bodies } = saved;
 			await keep(session, client, { base: { id: design, version, newest: version }, name });
-			const { chat } = session.notes;
 			const affected = design_id ? await relatedDesigns(design) : [];
-			const project = await tool.commit((tx) => adoptDesign(tx, { design, name, chat, alone, projectName: project_name }), context);
+			const project = await tool.commit(async (tx) => {
+				if (entry) await keepSaved(tx, tool.conversationId, { design, version, size });
+				return adoptDesign(tx, { design, name, chat, alone, projectName: project_name });
+			}, context);
 			return {
 				output: [
 					{

@@ -44,6 +44,7 @@ import {
 	weight,
 	Wordmark,
 } from "./ui.ts";
+import { RaceCard, RaceOffer } from "./race.ts";
 import { Crumbs, crumbs, here, PageHeader, wayBack } from "./trail.ts";
 import { versionOf } from "./versions.ts";
 import { poster } from "./poster.ts";
@@ -510,6 +511,8 @@ const assistantParts = (
 					)
 			);
 		}
+		// The race has a row of its own, see `log`.
+		if (visual?.kind === "race") return false;
 		if (visual) {
 			const design = designs.find((d) => d.id === visual.design);
 			const version = design?.versions.find((v) => v.number === visual.version);
@@ -558,6 +561,8 @@ const assistantParts = (
 		// A taken offer shows as the saved project's card that follows.
 		if (part.name === "offer_project" && !result?.isError)
 			return !!result?.text.startsWith("The user tapped Not now") && h.p.key(part.id).class("meta").children("Not kept in a project");
+		if (part.name === "offer_race" && !result?.isError)
+			return !!result?.text.startsWith("The user tapped Not now") && h.p.key(part.id).class("meta").children("No race");
 		if (part.name === "ask_dimensions" && !result?.isError) {
 			if (!result) return false;
 			return h.p
@@ -622,7 +627,7 @@ const entryView = (
 					),
 				);
 			}
-			return row.children(Icon(h, entry.wake ? "clock" : "prints"), h.span(entry.text));
+			return row.children(Icon(h, entry.wake ? "clock" : entry.race ? "designs" : "prints"), h.span(entry.text));
 		case "topic":
 			return row.children(h.span("New topic"));
 		// Shown with its call.
@@ -942,9 +947,10 @@ const designsOf = (model: StudioModel, designs: readonly Design[]) => {
 const waitingFor = (h: H, key: string) => h.p.key(key).class("meta").children("Loading the design…");
 
 /** What a paused call of the agent asks the person to do. Answering it goes back to the call. */
-const asked = (h: H, chat: string, ask: Ask, designs: readonly Design[]) => {
+const asked = (h: H, chat: string, ask: Ask, designs: readonly Design[], models: readonly AgentModel[]) => {
 	if (ask.tool === "ask_dimensions") return dimensionForm(h, chat, ask);
 	if (ask.tool === "offer_project") return ProjectOffer(h, { key: ask.task, props: { chat, ask } });
+	if (ask.tool === "offer_race") return RaceOffer(h, { key: ask.task, props: { chat, ask, models } });
 	const design = designs.find(({ id }) => id === ask.design);
 	const version = design?.versions.find(({ number }) => number === ask.version);
 	if (!design || !version) return waitingFor(h, ask.task);
@@ -1112,6 +1118,16 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 								entry.type === "event" && entry.job ? model.prints[entry.job] : undefined,
 								[...(taken.get(entry.id) ?? []), ...(steps.taken.get(entry.id) ?? [])].join(" "),
 							),
+							...(entry.type === "result" && entry.visual?.kind === "race"
+								? model.races
+										.filter(({ id }) => entry.visual?.kind === "race" && id === entry.visual.id)
+										.map((race) =>
+											h.li
+												.key(`race-${race.id}`)
+												.class("entry assistant")
+												.children(RaceCard(h, { key: race.id, props: { race, designs: loaded } })),
+										)
+								: []),
 							...(steps.chats.has(entry.id)
 								? [
 										h.li
@@ -1138,7 +1154,7 @@ const log = StudioDef.fragment((h, model: StudioModel) => {
 							),
 						]),
 					),
-					model.live.ask && model.chat && asked(h, model.chat, model.live.ask, designs),
+					model.live.ask && model.chat && asked(h, model.chat, model.live.ask, designs, AsyncResult.getOrElse(h.queries.agents, () => null)?.models ?? []),
 					busy &&
 						!model.live.ask &&
 						h.div

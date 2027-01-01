@@ -27,6 +27,8 @@ import { showInUse } from "./scenes.ts";
 import { programTools } from "./program.ts";
 import type { Tool } from "./mcp.ts";
 import { PrintJob, PrintsDoc } from "./print-job.ts";
+import { offerRace, racerExtension, raceSection, racing, RunRace } from "./race.ts";
+import { RacesDoc } from "./races.ts";
 import { keepHistory } from "./print-history.ts";
 import { hasOwnPrinters, onPrintersChanged, ownConnection, readyPrinters, retryPrinters, usePrinters } from "./printers.ts";
 import {
@@ -163,6 +165,7 @@ const studio = (connected = false) =>
 			section("modeling", () => MODELING, { tag: false }),
 			preferences,
 			projectContext,
+			raceSection,
 			section("print", () => (hasPrinter() ? PRINT : undefined), { tag: false }),
 			section("own-printers", () => (hasOwnPrinters() ? ownPrinterNotes() : UNKNOWN_PRINTER)),
 			section("printer", () => (!hasPrinter() ? NO_PRINTER : ["checking", "ready"].includes(connection.step) ? undefined : UNREACHABLE)),
@@ -192,17 +195,18 @@ const studio = (connected = false) =>
 			noteProjectTool,
 			askMarkup,
 			offerProject,
+			offerRace,
 			suggestReplies,
 			sleep,
 			cancelSleep,
 			notifyUser,
 			...(connected ? [...printerControls, requestLanPrint] : []),
 		],
-		tasks: [PrintJob, LanPrint, Sleep, NameChat],
+		tasks: [PrintJob, LanPrint, Sleep, NameChat, RunRace],
 	});
 
 const registry = createRegistry();
-for (const extension of [studio(), webSearch, fitImages, keepPictures, tellReplies, claudeChat]) registry.install(extension);
+for (const extension of [studio(), webSearch, fitImages, keepPictures, tellReplies, racerExtension, claudeChat]) registry.install(extension);
 
 const RETRY = 30_000;
 const changes = new EventEmitter().setMaxListeners(0);
@@ -310,7 +314,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	);
 	// Watching a document needs it to exist.
 	await harness.commit(async (tx) => {
-		await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc), tx.doc(MemoriesDoc), tx.doc(ProjectsDoc)]);
+		await Promise.all([tx.doc(ChatsDoc), tx.doc(PrintsDoc), tx.doc(MemoriesDoc), tx.doc(ProjectsDoc), tx.doc(RacesDoc)]);
 	}, context);
 	readProjectsWith(async () => (await harness.snapshot(ProjectsDoc, context))!.projects);
 	await upgrade(harness);
@@ -366,11 +370,22 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 
 	const chosen = (doc: AgentDefaults): AgentPick => ({ provider: doc.chatProvider, model: doc.chatModel, effort: doc.chatEffort });
 	const settings = (pick: ResolvedAgentPick) => ({ model: providers.modelRef(pick), thinkingLevel: pick.effort });
-	const chats = createChats(harness, (doc, own) => {
+	const agent = (doc: AgentDefaults, own?: AgentPick, isRacer = false) => {
 		const pick = resolve(own, chosen(doc));
 		const extensions = providers.get(pick.provider)?.extensions;
+		if (isRacer)
+			return { ...AGENT, ...settings(pick), extensions: extensions ? [...extensions, fitImages] : [racerExtension, webSearch, fitImages, keepPictures] };
 		return { ...AGENT, ...settings(pick), ...(extensions && { extensions: [...extensions, fitImages, tellReplies] }) };
-	});
+	};
+	const chats = createChats(harness, agent);
+	racing.agent = agent;
+	racing.offered = () => providers.offered(models);
+	racing.modelFailure = providers.modelFailure;
+	racing.ranOn = (pick, provider, model) => {
+		const asked = providers.modelRef({ provider: pick.provider!, model: pick.model! });
+		if (asked.modelId === model && providers.ownerOf(provider)?.id === pick.provider) return undefined;
+		return models.getModel(provider, model)?.name ?? model;
+	};
 	reconfigure = () => chats.configure();
 	const choices = async (): Promise<AgentChoices> => {
 		const doc = (await harness.snapshot(ChatsDoc, context))!;

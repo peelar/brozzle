@@ -99,6 +99,8 @@ const RULED = [
 	"/projects/lamp|Add|Note",
 	"/projects/lamp|Add|Design",
 	"/projects/lamp|Edit Cable box in this project",
+	"offer:/chats/5",
+	"race:/chats/5",
 ];
 const fake = async <T = unknown>(path: string): Promise<T> => (await fetch(`${url}/fake/${path}`)).json() as Promise<T>;
 const log = () => fake<string[]>("log");
@@ -2022,6 +2024,97 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await offer.count(), 0);
 		});
 
+		it("offers a race that only a tap starts, between the models the person chooses", async () => {
+			await start("/chats/5");
+			await fake("ask?chat=5&tool=offer_race");
+			const offer = page.getByRole("region", { name: "Race between models" });
+			const models = offer.getByRole("combobox");
+			await offer.getByText("Race: Headphone stand").waitFor();
+			assert.equal(await models.count(), 3);
+			// A model that races already isn't on the other lists.
+			await models.nth(2).locator("option", { hasText: "GPT-6.1 Sol" }).waitFor({ state: "attached" });
+			assert.equal(await models.nth(2).locator("option", { hasText: "GPT-6.3 Astra" }).count(), 0);
+			await models.nth(2).selectOption({ label: "GPT-6.1 Sol" });
+			await offer.getByRole("button", { name: "Add a model" }).click();
+			assert.equal(await models.count(), 4);
+			await shot("race-offer");
+			await offer.getByRole("button", { name: "Leave out GPT-6.2 Sol" }).click();
+			await offer.getByRole("button", { name: "Start the race" }).click();
+			const race = page.getByRole("region", { name: "Race: Headphone stand" });
+			await race.waitFor();
+			assert.equal(await offer.count(), 0);
+			assert.deepEqual(await race.locator(".race-lane strong").allInnerTexts(), ["GPT-6.3 Astra", "GPT-6.1 Sol", "GPT-6 Luna"]);
+			await fake("ask?chat=5&tool=offer_race");
+			await offer.getByRole("button", { name: "Not now" }).click();
+			await page.getByText("No race", { exact: true }).waitFor();
+		});
+
+		it("shows a race live, each design in 3D when looked at, and goes on with the picked one", async () => {
+			await start("/chats/5");
+			await fake("ask?chat=5&tool=offer_race");
+			await page.getByRole("button", { name: "Start the race" }).click();
+			const race = page.getByRole("region", { name: "Race: Headphone stand" });
+			const lane = (name: string) => race.getByRole("button", { name });
+			await race.getByText("The shape appears here as it is built.").waitFor();
+			await lane("GPT-6 Luna Thinking").waitFor();
+			await fake("race?chat=5&to=shapes");
+			await race.locator("canvas[data-triangles]").waitFor();
+			await lane("GPT-6.2 Sol Designing").click();
+			await race.getByRole("img", { name: "GPT-6.2 Sol’s design in 3D" }).waitFor();
+			await race.locator(".race-still img:not([hidden])").nth(1).waitFor();
+			assert.equal(await race.getByRole("button", { name: "Pick this one" }).count(), 0, "nothing to pick before it is saved");
+			await fake("race?chat=5&to=first");
+			await race.getByText("1 of 3 ready").waitFor();
+			await race.getByText("Two flat parts that slide together.").waitFor();
+			await race.getByRole("button", { name: "Stop" }).waitFor();
+			await fake("race?chat=5&to=over");
+			await race.getByRole("button", { name: "Stop" }).waitFor({ state: "detached" });
+			await lane("GPT-6 Luna No design").click();
+			await race.getByText("The model ran out of tokens.").waitFor();
+			await shot("race-failed");
+			await lane("GPT-6.3 Astra Ready in 3 min").click();
+			await race.getByRole("button", { name: "Pick this one" }).click();
+			await lane("GPT-6.3 Astra Your pick").waitFor();
+			await page.getByText("Picked the design of GPT-6.3 Astra.").waitFor();
+			await lane("GPT-6.2 Sol").click();
+			await race.getByRole("button", { name: "Pick this one instead" }).waitFor();
+			await shot("race-other-pick");
+			assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+			// It is all there again after a reload.
+			await page.reload();
+			await lane("GPT-6.3 Astra Your pick").waitFor();
+			// The person may change their mind, and may delete a design they didn't go on with.
+			await lane("GPT-6.2 Sol").click();
+			await race.getByRole("button", { name: "Pick this one instead" }).click();
+			await lane("GPT-6.2 Sol Your pick").waitFor();
+			assert.ok((await page.request.post(`${url}/api/designs/delete`, { data: { design: "headphone-hook" } })).ok());
+			await page.reload();
+			await lane("GPT-6.3 Astra Deleted").click();
+			await race.getByText("Its design was deleted.").waitFor();
+			assert.equal(await race.getByRole("button", { name: /^Pick/ }).count(), 0);
+			await shot("race-deleted");
+		});
+
+		it("fits a race of four, and stops it", async () => {
+			await start("/chats/5");
+			await fake("ask?chat=5&tool=offer_race");
+			await page.getByRole("button", { name: "Add a model" }).click();
+			await page.getByRole("button", { name: "Start the race" }).click();
+			const race = page.getByRole("region", { name: "Race: Headphone stand" });
+			await fake("race?chat=5&to=first");
+			await race.getByText("1 of 4 ready").waitFor();
+			await race.locator("canvas[data-triangles]").waitFor();
+			await shot("race-four");
+			const boxes = await race.locator(".race-lane").evaluateAll((lanes) => lanes.map((lane) => lane.getBoundingClientRect().toJSON() as DOMRect));
+			assert.equal(new Set(boxes.map(({ top }) => top)).size, mobile ? 2 : 1, "two rows on a phone");
+			for (const { left, right } of boxes) assert.ok(left >= 0 && right <= page.viewportSize()!.width);
+			await race.getByRole("button", { name: "Stop" }).click();
+			await race.getByRole("button", { name: "GPT-6 Luna Stopped" }).click();
+			await race.getByText("It was stopped before it had a design.").waitFor();
+			assert.equal(await race.getByRole("button", { name: "Stop", exact: true }).count(), 0);
+			await shot("race-stopped");
+		});
+
 		it("opens the original chat behind a recalled observation", async () => {
 			await start("/chats/3");
 			await page.getByRole("link", { name: /Drawer dividers for the workshop Read past chat/ }).click();
@@ -2341,13 +2434,24 @@ for (const [label, viewport, mobile] of [
 			await withoutSolidCraft();
 			const wrong: string[] = [];
 			for (const state of RULED) {
-				const [where, ...presses] = state.replace(/^(empty|alone):/, "").split("|");
+				const [where, ...presses] = state.replace(/^(empty|alone|offer|race):/, "").split("|");
 				if (!mobile && presses.includes("Menu")) continue;
 				await start(where, state.startsWith("empty:") ? "reset?empty" : "reset");
 				if (state.startsWith("alone:")) {
 					await fake("alone");
 					await page.reload();
 					await page.waitForTimeout(400);
+				}
+				if (/^(offer|race):/.test(state)) {
+					await fake("ask?chat=5&tool=offer_race");
+					const begin = page.getByRole("button", { name: "Start the race" });
+					await begin.waitFor();
+					if (state.startsWith("race:")) {
+						await begin.click();
+						await page.getByRole("region", { name: "Race: Headphone stand" }).waitFor();
+						await fake("race?chat=5&to=over");
+						await page.getByRole("button", { name: "Pick this one" }).waitFor();
+					}
 				}
 				for (const name of presses) {
 					if (name === "Menu") await openMenu(page);

@@ -14,10 +14,13 @@ import { changeDraft, draftStep, getDraft, goTo, onDraftChanged, takeNews } from
 import { queueReprint } from "../src/direct-queue.ts";
 import { requestQueueReview } from "../src/external.ts";
 import { addFile } from "../src/library.ts";
+import { checkRacers, pickRacer, RaceOffer, stopRace } from "../src/race.ts";
+import { RacesDoc } from "../src/races.ts";
 import { changeMemories, MemoriesDoc } from "../src/memories.ts";
 import { recordHistoryOutcome, recordOutcome } from "../src/outcomes.ts";
 import { cancelScheduledPause, resumePlanned } from "../src/pauses.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
+import { ProjectsDoc } from "../src/projects.ts";
 import { photo } from "../src/printers.ts";
 import { followPrinters } from "../src/notices.ts";
 import { addDevice, removeDevices } from "../src/push.ts";
@@ -31,13 +34,14 @@ const AGENT = "gpt-6.3-astra";
 const call = (name: string, args: object) => fauxAssistantMessage(fauxToolCall(name, args as never), { stopReason: "toolUse" });
 
 /** "use a_tool {...}" calls a tool, "print 7" asks for a print, and "design ..." models something. */
-function agent(messages: Messages) {
+function agent(messages: Messages, model: string) {
 	const asked = messages.findLastIndex(({ role }) => role === "user");
 	const { content } = messages[asked]!;
 	const said = JSON.stringify(content);
 	const [first] = (Array.isArray(content) ? content : []) as { text?: string }[];
 	const results = messages.slice(asked + 1).filter(({ role }) => role === "toolResult");
-	if (/\bdesign /.test(said)) return design(said, results.filter(({ isError }) => !isError).length);
+	if (said.includes(`except ${model}`)) return fauxAssistantMessage([], { stopReason: "error", errorMessage: "The model refused." });
+	if (/\bdesign /.test(said) && !/"use offer_race/.test(said)) return design(said, results.filter(({ isError }) => !isError).length);
 	if (results.length) return fauxAssistantMessage("Done.");
 	const [, tool, args] = /^use (\w+) (.*)$/s.exec((typeof content === "string" ? content : first?.text) ?? "") ?? [];
 	if (tool) return call(tool, JSON.parse(args!));
@@ -94,7 +98,9 @@ async function namer(messages: Messages) {
 
 /** What the agent was told in its newest request. */
 let request: { prompt: string; pictures: string[] } = { prompt: "", pictures: [] };
-const faux = fauxProvider({ provider: "openai", models: [{ id: AGENT, input: ["text", "image"] }] });
+/** With `MODELS`, the studio has these too, by their ids. */
+const ids = [AGENT, ...(process.env.MODELS?.split(",") ?? [])];
+const faux = fauxProvider({ provider: "openai", models: ids.map((id) => ({ id, name: id, input: ["text", "image"] })) });
 /** How many pictures the print watcher asked the model about. */
 let looks = 0;
 /** The watcher's model sees what a test camera frame says it shows, in its JPEG comment. */
@@ -109,14 +115,14 @@ function watcher(messages: Messages) {
 	);
 }
 faux.setResponses(
-	Array.from({ length: 2000 }, () => ({ messages }: { messages: Messages }) => {
+	Array.from({ length: 2000 }, () => ({ messages }: { messages: Messages }, _options: unknown, _state: unknown, { id: model }: { id: string }) => {
 		const prompt = getCurrentSystemPrompt(messages);
 		if (prompt === WATCHER_PROMPT) return watcher(messages);
 		if (prompt === NAMING) return namer(messages);
 		if (prompt.includes("context summarization assistant")) return fauxAssistantMessage("They talked.");
 		const parts = messages.flatMap(({ role, content }) => (role === "user" && Array.isArray(content) ? (content as { type: string; data: string }[]) : []));
 		request = { prompt, pictures: parts.flatMap(({ type, data }) => (type === "image" ? [data] : [])) };
-		return agent(messages);
+		return agent(messages, model);
 	}) as never,
 );
 const models = createModels();
@@ -244,6 +250,22 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 			const result = (await read()).find(({ model }) => model?.[0]?.role === "toolResult")?.model?.[0] as { content: { text?: string }[] };
 			return result.content.map(({ text }) => text ?? "").join("\n");
 		},
+		/** The models on the race card the agent shows. */
+		offered: async () =>
+			(await harness.snapshot(LiveDoc, chat.id, context))?.tools
+				?.map(({ details }) => details as { task?: string; racers?: object[] })
+				.find((one) => one?.racers),
+		/** Starts the race on that card, or dismisses it. */
+		race: async () =>
+			harness.signal(args.task, RaceOffer, "offer", { accept: !!args.racers, ...(args.racers && { racers: checkRacers(args.racers) }) }, context),
+		races: async () => Object.values((await harness.snapshot(RacesDoc, context))!.races),
+		pick: () =>
+			pickRacer(harness, args.pick).then(
+				() => null,
+				(error: Error) => error.message,
+			),
+		stopRace: () => stopRace(harness, args.race),
+		racerTools: async () => (await (await harness.conversation(args.racer, context))!.agent(context)).tools.map(({ name }) => name),
 		/** What the Printing page shows, and its buttons for a planned pause. */
 		cancelPause: () => (async () => cancelScheduledPause(args))().catch((error: Error) => ({ error: error.message })),
 		resume: () => resumePlanned(args).catch((error: Error) => ({ error: error.message })),
@@ -251,6 +273,8 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		file: async () => addFile(args.name, args.path ? readFileSync(args.path) : Buffer.from(args.data), args.facts ?? null).id,
 		saved: listDesigns,
 		draft: async () => getDraft(String(chat.id)),
+		draftOf: async () => getDraft(args.of),
+		projects: async () => (await harness.snapshot(ProjectsDoc, context))!.projects,
 		told: async () => told.filter((one) => one.chat === String(chat.id)),
 		change: () =>
 			changeDraft({ chat: String(chat.id), ...args.change }).then(

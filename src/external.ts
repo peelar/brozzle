@@ -175,6 +175,8 @@ const workspaceMethods: Record<string, Capability> = {
 	"remix.preview": previewMesh,
 	"remix.save": saveMesh,
 };
+/** What a racer may do with designs. Beyond that it only has the CAD methods. */
+const RACER_DESIGNS = ["designs.open", "designs.save"];
 const signatures: Record<string, string> = {
 	"cad.newDesign": "(name)",
 	"cad.command": "(id, params, {delta?}?)",
@@ -278,11 +280,11 @@ export async function serveMcp(
 	chats: ReturnType<typeof createChats>,
 	harness: Harness,
 	chat?: Conversation,
-	/** What a studio chat adds to the tools for its design. `ask` takes a question to the person, which ends the turn. */
-	own?: { tools: readonly Capability[]; ask(name: string, args: JsonObject): Output | undefined },
+	/** What a studio chat adds to the tools for its design. `ask` takes a question to the person, which ends the turn. A racer only models. */
+	own?: { tools: readonly Capability[]; ask(name: string, args: JsonObject): Output | undefined; isRacer: boolean },
 ) {
 	const agent: AgentAccess = chat
-		? { id: `chat-${chat.id}`, name: "Claude Code", workspace: true, print: true }
+		? { id: `chat-${chat.id}`, name: "Claude Code", workspace: !own?.isRacer, print: !own?.isRacer }
 		: JSON.parse(Buffer.from(String(req.headers["x-brozzle-agent"]), "base64url").toString());
 	const offline = !hasPrinter();
 	const tools = [...modeling, ...(offline ? printerMethods : printerTools())];
@@ -292,11 +294,13 @@ export async function serveMcp(
 		const tool = tools.find((t) => t.name === name);
 		if (tool) available.set(method, tool);
 	}
+	if (own?.isRacer) for (const method of available.keys()) if (!method.startsWith("cad.") && !RACER_DESIGNS.includes(method)) available.delete(method);
 	if (available.has("printers.status") && !available.has("printers.list")) {
 		available.set("printers.list", available.get("printers.status")!);
 		available.set("printers.filaments", available.get("printers.status")!);
 	}
-	const methods = [...available.keys(), "designs.versions", "designs.export", "cad.preview", "slicer.estimate", ...(agent.print ? ["queue.status"] : [])];
+	const extra = own?.isRacer ? [] : ["designs.versions", "designs.export", "cad.preview", "slicer.estimate"];
+	const methods = [...available.keys(), ...extra, ...(agent.print ? ["queue.status"] : [])];
 	const overview = methods.map((name) => name + (signatures[name] ?? "(options = {})")).join("\n");
 	const instructions = [
 		guide,

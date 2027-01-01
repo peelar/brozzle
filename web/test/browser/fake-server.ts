@@ -26,6 +26,7 @@ import type {
 	PrintCode,
 	Placement,
 	Project,
+	RaceView,
 	RebuildRequest,
 	SaveRequest,
 	Slice,
@@ -58,6 +59,7 @@ type State = {
 	board: Board;
 	prints: Record<string, Print>;
 	slices: Slice[];
+	races: RaceView[];
 	projects: Project[];
 	/** With what comes back when it is restored. */
 	deleted: (Deleted & { projects: Project[]; gone: Design[] })[];
@@ -636,6 +638,7 @@ function reset(empty = false) {
 	log = [];
 	attachments = [];
 	s = {
+		races: [],
 		chats: empty
 			? []
 			: [
@@ -754,6 +757,8 @@ const all = () =>
 		update(client);
 		emit(client, "chats", list());
 	});
+const racesOf = (chat: string | null) => s.races.filter((race) => race.chat === chat);
+const races = () => clients.forEach((client) => emit(client, "races", racesOf(client.chat)));
 const prints = () => clients.forEach((client) => emit(client, "prints", s.prints));
 const openDesign = (chat: Talk, change: Partial<Draft>, steps?: number) => {
 	const before = chat.open ?? noDraft();
@@ -1025,12 +1030,21 @@ const server = createServer(async (request, response) => {
 			const tool = searchParams.get("tool");
 			const task = id();
 			const offer = { name: "Air Cube", project: searchParams.get("project") ?? "", contents: "4 parts to buy and the Air Cube case v1" };
+			const racers = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"].map((model, i) => ({
+				provider: "chatgpt",
+				providerName: "ChatGPT",
+				model,
+				name: s.agents.models.find(({ id }) => id === model)!.name,
+				why: ["Bold shapes", "Sturdy and simple", "Quick and light"][i]!,
+			}));
 			const args =
-				tool === "offer_project"
-					? offer
-					: tool === "ask_markup"
-						? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-						: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
+				tool === "offer_race"
+					? { title: "Headphone stand", racers }
+					: tool === "offer_project"
+						? offer
+						: tool === "ask_markup"
+							? { design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+							: { title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true };
 			chat!.entries.push({
 				id: id(),
 				type: "assistant",
@@ -1041,12 +1055,44 @@ const server = createServer(async (request, response) => {
 			});
 			ask(
 				chat!.id,
-				tool === "offer_project"
-					? { tool, task, ...offer, name: offer.project ? "Desk lamp" : offer.name }
-					: tool === "ask_markup"
-						? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
-						: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
+				tool === "offer_race"
+					? { tool, task, title: "Headphone stand", racers }
+					: tool === "offer_project"
+						? { tool, task, ...offer, name: offer.project ? "Desk lamp" : offer.name }
+						: tool === "ask_markup"
+							? { tool, task, design: "headphone-hook", version: 3, request: "Draw where it’s too tight" }
+							: { tool: "ask_dimensions", task, title: "Your desk", fields: [{ object: "Desk", label: "Thickness", suggested: 25 }], photo: true },
 			);
+			return json(200, {});
+		}
+		/** How the race in the chat goes on: `shapes` has designs grow, `first` has one ready, and `over` ends it with one that failed. */
+		case "/fake/race": {
+			const race = s.races[0]!;
+			const to = searchParams.get("to");
+			const saved = ["headphone-hook", "spool-dryer-foot", "cable-clip"].map((design) => ({ design, version: 1, size: [60, 38, 40] }));
+			for (const [i, racer] of race.racers.entries()) {
+				if (to === "shapes" && i < 2) racer.draft = { ...noDraft(), name: "Headphone stand", bodies: 1, parameters: [parameter("span", `${30 + 20 * i} mm`)] };
+				if ((to === "first" && i === 1) || (to === "over" && i < 2))
+					Object.assign(racer, {
+						state: "done",
+						saved: saved[i],
+						endedAt: race.startedAt + (3 + i) * 60_000,
+						said: [
+							"A curved arm that holds the headband from below. It prints on its side without supports.",
+							"Two flat parts that slide together. 120 mm high.",
+						][i],
+					});
+				if (to === "over" && i === 2) Object.assign(racer, { state: "failed", error: "The model ran out of tokens.", endedAt: race.startedAt + 60_000 });
+			}
+			if (to === "over") {
+				race.endedAt = race.startedAt + 4 * 60_000;
+				chat!.entries.push(
+					{ id: id(), type: "event", text: "The race is over. 2 of 3 designs are ready.", race: true },
+					{ id: id(), type: "assistant", parts: [{ type: "text", text: "I would take the curved one: it holds the headband without a sharp edge." }] },
+				);
+				all();
+			}
+			races();
 			return json(200, {});
 		}
 		/** `/fake/models?token` offers one model that doesn't reason, as an API token for gpt-4.1 does. */
@@ -1289,6 +1335,7 @@ const server = createServer(async (request, response) => {
 			update(client);
 			emit(client, "prints", s.prints);
 			for (const { id, open } of s.chats) if (id === client.chat) emit(client, "draft", open);
+			emit(client, "races", racesOf(client.chat));
 			emit(client, "slices", s.slices);
 			emit(client, "chats", list());
 			return;
@@ -1325,6 +1372,10 @@ const server = createServer(async (request, response) => {
 	if (pathname.startsWith("/api/draft/")) {
 		const [, step] = /\/step-(\d)\.stl$/.exec(pathname) ?? [];
 		if (step) return binary("step.stl", box([30, 20, (4 * Number(step)) / 3]));
+		const racer = s.races.flatMap((race) => race.racers).find(({ chat, draft }) => pathname.startsWith(`/api/draft/${chat}/${draft?.revision}/`));
+		if (racer && pathname.endsWith(".png"))
+			return void response.writeHead(200, { "Content-Type": "image/jpeg" }).end(await readFile(join(import.meta.dirname, "fixtures/a.jpg")));
+		if (racer) return binary("model.stl", box([width(racer.draft!.parameters), 20, 24]));
 		const open = s.chats.find(({ id, open }) => pathname === `/api/draft/${id}/${open?.revision}/model.stl`)?.open;
 		return open ? binary("model.stl", box([width(open.parameters), 20, 4])) : json(404, { error: "Not found" });
 	}
@@ -1612,6 +1663,32 @@ const server = createServer(async (request, response) => {
 			else delete guide.result;
 			clients.forEach((client) => emit(client, "designs", null));
 			return json(200, guide);
+		}
+		if (name === "race-offer") {
+			const chat = s.chats.find(({ id }) => id === data.chat)!;
+			if (chat.ask?.tool !== "offer_race" || chat.ask.task !== data.task) return json(400, { error: "This is no longer waiting for an answer." });
+			if (data.accept) {
+				const race = id();
+				const racers = (data.racers as { provider: string; model: string }[]).map(({ provider, model }, i) => {
+					const { name, providerName } = s.agents.models.find((one) => one.provider === provider && one.id === model)!;
+					return { provider, model, name, providerName, chat: `9${i}`, state: "designing" as const, draft: null };
+				});
+				s.races = [{ id: race, chat: chat.id, title: chat.ask.title, startedAt: Date.now() - 60_000, racers }];
+				races();
+				answered(chat, "The race started.", "They’re off. I’ll say when they are done.", { visual: { kind: "race", id: race } });
+			} else answered(chat, "The user tapped Not now. No race started.", "Fine, I’ll design it myself.");
+		}
+		if (name === "races/stop" || name === "races/pick") {
+			const race = s.races.find(({ id }) => id === data.race)!;
+			if (name === "races/pick") {
+				race.picked = data.racer;
+				const chat = s.chats.find(({ id }) => id === race.chat)!;
+				chat.entries.push({ id: id(), type: "event", text: `Picked the design of ${race.racers[data.racer]!.name}.`, race: true });
+				all();
+			}
+			for (const racer of race.racers) if (racer.state === "designing") Object.assign(racer, { state: "stopped", endedAt: Date.now() });
+			race.endedAt ??= Date.now();
+			races();
 		}
 		if (name === "project-offer") {
 			const chat = s.chats.find(({ id }) => id === data.chat)!;

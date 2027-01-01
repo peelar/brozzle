@@ -811,6 +811,7 @@ describe("a print on the studio's own printer needs one approval and starts once
 			"note_project",
 			"ask_markup",
 			"offer_project",
+			"offer_race",
 			"suggest_replies",
 			"sleep",
 			"cancel_sleep",

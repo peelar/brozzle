@@ -10,6 +10,7 @@ import type {
 	Alert,
 	ArchiveRequest,
 	Project,
+	RaceView,
 	Account,
 	Board,
 	Chat,
@@ -241,6 +242,8 @@ const StudioModel = Schema.Struct({
 	unread: Schema.Boolean,
 	/** What the open chat has open. Null until the first update, and when nothing was designed there. */
 	openDesign: Schema.NullOr(wire<OpenDesign>()),
+	/** The races between models in the open chat. */
+	races: wire<readonly RaceView[]>(),
 	/** A change of the open design is on its way. */
 	changing: Schema.Boolean,
 	slices: wire<readonly Slice[]>(),
@@ -282,6 +285,7 @@ export const Message = UiSchema.TaggedEnum({
 	ReceivedDesigns: {},
 	ReceivedProjects: {},
 	ReceivedDraft: { chat: ChatId, draft: wire<OpenDesign | null>() },
+	ReceivedRaces: { chat: ChatId, races: wire<readonly RaceView[]>() },
 	ReceivedSlices: { slices: wire<readonly Slice[]>() },
 	ChangedDraft: { change: wire<DraftChange>() },
 	SettledDraft: { chat: Schema.String, error: Schema.NullOr(Schema.String) },
@@ -783,6 +787,7 @@ export const events = (chat: string | null) =>
 						on("projects", () => Message.ReceivedProjects());
 						on("designs", () => Message.ReceivedDesigns());
 						on("draft", (draft) => Message.ReceivedDraft({ chat, draft }));
+						on("races", (races) => Message.ReceivedRaces({ chat, races }));
 						on("slices", (slices) => Message.ReceivedSlices({ slices }));
 						on("connection", (connection) => Message.ReceivedConnection({ connection }));
 						on("account", (account) => Message.ReceivedAccount({ account }));

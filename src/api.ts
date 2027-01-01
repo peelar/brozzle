@@ -18,6 +18,8 @@ export type Events = {
 	projects: null;
 	/** The design that is open in that chat. Null when nothing was designed there. */
 	draft: Draft | null;
+	/** The races of that chat, oldest first. Always the whole list. */
+	races: RaceView[];
 	/** What the agent sliced in all chats, newest first. Always the whole list. */
 	slices: Slice[];
 	account: Account;
@@ -174,7 +176,30 @@ export type Ask =
 	| ({ tool: "ask_dimensions" } & DimensionRequest)
 	| { tool: "ask_markup"; task: string; design: string; version: number; request: string }
 	/** `project` is the existing project to add to, or empty for a new one named `name`. */
-	| { tool: "offer_project"; task: string; name: string; project: string; contents: string };
+	| { tool: "offer_project"; task: string; name: string; project: string; contents: string }
+	/** The models the agent proposes. The person may swap them before the start. */
+	| { tool: "offer_race"; task: string; title: string; racers: RacerPick[] };
+
+/** A model that may race. `why` is what the agent says for it. */
+export type RacerPick = { provider: string; model: string; name: string; providerName: string; why?: string };
+/** A model in a race. It works in a hidden chat of its own, and its open design is that chat's. */
+export type Racer = Omit<RacerPick, "why"> & {
+	chat: string;
+	state: "designing" | "done" | "stopped" | "failed";
+	/** The newest version it saved. It can have one in any state. */
+	saved?: SavedVersion & { size: number[] };
+	/** What it says of its design. */
+	said?: string;
+	/** Why it has no design. */
+	error?: string;
+	/** Another model answered in its place, such as the fallback once its own ran out of tokens. */
+	ranOn?: string;
+	/** In epoch milliseconds. */
+	endedAt?: number;
+};
+/** Models that design the same thing at once, each for itself. `picked` is the place in `racers` of the one the person goes on with. */
+export type Race = { id: string; chat: string; title: string; startedAt: number; endedAt?: number; picked?: number; racers: Racer[] };
+export type RaceView = Omit<Race, "racers"> & { racers: (Racer & { draft: Draft | null })[] };
 
 export type MessageReference = { kind: "chat" | "design" | "project"; id: string; version?: number; name: string };
 
@@ -203,6 +228,7 @@ export type Visual =
 			part?: { id: string; name: string };
 			assembly?: { pin: string; version: number; review: number; unknown: number };
 	  }
+	| { kind: "race"; id: string }
 	| { kind: "checks"; design: string; version: number }
 	| { kind: "fit"; design: string; version: number; id: string }
 	| { kind: "instructions"; design: string; version: number; id: string }
@@ -224,7 +250,14 @@ export type ChatEntry =
 			saved?: SavedVersion & { size: number[] };
 	  }
 	/** Something that happened without a message, such as a finished print. */
-	| { id: string; type: "event"; text: string; job?: string; /** The agent came back by itself, as it had planned. */ wake?: boolean }
+	| {
+			id: string;
+			type: "event";
+			text: string;
+			job?: string;
+			/** The agent came back by itself, as it had planned. */ wake?: boolean;
+			/** It is about a race between models. */ race?: boolean;
+	  }
 	/** The agent started with a clean memory from here. Only in chats from before there could be several. */
 	| { id: string; type: "topic" };
 

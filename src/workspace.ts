@@ -31,6 +31,7 @@ import type {
 	Events,
 	Health,
 	MessageAnswer,
+	RaceView,
 	RebuildRequest,
 	SaveRequest,
 	StopRequest,
@@ -79,6 +80,8 @@ import {
 } from "./projects.ts";
 import { EFFORTS, Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
+import { checkRacers, offerRace, pickRacer, RaceOffer, stopRace } from "./race.ts";
+import { RacesDoc } from "./races.ts";
 import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
 import { look, tellFailure } from "./replies.ts";
 import { showFiles, withoutFiles } from "./reply-files.ts";
@@ -150,7 +153,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 		? message.content.flatMap((part, index) => (part.type === "image" && !unseen.includes(index) ? [`api/images/${id}/${index}`] : []))
 		: [];
 	if (kind === "studio.message") return { id, type: "user", ...(entry.data as MessageData), pictures };
-	if (kind === "studio.event") return { id, type: "event", ...(entry.data as { text: string; job?: string; wake?: boolean }) };
+	if (kind === "studio.event") return { id, type: "event", ...(entry.data as { text: string; job?: string; wake?: boolean; race?: boolean }) };
 	if (kind === "pi.reset") return { id, type: "topic" };
 	if (message?.role === "assistant") {
 		return {
@@ -163,6 +166,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 	if (message?.role === "toolResult") {
 		const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 		const saved = message.isError ? undefined : savedBy(message);
+		const race = message.toolName === offerRace.name ? (message.details as { race?: string } | undefined)?.race : undefined;
 		// Of what the agent reads and looks at while it models, the person sees only the versions. The open design shows the rest.
 		const isHidden = isModeling(message.toolName) && !saved && !message.isError;
 		return {
@@ -173,6 +177,7 @@ function chatEntry(entry: EntryRecord): ChatEntry | undefined {
 			isError: message.isError,
 			pictures: isHidden ? [] : pictures,
 			...(saved ? { saved } : {}),
+			...(race && { visual: { kind: "race" as const, id: race } }),
 		};
 	}
 	return undefined;
@@ -194,7 +199,7 @@ type Live = {
 };
 const liveOf = (docs: ConversationView["docs"]) => docs["pi.live"] as unknown as Live | undefined;
 
-const ASKS: readonly string[] = [askDimensions.name, askMarkup.name, offerProject.name];
+const ASKS: readonly string[] = [askDimensions.name, askMarkup.name, offerProject.name, offerRace.name];
 function pendingAsk(live: Live | undefined): Ask | undefined {
 	const tool = live?.tools?.find(({ name, status, details }) => ASKS.includes(name) && status !== "done" && details);
 	return tool && ({ ...(tool.details as object), tool: tool.name } as Ask);
@@ -260,6 +265,14 @@ async function answerOffer(input: { chat?: unknown; task?: unknown; accept?: unk
 	await asking(chat, task, "offer_project");
 	if (typeof accept !== "boolean") throw new BadRequest("Create the project or dismiss it.");
 	answered(await harness.signal(task as never, ProjectOffer, "offer", { accept }, context));
+}
+
+/** Whether the person starts the race the agent offered, and between which models. */
+async function answerRace(input: { chat?: unknown; task?: unknown; accept?: unknown; racers?: unknown } | null) {
+	const { chat, task, accept, racers } = input ?? {};
+	await asking(chat, task, "offer_race");
+	if (typeof accept !== "boolean") throw new BadRequest("Start the race or dismiss it.");
+	answered(await harness.signal(task as never, RaceOffer, "offer", { accept, ...(accept && { racers: checkRacers(racers) }) }, context));
 }
 
 async function docsOf(chat: Conversation): Promise<ConversationView["docs"]> {
@@ -388,6 +401,24 @@ async function showChat(chat: Conversation, send: Send): Promise<() => void> {
 	return () => void view.stop();
 }
 
+/** The races of a chat, each model with the design it has open. */
+async function showRaces(id: string, send: Send): Promise<() => void> {
+	const stored = (await harness.watchDoc(RacesDoc, context))!;
+	let last: RaceView[] | undefined;
+	const show = () => {
+		const own = Object.values(stored.value.races).filter((race) => race.chat === id);
+		const races = own.map((race) => ({ ...race, racers: race.racers.map((racer) => ({ ...racer, draft: getDraft(racer.chat) })) })) as RaceView[];
+		if (!isDeepStrictEqual(races, last)) send("races", (last = structuredClone(races)));
+	};
+	show();
+	stored.start(async () => show());
+	const stop = onDraftChanged(show);
+	return () => {
+		stop();
+		void stored.stop();
+	};
+}
+
 async function showChats(send: Send): Promise<() => void> {
 	const stored = (await harness.watchDoc(ChatsDoc, context))!;
 	const tasks = await harness.watchTaskGraph(context);
@@ -477,6 +508,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 		if (chat) {
 			send("draft", getDraft(id));
 			untilClosed(onDraftChanged((chat, draft) => chat === id && send("draft", draft)));
+			untilClosed(await showRaces(id, send));
 			untilClosed(await showChat(chat, send));
 		} else send("chat", null);
 	}
@@ -486,7 +518,7 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 
 async function chatOf(id: unknown): Promise<Conversation> {
 	const chat = await chats.find(String(id));
-	if (!chat) throw new BadRequest("There is no such chat");
+	if (!chat || (await harness.snapshot(ChatsDoc, context))!.chats[String(id)]?.race) throw new BadRequest("There is no such chat");
 	return chat;
 }
 
@@ -619,6 +651,7 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	// A question the agent waits on is answered by the message, which it reads next.
 	const question = known && pendingAsk(liveOf(await docsOf(known)));
 	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
+	if (question?.tool === "offer_race") await harness.signal(question.task as never, RaceOffer, "offer", {}, context);
 	if (known && mentionsProject(text)) await harness.commit(async (tx) => void ((await tx.doc(OfferDoc, known.id)).by = null), context);
 	const sent = await chats.send(chat, input, zoneOf(form.get("zone")));
 	// It ends without a word when the studio closes.
@@ -831,6 +864,12 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return answerMarkup(await body.formData());
 		case "/api/project-offer":
 			return answerOffer(await body.json().catch(() => null));
+		case "/api/race-offer":
+			return answerRace(await body.json().catch(() => null));
+		case "/api/races/stop":
+			return stopRace(harness, (await body.json().catch(() => null))?.race);
+		case "/api/races/pick":
+			return pickRacer(harness, (await body.json().catch(() => null)) ?? {});
 		case "/api/fits/result":
 			return answerFit(await body.json().catch(() => null));
 		case "/api/instructions/result":

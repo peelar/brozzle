@@ -177,6 +177,12 @@ To change them for one chat, choose the model and effort in its message box, suc
 
 A new chat's model also names it, from its first message and at low effort, while it answers. Until then the title is the start of that message. If no name comes, the studio tries four more times within about an hour, also after a restart, and again when you next write in the chat. Each failure is a line in the studio's log that starts with `Couldn't name chat`.
 
+### A race between models
+
+With two or more models that take images connected, the agent may offer a race when the shape is open, once per chat or whenever you ask, such as “let three models have a go”. The card names the models it proposes. Swap them, leave one out or add one, up to four, then press **Start the race**. Nothing starts without that press, since every model uses your plan or key.
+
+Each model makes its own design at the same time, from a copy of the chat. You see all of them grow side by side, and the one you choose in 3D. **Stop** ends the race and keeps what was saved. **Pick this one** stops the rest and goes on with that design in the chat; you can pick another later. The other designs stay in the project, named after their model, until you delete them. Claude Code’s models can race too.
+
 ## Dictation
 
 In the web app, starting a recording asks the studio to load its Cohere model. The studio transcribes each part of the recording at a pause, while you still talk, so only the last part is left after **Done**. If a part fails, the page sends the whole recording. The model stays loaded for 10 minutes after the last recording, and the box says where the text comes from. Brozzle processes audio in memory, one clip at a time; a second recording waits for the first. If the studio has no model ready or fails to transcribe, the browser uses multilingual Whisper Base locally (about 60 MB, cached when possible), which takes several times longer. Dictation needs HTTPS or localhost.

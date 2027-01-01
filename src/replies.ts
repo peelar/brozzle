@@ -54,10 +54,11 @@ export function plainStart(text: string): string {
 		: words;
 }
 
-async function tell(reader: DocumentReader, conversation: ConversationId, body: string): Promise<void> {
+/** Notifies of something in a chat the person isn't looking at. */
+export async function tell(reader: DocumentReader, conversation: ConversationId, body: string): Promise<void> {
 	const id = String(conversation);
 	const chat = (await reader.snapshot(ChatsDoc, context))?.chats[id];
-	if (!chat || chat.external || isLookedAt(id)) return;
+	if (!chat || chat.external || chat.race || isLookedAt(id)) return;
 	void notify({ title: chat.title, body, url: `/chats/${id}`, tag: `chat-${id}` });
 }
 

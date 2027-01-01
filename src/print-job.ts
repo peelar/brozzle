@@ -35,7 +35,7 @@ export async function reviewPath(tx: Tx, id: number) {
  * An input from the system rather than the person. The UI shows it as an event: with the same text, unless `shown` has a
  * shorter one for the person, and with what else `shown` says of it.
  */
-export function event(text: string, requestId: string, shown: { job?: string; text?: string; wake?: true } = {}): SubmissionDraft {
+export function event(text: string, requestId: string, shown: { job?: string; text?: string; wake?: true; race?: true } = {}): SubmissionDraft {
 	return {
 		type: "input",
 		requestId,

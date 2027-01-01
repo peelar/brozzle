@@ -27,7 +27,7 @@ export async function recallChats(tool: ToolExecutionApi, context: Context) {
 	const { chats } = (await tool.snapshot(ChatsDoc, context))!;
 	const current = chats[String(tool.conversationId)];
 	if (!current || current.external) return;
-	return new Map(Object.entries(chats).filter(([, chat]) => !chat.external));
+	return new Map(Object.entries(chats).filter(([, chat]) => !chat.external && !chat.race));
 }
 
 /** What the agent reads again in every later chat may hold neither a secret nor a command. `kept` names where it is kept. */

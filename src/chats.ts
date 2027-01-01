@@ -6,6 +6,7 @@ import {
 	type ConversationId,
 	defineDoc,
 	defineTask,
+	type EntryId,
 	type Harness,
 	type InputSubmissionDraft,
 	type SubmissionId,
@@ -22,6 +23,8 @@ type Stored = Pick<Chat, "title" | "at"> & {
 	/** While the title is only the start of the first message: the task that names the chat, or "" when none runs. */
 	naming?: string;
 	external?: boolean;
+	/** The chat whose race this one runs in, with one of the models. Only that race shows it. */
+	race?: string;
 	author?: string;
 	archived?: boolean;
 	/** The time zone of the browser the last message came from, for clock times the person says or reads. */
@@ -165,8 +168,8 @@ export async function nameOldChats(harness: Harness): Promise<void> {
 	const { chats, namedOld } = (await harness.snapshot(ChatsDoc, context))!;
 	if (namedOld) return;
 	const unnamed: string[] = [];
-	for (const [id, { title, external, naming }] of Object.entries(chats)) {
-		if (external || naming !== undefined) continue;
+	for (const [id, { title, external, race, naming }] of Object.entries(chats)) {
+		if (external || race || naming !== undefined) continue;
 		const { items } = (await (await harness.conversation(conversationOf(id), context))?.entries(firstMessage, 100, undefined, context)) ?? { items: [] };
 		const first = items.find(({ kind }) => kind === "studio.message")?.data as FirstMessage | undefined;
 		// Before titles were cleaned, they were the start of the whole message.
@@ -190,7 +193,7 @@ export function listChats(stored: Readonly<Record<string, Stored>>, { tasks }: T
 	const busy = new Set(Object.values(tasks).flatMap(({ background, conversationId }) => (background ? [] : [String(conversationId)])));
 	return (
 		Object.entries(stored)
-			.filter(([, chat]) => !chat.external)
+			.filter(([, chat]) => !chat.external && !chat.race)
 			// Chats from before titles were cleaned keep their Markdown in storage.
 			.map(([id, { title, at, archived, agent }]) => ({
 				id,
@@ -212,10 +215,28 @@ function apply<K extends string>(target: Partial<Record<K, string>>, change: Par
 	}
 }
 
-/** `agent` makes what a chat runs with from the defaults and the chat's own pick. */
-export function createChats(harness: Harness, agent: (defaults: AgentDefaults, own?: AgentPick) => Settings) {
+/** What a chat runs with, made from the defaults and the chat's own pick. A racer has fewer tools than other chats. */
+type MakeAgent = (defaults: AgentDefaults, own?: AgentPick, isRacer?: boolean) => Settings;
+
+/**
+ * A hidden chat for a racer, with what was said in `parent` up to the entry `at`. Call it in a commit that no longer
+ * reads entries.
+ */
+export async function startRacer(
+	tx: Tx,
+	agent: MakeAgent,
+	{ parent, at, messageId, title, pick }: { parent: ConversationId; at: EntryId; messageId: string; title: string; pick: AgentPick },
+): Promise<string> {
+	const { id } = await tx.forkConversation(parent, at, { ownership: { kind: "ownerless" } });
+	const stored = await tx.doc(ChatsDoc);
+	await configure(tx, id, agent(stored, pick, true));
+	stored.chats[String(id)] = { title, at: Date.now(), messageId, race: String(parent), agent: pick };
+	return String(id);
+}
+
+export function createChats(harness: Harness, agent: MakeAgent) {
 	return {
-		/** Nothing for a conversation that is not a chat. */
+		/** Nothing for a conversation that is not a chat. A racer's is one, though the person never sees it. */
 		async find(id: string): Promise<Conversation | undefined> {
 			const { chats } = (await harness.snapshot(ChatsDoc, context))!;
 			return Object.hasOwn(chats, id) && !chats[id].external ? harness.conversation(conversationOf(id), context) : undefined;
@@ -286,7 +307,7 @@ export function createChats(harness: Harness, agent: (defaults: AgentDefaults, o
 			await harness.commit(async (tx) => {
 				const stored = await tx.doc(ChatsDoc);
 				apply(stored, change);
-				for (const [id, chat] of Object.entries(stored.chats)) await configure(tx, conversationOf(id), agent(stored, chat.agent));
+				for (const [id, chat] of Object.entries(stored.chats)) await configure(tx, conversationOf(id), agent(stored, chat.agent, !!chat.race));
 			}, context);
 		},
 	};
