@@ -4141,7 +4141,7 @@ a.job-link:hover {
 	display: none;
 }
 .scene-facts {
-	margin: 10px 0 0;
+	margin: 0 0 12px;
 }
 .job-link-text {
 	display: grid;

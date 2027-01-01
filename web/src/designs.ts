@@ -541,11 +541,6 @@ const DesignPage = Html.component({
 									onPress: PageMessage.ClickedMarkUp({ picture: picture ?? null, fallback: part.pictures[0] ?? null }),
 								}).class("stage-markup"),
 						),
-				inUse &&
-					!model.marking && [
-						h.p.key("facts").class("meta scene-facts").children(sceneFacts(inUse)),
-						inUse.scene && Warnings(h, [...(inUse.scene.resized ? [resizedNote(inUse.scene.resized, "picture")] : []), ...inUse.scene.warnings]),
-					],
 				h.div.class("thumbs").children(
 					h.button
 						.key("3d")
@@ -578,6 +573,12 @@ const DesignPage = Html.component({
 							.children(h.img.attrs({ src, alt: "" })),
 					),
 				),
+				// Below the views, so that they stay where they are when the picture comes and goes.
+				inUse &&
+					!model.marking && [
+						h.p.key("facts").class("meta scene-facts").children(sceneFacts(inUse)),
+						inUse.scene && Warnings(h, [...(inUse.scene.resized ? [resizedNote(inUse.scene.resized, "picture")] : []), ...inUse.scene.warnings]),
+					],
 			),
 			h.section
 				.class("version")
