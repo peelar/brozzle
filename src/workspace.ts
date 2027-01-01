@@ -61,7 +61,8 @@ import { askModel, watchPrints } from "./watcher.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged, recordAssembly } from "./instructions.ts";
 import { listScenes, onScenesChanged, scenePart } from "./scenes.ts";
-import { getFile } from "./library.ts";
+import { getFile, getJob } from "./library.ts";
+import { fitJobs } from "./workshop.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
 import { isModeling, isUnsaved, savedBy } from "./modeling.ts";
@@ -438,9 +439,13 @@ async function showChats(send: Send): Promise<() => void> {
 
 async function showPrints(send: Send): Promise<() => void> {
 	const stored = (await harness.watchDoc(PrintsDoc, context))!;
+	let previousCount: number | undefined;
 	const memories = (await harness.watchDoc(MemoriesDoc, context))!;
 	const show = async () => {
 		const { prints } = stored.value;
+		const completed = Object.values(prints).filter((p) => p.local?.fit && p.finished?.state === "completed").length;
+		if (previousCount !== undefined && previousCount !== completed) send("designs", null);
+		previousCount = completed;
 		send("prints", memories.value.enabled ? Object.fromEntries(Object.entries(prints).map(([id, print]) => [id, forReview(print, prints)])) : prints);
 	};
 	await show();
@@ -689,6 +694,10 @@ function json(response: ServerResponse, status: number, body: unknown) {
 	response.writeHead(status, { "Content-Type": "application/json", "Content-Encoding": "gzip", Vary: "Accept-Encoding" }).end(gzipSync(text, { level: 1 }));
 }
 
+async function completedTests() {
+	const { prints } = (await harness.snapshot(PrintsDoc, context))!;
+	return fitJobs(prints, (queueId) => getJob(queueId)?.printerId);
+}
 async function get({ pathname, searchParams }: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
 	if (pathname === "/api/events") return events(searchParams.get("chat"), request, response);
 	const mesh = /^\/api\/projects\/reference\/([a-f0-9]{64})\.stl$/.exec(pathname)?.[1];
@@ -701,6 +710,10 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	if (pathname === "/api/memories") return json(response, 200, await harness.snapshot(MemoriesDoc, context));
 	if (pathname === "/api/designs") {
 		const [designs, fits, instructions, scenes] = await Promise.all([listDesigns(), listFits(), listInstructions(), listScenes()]);
+		if (fits.some((f) => !f.result)) {
+			const jobs = await completedTests();
+			for (const fit of fits) if (!fit.result && jobs.has(fit.id)) fit.jobs = jobs.get(fit.id);
+		}
 		const byDesign = Map.groupBy(fits, (fit) => fit.design);
 		const guides = Map.groupBy(instructions, (guide) => guide.design);
 		const inUse = Map.groupBy(scenes, (scene) => scene.design);
@@ -870,8 +883,13 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return stopRace(harness, (await body.json().catch(() => null))?.race);
 		case "/api/races/pick":
 			return pickRacer(harness, (await body.json().catch(() => null)) ?? {});
-		case "/api/fits/result":
-			return answerFit(await body.json().catch(() => null));
+		case "/api/fits/result": {
+			const input = await body.json().catch(() => null);
+			if (!input?.job) return answerFit(input);
+			const evidence = (await completedTests()).get(input.id)?.find((x) => x.job === input.job);
+			if (!evidence) throw new BadRequest("Choose a completed print of this fit test.");
+			return answerFit(input, evidence);
+		}
 		case "/api/instructions/result":
 			return recordAssembly(await body.json().catch(() => null));
 		case "/api/dimensions":

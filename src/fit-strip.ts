@@ -30,13 +30,15 @@ const labels = [
 	],
 ] as const;
 
+const box = (corner: number[], length: number, width: number, height: number, operation: "new" | "join" | "cut") => ({
+	command: "solid.box",
+	params: { corner, length, width, height, operation },
+});
+
 /** Build an upright wall with three through openings and a rear foot on the bed. */
-export async function makeStrip(client: Client, folder: string, { widths, height, wall }: FitRequest): Promise<Buffer> {
+export async function makeStrip(client: Client, folder: string, { widths, height, wall }: Extract<FitRequest, { height: number }>): Promise<Buffer> {
 	const { pitch, length, top, foot } = stripGeometry({ widths, height, wall });
-	const box = (corner: number[], length: number, width: number, height: number, operation: "new" | "join" | "cut") => ({
-		command: "solid.box",
-		params: { corner, length, width, height, operation },
-	});
+
 	const commands = [box([0, 0, 0], length, wall, top, "new"), box([0, wall, 0], length, foot, 1.6, "join")];
 	let volume = length * (wall * top + foot * 1.6);
 	for (const [i, width] of widths.entries()) {
@@ -48,6 +50,25 @@ export async function makeStrip(client: Client, folder: string, { widths, height
 			volume -= w * h * 0.5;
 		}
 	}
+	return build(client, folder, commands, volume);
+}
+
+/** A thin index beside the samples leaves their mating surfaces and flexibility intact. */
+export function sampleIndex(client: Client, folder: string, pitch: number, column: boolean) {
+	const commands = [box([0, 0, 0], column ? 9 : 3 * pitch, column ? 3 * pitch : 9, 1.4, "new")];
+	let volume = 9 * 3 * pitch * 1.4;
+	for (const [i, letter] of labels.entries()) {
+		const x = column ? 4.5 : (i + 0.5) * pitch;
+		const y = column ? (2.5 - i) * pitch : 4.5;
+		for (const [dx, dy, w, h] of letter) {
+			commands.push(box([x - 2 + dx, y - 2.5 + dy, 0.7], w, h, 1, "cut"));
+			volume -= w * h * 0.7;
+		}
+	}
+	return build(client, folder, commands, volume);
+}
+
+async function build(client: Client, folder: string, commands: ReturnType<typeof box>[], volume: number) {
 	await run(client, "new_design", { name: "Fit test" });
 	await run(client, "batch", { commands });
 	// SolidCraft can report success on a missed cut. Check the finished solid before export.

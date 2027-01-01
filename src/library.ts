@@ -17,7 +17,7 @@ export type LibraryFile = {
 	/** For the approval: the card is for these bytes. */
 	sha256: string;
 	/** Set when it is print-ready. */
-	facts: (PrintFacts & { source?: SavedVersion; mode?: Mode }) | null;
+	facts: (PrintFacts & { source?: SavedVersion; fit?: string; mode?: Mode }) | null;
 	createdAt: string;
 };
 

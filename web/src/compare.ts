@@ -57,7 +57,7 @@ export const Compare = Html.component({
 			.children(
 				pair
 					? [
-							h.p.children(versions ? "v" + versions.before : "Test strip", h.strong(amount(pair.before, !!versions))),
+							h.p.children(versions ? "v" + versions.before : "Fit test", h.strong(amount(pair.before, !!versions))),
 							h.p.children(versions ? "v" + versions.after : "Whole part", h.strong(amount(pair.after, !!versions))),
 							versions && h.p.children("Difference", h.strong(difference(pair))),
 							h.p

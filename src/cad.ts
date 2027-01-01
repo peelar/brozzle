@@ -41,7 +41,7 @@ export async function command(client: Client, id: string, params: object): Promi
 	if (isError) throw new Refused(first?.type === "text" ? first.text : `${id} failed`);
 }
 
-async function read<T>(client: Client, name: string, args: Record<string, unknown> = {}): Promise<T> {
+export async function read<T>(client: Client, name: string, args: Record<string, unknown> = {}): Promise<T> {
 	const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 10 * 60_000 });
 	const [first] = result.content as { text?: string }[];
 	if (result.isError) throw new Error(`${name}: ${first?.text}`);

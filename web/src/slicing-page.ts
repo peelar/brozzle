@@ -102,7 +102,7 @@ const form = (
 	const { preset, presets } = target ? presetFor(target, filament, model.pickedPreset) : { preset: undefined, presets: [] };
 	const version = versionOf(design, v);
 	const strip = design.fits?.find((f) => f.id === fit && f.version === version.number);
-	if (fit !== undefined && !strip) return Blank(h, "fit", "Fit test unavailable", "Open the saved design to choose a strip.");
+	if (fit !== undefined && !strip) return Blank(h, "fit", "Fit test unavailable", "Open the saved design to choose a test.");
 	const plate = strip ? undefined : (version.plates?.find((plate) => plate.number === number) ?? version.plates?.[0]);
 	const ref: DesignRef = { id: design.id, version: version.number, ...(plate && { plate: plate.number }) };
 	const paint = strip ? undefined : (plate ?? version).paint;
@@ -113,13 +113,16 @@ const form = (
 		colors.length > 0 && loaded.length >= Math.min(colors.length, 2)
 			? chooseSpools(colors, loaded, (color) => model.pickedSpools.find(({ design }) => design === color)?.tray)
 			: [];
-	const name = strip ? `Fit strip · ${design.name}` : design.name;
+	const name = strip ? `${strip.sample ? "Fit samples" : "Fit strip"} · ${design.name}` : design.name;
 	return h.section
 		.class("slice-form")
 		.attr("aria-label", "Slice a design")
 		.children(
 			strip
-				? h.div.children(h.h2(name), h.p.class("meta").children(`v${version.number} · ${strip.widths.join(" / ")} mm · Upright`))
+				? h.div.children(
+						h.h2(name),
+						h.p.class("meta").children(`v${version.number} · ${strip.widths.join(" / ")} mm · ${strip.sample ? "As modeled" : "Upright"}`),
+					)
 				: h.label.class("field").children(
 						"Design",
 						h.select

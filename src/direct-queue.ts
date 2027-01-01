@@ -112,8 +112,10 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		if (!part || (selected.plates && !fit && plate === undefined)) throw new Refused("Choose a plate of this design.");
 		const strip = fit ? await getFit(fit) : undefined;
 		if (strip && (strip.design !== design || strip.version !== version)) throw new Refused("Choose a test from this design version.");
-		const name = fileNameOf(ref) + (strip ? `-fit-${strip.id.slice(0, 8)}` : "");
-		const title = strip ? `Fit strip · ${saved.name} v${version} · ${strip.widths.join(" / ")} mm` : subjectOf(name, ref, [saved]).name;
+		const name = fileNameOf(ref) + (strip ? `-${strip.sample ? "sample" : "fit"}-${strip.id.slice(0, 8)}` : "");
+		const title = strip
+			? `${strip.sample ? "Fit samples" : "Fit strip"} · ${saved.name} v${version} · ${strip.widths.join(" / ")} mm`
+			: subjectOf(name, ref, [saved]).name;
 		const colors = spools && !strip ? colorsFor(part.paint, spools, filament, target) : undefined;
 		const direct = { title, printer: target.id, name: target.name, material: filament, warnings: [] };
 		let preview: Slice = {
@@ -162,7 +164,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 			const file = addFile(`${name}.gcode.3mf`, result.file, {
 				...result.facts,
 				mode: preview.mode,
-				...(!strip && { source: { design, version, ...(ref.plate !== undefined && { plate: ref.plate }) } }),
+				...(strip ? { fit: strip.id } : { source: { design, version, ...(ref.plate !== undefined && { plate: ref.plate }) } }),
 			});
 			keepPrepared({ slice: request, backend: BACKEND, settings, fileId: file.id, sha256: digest(result.file) });
 			await update({

@@ -96,7 +96,7 @@ Once a version is saved, place every one of the part in it with save_part and \`
 # Changes and fit
 Model edits and test pieces yourself too. Preserve the original and any features outside the requested change. For a mesh, inspect its geometry first. If you cannot verify a feature, say so before substituting a reconstruction.
 ${offerFitTest("propose_fit_test")}
-For any other fit, such as a round hole, a lid or a clip, isolate the mating geometry in a small separate design, match the part's print orientation and label variants around the nominal fit. Use show_checks for existing checks and results. Only the person can say which sample fits. Geometry checks alone never establish real fit.
+Use show_checks for existing checks and results. Only the person can say which sample fits. Geometry checks alone never establish real fit.
 
 # Assembly instructions
 When a saved version has several bodies that are put together after printing, takes bought parts, or the user asks how to assemble it, read design_bodies and call make_instructions. In each step's \`uses\`, list the bought parts under the names the project gives them, and the tools. If a step needs a bought part and the chat belongs to no project, offer a project as above, so the part and where to buy it are kept.

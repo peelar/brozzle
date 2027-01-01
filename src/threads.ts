@@ -26,11 +26,16 @@ type Passage = {
 	slice?: Pick<Slice, "file" | "profile" | "filament" | "mode" | "minutes" | "grams">;
 };
 
-function stripResult({ widths, result }: FitTest) {
+function stripResult({ widths, result, sample }: FitTest) {
 	if (!result) return `no result recorded for ${widths.join(", ")} mm`;
 	const { choice } = result;
 	if (choice === "A" || choice === "B" || choice === "C") return `${choice} fit at ${widths["ABC".indexOf(choice)]} mm, saved as v${result.version}`;
-	const misses = { narrow: "all too narrow", wide: "all too wide", short: "too short", other: "other problem" };
+	const misses = {
+		narrow: sample ? "all too tight" : "all too narrow",
+		wide: sample ? "all too loose" : "all too wide",
+		short: "too short",
+		other: "other problem",
+	};
 	return `${misses[choice]} (${widths.join(", ")} mm)`;
 }
 
@@ -71,7 +76,7 @@ async function passage(
 		return {
 			...base,
 			role: "fit",
-			text: `Fit test strip for ${fit.design} v${fit.version}, ${fit.label ? `${fit.label} (${fit.parameter})` : fit.parameter}: ${stripResult(fit)}`,
+			text: `Fit test ${fit.sample ? "samples" : "strip"} for ${fit.design} v${fit.version}, ${fit.label ? `${fit.label} (${fit.parameter})` : fit.parameter}: ${stripResult(fit)}`,
 			fit,
 		};
 	}

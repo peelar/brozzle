@@ -5,11 +5,13 @@ import type { FitChoice, FitTest } from "../../src/api.ts";
 import { cadWords } from "../../src/design-name.ts";
 import { stripGeometry } from "../../src/fit-geometry.ts";
 import { AppRoute, post, wire } from "./studio.ts";
+import { FitConditions } from "./fit-conditions.ts";
 import { ModelView } from "./model-view.ts";
 import { Icon } from "./ui.ts";
 
 const letters = ["A", "B", "C"] as const;
 const misses = { narrow: "All too narrow", wide: "All too wide", short: "Too short", other: "Other problem" };
+const sampleMisses = { narrow: "All too tight", wide: "All too loose", other: "Other problem" };
 const suggestion = {
 	narrow: "Ask in the chat for a strip with wider openings.",
 	wide: "Ask in the chat for a strip with narrower openings.",
@@ -24,6 +26,7 @@ export const stripUrl = (id: string) => `/api/fits/${id}.stl`;
 // Orthographic front with a receding top edge. The CAD builder supplies all dimensions.
 const Diagram = Mount.make("FitDiagram", { args: { test: wire<FitTest>(), selected: Schema.Number } }, (canvas: HTMLCanvasElement, { test, selected }) =>
 	Effect.sync(() => {
+		if (test.sample) return;
 		const ctx = canvas.getContext("2d")!;
 		const { pitch, length, top, foot } = stripGeometry(test);
 		const { wall, height, widths } = test;
@@ -80,6 +83,7 @@ const Diagram = Mount.make("FitDiagram", { args: { test: wire<FitTest>(), select
 const Step = Schema.Literals(["strip", "choose", "miss", ...letters]);
 const Action = UiSchema.TaggedEnum({
 	Toggle: {},
+	SelectJob: { job: Schema.String },
 	Pick: { step: Step },
 	Edit: { field: Schema.String, value: Schema.String },
 	Send: { choice: wire<FitChoice>() },
@@ -89,7 +93,7 @@ const Action = UiSchema.TaggedEnum({
 
 const RecordFit = Command.make(
 	"RecordFit",
-	{ args: { id: Schema.String, choice: wire<FitChoice>(), material: Schema.String, printer: Schema.String } },
+	{ args: { id: Schema.String, choice: wire<FitChoice>(), material: Schema.String, printer: Schema.String, job: Schema.String } },
 	(body) =>
 		Effect.tryPromise({ try: (signal) => post<FitTest>("fits/result", body, signal), catch: (e) => (e as Error).message }).pipe(
 			Effect.match({ onSuccess: (test) => Action.Saved({ test }), onFailure: (reason) => Action.Failed({ reason }) }),
@@ -108,18 +112,22 @@ export const Fit = Html.component({
 		material: Schema.String,
 		printer: Schema.String,
 		saved: Schema.NullOr(wire<FitTest>()),
+		job: Schema.String,
 	}),
 	restore: false,
 }).make({
-	init: () => ({ before: false, step: "strip" as const, pending: false, error: "", material: "", printer: "", saved: null }),
+	init: () => ({ before: false, step: "strip" as const, pending: false, error: "", material: "", printer: "", saved: null, job: "" }),
 	update: {
+		SelectJob: ($, { job }) => $.evolve({ job }),
 		Toggle: ($) => $.evolve({ before: !$.model.before }),
 		Pick: ($, { step }) => $.evolve({ before: false, step, error: "" }),
 		Edit: ($, { field, value }) => $.evolve(field === "printer" ? { printer: value } : { material: value }),
 		Send: ($, { choice }) =>
 			$.model.pending
 				? $.model
-				: $.evolve({ pending: true, error: "" }).run(RecordFit.make({ id: $.props.test.id, choice, printer: $.model.printer, material: $.model.material })),
+				: $.evolve({ pending: true, error: "" }).run(
+						RecordFit.make({ id: $.props.test.id, choice, printer: $.model.printer, material: $.model.material, job: $.model.job }),
+					),
 		Saved: ($, { test }) => $.evolve({ saved: test, pending: false }),
 		Failed: ($, { reason }) => $.evolve({ pending: false, error: reason }),
 	},
@@ -127,6 +135,8 @@ export const Fit = Html.component({
 		const test = model.saved ?? h.props.test;
 		const { id, design, version, widths, result, original } = test;
 		const name = fitName(test);
+		const dimension = cadWords(test.parameter);
+		const choices = test.sample ? sampleMisses : misses;
 		const stale = !result && h.props.current !== version;
 		const selected = letters.findIndex((c) => c === (result?.choice ?? model.step));
 		const picked = letters[selected];
@@ -134,24 +144,50 @@ export const Fit = Html.component({
 		const failed = result && !picked ? (result.choice as keyof typeof misses) : null;
 		return h.section
 			.class("fit-test")
-			.attr("aria-label", "Opening fit test")
+			.attr("aria-label", test.sample ? "Fit samples" : "Opening fit test")
 			.children(
 				h.h2.children(h.span.class("tag").children("Fit test"), " · ", name),
 				!result &&
 					model.step === "strip" &&
 					!stale &&
-					h.p("A small strip with three openings. Print it and try the real thing in each, before you print the whole part."),
-				h.canvas
-					.key(String(selected))
-					.attrs({ width: "1120", height: "448", role: "img", "aria-label": widths.map((w, i) => letters[i] + " " + w + " mm").join(", ") })
-					.onMount(Diagram({ test, selected })),
+					h.p(
+						test.sample
+							? "Three sections cut from your design. Keep them in order when you take them off the bed."
+							: "A small strip with three openings. Print it and try the real thing in each, before you print the whole part.",
+					),
+				test.sample
+					? (!picked || result) &&
+							h.div
+								.class("fit-response")
+								.children(
+									ModelView(h, { stl: stripUrl(id), label: "Three fit samples with labels", view: "samples-" + id, isInline: true }, []),
+									h.p.class("meta").children(dimension, " · ", widths.map((w, i) => letters[i] + " " + w + " mm").join(" · ")),
+								)
+					: h.canvas
+							.key(String(selected))
+							.attrs({ width: "1120", height: "448", role: "img", "aria-label": widths.map((w, i) => letters[i] + " " + w + " mm").join(", ") })
+							.onMount(Diagram({ test, selected })),
 				result
 					? h.div
 							.class("fit-history")
 							.children(
-								h.strong(failed ? misses[failed] : `${picked} fits · ${widths[selected]} mm`),
-								h.p(failed ? suggestion[failed] : "Only the sample opening was tested."),
-								h.p.class("meta").children([result.printer, result.material].filter(Boolean).join(" · ")),
+								h.strong(failed ? (test.sample && failed !== "short" ? sampleMisses[failed] : misses[failed]) : `${picked} fits · ${widths[selected]} mm`),
+								h.p(
+									failed
+										? test.sample
+											? "Tell the chat what went wrong to try another set."
+											: suggestion[failed]
+										: test.sample
+											? "Only this section was tested."
+											: "Only the sample opening was tested.",
+								),
+								h.p
+									.class("meta")
+									.children(
+										[result.printer, result.material, result.evidence && result.evidence.nozzle + " mm nozzle", result.evidence?.layer]
+											.filter(Boolean)
+											.join(" · "),
+									),
 								!!result.version && h.a.attr("href", designLink(design, result.version)).children("View v" + result.version),
 							)
 					: stale
@@ -164,7 +200,7 @@ export const Fit = Html.component({
 											h.a
 												.class("button primary")
 												.attr("href", AppRoute.Slicing.href({ search: { design, v: version, fit: id } }))
-												.children(Icon(h, "slicing"), "Slice test strip"),
+												.children(Icon(h, "slicing"), test.sample ? "Slice samples" : "Slice test strip"),
 											h.a
 												.class("button")
 												.attrs({ href: stripUrl(id), download: "fit-test.stl" })
@@ -175,7 +211,7 @@ export const Fit = Html.component({
 								: h.div.class("fit-response").children(
 										model.step === "choose"
 											? [
-													h.p("Which is the smallest opening it goes into easily?"),
+													h.p(test.sample ? "Which sample fit best?" : "Which is the smallest opening it goes into easily?"),
 													h.div
 														.class("fit-choices")
 														.children(letters.map((letter) => h.button.key(letter).class("button").on("click", pick(letter)).children(letter))),
@@ -185,7 +221,7 @@ export const Fit = Html.component({
 												? [
 														h.p("Record what went wrong. The design stays unchanged."),
 														h.div.class("fit-misses").children(
-															Object.entries(misses).map(([choice, label]) =>
+															Object.entries(choices).map(([choice, label]) =>
 																h.button
 																	.key(choice)
 																	.class("button")
@@ -208,28 +244,42 @@ export const Fit = Html.component({
 														h.button
 															.class("text-button")
 															.on("click", Action.Toggle())
-															.children(model.before ? "Show proposed width" : "Show original width"),
-														h.p(`Save a new version with a ${widths[selected]} mm opening. Sizes that follow from it change too.`),
+															.children(
+																test.sample
+																	? model.before
+																		? "Show proposed part"
+																		: "Show original part"
+																	: model.before
+																		? "Show proposed width"
+																		: "Show original width",
+															),
+														h.p(
+															test.sample
+																? `Set ${dimension} to ${widths[selected]} mm in a new version. Sizes that follow from it change too.`
+																: `Save a new version with a ${widths[selected]} mm opening. Sizes that follow from it change too.`,
+														),
 														h.button
 															.class("button primary")
 															.on("click", Action.Send({ choice: picked }))
 															.children(`Save v${version + 1}`),
 													],
-										h.details.class("fit-settings").children(
-											h.summary("Printer and material (optional)"),
-											(["printer", "material"] as const).map((field) =>
-												h.label
-													.key(field)
-													.class("field")
-													.children(
-														field === "printer" ? "Printer" : "Material",
-														h.input
-															.attrs({ maxlength: "80" })
-															.value(model[field])
-															.on("input", ({ value }) => Action.Edit({ field, value })),
-													),
+										FitConditions(h, { test, selected: model.job }, { Selected: ({ job }) => Action.SelectJob({ job }) }),
+										!model.job &&
+											h.details.class("fit-settings").children(
+												h.summary("Printer and material (optional)"),
+												(["printer", "material"] as const).map((field) =>
+													h.label
+														.key(field)
+														.class("field")
+														.children(
+															field === "printer" ? "Printer" : "Material",
+															h.input
+																.attrs({ maxlength: "80" })
+																.value(model[field])
+																.on("input", ({ value }) => Action.Edit({ field, value })),
+														),
+												),
 											),
-										),
 										h.button
 											.class("text-button")
 											.on("click", pick(model.step === "choose" ? "strip" : "choose"))

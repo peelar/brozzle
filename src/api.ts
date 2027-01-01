@@ -277,7 +277,7 @@ export type Print = {
 	chat: string;
 	queueItemId: number;
 	/** The local file and setup at approval, independent of the recent slicings list. */
-	local?: { fileId: number; nozzle: string; material: string | null; mode?: Mode; source?: SavedVersion };
+	local?: { fileId: number; nozzle: string; material: string | null; mode?: Mode; fit?: { id: string; filament: string }; source?: SavedVersion };
 	/** Only a confirmed end on the printer. A declined approval is also done, but never printed. */
 	finished?: { at: string; state: "completed" | "failed"; outcome?: PrintOutcome };
 	/** Read from the sliced file and the queue, never from the model. */
@@ -488,15 +488,32 @@ export type Verification = {
 	}[];
 };
 
-export type FitRequest = { design: string; version: number; parameter: string; widths: number[]; height: number; wall: number };
+export type FitRequest = { design: string; version: number; parameter: string; widths: number[] } & (
+	{ sample?: undefined; height: number; wall: number } | { sample: { at: number[]; size: number[]; body?: string }; height?: never; wall?: never }
+);
+/** A finished print of these exact samples. All settings come from the studio, never the form. */
+export type FitEvidence = {
+	job: string;
+	at: string;
+	printerId: number;
+	printer: string;
+	material: string;
+	nozzle: string;
+	layer: string;
+	plate: string;
+	filament: string;
+	rotation: [number, number, number];
+};
 export type FitChoice = "A" | "B" | "C" | "narrow" | "wide" | "short" | "other";
 export type FitTest = FitRequest & {
+	sampleKey?: string;
+	jobs?: FitEvidence[];
 	/** What goes into the opening, as the person calls it. Older tests have none. */
 	label?: string;
 	id: string;
 	original: number;
 	createdAt: string;
-	result?: { choice: FitChoice; at: string; version?: number; printer?: string; material?: string };
+	result?: { choice: FitChoice; at: string; version?: number; printer?: string; material?: string; evidence?: FitEvidence };
 };
 
 /** The side a part comes from as it is put on: top is +Z, right +X and back +Y. */

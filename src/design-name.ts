@@ -5,7 +5,7 @@ import type { Design, DesignRef, SavedVersion } from "./api.ts";
 export const fileNameOf = ({ id, version, plate }: DesignRef) => `${id}-v${version}${plate === undefined ? "" : `-plate-${plate}`}`;
 
 /** A strip that tests a fit, whose file is named after the whole design. */
-const STRIP = /^(.+)-fit-[a-f0-9]{8}(?=\.|$)/i;
+const STRIP = /^(.+)-(fit|sample)-[a-f0-9]{8}(?=\.|$)/i;
 
 /** The design a library file or print came from, by the name `writeVersion` gave it. */
 export function designOf(filename: string | null | undefined, designs: readonly Design[]): DesignRef | null {
@@ -55,10 +55,10 @@ export type Subject = {
 
 /** `design` is the version the file was made from, when that is known. Without `designs`, they are still loading. */
 export function subjectOf(file: string, design: DesignRef | null | undefined, designs: readonly Design[] | null): Subject {
-	const strip = STRIP.exec(file)?.[1];
+	const [, strip, kind] = STRIP.exec(file) ?? [];
 	if (strip) {
 		const { isColored: _isColored, ...whole } = subjectOf(strip, design ?? designOf(strip, designs ?? []), designs);
-		return { ...whole, name: `Fit strip · ${whole.name}`, picture: null, isStrip: true };
+		return { ...whole, name: `${kind === "sample" ? "Fit samples" : "Fit strip"} · ${whole.name}`, picture: null, isStrip: true };
 	}
 	const saved = design && designs?.find(({ id }) => id === design.id);
 	const version = saved?.versions.find(({ number }) => number === design?.version);

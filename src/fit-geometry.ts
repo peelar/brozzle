@@ -1,7 +1,7 @@
 import type { FitRequest, Parameter } from "./api.ts";
 
 /** Shared by the SolidCraft builder and the dimensioned drawing. All lengths in mm. */
-export function stripGeometry({ widths, height }: Pick<FitRequest, "widths" | "height" | "wall">) {
+export function stripGeometry({ widths, height }: Pick<Extract<FitRequest, { height: number }>, "widths" | "height" | "wall">) {
 	const pitch = Math.max(12, Math.ceil(widths[2]) + 8);
 	const top = 5 + height + 9;
 	return { pitch, length: 3 * pitch, top, foot: Math.max(5, top / 4) };

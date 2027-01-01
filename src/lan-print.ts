@@ -376,6 +376,7 @@ export const requestLanPrint = defineTool({
 				material: trayIn(printer.status, job.tray)?.type ?? null,
 				...(facts!.mode && { mode: facts!.mode }),
 				...(facts!.source && { source: facts!.source }),
+				...(facts!.fit && { fit: { id: facts!.fit, filament: facts!.filament } }),
 			},
 			facts: {
 				file: file.name,
