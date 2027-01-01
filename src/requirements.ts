@@ -1,10 +1,29 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Design, DesignTargets, DesignVersion, Verification } from "./api.ts";
 import { currentOf } from "./history.ts";
+import { Refused } from "./portable.ts";
 
 type Check = Verification["checks"][number];
 type Lengths = DesignVersion["parameters"];
 type Source = Pick<DesignVersion, "number" | "parameters" | "bodies">;
 const mm = (value: number) => Number(value.toFixed(5)) + " mm";
+
+/** A partial brief can add requirements. Relaxing or replacing any requires an explicit change of brief. */
+export function combineRequirements(old?: DesignTargets, additions?: DesignTargets, change?: string): DesignTargets | undefined {
+	if (change && !additions) throw new Refused("Supply all revised targets with changed_requirement.");
+	if (!additions) return old;
+	if (change?.trim() || !old) return additions;
+	for (const key of Object.keys(additions) as (keyof DesignTargets)[]) {
+		const prior = key === "tolerance" ? (old.tolerance ?? 0.05) : old[key];
+		const next = additions[key];
+		if (prior === undefined || isDeepStrictEqual(prior, next)) continue;
+		if (Array.isArray(prior) && Array.isArray(next) && prior.every((item) => next.some((other) => isDeepStrictEqual(item, other)))) continue;
+		throw new Refused(
+			`Keep the original ${key} requirement and correct the draft. Only if the user changed the brief, give changed_requirement and the complete revised targets. Current targets: ${JSON.stringify(old)}`,
+		);
+	}
+	return { ...old, ...additions };
+}
 
 function lengthCheck(kind: "length" | "match", lengths: Lengths, name: string, expected: number, tolerance: number, source: string): Check {
 	const value = lengths?.find((item) => item.name === name)?.value;
@@ -65,3 +84,32 @@ export function refreshMatches(designs: Design[]) {
 			report.checks = [...report.checks.filter((c) => c.kind !== "match"), ...matchChecks(report.targets, version, (id) => versions.get(id))];
 		}
 }
+
+/** A save is the agent's attempt at the brief. Uncertain estimates and printing advice are not failed dimensions. */
+export function unmet({ checks, targets }: Verification) {
+	return checks.filter(({ kind, status }) => {
+		if (status === "pass") return false;
+		switch (kind) {
+			case "holes":
+			case "dimensions":
+			case "length":
+			case "match":
+			case "motion":
+			case "clearance":
+				return true;
+			case "overhang":
+			case "floating":
+				return targets?.support_free === true;
+			case "thickness":
+				return targets?.wall !== undefined;
+			default:
+				return false;
+		}
+	});
+}
+
+/** One review standard for the studio agent and the CAD API. */
+export const designReview = `Decide what must fit and work before modeling. Use the user's words, relevant earlier designs, project measurements and recorded fit tests. Reuse a tested value only for the same interface and compatible printing conditions. Check the fit again if those change.
+Keep the work in the live draft. Measure the solids and inspect a screenshot. Submit the requirements as targets with the save, never infer them from what you made. Use x/y/z and holes for sizes and mounting patterns, lengths for critical parameters, matches to link the same interface to another design's main version with any clearance offset. For a common clip, open the proven design, keep the clip as a named body in place, build the accessory and save as a new design with a body match to the original. Reserve empty spaces for contents, openings, ports and insertion paths. For moving parts check motions from the assembled starting pose against every relevant body. Use the known nozzle and any required minimum wall. If the user requires printing without supports, set support_free. Treat unsupported starts, tipping and corner lift as estimates. Fix unintended problems, plan support or orientation where needed.
+If a requirement fails, use the measured error to edit the open draft and retry in this turn. Never loosen a requirement to pass. Use changed_requirement with complete revised targets only when the user changes the brief. If repeated corrections make no progress or requirements conflict, keep the draft, explain the constraint and ask only for a decision or fact you need.
+By default use two or three short sentences. Say what you checked with the decisive measurements, then flag any assumption or remaining uncertainty. Keep detailed checklists and tables for when asked. Leave intermediate failures, save steps and progress narration out of the answer. On edits say what changed, which parts can be reused and which linked designs need attention. An unchanged mesh alone does not establish fit. Never claim physical fit, strength or print success from geometry alone.`;

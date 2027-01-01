@@ -8,10 +8,10 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { arr, bool, int, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, int, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { type ConversationId, defineTool } from "@earendil-works/pi-durable";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Draft, DraftRequest, GoRequest, PlateArea, SavedVersion } from "./api.ts";
+import type { DesignTargets, Verification, Draft, DraftRequest, GoRequest, PlateArea, SavedVersion } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { command, inspect, measureBodies, openCad, run } from "./cad.ts";
 import { COLORS_KEY, describeColors, hasBands, paintOf, type StoredBand } from "./colors.ts";
@@ -37,12 +37,15 @@ import {
 	writeVersion,
 } from "./designs.ts";
 import { fitParameter } from "./fit-geometry.ts";
-import { backFrom, forwardFrom } from "./history.ts";
+import { backFrom, forwardFrom, currentOf } from "./history.ts";
 import { growth } from "./growth.ts";
 import { callMcp, mcpTools, type Output, text, type Tool } from "./mcp.ts";
 import { areasOf, together } from "./plates.ts";
 import { Refused } from "./portable.ts";
-import { adoptDesign } from "./projects.ts";
+import { adoptDesign, checkPlacements, ProjectsDoc } from "./projects.ts";
+import { motionFields } from "./motion.ts";
+import { combineRequirements, unmet } from "./requirements.ts";
+import { impact } from "./impact.ts";
 
 export const UPLOADS = resolve(DATA_DIR, "uploads");
 /** `<owner>.sc` is saved after every change, since the CAD program keeps the design in memory only. */
@@ -53,7 +56,13 @@ const notesFileOf = (owner: ConversationId) => join(FOLDER, `${owner}.json`);
 const IDLE = 10 * 60_000;
 
 /** What the design file doesn't say. `news` is what the person changed that the agent hasn't heard of. */
-type Notes = { chat: string; news: string[]; draft: Draft; /** Of the file or version it was opened from. */ plates?: PlateArea[] };
+type Notes = {
+	pending?: { design?: string; targets?: DesignTargets; reason?: string; attempts: number };
+	chat: string;
+	news: string[];
+	draft: Draft;
+	/** Of the file or version it was opened from. */ plates?: PlateArea[];
+};
 type Session = {
 	owner: ConversationId;
 	notes: Notes;
@@ -252,6 +261,7 @@ async function keep(
 	const isShown = listeners.size > 0 && (shape.bodies > 1 || (shape.bodies === 1 && (await colorsOf(client)).isColored));
 	const parts = isShown ? await partsOf(client) : undefined;
 	await keepNotes(session, {
+		...(base !== undefined && { pending: undefined }),
 		draft: {
 			revision,
 			...(parts?.length && { parts }),
@@ -361,6 +371,7 @@ async function isUnsaved({ owner, notes: { draft } }: Session, client: Client): 
  */
 async function keepUnsaved(session: Session, client: Client): Promise<SavedVersion | undefined> {
 	if (!(await isUnsaved(session, client))) return undefined;
+	if (session.notes.pending) throw new Refused("The open draft still needs corrections. Fix and save it first.");
 	const { base, name } = session.notes.draft;
 	const design = base && (await listDesigns()).find(({ id }) => id === base.id);
 	return oneAtATime(() =>
@@ -601,7 +612,7 @@ const openDesign = defineTool({
 				await keepNotes(session, { plates: platesIn(attachment!, await readFile(attachment!)) });
 				await keep(session, client, { base: null, name: "" });
 			}
-			return tell(await callMcp(client, "inspect_design", {}), kept);
+			return tell(await callMcp(client, "inspect_design", {}), { ...kept, ...(found?.verification?.targets && { requirements: found.verification.targets }) });
 		});
 	},
 });
@@ -688,8 +699,33 @@ const setColors = defineTool({
 export type SaveDetails = SavedVersion & { size: number[] };
 
 const length = num({ minimum: 0.001, maximum: 100000 });
+const dimensionName = str({ pattern: "\\S", maxLength: 100 });
+const sourceId = str({ pattern: "^[a-z0-9][a-z0-9-]*$", maxLength: 100 });
 const targets = obj(
 	{
+		...motionFields,
+		support_free: opt(bool({ description: "Require no isolated starts or overhangs beyond 45° in the modeled pose." })),
+		wall: opt(num({ minimum: 0.01, maximum: 100, description: "Required minimum wall in mm, if specified. Otherwise use three nozzle widths as guidance." })),
+		nozzle: opt(num({ minimum: 0.1, maximum: 2, description: "Printer nozzle in mm, when known. Default 0.4." })),
+		lengths: opt(
+			arr(obj({ name: dimensionName, value: length }), {
+				maxItems: 32,
+				description: "Required literal CAD lengths in mm. For an opening, also specify its empty space.",
+			}),
+		),
+		matches: opt(
+			arr(
+				union([
+					obj({ name: dimensionName, design: sourceId, parameter: dimensionName, offset: opt(num({ minimum: -100000, maximum: 100000 })) }),
+					obj({ body: dimensionName, design: sourceId, source_body: dimensionName }),
+				]),
+				{
+					maxItems: 32,
+					description:
+						"Match another design’s main version. Use name for a literal length equal to its parameter plus offset in mm. Use body for an identical mesh in the same position as source_body.",
+				},
+			),
+		),
 		x: opt(length),
 		y: opt(length),
 		z: opt(length),
@@ -708,20 +744,42 @@ const targets = obj(
 	},
 	{
 		description:
-			"Required overall X/Y/Z extents and vertical circular holes by body name, XY centre and diameter. All in mm, CAD tolerance defaults to 0.05. Omit targets to inherit, pass {} to clear. Use requirements, never copy measured results.",
+			"Required overall X/Y/Z extents and vertical circular holes by body name, XY centre and diameter. All in mm, CAD tolerance defaults to 0.05. Include the functional requirements, never copy measured results. Omitted requirements are inherited.",
 	},
 );
+
+async function relatedDesigns(design: string) {
+	// A failure reading a sibling must not cause another attempt at an already saved revision.
+	const designs = await listDesigns().catch((error: Error) => {
+		console.error("Could not check the related designs:", error);
+		return [];
+	});
+	return designs.flatMap((item) => {
+		const main = currentOf(item);
+		const report = item.versions.find((v) => v.number === main)?.verification;
+		if (!report?.targets?.matches?.some((rule) => rule.design === design)) return [];
+		return [{ design: item.id, version: main, checks: report.checks.filter((row) => row.kind === "match") }];
+	});
+}
 
 const saveVersion = defineTool({
 	name: "save_version",
 	description:
-		"Keep the open design as a version the user can browse: saves it, takes screenshots from six sides, and puts its STL into the print library. Do this whenever there is something worth showing or printing. A new design joins the first project of this chat, or gets one under its name. Returns the project and the library file id for slicing, or one for each plate of a design that has several.",
+		"Check the open design against the brief. If a requirement fails, correct the draft in this turn and retry. Only a successful save takes screenshots from six sides, and puts its STL into the print library. Do this whenever there is something worth showing or printing. A new design joins the first project of this chat, or gets one under its name. Returns the project and the library file id for slicing, or one for each plate of a design that has several.",
 	parameters: obj({
 		design_id: opt(str({ description: "Existing design to add a version to. Omit for a new design." })),
 		name: str({ description: "Short name of the design, in the user's language" }),
 		kind: oneOf(["one-off", "ongoing"], { description: "one-off, or ongoing for a design the user keeps improving" }),
 		note: str({ description: "What this version is or what changed, in one short sentence" }),
 		targets: opt(targets),
+		changed_requirement: opt(
+			str({
+				pattern: "\\S",
+				maxLength: 240,
+				description:
+					"Only when the user explicitly changes a requirement. Explain the change for the version note in the user’s language and supply the complete replacement targets.",
+			}),
+		),
 		alone: opt(
 			bool({ description: "For a new design that has nothing to do with the project of this chat. It gets a project of its own; tell the user in a sentence" }),
 		),
@@ -730,9 +788,15 @@ const saveVersion = defineTool({
 		),
 		despite_newer: opt(bool({ description: "Save although someone saved a newer version than the one you opened" })),
 	}),
-	execute: ({ design_id, name, kind, note, targets, alone, project_name, despite_newer }, tool, context) =>
+	execute: ({ design_id: requested, name, kind, note, targets, changed_requirement, alone, project_name, despite_newer }, tool, context) =>
 		change(tool.conversationId, async (client, session) => {
-			const { base } = session.notes.draft;
+			const {
+				draft: { base },
+				pending,
+			} = session.notes;
+			if (pending && requested !== undefined && requested !== pending.design)
+				throw new Refused("Correct the open draft before saving it to a different design.");
+			const design_id = requested ?? pending?.design;
 			const saved = await oneAtATime(async () => {
 				const newest = design_id ? (await versionNumbers(design_id))[0] : undefined;
 				const seen = base?.newest ?? base?.version;
@@ -741,21 +805,52 @@ const saveVersion = defineTool({
 						`v${newest} was saved after you opened v${base.version}, by the user or in another chat. Your design lacks its changes. Open v${newest} and make yours there, or save with despite_newer to go on from v${base.version} without them. v${newest} stays either way.`,
 					);
 				}
-				return writeVersion(client, {
+				const parent = base && base.id === design_id ? base.version : newest && design_id ? await currentVersion(design_id) : undefined;
+				const prior = parent && design_id ? await versionFile(design_id, parent) : undefined;
+				const reason = changed_requirement?.trim() || pending?.reason;
+				const requirements = combineRequirements(pending?.targets ?? prior?.verification?.targets, targets, changed_requirement);
+				const attempts = changed_requirement ? 0 : (pending?.attempts ?? 0);
+				// Even a CAD or export failure must preserve the brief for the next attempt.
+				if (requirements) await keepNotes(session, { pending: { design: design_id, targets: requirements, reason, attempts } });
+				const assembly: Verification["checks"] = [];
+				const review = async (report: Verification, file: string) => {
+					const failed = unmet(report);
+					// Project placements are private to the workspace. Do not copy them into the saved design.
+					if (!failed.length && design_id && (!("agentName" in tool) || ("workspace" in tool && tool.workspace === true))) {
+						const { projects } = (await tool.snapshot(ProjectsDoc, context))!;
+						assembly.push(...(await checkPlacements(projects, design_id, file, context.abortSignal)));
+						failed.push(...assembly.filter((c) => c.status === "warning"));
+					}
+					if (failed.length) {
+						await keepNotes(session, { pending: { design: design_id, targets: requirements, reason, attempts: attempts + 1 } });
+						const next =
+							attempts >= 2
+								? "Stop if no progress. Explain the unresolved constraint or ask for the missing fact. Never claim it passed."
+								: "Correct the open draft and save again now. Keep the requirements. Do not ask the user to debug the design.";
+						throw new Refused("Draft only. No version saved. " + next + " " + failed.map((row) => row.detail).join(" "));
+					}
+				};
+				const result = await writeVersion(client, {
+					review,
 					design: design_id ?? null,
 					name,
 					kind,
-					note,
-					targets,
+					note: reason && !note.includes(reason) ? [note, reason].join(" ") : note,
+					targets: requirements,
 					chat: session.notes.chat,
 					...(base && base.id === design_id && { from: base.version }),
 					plates: session.notes.plates,
 					author: "agentName" in tool && typeof tool.agentName === "string" ? tool.agentName : "Brozzle",
 				});
+				const difference =
+					prior &&
+					impact(prior, { number: result.version, bodies: result.bodies, size: result.size, parameters: session.notes.draft.parameters.flatMap(fitParameter) });
+				return { ...result, difference, assembly };
 			}).finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
 			const { design, version, size, library, bodies } = saved;
 			await keep(session, client, { base: { id: design, version, newest: version }, name });
 			const { chat } = session.notes;
+			const affected = design_id ? await relatedDesigns(design) : [];
 			const project = await tool.commit((tx) => adoptDesign(tx, { design, name, chat, alone, projectName: project_name }), context);
 			return {
 				output: [
@@ -769,6 +864,9 @@ const saveVersion = defineTool({
 							size_mm: size,
 							colors: describeColors(bodies),
 							verification: saved.verification,
+							...(saved.assembly.length && { assembly: saved.assembly }),
+							...(saved.difference && { impact: saved.difference }),
+							...(affected.length && { related: affected }),
 						}),
 					},
 					{ type: "image" as const, data: await readFile(join(DESIGNS, design, `v${version}`, "iso.png"), "base64"), mimeType: "image/png" },

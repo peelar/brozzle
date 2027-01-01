@@ -1,0 +1,119 @@
+// The provider gets the measurement error, corrects the open draft and saves v1 in the same turn.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { launch } from "../web/test/browser/launch.ts";
+import { signInOwner } from "./access.ts";
+
+const save = { name: "Mounting plate", kind: "ongoing", note: "A 40 mm plate with two mounting holes." };
+const span = (value) => ({ command: "parameters.change", params: { name: "span", value: value + " mm" } });
+const bore = (x) => ({ command: "solid.cylinder", params: { radius: 2, base: [x, 10, 0], height: 4, operation: "cut" } });
+const steps = [
+	["new_design", { name: save.name }],
+	[
+		"batch",
+		{ commands: [span(40.4), { command: "solid.box", params: { length: "span", width: 20, height: 4, body_name: "Plate" } }, bore(8), bore("span - 8")] },
+	],
+	["save_version", { ...save, targets: { x: 40, y: 20, z: 4, holes: [8, 32].map((x) => ({ body: "Plate", x, y: 10, diameter: 4 })) } }],
+	["batch", { commands: [span(40)] }],
+	["save_version", save],
+];
+const reply = "I checked the 40 × 20 × 4 mm plate. Both 4 mm holes line up, 24 mm apart. It prints flat.";
+test("the agent gets a chance to correct an unmet requirement before the first version appears", { timeout: 90000 }, async (t) => {
+	const data = await mkdtemp(join(tmpdir(), "brozzle-review-"));
+	const left = [...steps];
+	let rejection;
+	const provider = createServer(async (req, res) => {
+		if (req.url === "/v1/models") return res.end(JSON.stringify({ data: [{ id: "gpt-4.1" }] }));
+		let body = "";
+		for await (const chunk of req) body += chunk;
+		const input = JSON.parse(body);
+		if (!input.stream) return res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+		// The request that names the chat has no tools.
+		const call = input.tools && left.shift();
+
+		if (call === steps[3]) {
+			rejection = JSON.stringify(input.messages.at(-1));
+			if (!rejection.includes("Draft only")) return res.end();
+		}
+		const delta = call
+			? {
+					role: "assistant",
+					tool_calls: [{ index: 0, id: "call_" + left.length, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }],
+				}
+			: { role: "assistant", content: reply };
+		res.writeHead(200, { "Content-Type": "text/event-stream" });
+		res.end("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: call ? "tool_calls" : "stop" }] }) + "\n\ndata: [DONE]\n\n");
+	});
+	provider.listen(0, "127.0.0.1");
+	await once(provider, "listening");
+	t.after(() => provider.close());
+	const server = fork(new URL("../src/server.ts", import.meta.url), [], {
+		env: {
+			OPENAI_BASE_URL: "http://127.0.0.1:" + provider.address().port + "/v1",
+			PATH: process.env.PATH,
+			SOLIDCRAFT: process.env.SOLIDCRAFT,
+			DATA_DIR: data,
+			PORT: "0",
+			BROZZLE_DESKTOP: "1",
+			COHERE_HELPER: "",
+		},
+	});
+	t.after(async () => {
+		const exited = once(server, "exit");
+		server.kill();
+		await exited;
+		await rm(data, { force: true, recursive: true });
+	});
+	const origin = "http://127.0.0.1:" + (await once(server, "message"))[0];
+	const { cookie } = await signInOwner(server, origin);
+	const browser = await launch();
+	t.after(() => browser.close());
+	const open = async (width, height) => {
+		const page = await browser.newPage({ viewport: { width, height } });
+		page.setDefaultTimeout(20000);
+		await page.context().addCookies(cookie.split("; ").map((s) => ({ name: s.slice(0, s.indexOf("=")), value: s.slice(s.indexOf("=") + 1), url: origin })));
+
+		return page;
+	};
+	const phone = await open(390, 844);
+	const desktop = await open(1280, 850);
+	const post = (path, options) => phone.request.post(origin + path, { headers: { origin }, ...options });
+	assert.ok((await post("/api/token", { data: { key: crypto.randomUUID() } })).ok());
+	const { chat } = await (
+		await post("/api/messages", { multipart: { id: crypto.randomUUID(), text: "Make a 40 × 20 × 4 mm plate with two 4 mm holes, 8 mm from either end." } })
+	).json();
+
+	await phone.goto(origin + "/chats/" + chat);
+	await phone
+		.getByText(reply, { exact: true })
+		.waitFor()
+		.catch(async (error) => {
+			throw new Error((rejection ?? "") + (await phone.locator("body").innerText()), { cause: error });
+		});
+	assert.match(rejection, /40\.4/);
+	assert.match(rejection, /32\.4/);
+	assert.equal(left.length, 0);
+	await phone.locator(".chat-design").getByText("v1 · 40 × 20 × 4 mm").waitFor();
+	assert.equal(await phone.getByText("Draft only", { exact: false }).count(), 0);
+	await Promise.all(
+		[phone, desktop].map(async (page) => {
+			await page.goto(origin + "/designs/mounting-plate");
+			await page.locator("canvas[data-triangles]").first().waitFor();
+			const checks = page.locator(".geometry-checks");
+			await checks.getByText("v1 · 7 checked").waitFor();
+			await checks.locator("summary").click();
+			await checks.getByText(/2 required holes match/).waitFor();
+			if (process.env.PROOF) {
+				await page.evaluate(() => document.fonts.ready);
+				await checks.evaluate((el) => el.scrollIntoView({ block: "start" }));
+				await page.screenshot({ path: join(process.env.PROOF, "checks-" + page.viewportSize().width + ".png") });
+			}
+		}),
+	);
+});

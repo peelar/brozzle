@@ -374,7 +374,7 @@ test("a design is in one project: it moves with the parts placed in it, or a cop
 	const read = async (id: string): Promise<Project> => (await use("list_projects", { id })).project;
 	const chat = await ask<string>("chat");
 	await ask("say", { text: "design box 20" });
-	const inBox = { ...part, id: "board", owned: true, reference: { ...part.reference, design: "box" } };
+	const inBox = { ...part, id: "board", owned: true, reference: { ...part.reference, z: 5, design: "box" } };
 	const unsaid = { ...part, id: "sensor", name: "Sensor" };
 	const loose = { ...part, id: "cable", name: "Cable", reference: { ...part.reference, x: 0, y: 0, z: 0, unplaced: true } };
 	const link = { design: "box", version: 1, follows: true, requirement: "Holds the board" };
@@ -397,6 +397,9 @@ test("a design is in one project: it moves with the parts placed in it, or a cop
 		[["lid"], [loose, { ...unsaid, reference: { ...unsaid.reference, x: 0, y: 0, z: 0, unplaced: true } }]],
 	);
 
+	// The board moved with the project. Its mounting hole must be clear before the next save.
+	assert.match((await call("save_version", { design_id: "box", name: "Box", kind: "one-off", note: "Mount." })).text, /Controller.*Hole 1/);
+	await use("call_command", { id: "solid.cylinder", params: { radius: 1.7, base: [6, 5, 0], height: 5, operation: "cut" } });
 	// A new version stays with the project the design is in now, and no save puts the design in a second one.
 	await use("save_version", { design_id: "box", name: "Box", kind: "one-off", note: "Again." });
 	assert.deepEqual((await read(desk.id)).designs, left.designs);

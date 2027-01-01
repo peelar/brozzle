@@ -90,6 +90,15 @@ for (const connected of [false, true])
 			const id = crypto.randomUUID();
 			await run('await cad.newDesign("Block"); return await cad.command("solid.box",{length:20,width:20,height:5})', false, "main", id);
 			await run("return 1", true, "main", id);
+			assert.match(
+				await run(
+					'await cad.newDesign("Sample");await cad.command("solid.box",{length:20,width:20,height:5});return await designs.save("Sample","First version","one-off",{targets:{x:30}})',
+					true,
+					"trial",
+				),
+				/Draft only.*30/,
+			);
+			assert.deepEqual(await run("return await designs.list()"), []);
 			const design = await run('return await designs.save("Block","First version")');
 			assert.deepEqual(design.size_mm, [20, 20, 5]);
 			assert.ok((await fetch(design.stl, { headers: { cookie } })).ok);

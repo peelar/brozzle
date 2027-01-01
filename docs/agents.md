@@ -33,8 +33,12 @@ await cad.batch([
 const volume = (await cad.measure()).total.volume_mm3
 if (Math.abs(volume - 1000) > 0.01) throw Error("Check dimensions")
 await cad.screenshot({view:"iso"})
-return {volume, saved:await designs.save("Sample", "Parametric block")}
+return {volume, saved:await designs.save("Sample", "Parametric block", "one-off", {targets:{x:20,y:10,z:5}})}
 ```
+
+Give `designs.save` the dimensions the user asked for in millimetres. Use `holes` for circular mounting patterns, `spaces` for boxes that must stay clear and `motions` for a hinge or slide. Motion samples the travel from the modeled pose against named bodies. A failed requirement leaves the draft open. Correct it and retry in the same document. Later saves inherit the requirements. Only when the user changes them, supply the complete revised `targets` and explain the change in `changed_requirement`.
+
+Use `lengths` for critical parameters and `matches` to follow a size in another design. For example, `{matches:[{name:"slot",design:"clip",parameter:"width",offset:0.4}]}` keeps the slot 0.4 mm wider than the clip. To keep a mounting clip intact, open its design, leave the clip in place and save the accessory as a new design with `{matches:[{body:"Clip",design:"mount",source_body:"Clip"}]}`. Both meshes must match in the same position. When the main version changes, read the related checks again. Balance, unsupported starts and corner lift are estimates for the modeled orientation. A test print can confirm the fit.
 
 Await one operation at a time. Return compact JSON. Screenshots arrive as MCP image blocks. Use `cad.inspect()` and `cad.topology()` to choose features. For another iteration, reopen the saved version with `await designs.open("sample",1)` or keep using the current document. Without a number it opens the main version, the one the user is on, which `designs.list()` calls `current`. Saving appends a version, also from an older one, and the design is on the new one then. `await designs.save("Sample copy","Apart","one-off",{new_design:true})` makes a design of its own. When the user asks for an earlier or later version, `await designs.go("sample","back")` makes it the main version. It takes `"back"`, `"forward"` or a number, and every version stays. If another client saved first, read `designs.versions("sample")`, open the latest and reapply the intended change. Avoid overwriting someone else's edits.
 

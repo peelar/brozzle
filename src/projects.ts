@@ -5,7 +5,7 @@ import { Worker } from "node:worker_threads";
 import { type ConversationId, defineDoc, defineTool, section, type Tx } from "@earendil-works/pi-durable";
 import { arr, bool, compile, int, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { adriftWithout, type checkAssembly, designOf, placedIn, placesOf } from "./assembly.ts";
-import type { Deleted, Design, Project, ProjectDesign, PurchasedPart, Reference, SizeSource } from "./api.ts";
+import type { Deleted, Design, Project, ProjectDesign, PurchasedPart, Reference, SizeSource, Verification } from "./api.ts";
 import { DATA_DIR } from "./auth.ts";
 import { ChatsDoc } from "./chats.ts";
 import { copyDesign, createQueue, currentVersion, DESIGNS, designName, isId, putAway, Stale, takeBack, versionFile, versionNumbers } from "./designs.ts";
@@ -692,6 +692,7 @@ async function summarize(project: Project, isUnnamed: boolean, prints: Parameter
 				version,
 				...(!follows && { held_at_this_version: true }),
 				...(saved && { size_mm: saved.size }),
+				...(saved?.verification?.targets && { requirements: saved.verification.targets }),
 				...(requirement && { must: requirement }),
 				// Machine completion is not fit: only `result` is the owner's verdict.
 				print: last
@@ -873,6 +874,26 @@ function inspectAssembly(file: string, parts: Project["parts"], signal?: AbortSi
 			await worker.terminate();
 		}
 	});
+}
+
+/** Only a project that follows this design will take the proposed revision. A fixed pin stays as it was. */
+export async function checkPlacements(projects: readonly Project[], design: string, file: string, signal?: AbortSignal) {
+	const assembly: Verification["checks"] = [];
+	for (const project of projects) {
+		if (!project.designs.some((pin) => pin.design === design && pin.follows)) continue;
+		const parts = placedIn(project, design);
+		if (!parts.length) continue;
+		const checked = await inspectAssembly(file, parts, signal).catch(() => undefined);
+		signal?.throwIfAborted();
+		if (!checked) assembly.push({ kind: "assembly", status: "unknown", detail: "Could not check the placed parts." });
+		else
+			for (const check of checked) {
+				const part = parts.find((p) => p.id === check.part);
+				assembly.push({ kind: "assembly", status: check.status, detail: (part?.name ?? check.part) + " — " + check.detail });
+			}
+	}
+
+	return assembly;
 }
 
 export const checkAssemblyTool = defineTool({
