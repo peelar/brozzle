@@ -48,6 +48,7 @@ test("Claude setup checks the studio and connects only after its CLI confirms si
 		`#!${process.execPath}
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+if (process.platform === 'darwin' && !process.env.USER) process.exit(1);
 const file = process.env.HOME + '/signed-in';
 const args = process.argv.slice(2).join(' ');
 if (args === '--version') process.exit(0);

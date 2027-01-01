@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -14,6 +14,8 @@ const home = process.env.CLAUDE_HOST_HOME ?? process.env.HOME;
 const bin = home && join(home, ".local/bin");
 export const claudeEnv = {
 	HOME: home,
+	// Claude looks up its macOS Keychain entry by account. A workspace starts with a clean environment.
+	...(process.platform === "darwin" && { USER: userInfo().username }),
 	TMPDIR: process.env.TMPDIR,
 	PATH: [bin, "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH ?? "/usr/bin:/bin"].filter(Boolean).join(delimiter),
 };
