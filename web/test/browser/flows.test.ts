@@ -47,6 +47,8 @@ const RULED = [
 	"/projects",
 	"/projects?view=shopping",
 	"/projects?q=box",
+	"/projects|Actions for Drill guide",
+	"/projects|Actions for Drill guide|Delete",
 	"/projects?q=nothing",
 	"/designs/drill-guide",
 	"/projects/lamp",
@@ -1791,6 +1793,44 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("button", { name: "Design version v2" }).waitFor();
 			await arrow().click();
 			await isBack();
+		});
+
+		it("deletes a saved design from the projects list after confirmation", async () => {
+			await start("/projects");
+			const link = page.getByRole("link", { name: /^Drill guide v1/ });
+			const actions = page.getByRole("button", { name: "Actions for Drill guide" });
+			await actions.scrollIntoViewIfNeeded();
+			await shot("design-list");
+			if (mobile && !isWebkit) {
+				const { x, y, height } = (await link.boundingBox())!;
+				const cdp = await page.context().newCDPSession(page);
+				const point = (dx: number) => ({ x: x + 36 + dx, y: y + height / 2 });
+				await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point(0)] });
+				for (let dx = 10; dx <= 70; dx += 10) {
+					await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point(dx)] });
+				}
+				await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+				await cdp.detach();
+			} else await actions.click();
+
+			const menu = page.getByRole("dialog", { name: "Drill guide", exact: true });
+			await menu.waitFor();
+			await shot("design-list-menu");
+			await menu.getByRole("button", { name: "Delete" }).click();
+			const confirm = page.getByRole("alertdialog", { name: "Delete Drill guide?" });
+			await confirm.waitFor();
+			await shot("design-list-confirm");
+			await confirm.getByRole("button", { name: "Cancel" }).click();
+			await confirm.waitFor({ state: "hidden" });
+			await link.waitFor();
+
+			await actions.click();
+			await menu.getByRole("button", { name: "Delete" }).click();
+			await confirm.getByRole("button", { name: "Delete" }).click();
+			await actions.waitFor({ state: "detached" });
+			await page.getByRole("link", { name: "Recently deleted" }).waitFor();
+			assert.equal(new URL(page.url()).pathname, "/projects");
+			await shot("design-list-deleted");
 		});
 
 		it("goes back from every other page to where it was opened", async () => {

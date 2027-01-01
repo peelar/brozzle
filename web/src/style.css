@@ -5751,3 +5751,14 @@ a.job-link:hover {
 	margin-block: 8px;
 	max-width: 54ch;
 }
+
+.gallery-row {
+	position: relative;
+}
+.gallery-row > .design-row-actions {
+	position: absolute;
+	inset: 4px 4px auto auto;
+}
+.gallery-row > .design-row-actions > .icon-button {
+	background: var(--wall);
+}

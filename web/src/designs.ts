@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { AlertDialog, Button, Dialog, Popover } from "effect/ui/kit";
+import { Button, Dialog, Popover } from "effect/ui/kit";
 import type { Chat, Credit, Design, DirectPrinter, Project } from "../../src/api.ts";
 import { fileNameOf } from "../../src/design-name.ts";
 import { currentOf } from "../../src/history.ts";
@@ -15,16 +15,17 @@ import { Fit } from "./fit.ts";
 import { instructionsLink } from "./instructions.ts";
 import { Checks } from "./checks.ts";
 import { Impact } from "./impact.ts";
+import { DeleteDesignDialog, DesignRow } from "./design-actions.ts";
 import { Editor } from "./editor.ts";
 import { LinksDialog } from "./links.ts";
 import { about, Forget, MarkUp, Still, takeStill } from "./markup.ts";
 import { lastPreviewFailure, ModelView, PreviewFailure } from "./model-view.ts";
 import { isInstalled } from "./notifications.ts";
 import { lookOf, sceneFacts, SceneView, whereIn } from "./scene.ts";
-import { holdersOf, PlaceDesign, orphansNote, restoreNote } from "./place-design.ts";
+import { holdersOf, PlaceDesign } from "./place-design.ts";
 import { ShareDialog } from "./save.ts";
-import { deleteLocal, isLocal } from "./store.ts";
-import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
+import { isLocal } from "./store.ts";
+import { AppRoute, availablePrinters, Message, Navigation, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { crumbs, homeOf, PageHeader, Way, wayBack } from "./trail.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
 import { Actions, Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, resizedNote, size, Warnings } from "./ui.ts";
@@ -65,8 +66,6 @@ const PageMessage = UiSchema.TaggedEnum({
 	RequestedZoom: { open: Schema.Boolean },
 	Asked: { text: Schema.String },
 	RequestedDelete: { open: Schema.Boolean },
-	ConfirmedDelete: {},
-	DeleteFailed: { reason: Schema.String },
 	Removed: {},
 });
 const PageEvents = UiSchema.TaggedEnum({
@@ -101,13 +100,6 @@ export const ReloadPreview = Command.make("ReloadPreview", {}, () =>
 		if (!cancelled.aborted) location.reload();
 		return Component.noop;
 	}),
-);
-
-const Remove = Command.make("RemoveDesign", { args: { design: Schema.String } }, ({ design }) =>
-	Effect.tryPromise({
-		try: () => (isLocal(design) ? deleteLocal(design) : post("designs/delete", { design })),
-		catch: (error) => (error as Error).message,
-	}).pipe(Effect.match({ onSuccess: () => PageMessage.Removed(), onFailure: (reason) => PageMessage.DeleteFailed({ reason }) })),
 );
 
 // Only skip the chooser when the printer is the only option.
@@ -160,8 +152,6 @@ const DesignPage = Html.component({
 		finding: Schema.Boolean,
 		targets: destinations,
 		deleting: Schema.Boolean,
-		removing: Schema.Boolean,
-		deleteError: Schema.NullOr(Schema.String),
 		sharing: Schema.Boolean,
 		placing: Schema.NullOr(Placing),
 	}),
@@ -182,8 +172,6 @@ const DesignPage = Html.component({
 		finding: false,
 		targets: [],
 		deleting: false,
-		removing: false,
-		deleteError: null,
 		sharing: false,
 		placing: null,
 	}),
@@ -236,10 +224,8 @@ const DesignPage = Html.component({
 		RequestedSend: ($, { open }) => $.evolve({ sending: open, menu: null }),
 		RequestedZoom: ($, { open }) => $.evolve({ zoomed: open }),
 		Asked: ($, { text }) => $.emit(PageEvents.Discussed({ text, files: [] })),
-		RequestedDelete: ($, { open }) => ($.model.removing ? $.model : $.evolve({ deleting: open, deleteError: null, menu: null })),
-		ConfirmedDelete: ($) => ($.model.removing ? $.model : $.evolve({ removing: true, deleteError: null }).run(Remove.make({ design: $.props.design.id }))),
-		DeleteFailed: ($, { reason }) => $.evolve({ removing: false, deleteError: reason }),
-		Removed: ($) => $.evolve({ removing: false, deleting: false }).emit(PageEvents.Deleted()),
+		RequestedDelete: ($, { open }) => $.evolve({ deleting: open, menu: null }),
+		Removed: ($) => $.evolve({ deleting: false }).emit(PageEvents.Deleted()),
 	},
 	view: (h, model) => {
 		const { design, setup, printer } = h.props;
@@ -387,38 +373,9 @@ const DesignPage = Html.component({
 					props: { design, copy: model.placing === "copy", projects: h.props.projects },
 					onEmit: { Closed: () => PageMessage.RequestedPlace({ how: null }) },
 				}),
-			AlertDialog(h, {
-				key: "delete",
-				props: { open: model.deleting },
-				onEmit: {
-					RequestedOpen: () => PageMessage.RequestedDelete({ open: true }),
-					RequestedClose: () => PageMessage.RequestedDelete({ open: false }),
-					Settled: () => undefined,
-				},
-				view: (dialog) =>
-					dialog.portal(h.div)?.children(
-						dialog.backdrop(h.div.class("backdrop")),
-						dialog.viewport(h.div.class("viewport")).children(
-							dialog.popup(h.div.class("popup")).children(
-								dialog.title(h.h2.class("tag")).children(`Delete ${design.name}?`),
-								dialog
-									.description(h.p)
-									.children(
-										isOwn
-											? "This browser has the only copy. You can’t restore it."
-											: `${design.versions.length === 1 ? "Its one version goes" : `All ${design.versions.length} versions go`}, and links to it stop working. Prints already queued keep their own file.${orphansNote(h.props.projects ?? [], design.id)} ${restoreNote}`,
-									),
-								model.deleteError && h.p.class("note-error").attr("role", "alert").children(model.deleteError),
-								Actions(
-									h,
-									Button(h, { onPress: PageMessage.ConfirmedDelete(), props: { disabled: model.removing } })
-										.class("button danger")
-										.children(model.removing && h.span.class("spinner"), "Delete"),
-									dialog.initialFocus(dialog.close(h.button.class("button"))).children("Cancel"),
-								),
-							),
-						),
-					) ?? h.div.class("hidden"),
+			DeleteDesignDialog(h, {
+				props: { design, projects: h.props.projects ?? [], open: model.deleting },
+				onEmit: { Closed: () => PageMessage.RequestedDelete({ open: false }), Deleted: () => PageMessage.Removed() },
 			}),
 			Dialog(h, {
 				key: "send",
@@ -725,7 +682,7 @@ const emptyDesigns = <M>(h: Html.H<M>) =>
 /** WebKit deletes what a site stored after seven days of use without a tap on that site, except for one on the Home Screen. Every browser on an iPhone is WebKit. */
 const forgetsSites = () => /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent) && !isInstalled();
 
-const gallery = <M>(h: Html.H<M>, designs: readonly Design[], canOpen: boolean) =>
+const gallery = (h: Html.H<typeof Message.Type>, designs: readonly Design[], canOpen: boolean) =>
 	h.div.class("design-gallery").children(
 		designs.length > 0 &&
 			h.p
@@ -737,17 +694,21 @@ const gallery = <M>(h: Html.H<M>, designs: readonly Design[], canOpen: boolean) 
 			? h.ul.class("gallery").children(
 					designs.map((design) => {
 						const version = versionOf(design);
-						return h.li
-							.key(design.id)
-							.children(
-								h.a
-									.attr("href", AppRoute.Design.href({ params: { id: design.id } }))
-									.children(
-										Picture(h, version.pictures[0]),
-										h.div.children(h.div.class("gallery-name").children(design.name)),
-										h.span.class("stencil gallery-version").children(`v${version.number}`),
-									),
-							);
+						return h.li.key(design.id).children(
+							DesignRow(h, {
+								props: { design, projects: [], layout: "gallery" },
+								onEmit: { Deleted: () => Message.DeletedDesignFromList() },
+								slots: {
+									link: h.a
+										.attr("href", AppRoute.Design.href({ params: { id: design.id } }))
+										.children(
+											Picture(h, version.pictures[0]),
+											h.div.class("gallery-name").children(design.name),
+											h.span.class("stencil gallery-version").children(`v${version.number}`),
+										),
+								},
+							}),
+						);
 					}),
 				)
 			: !canOpen

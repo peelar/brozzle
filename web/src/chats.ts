@@ -1,4 +1,4 @@
-import { Effect, Queue, Stream } from "effect";
+import { Effect, Queue, Schema, Stream } from "effect";
 import { Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { Chat } from "../../src/api.ts";
@@ -98,7 +98,7 @@ const keepsSwipe = (target: Element, page: HTMLElement) => {
 };
 
 /** Reports a swipe to the right across the page, where the chats are in the menu and not next to it. */
-export const SwipeToMenu = Mount.makeStream("SwipeToMenu", {}, (page: HTMLElement) =>
+export const SwipeToMenu = Mount.makeStream("SwipeToMenu", { args: { row: Schema.optionalKey(Schema.Boolean) } }, (page: HTMLElement, { row }) =>
 	Stream.callback<void>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
@@ -110,7 +110,10 @@ export const SwipeToMenu = Mount.makeStream("SwipeToMenu", {}, (page: HTMLElemen
 				const onStart = (event: TouchEvent) => {
 					const touch = event.touches[0]!;
 					sideways = false;
-					start = narrow.matches && event.touches.length === 1 && !keepsSwipe(event.target as Element, page) ? { x: touch.clientX, y: touch.clientY } : null;
+					start =
+						narrow.matches && (!row || touch.clientX > 24) && event.touches.length === 1 && !keepsSwipe(event.target as Element, page)
+							? { x: touch.clientX, y: touch.clientY }
+							: null;
 				};
 				const onMove = (event: TouchEvent) => {
 					if (!start) return;

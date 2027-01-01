@@ -416,6 +416,7 @@ const StudioNoDeps = StudioDef.make({
 			const chat = route._tag === "Design" && route.params.id === design ? route.search.chat : undefined;
 			return $.run(Navigation.Design.replace({ params: { id: design }, search: { v: version, ...(chat !== undefined && { chat }) } }).pipe(Command.asNoop));
 		},
+		DeletedDesignFromList: ($) => $.run(ReloadDesigns.make(), ReloadProjects.make()),
 		DeletedDesign: ($) => $.run(ReloadDesigns.make(), Navigation.Designs.replace().pipe(Command.asNoop)),
 
 		SelectedPrinter: ($, { defaults }) =>

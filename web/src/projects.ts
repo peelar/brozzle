@@ -6,6 +6,7 @@ import { Button, Popover } from "effect/ui/kit";
 import type { Deleted, Design, Project, PurchasedPart } from "../../src/api.ts";
 import { designOf } from "../../src/assembly.ts";
 import { KEPT_DAYS, type PiecePrint, printsOf, standing } from "../../src/pieces.ts";
+import { DesignRow } from "./design-actions.ts";
 import { workspace } from "./account-panel.ts";
 import { BuildWarnings } from "./assembly-view.ts";
 import { instructionsLink } from "./instructions.ts";
@@ -73,7 +74,7 @@ export const projectsView = StudioDef.fragment(
 				failed,
 				back,
 			},
-			onEmit: { Reload: () => Message.ClickedReload(), Describe: () => Message.ClickedNewDesign() },
+			onEmit: { Reload: () => Message.ClickedReload(), Describe: () => Message.ClickedNewDesign(), DesignDeleted: () => Message.DeletedDesignFromList() },
 		});
 	},
 );
@@ -172,6 +173,7 @@ const Page = UiSchema.TaggedEnum({
 	Reload: {},
 	/** Starts a chat about a new design. */
 	Describe: {},
+	DesignDeleted: {},
 	Drafts: { drafts: wire<AgentDraft[]>() },
 	/** `project` is the id of the project the part or link is in, or empty for the one open. */
 	Open: { action: wire<Edit["action"]>(), index: Schema.Number, project: Schema.String },
@@ -217,7 +219,7 @@ const AgentPreviews = Mount.makeStream("AgentPreviews", {}, () =>
 		),
 	).pipe(Stream.repeat(Schedule.spaced(4000))),
 );
-const Events = UiSchema.TaggedEnum({ Reload: {}, Describe: {} });
+const Events = UiSchema.TaggedEnum({ Reload: {}, Describe: {}, DesignDeleted: {} });
 const Model = Schema.Struct({
 	edit: Schema.NullOr(wire<Edit>()),
 	status: Schema.String,
@@ -278,6 +280,7 @@ const Projects = ProjectsDef.make({
 	}),
 	update: {
 		Reload: ($) => $.emit(Events.Reload()),
+		DesignDeleted: ($) => $.emit(Events.DesignDeleted()),
 		Describe: ($) => $.evolve({ adding: false }).emit(Events.Describe()),
 		Drafts: ($, { drafts }) => $.evolve({ drafts }),
 		// Keep the revision the editor opened with, even when a newer one arrives over SSE.
@@ -614,21 +617,28 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 								.toReversed()
 						: h.span.class("project-folder", icon === "plug" && "part").children(Icon(h, icon)),
 				);
-		const line = (key: string, href: string, picture: ReturnType<typeof front>, name: string, about: string, toBuy = 0) =>
-			h.li
-				.key(key)
+		const line = (key: string, href: string, picture: ReturnType<typeof front>, name: string, about: string, toBuy = 0, design?: Design) => {
+			const link = h.a
+				.attr("href", href)
 				.children(
-					h.a
-						.attr("href", href)
-						.children(
-							picture,
-							h.div.children(
-								h.strong(name),
-								h.p.class("meta").children(h.span(about), toBuy > 0 && h.span.class("to-buy").children(Icon(h, "plug"), `${toBuy} to buy`)),
-							),
-							Icon(h, "next"),
-						),
+					picture,
+					h.div.children(
+						h.strong(name),
+						h.p.class("meta").children(h.span(about), toBuy > 0 && h.span.class("to-buy").children(Icon(h, "plug"), `${toBuy} to buy`)),
+					),
+					!design && Icon(h, "next"),
 				);
+			return h.li.key(key).children(
+				design
+					? DesignRow(h, {
+							key: design.id,
+							props: { design, projects, layout: "index" },
+							slots: { link },
+							onEmit: { Deleted: () => Page.DesignDeleted() },
+						})
+					: link,
+			);
+		};
 		const designLink = ({ design, version, follows }: Project["designs"][number]) =>
 			AppRoute.Design.href({ params: { id: design }, search: follows ? {} : { v: version } });
 		/** How the one design of a project stands, or how many there are. */
@@ -647,7 +657,15 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		const projectLine = (p: Project, isFound = false) => {
 			const only = opensOn(p);
 			const about = (isFound ? "Project · " : "") + projectAbout(p);
-			return line(p.id, only ? designLink(only) : projectLink(p.id), front(picturesOf(p)), p.name, about, p.parts.filter((part) => !part.owned).length);
+			return line(
+				p.id,
+				only ? designLink(only) : projectLink(p.id),
+				front(picturesOf(p)),
+				p.name,
+				about,
+				p.parts.filter((part) => !part.owned).length,
+				only ? linked(only)?.design : undefined,
+			);
 		};
 		const { local, open } = h.props;
 		// Such as one saved a moment ago, before its project is here.
@@ -660,6 +678,8 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 				front([version.pictures[0]]),
 				design.name,
 				`${about}v${version.number}`,
+				0,
+				design,
 			);
 		};
 		const hasDesigns = projects.length + loose.length + local.length > 0;
@@ -675,7 +695,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 					if (!home) return [looseLine(design, "Design · ")];
 					const link = home.designs.find((one) => one.design === design.id)!;
 					const about = `Design in ${home.name} · v${link.version}`;
-					return [line(`design/${design.id}`, designLink(link), front([linked(link)?.version.pictures[0]]), design.name, about)];
+					return [line(`design/${design.id}`, designLink(link), front([linked(link)?.version.pictures[0]]), design.name, about, 0, design)];
 				}),
 				...local.filter((design) => matches(design.name)).map((design) => looseLine(design, "Design saved in this browser · ")),
 				...projects.flatMap((p) =>
@@ -835,17 +855,20 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		const words = h.span
 			.class("project-line-text")
 			.children(h.strong(name), h.span.class("meta").children(about), test && h.span.class("meta").children(fitLabel(test)));
-		return h.div
-			.key(String(index))
-			.class("project-line project-piece")
-			.children(
-				design && saved
-					? h.a
+		const modify = edit("design", "Edit " + name + " in this project", index);
+		return design && saved
+			? DesignRow(h, {
+					key: design.id,
+					props: { design, projects, layout: "project" },
+					slots: {
+						link: h.a
 							.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }))
-							.children(words, state && h.span.class("sticker").attr("data-state", state.state).children(state.text))
-					: words,
-				edit("design", "Edit " + name + " in this project", index),
-			);
+							.children(words, state && h.span.class("sticker").attr("data-state", state.state).children(state.text)),
+						edit: modify,
+					},
+					onEmit: { Deleted: () => Page.DesignDeleted() },
+				})
+			: h.div.key(String(index)).class("project-line project-piece").children(words, modify);
 	};
 	// The instructions made for the version the project shows, or else the newest there are.
 	const guide = pieces

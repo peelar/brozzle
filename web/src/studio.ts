@@ -387,6 +387,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedAlert: { id: Schema.String, action: wire<"pause" | "dismiss">() },
 	SettledAlert: { error: Schema.NullOr(Schema.String) },
 	DeletedDesign: {},
+	DeletedDesignFromList: {},
 });
 
 const EMPTY: Draft = { text: "", files: [], references: [], messageId: null, sending: false, error: null };

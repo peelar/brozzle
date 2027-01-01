@@ -631,3 +631,15 @@
 	align-items: center;
 	min-height: 44px;
 }
+
+.project-index .design-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	border-bottom: 1px solid var(--ink);
+}
+.project-index .design-row > a {
+	flex: 1;
+	min-width: 0;
+	border-bottom: 0;
+}
