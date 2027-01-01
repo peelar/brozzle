@@ -2223,7 +2223,7 @@ for (const [label, viewport, mobile] of [
 			await card.getByText("Discuss").click();
 			assert.match(await box.inputValue(), /cable-clip v1.*Needs a change.*Reduce the gap by 1 mm/);
 			await card.getByText("Edit").click();
-			await card.getByText("Forget").click();
+			await card.getByRole("button", { name: "Forget this outcome" }).click();
 			await card.getByText("How did it turn out?").waitFor();
 			assert.ok(!(await log()).includes("POST /api/messages"));
 		});
@@ -2483,6 +2483,14 @@ for (const [label, viewport, mobile] of [
 						const buttons = [...group.children].filter((element) => element.matches(".button, .text-button") && shown(element));
 						const lead = buttons.filter((element) => element.matches(".button:is(.primary, .danger)"));
 						if (lead.length > 1 || lead[0] !== (group.matches(".steps") ? buttons.at(-1) : buttons[0])) broken.push(`group ${buttons.map(words).join(" | ")}`);
+					}
+					// No group is crowded, also one that lint can't follow. A list of choices, which says so, may be as long as it needs.
+					const choices = ".starters, .suggested-replies, .fit-choices, .fit-misses, .outcome-options, .send-popup";
+					for (const group of new Set(
+						[...document.querySelectorAll(".button, .text-button:not(summary)")].filter(shown).map((element) => element.parentElement!),
+					)) {
+						const buttons = [...group.children].filter((element) => element.matches(".button, .text-button:not(summary)") && shown(element));
+						if (buttons.length > 2 && !group.matches(choices)) broken.push(`crowded ${group.className} ${buttons.map(words).join(" | ")}`);
 					}
 					// A page opens with its header: the way back, naming where it goes, then the page's one title.
 					const bar = main.querySelector(":scope > .bar");

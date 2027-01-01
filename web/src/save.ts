@@ -11,7 +11,7 @@ import { shareFile, shareLink } from "./share.ts";
 import { stlCorners } from "../../src/project.ts";
 import { isLocal, saveLocal, StaleLocal } from "./store.ts";
 import { Conflict, post, wire } from "./studio.ts";
-import { Icon } from "./ui.ts";
+import { Actions, Icon } from "./ui.ts";
 import { copy, newId } from "./insecure.ts";
 
 /** What is being worked on. Without an id it isn't saved anywhere yet. `newest` was the design's newest version when it was opened. */
@@ -198,7 +198,8 @@ export const SaveDialog = Html.component({
 														),
 											}),
 										error && h.p.class("note-error").attr("role", "alert").children(error.reason),
-										h.div.class("actions").children(
+										Actions(
+											h,
 											Button(h, { props: { type: "submit", disabled: saving || !name.trim() } })
 												.class("button primary")
 												.children(saving && h.span.class("spinner"), error?.stale ? "Save mine on top" : "Save"),
@@ -260,18 +261,20 @@ export const ShareCopy = Html.component({
 			ready && ready.link === null && h.p("This design is too large for a link. Send the file."),
 			// Where copying fails, the link can be selected here.
 			ready?.link && copied === false && h.textarea.class("link").attrs({ readonly: "", rows: "4", "aria-label": "Link" }).value(ready.link),
-			h.div.class("actions").children(
-				ready?.link &&
-					Button(h, { onPress: ShareMessage.ClickedCopy() })
-						.class("button primary")
-						.children(Icon(h, copied ? "check" : "share"), copied ? "Copied" : "Copy link"),
-				ready &&
-					h.a
-						.class("button", !ready.link && "primary")
-						.attrs({ href: ready.url, download: ready.name })
-						.children(Icon(h, "download"), "File"),
-				!ready && !error && h.span.class("spinner").attrs({ role: "status", "aria-label": "Packing the design" }),
-			),
+			!ready && !error
+				? h.span.class("spinner").attrs({ role: "status", "aria-label": "Packing the design" })
+				: Actions(
+						h,
+						ready?.link &&
+							Button(h, { onPress: ShareMessage.ClickedCopy() })
+								.class("button primary")
+								.children(Icon(h, copied ? "check" : "share"), copied ? "Copied" : "Copy link"),
+						ready &&
+							h.a
+								.class("button", !ready.link && "primary")
+								.attrs({ href: ready.url, download: ready.name })
+								.children(Icon(h, "download"), "File"),
+					),
 		),
 });
 

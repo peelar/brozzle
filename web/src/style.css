@@ -2268,6 +2268,9 @@ code {
 	background: var(--paper);
 	color: var(--ink);
 }
+.stage-markup:has(+ .stage-markup) {
+	right: 58px;
+}
 /* It sits on the preview, so its hover and press tints stay opaque. */
 @media (hover: hover) {
 	.icon-button.stage-markup:hover:not(:disabled) {
@@ -2691,6 +2694,21 @@ button.design-version[aria-expanded="true"] {
 	color: var(--chalk);
 	font-size: 15px;
 	overflow-wrap: anywhere;
+}
+/* What a card is, and an icon for what can be done to it. The icon's box doesn't make the line taller. */
+.card-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.card-head > .icon-button {
+	margin-block: -10px;
+	margin-right: -10px;
+}
+/* Away from the right, where Edit was: pressed twice, it would forget the outcome. */
+.outcome .card-head {
+	justify-content: start;
 }
 .outcome-options {
 	display: grid;
@@ -3935,8 +3953,9 @@ main[aria-busy="true"] > .bar:only-child {
 	color: var(--dust);
 }
 .next-steps {
-	display: flex;
+	flex-wrap: nowrap;
 	gap: 8px;
+	margin-top: 0;
 }
 .next-steps .button {
 	flex: 1;

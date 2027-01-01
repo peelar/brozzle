@@ -4,6 +4,7 @@ import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { decline, download, got, retry, SIZE, type Speech, WatchSpeech } from "./nano.ts";
 import { wire } from "./portal-common.ts";
+import { Actions } from "./ui.ts";
 
 const Change = UiSchema.TaggedEnum({ Found: { speech: wire<Speech>() }, Download: {}, Decline: {}, Retry: {} });
 // What they do comes back through WatchSpeech.
@@ -53,15 +54,16 @@ export const PhoneSpeech = Html.component({ name: "PhoneSpeech", ...shared }).ma
 								h.p.class("meta").attr("role", "status").children(`Downloading… ${percent}%. Keep Brozzle open. The studio transcribes until it’s done.`),
 							state === "loading" && h.p.class("meta").attr("role", "status").children("Loading the speech model…"),
 							state !== "loading" &&
-								h.div
-									.class("actions")
-									.children(
-										state === "none" && press(h, "Download speech model", Change.Download()),
-										state === "downloading" && press(h, "Stop download", Change.Decline()),
-										state === "failed" && press(h, "Try again", Change.Retry()),
-										(state === "kept" || state === "failed") &&
-											press(h, "Use the studio instead", Change.Decline(), state === "failed" ? "text-button" : "button"),
-									),
+								Actions(
+									h,
+									state === "none"
+										? press(h, "Download speech model", Change.Download())
+										: state === "downloading"
+											? press(h, "Stop download", Change.Decline())
+											: state === "failed" && press(h, "Try again", Change.Retry()),
+									(state === "kept" || state === "failed") &&
+										press(h, "Use the studio instead", Change.Decline(), state === "failed" ? "text-button" : "button"),
+								),
 							error && h.p.class("problem").attr("role", "status").children(error),
 						]),
 			);

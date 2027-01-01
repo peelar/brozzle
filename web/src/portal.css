@@ -177,6 +177,12 @@ details,
 .actions {
 	margin-top: 18px;
 }
+.shared-file {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
 #notice:not(:empty) {
 	position: sticky;
 	top: 8px;

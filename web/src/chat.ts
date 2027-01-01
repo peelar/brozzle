@@ -26,6 +26,7 @@ import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
 import { AppRoute, type ChatTool, CHIP, type Draft, draftOf, Message, post, referenceKey, type Result, StudioDef, type StudioModel, wire } from "./studio.ts";
 import {
+	Actions,
 	Blank,
 	clock,
 	DesignPicture,
@@ -1008,7 +1009,8 @@ const ProjectOffer = Html.component({
 			.children(
 				h.p.class("project-offer-title").children(project ? `This belongs in ${name}` : "This sounds like a project"),
 				h.p.class("meta").children(project ? contents : `${name}: ${contents}`),
-				h.div.class("actions").children(
+				Actions(
+					h,
 					Button(h, { onPress: OfferMessage.Answered({ accept: true }), props: { disabled: busy } })
 						.class("button primary")
 						.children(project ? `Add to ${name}` : "Create project"),

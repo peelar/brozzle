@@ -5,7 +5,7 @@ import type { PlateArea, Print } from "../../src/api.ts";
 import { cadWords, type Subject, wordedCheck } from "../../src/design-name.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
 import { LiveCamera } from "./camera.ts";
-import { IconLink, plannedPause, PrintColors, turned, Warnings } from "./ui.ts";
+import { Actions, IconLink, plannedPause, PrintColors, turned, Warnings } from "./ui.ts";
 import css from "./portal.css?inline";
 
 // Built with the app's, so that both share buttons.css.
@@ -158,26 +158,31 @@ function login(h: H, me: Access) {
 
 function shared(h: H, item: Shared, signedIn: boolean, busy: boolean) {
 	// Signed in, the copy is what matters. Anyone else came for the file.
-	const files = (url: string) =>
-		h.div.class("actions").children(
-			signedIn && h.button.class("button primary").disabled(busy).on("click", Message.Save({ url })).children("Save a copy"),
-			h.a
-				.class("button", !signedIn && "primary")
-				.attrs({ href: url + "/model.stl", download: "" })
-				.children("STL"),
-			h.a
-				.class("button")
-				.attrs({ href: url + "/source.json", download: "design.brozzle.json" })
-				.children("Editable file"),
-			!signedIn &&
-				h.a
-					.class("text-button")
-					.attr("href", "/login?next=" + path)
-					.children("Sign in to save a copy"),
-		);
+	const files = (url: string) => {
+		const stl = h.a
+			.class("button", !signedIn && "primary")
+			.attrs({ href: url + "/model.stl", download: "" })
+			.children("STL");
+		return signedIn
+			? Actions(h, h.button.class("button primary").disabled(busy).on("click", Message.Save({ url })).children("Save a copy"), stl)
+			: Actions(
+					h,
+					stl,
+					h.a
+						.class("text-button")
+						.attr("href", "/login?next=" + path)
+						.children("Sign in to save a copy"),
+				);
+	};
 	const preview = (url: string, { size, plates }: { size: number[]; plates?: number }) => [
 		h.img.class("preview").attrs({ alt: "Model preview", loading: url === base ? undefined : "lazy", src: url + "/iso.png" }),
-		h.p(plates ? `${plates} plates` : size.join(" × ") + " mm"),
+		h.p.class("shared-file").children(
+			plates ? `${plates} plates` : size.join(" × ") + " mm",
+			h.a
+				.class("text-button")
+				.attrs({ href: url + "/source.json", download: "design.brozzle.json" })
+				.children("Editable file"),
+		),
 	];
 	const card = (url: string, title: string, of: { size: number[]; plates?: number }) => h.section.key(url).children(h.h2(title), preview(url, of), files(url));
 	if (item.kind === "design")
@@ -241,7 +246,8 @@ function review(h: H, card: Review, busy: boolean) {
 					Warnings(h, card.warnings, f.ignoresFilamentCheck),
 					card.camera && LiveCamera(h, "/" + card.camera, f.printer, "The plate now, live"),
 					h.p.children("Check that the plate is clear."),
-					h.div.class("actions").children(
+					Actions(
+						h,
 						h.button
 							.class("button primary")
 							.disabled(busy)

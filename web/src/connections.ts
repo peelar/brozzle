@@ -10,7 +10,7 @@ import { AccountPanel, workspace } from "./account-panel.ts";
 import { ClaudeCodeSetup } from "./claude-setup.ts";
 import { FilamentProfiles } from "./filament-profiles.ts";
 import { ConnectionForm } from "./connection-forms.ts";
-import { Blank, DeveloperMode, Icon, IconButton } from "./ui.ts";
+import { Actions, Blank, DeveloperMode, Icon, IconButton } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -42,18 +42,19 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 	const finish = () => ConnectionForm(h, { props: { path: "sign-in/finish", provider: id } });
 	const waiting = h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), `Waiting for ${name}`);
 	const openLink = h.a.class("button primary").attrs({ href: link, target: "_blank", rel: "noopener noreferrer" }).children(`Open ${name}`);
+	const signIn = (another: boolean) => Button(h, { onPress: Message.ClickedSignIn({ provider: id, another }) });
 	if (link && code)
 		return h.div
 			.key(`${id}-link`)
 			.class("step")
-			.children(h.p(`Allow access in ${name} if its page shows the code `, h.strong(code), "."), h.div.class("actions").children(openLink, waiting));
+			.children(h.p(`Allow access in ${name} if its page shows the code `, h.strong(code), "."), Actions(h, openLink, waiting));
 	return link
 		? h.div
 				.key(`${id}-link`)
 				.class("step")
 				.children(
 					h.p(`Allow Brozzle in ${name}. Use an account on a paid plan.`),
-					h.div.class("actions").children(openLink, isHere() && waiting),
+					Actions(h, openLink, isHere() && waiting),
 					isHere()
 						? h.details.children(
 								h.summary.class("text-button").children("Stuck after allowing it?"),
@@ -84,22 +85,20 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 						h.p
 							.attr("role", "status")
 							.children("Brozzle now connects to ChatGPT as its own app. Sign in again to move over from the Codex sign-in. Chat keeps working until you do."),
-					h.div.class("actions").children(
-						(!connected || legacy) &&
-							Button(h, { onPress: Message.ClickedSignIn({ provider: id, another: false }) })
-								.class("button", primary && "primary")
-								.children(legacy ? "Sign in again" : `Continue with ${name}`),
+					Actions(
+						h,
+						connected && !legacy
+							? settings && signIn(true).class("button").children("Use another account")
+							: signIn(false)
+									.class("button", primary && "primary")
+									.children(legacy ? "Sign in again" : `Continue with ${name}`),
 						settings &&
-							((connected && !legacy) || (!connected && email)) &&
-							Button(h, { onPress: Message.ClickedSignIn({ provider: id, another: true }) })
-								.class(connected ? "button" : "text-button")
-								.children("Use another account"),
-						settings &&
-							workspace() &&
-							connected &&
-							Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
-								.class("text-button")
-								.children(Icon(h, "unplug"), "Disconnect"),
+							(connected
+								? workspace() &&
+									Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
+										.class("text-button")
+										.children(Icon(h, "unplug"), "Disconnect")
+								: email && signIn(true).class("text-button").children("Use another account")),
 					),
 				);
 };
@@ -107,7 +106,8 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 const cliControls = (h: H, { id, connected }: ProviderStatus) =>
 	h.div.class("step").children(
 		connected
-			? h.div.class("actions").children(
+			? Actions(
+					h,
 					Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
 						.class("text-button")
 						.children(Icon(h, "unplug"), "Disconnect"),
@@ -135,7 +135,8 @@ const apiKeyControls = (h: H, provider: ProviderStatus) => {
 				),
 			workspace() &&
 				connected &&
-				h.div.class("actions").children(
+				Actions(
+					h,
 					Button(h, { onPress: Message.ClickedDisconnect({ provider: id }) })
 						.class("text-button")
 						.children(Icon(h, "unplug"), "Disconnect"),
@@ -162,7 +163,8 @@ export const signIn = (h: H, account: Account, onboarding = false) => {
 		.class("step")
 		.children(
 			chatgpt && oauthControls(h, chatgpt, false, true),
-			h.div.class("actions").children(
+			Actions(
+				h,
 				h.a
 					.class("text-button")
 					.attr("href", onboarding ? AppRoute.Agents.href({ search: { from: "welcome" } }) : AppRoute.Agents.href())

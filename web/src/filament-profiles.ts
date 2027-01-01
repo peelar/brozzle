@@ -5,7 +5,7 @@ import { AlertDialog, Button } from "effect/ui/kit";
 import type { AddedFilament, DirectPrinter } from "../../src/api.ts";
 import { materialsFor, presetFor, ProfileSelect } from "./filament-choice.ts";
 import { availablePrinters, load, post, request, wire } from "./studio.ts";
-import { Icon, IconButton } from "./ui.ts";
+import { Actions, Icon, IconButton } from "./ui.ts";
 
 const FileInput = Html.ref("FilamentFile", "input");
 const Change = UiSchema.TaggedEnum({
@@ -157,12 +157,11 @@ export const FilamentProfiles = Html.component({
 										.children(
 											dialog.title(h.h2.class("tag")).children("Remove this profile?"),
 											dialog.description(h.p).children(`${removing ?? ""} is no longer offered for new prints. Files already sliced with it stay as they are.`),
-											h.div
-												.class("actions")
-												.children(
-													Button(h, { onPress: Change.ConfirmedRemove() }).class("button danger").children(Icon(h, "trash"), "Remove"),
-													dialog.initialFocus(dialog.close(h.button.class("button"))).children("Cancel"),
-												),
+											Actions(
+												h,
+												Button(h, { onPress: Change.ConfirmedRemove() }).class("button danger").children(Icon(h, "trash"), "Remove"),
+												dialog.initialFocus(dialog.close(h.button.class("button"))).children("Cancel"),
+											),
 										),
 								),
 						) ?? h.div.class("hidden"),

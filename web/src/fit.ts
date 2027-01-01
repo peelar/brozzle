@@ -7,7 +7,7 @@ import { stripGeometry } from "../../src/fit-geometry.ts";
 import { AppRoute, post, wire } from "./studio.ts";
 import { FitConditions } from "./fit-conditions.ts";
 import { ModelView } from "./model-view.ts";
-import { Icon } from "./ui.ts";
+import { Actions, Icon, IconLink } from "./ui.ts";
 
 const letters = ["A", "B", "C"] as const;
 const misses = { narrow: "All too narrow", wide: "All too wide", short: "Too short", other: "Other problem" };
@@ -146,7 +146,15 @@ export const Fit = Html.component({
 			.class("fit-test")
 			.attr("aria-label", test.sample ? "Fit samples" : "Opening fit test")
 			.children(
-				h.h2.children(h.span.class("tag").children("Fit test"), " · ", name),
+				h.div
+					.class("card-head")
+					.children(
+						h.h2.children(h.span.class("tag").children("Fit test"), " · ", name),
+						!result &&
+							!stale &&
+							model.step === "strip" &&
+							IconLink(h, { icon: "download", label: "Download STL", href: stripUrl(id) }).attr("download", "fit-test.stl"),
+					),
 				!result &&
 					model.step === "strip" &&
 					!stale &&
@@ -195,19 +203,14 @@ export const Fit = Html.component({
 						: model.pending
 							? h.p.attr("role", "status").children("Saving result…")
 							: model.step === "strip"
-								? [
-										h.div.class("actions").children(
-											h.a
-												.class("button primary")
-												.attr("href", AppRoute.Slicing.href({ search: { design, v: version, fit: id } }))
-												.children(Icon(h, "slicing"), test.sample ? "Slice samples" : "Slice test strip"),
-											h.a
-												.class("button")
-												.attrs({ href: stripUrl(id), download: "fit-test.stl" })
-												.children(Icon(h, "download"), "STL"),
-										),
+								? Actions(
+										h,
+										h.a
+											.class("button primary")
+											.attr("href", AppRoute.Slicing.href({ search: { design, v: version, fit: id } }))
+											.children(Icon(h, "slicing"), test.sample ? "Slice samples" : "Slice test strip"),
 										h.button.class("text-button").on("click", pick("choose")).children("I’ve printed it"),
-									]
+									)
 								: h.div.class("fit-response").children(
 										model.step === "choose"
 											? [

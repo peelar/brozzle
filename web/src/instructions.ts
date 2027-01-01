@@ -257,7 +257,10 @@ const Player = Html.component({
 							.children(end ? "Built" : "Check fit"),
 					h.div
 						.class("model-tools")
-						.children(current?.from && current.parts.length > 0 && IconButton(h, { label: "Replay", icon: "reload", onPress: Action.Replay() })),
+						.children(
+							current?.from && current.parts.length > 0 && IconButton(h, { label: "Replay", icon: "reload", onPress: Action.Replay() }),
+							end && IconButton(h, { label: "Start over", icon: "reload", onPress: go(0) }),
+						),
 				),
 				h.nav
 					.class("assembly-guide-rail")
@@ -325,7 +328,6 @@ const Player = Html.component({
 							.class("button")
 							.on("click", go(at - 1))
 							.children("Back"),
-					end && h.button.class("text-button").on("click", go(0)).children("Start over"),
 					end
 						? h.a.class("button primary").attr("href", back.href).children(back.label)
 						: h.button

@@ -7,7 +7,7 @@ import type { Design, MessageReference } from "../../src/api.ts";
 import { finder } from "./projects.ts";
 import { isLocal } from "./store.ts";
 import { wire } from "./studio.ts";
-import { DesignPicture, Icon } from "./ui.ts";
+import { Actions, DesignPicture, Icon } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
 /** More than a phone shows at once. */
@@ -98,7 +98,8 @@ export const DesignPicker = Html.component({
 								),
 							!shown.length && h.p.class("meta").attr("role", "status").children(`Nothing here is called “${model.query.trim()}”.`),
 							isFull && h.p.class("meta").attr("role", "status").children("Remove a reference to add another."),
-							h.div.class("actions").children(
+							Actions(
+								h,
 								Button(h, { onPress: Message.ClickedDraw(), props: { disabled: !chosen } })
 									.class("button primary")
 									.children(Icon(h, "markup"), "Draw on it"),

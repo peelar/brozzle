@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 import type { AgentChange, AgentChoices, AgentModel, AgentPick, Effort, ProviderSupport, ResolvedAgentPick } from "../../src/api.ts";
 import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
 import { attempt, notice, request, submit, wire } from "./portal-common.ts";
-import { Icon } from "./ui.ts";
+import { Actions, Icon } from "./ui.ts";
 
 type Role = "chat" | "fallback";
 type Picks = { chat: ResolvedAgentPick; fallback: ResolvedAgentPick | null };
@@ -277,14 +277,15 @@ export const Memories = Html.component({
 							.value(draft)
 							.on("input", ({ value }) => MemoryMessage.Typed({ draft: value })),
 					),
-					h.div.class("actions", "memory-actions").children(
+					Actions(
+						h,
 						submit(h, "Save memory", busy),
 						h.button
 							.class("button")
 							.attr("type", "button")
 							.on("click", MemoryMessage.Edit({ id: null }))
 							.children("Cancel"),
-					),
+					).class("memory-actions"),
 				);
 		return h.div.children(
 			notice(h, error),
@@ -327,7 +328,8 @@ export const Memories = Html.component({
 					.children(
 						h.h2.attr("id", "memory-delete-title").children("Delete this memory?"),
 						h.p.class("memory-quote").children(`“${doomed.text}”`),
-						h.div.class("actions").children(
+						Actions(
+							h,
 							h.button
 								.class("button danger")
 								.disabled(busy)

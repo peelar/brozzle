@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 import type { DimensionRequest } from "../../src/api.ts";
 import { mountPhoto, photoMeasure, PhotoState } from "./photo.ts";
 import { type Message, post, wire } from "./studio.ts";
+import { Actions } from "./ui.ts";
 
 const Change = UiSchema.TaggedEnum({
 	Photo: { state: PhotoState },
@@ -174,7 +175,8 @@ export const Dimensions = Html.component({
 					photo,
 				),
 				h.p.class("note-error").attr("role", "alert").children(error),
-				h.div.class("actions").children(
+				Actions(
+					h,
 					h.button
 						.class("button primary")
 						.attr("type", "submit")

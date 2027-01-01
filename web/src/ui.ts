@@ -177,6 +177,14 @@ export const IconLink = <M>(h: Html.H<M>, { icon, label, href }: { icon: IconNam
 		.attrs({ href, "aria-label": label, title: label })
 		.children(Icon(h, icon));
 
+type Action<M> = View.Content<M> | "" | false | null | undefined;
+
+/**
+ * The buttons that answer a card, dialog or form: what to do with it, then the other way out. There is no room for a third.
+ * An action on one thing in the card goes beside that thing: a row in its list, an icon button, or the ⋯ menu.
+ */
+export const Actions = <M>(h: Html.H<M>, first: Action<M>, second?: Action<M>) => h.div.class("actions").children(first, second);
+
 /** "Turned 90° about X", or nothing for the saved orientation. */
 export const turned = (rotation?: readonly number[]) => {
 	const turns = (rotation ?? []).flatMap((degrees, axis) => (degrees % 360 ? [`${degrees}° about ${"XYZ"[axis]}`] : []));

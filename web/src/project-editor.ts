@@ -11,7 +11,7 @@ import { PartDrawing, vouchedBy } from "./part-drawing.ts";
 import { deletingNote, findShared, holdersOf, onlyDesign, placeDesign, placingNote, Shared, sharedNote } from "./place-design.ts";
 import { readReference, ReferenceEditor, referenceError } from "./reference.ts";
 import { AppRoute, post, wire } from "./studio.ts";
-import { Icon } from "./ui.ts";
+import { Actions, Icon, IconButton } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
 export type Context = { projects: readonly Project[]; project: Project; designs: readonly Design[]; chats: readonly Chat[] };
@@ -462,34 +462,36 @@ export const ProjectEditor = Html.component({
 				h.form
 					.on("submit", ({ fields }) => Message.Submit({ fields }))
 					.children(
-						h.h2.class(action !== "sizes" && "tag").children(title),
+						h.div
+							.class("card-head")
+							.children(
+								h.h2.class(action !== "sizes" && "tag").children(title),
+								!removing &&
+									editing &&
+									(action === "design" || action === "part" || action === "note") &&
+									IconButton(h, { icon: "trash", label: "Remove", disabled: saving, onPress: Message.Remove() }),
+							),
 						h.div
 							.key(`fields-${template}`)
 							.class("project-fields", action === "part" && "part-fields")
 							.children(fields()),
 						h.p.ref(Problem).class("note-error").attr("role", "alert").children(error),
 						h.footer.children(
-							!empty &&
+							Actions(
+								h,
+								!empty &&
+									h.button
+										.class("button", (removing && !leaving) || action === "delete" ? "danger" : "primary")
+										.attr("type", "submit")
+										.disabled(saving || uploading)
+										.children(submit),
 								h.button
-									.class("button", (removing && !leaving) || action === "delete" ? "danger" : "primary")
-									.attr("type", "submit")
-									.disabled(saving || uploading)
-									.children(submit),
-							h.button
-								.class("button")
-								.attr("type", "button")
-								.disabled(saving)
-								.on("click", () => Message.Cancel())
-								.children("Cancel"),
-							!removing &&
-								editing &&
-								(action === "design" || action === "part" || action === "note") &&
-								h.button
-									.class("text-button danger", "project-remove")
+									.class("button")
 									.attr("type", "button")
 									.disabled(saving)
-									.on("click", () => Message.Remove())
-									.children("Remove"),
+									.on("click", () => Message.Cancel())
+									.children("Cancel"),
+							),
 						),
 					),
 			);

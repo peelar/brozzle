@@ -158,7 +158,7 @@ test("queue a saved design without AI and send it once, only after approval", { 
 	await done.getByText("Outcome: Worked", { exact: true }).tap();
 	await done.getByText("The screw fits flush.").waitFor();
 	await done.getByText("Edit").tap();
-	await done.getByText("Forget").tap();
+	await done.getByRole("button", { name: "Forget this outcome" }).tap();
 	await done.getByText("How did it turn out?").waitFor();
 	await kept.waitFor({ state: "detached" });
 	await wide.close();

@@ -20,6 +20,18 @@ test("the root lint command catches shortcuts across packages and allows browser
 		"scripts/setup.ts": "// @ts-ignore\nexport const n: number = false;",
 		"test/job.test.ts": 'test.only("job", () => {});',
 		"web/src/bad.ts": 'import "../../src/job.ts"; document.createElement("button"); Effect.runFork(action);',
+		// Three in a row, in any disguise: as they are, from a helper, beside a group, and in a group of its own.
+		"web/src/crowd.ts": `
+			const press = (label, look = "button") => h.button.class(look).children(label);
+			export const three = h.footer.children(h.a.class("button primary"), open && h.a.class("button"), h.button.class("text-button danger"));
+			export const helped = h.div.children(press("A"), press("B"), press("C"));
+			export const beside = h.section.children(Actions(h, press("A"), press("B")), h.button.class("text-button"));
+			export const own = h.div.class("actions").children(press("A"));`,
+		"web/src/calm.ts": `
+			const press = (label, look = "button") => h.button.class(look).children(label);
+			export const two = Actions(h, saved ? press("A") : press("B"), press("C", "text-button"));
+			export const apart = h.section.children(Actions(h, press("A"), press("B")), h.p("Or"), press("C"));
+			export const choices = h.div.children(all.map((one) => press(one)));`,
 		"web/src/good.ts": 'export type { Job } from "../../src/job.ts"; import "../../src/portable.ts";',
 	};
 	for (const [file, source] of Object.entries(fixtures)) await writeFile(join(cwd, file), source);
@@ -39,6 +51,8 @@ test("the root lint command catches shortcuts across packages and allows browser
 	assert.deepEqual(rules("scripts/setup.ts"), ["typescript(ban-ts-comment)"]);
 	assert.deepEqual(rules("test/job.test.ts"), ["brozzle(boundaries)"]);
 	assert.deepEqual(rules("web/src/bad.ts"), ["brozzle(boundaries)", "brozzle(effect-ui)", "brozzle(effect-ui)"]);
+	assert.deepEqual(rules("web/src/crowd.ts"), Array(4).fill("brozzle(button-groups)"));
+	assert.deepEqual(rules("web/src/calm.ts"), []);
 	assert.deepEqual(rules("web/src/good.ts"), []);
 	await writeFile(join(cwd, "scripts/escape.js"), "/* " + "bun-lint-disable */\ndebugger;");
 	const disabled = spawnSync("bun", ["run", "--silent", "lint"], { cwd, encoding: "utf8" });

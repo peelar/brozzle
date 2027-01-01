@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { ClaudeSetup } from "../../src/api.ts";
 import { request, wire } from "./studio.ts";
+import { Actions } from "./ui.ts";
 
 const Action = Schema.Literals(["check", "install", "connect", "login", "cancel", "finish"]);
 const Method = Schema.Literals(["claudeai", "console", "sso"]);
@@ -149,9 +150,9 @@ export const ClaudeCodeSetup = Html.component({
 					h.div
 						.class("step")
 						.children(
-							h.div.class("actions").children(button("login", "Anthropic Console", false, "console"), button("login", "Single sign-on", false, "sso")),
+							Actions(h, button("login", "Anthropic Console", false, "console"), button("login", "Single sign-on", false, "sso")),
 							h.p("Or in the studio’s terminal: ", h.code("claude auth login"), ". With Docker: ", h.code("docker exec -it brozzle claude auth login"), "."),
-							h.div.class("actions").children(button("connect", "I’ve signed in there")),
+							Actions(h, button("connect", "I’ve signed in there")),
 						),
 				);
 		const root = h.div.class("step");
@@ -163,9 +164,7 @@ export const ClaudeCodeSetup = Html.component({
 				.children(waiting(`Installing Claude Code… ${result.percent}%`));
 		if (pending === "login") return root.key("login").children(alert, waiting("Starting the sign-in…"));
 		if (result?.step === "ready")
-			return root
-				.key("ready")
-				.children(alert, h.p("This studio is signed in to Claude Code."), h.div.class("actions").children(button("connect", "Connect", true)));
+			return root.key("ready").children(alert, h.p("This studio is signed in to Claude Code."), Actions(h, button("connect", "Connect", true)));
 		if (result?.step === "connected") return root.key("connected").children(h.p.attr("role", "status").children("Claude Code connected."));
 		if (result?.step === "open") {
 			const { id, url, here } = result;
@@ -183,14 +182,14 @@ export const ClaudeCodeSetup = Html.component({
 						? [
 								alert,
 								h.p(returns ? "Sign in, then come back here." : "Sign in, copy the code Claude shows, then come back here."),
-								h.div.class("actions").children(open.class("button primary").children("Open Claude"), cancel),
+								Actions(h, open.class("button primary").children("Open Claude"), cancel),
 								others(),
 							]
 						: returns
 							? [
 									alert,
 									waiting("Waiting for Claude…"),
-									h.div.class("actions").children(Button(h, { onPress: Change.UseCode() }).class("text-button").children("Use a code instead"), cancel),
+									Actions(h, Button(h, { onPress: Change.UseCode() }).class("text-button").children("Use a code instead"), cancel),
 								]
 							: h.form
 									.key("code")
@@ -203,7 +202,8 @@ export const ClaudeCodeSetup = Html.component({
 											h.input.attrs({ type: "password", required: "", autocomplete: "off", autocapitalize: "none", spellcheck: "false", maxlength: "900" }),
 										),
 										alert,
-										h.div.class("actions").children(
+										Actions(
+											h,
 											h.button
 												.class("button primary")
 												.attrs({ type: "submit", disabled: disabled ? "" : undefined })
@@ -213,24 +213,22 @@ export const ClaudeCodeSetup = Html.component({
 									),
 				);
 		}
-		if (result?.step === "sign-in")
-			return root.key("sign-in").children(alert, h.div.class("actions").children(button("login", "Sign in to Claude", true)), others());
+		if (result?.step === "sign-in") return root.key("sign-in").children(alert, Actions(h, button("login", "Sign in to Claude", true)), others());
 		const missing = result?.step === "missing";
 		return root
 			.key("prepare")
 			.children(
 				alert,
 				missing && h.p("Downloads about 340 MB from Anthropic to your studio."),
-				h.div
-					.class("actions")
-					.children(
-						missing ? button("install", "Install Claude Code", true) : button("check", "Try again", true),
-						result !== null &&
-							h.a
-								.class("text-button")
-								.attrs({ href: "https://code.claude.com/docs/en/setup", target: "_blank", rel: "noopener noreferrer" })
-								.children("Install it yourself"),
-					),
+				Actions(
+					h,
+					missing ? button("install", "Install Claude Code", true) : button("check", "Try again", true),
+					result !== null &&
+						h.a
+							.class("text-button")
+							.attrs({ href: "https://code.claude.com/docs/en/setup", target: "_blank", rel: "noopener noreferrer" })
+							.children("Install it yourself"),
+				),
 			);
 	},
 });

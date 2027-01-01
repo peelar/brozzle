@@ -8,7 +8,7 @@ import { workspace } from "./account-panel.ts";
 import { type Origin, ShareCopy } from "./save.ts";
 import { copy } from "./insecure.ts";
 import { wire } from "./studio.ts";
-import { date, Icon, IconButton } from "./ui.ts";
+import { Actions, date, Icon, IconButton } from "./ui.ts";
 
 type Kind = "design" | "project";
 /** Links of the kind "version" were made before whole designs could be shared, and show one version. */
@@ -168,7 +168,8 @@ export const LinksDialog = Html.component({
 													.on("change", ({ value }) => LinksMessage.ChoseDays({ days: Number(value) }))
 													.children(EXPIRY.map(([value, label]) => h.option.key(String(value)).attr("value", String(value)).children(label))),
 											),
-											h.div.class("actions").children(
+											Actions(
+												h,
 												Button(h, { props: { type: "submit", disabled: busy } })
 													.class("button primary")
 													.children("Create link"),

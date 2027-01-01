@@ -57,7 +57,7 @@
 		},
 		{
 			"files": ["web/src/**"],
-			"rules": { "brozzle/effect-ui": "error" }
+			"rules": { "brozzle/effect-ui": "error", "brozzle/button-groups": "error" }
 		}
 	]
 }

@@ -1,7 +1,7 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { IconButton } from "./ui.ts";
+import { Actions, IconButton } from "./ui.ts";
 
 const Path = Schema.Literals(["printer-setup/connect", "token", "sign-in/finish"]);
 const Change = UiSchema.TaggedEnum({
@@ -179,16 +179,14 @@ export const ConnectionForm = Html.component({
 						),
 						h.label.children("Printer name (optional)", h.input.attrs({ maxlength: "48", placeholder: "Workshop" })),
 						error && alert,
-						h.div
-							.key("actions")
-							.class("actions")
-							.children(
-								h.button
-									.class("button primary")
-									.attrs({ type: "submit", disabled })
-									.children(pending ? "Checking printer…" : "Check and save"),
-								h.button.class("button").attrs({ type: "button", disabled }).on("click", Change.Cancel()).children("Cancel"),
-							),
+						Actions(
+							h,
+							h.button
+								.class("button primary")
+								.attrs({ type: "submit", disabled })
+								.children(pending ? "Checking printer…" : "Check and save"),
+							h.button.class("button").attrs({ type: "button", disabled }).on("click", Change.Cancel()).children("Cancel"),
+						).key("actions"),
 					),
 				);
 		return settings

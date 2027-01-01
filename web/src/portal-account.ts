@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { attempt, device, notice, request, type Session, wire } from "./portal-common.ts";
+import { Actions } from "./ui.ts";
 
 type Reach = { address?: string; tailscale?: "missing" | "signed-out" | "no-https" | "ready" };
 const blocked = {
@@ -125,7 +126,7 @@ export function ConnectDevice(connect: boolean) {
 									tailscale && "The other device needs Tailscale too, signed in to the same account. ",
 									"On a phone, add Brozzle to the home screen from the Share menu afterwards, and it opens like an app.",
 								),
-								h.div.class("actions").children(button("copy", "Copy link"), button("refresh", "Done", "text-button")),
+								Actions(h, button("copy", "Copy link"), button("refresh", "Done", "text-button")),
 							),
 						),
 						h.span.attrs({ id: "login-link", hidden: "" }).onMount(Link()),
@@ -134,24 +135,21 @@ export function ConnectDevice(connect: boolean) {
 					const [hint, href, label] = tailscale ? blocked[tailscale] : ["This studio has no address for other devices yet."];
 					return [
 						h.p(hint),
-						h.div
-							.class("actions")
-							.children(
-								href && h.a.class("button primary").attrs({ href, target: "_blank", rel: "noopener noreferrer" }).children(label),
-								button("refresh", "Check again"),
-							),
+						Actions(
+							h,
+							href && h.a.class("button primary").attrs({ href, target: "_blank", rel: "noopener noreferrer" }).children(label),
+							button("refresh", "Check again"),
+						),
 					];
 				}
 				return address
 					? [
 							tailscale && h.p("The other device needs Tailscale too. Keep this computer awake and Brozzle running."),
-							h.div
-								.class("actions")
-								.children(button("new-code", "Show QR code", "button primary"), tailscale && button("phone-off", "Turn off", "text-button")),
+							Actions(h, button("new-code", "Show QR code", "button primary"), tailscale && button("phone-off", "Turn off", "text-button")),
 						]
 					: [
 							h.p("Open this studio on your phone or another computer, at home or away. Only devices in your Tailscale network can reach it."),
-							h.div.class("actions").children(button("phone-on", "Turn on", "button primary")),
+							Actions(h, button("phone-on", "Turn on", "button primary")),
 						];
 			};
 			return h.div.children(

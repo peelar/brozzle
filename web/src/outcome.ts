@@ -3,6 +3,7 @@ import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { BoardItem, Instructions, Print, PrintOutcome } from "../../src/api.ts";
 import { Message, request, wire } from "./studio.ts";
+import { Actions, IconButton } from "./ui.ts";
 
 export const outcomeLabels = { worked: "Worked", change: "Needs a change", failed: "Print failed" };
 const hints = { worked: "What worked well?", change: "What would you change?", failed: "What went wrong?" };
@@ -92,12 +93,23 @@ const Card = Html.component({
 		const help =
 			troubleshoot &&
 			!draft &&
-			h.div.class("actions").children(
+			Actions(
+				h,
 				h.button.class("button").on("click", Action.Discuss({})).children("Troubleshoot"),
 				h.button
 					.class("text-button")
 					.on("click", Action.Discuss({ pickPhotos: true }))
 					.children("With photo"),
+			);
+		const answers = (outcome: PrintOutcome) =>
+			Actions(
+				h,
+				h.button
+					.class("button primary")
+					.disabled(busy)
+					.on("click", Action.Save({ outcome }))
+					.children(busy ? "Saving…" : about.save),
+				h.button.class("text-button").disabled(busy).on("click", Action.Close()).children("Cancel"),
 			);
 		const card = h.div.class("outcome").attr("role", "group").attr("aria-label", about.name);
 		if (saved && !draft)
@@ -115,7 +127,12 @@ const Card = Html.component({
 				help,
 			);
 		return card.children(
-			h.strong(about.ask),
+			h.div
+				.class("card-head")
+				.children(
+					h.strong(about.ask),
+					draft && previous && IconButton(h, { icon: "trash", label: "Forget this outcome", disabled: busy, onPress: Action.Save({ outcome: null }) }),
+				),
 			h.div.class("outcome-options").children(
 				(Object.keys(about.labels) as PrintOutcome["result"][]).map((result) =>
 					h.button
@@ -146,20 +163,7 @@ const Card = Html.component({
 					),
 				!assembly && h.p.class("meta").children("Brozzle can recall this across chats when memories are on."),
 				error && h.p.class("note-error").attr("role", "alert").children(error),
-				(assembly ? h.div.onMount(Reveal()) : h.div).class("actions").children(
-					h.button
-						.class("button primary")
-						.disabled(busy)
-						.on("click", Action.Save({ outcome: draft }))
-						.children(busy ? "Saving…" : about.save),
-					h.button.class("text-button").disabled(busy).on("click", Action.Close()).children("Cancel"),
-					previous &&
-						h.button
-							.class("text-button danger")
-							.disabled(busy)
-							.on("click", Action.Save({ outcome: null }))
-							.children("Forget"),
-				),
+				assembly ? answers(draft).onMount(Reveal()) : answers(draft),
 			],
 		);
 	},

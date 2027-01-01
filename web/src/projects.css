@@ -429,7 +429,7 @@
 .project-editor form {
 	padding: 20px 20px 0;
 }
-.project-editor h2 {
+.project-editor .card-head {
 	margin-bottom: 16px;
 }
 .project-fields {
@@ -460,7 +460,9 @@
 	background: var(--wall);
 	justify-content: end;
 	padding-block: 14px;
-	gap: 8px;
+}
+.project-editor footer .actions {
+	margin: 0;
 }
 .project-editor [hidden] {
 	display: none;
@@ -479,9 +481,6 @@
 }
 .project-editor .note-error:not(:empty) {
 	margin-top: 12px;
-}
-.project-remove {
-	margin-left: auto;
 }
 @media (min-width: 970px) {
 	.project-build {

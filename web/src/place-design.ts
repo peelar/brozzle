@@ -8,7 +8,7 @@ import { adriftWithout, placedIn } from "../../src/assembly.ts";
 import { KEPT_DAYS } from "../../src/pieces.ts";
 import { sharedProjects } from "./links.ts";
 import { Navigation, post, wire } from "./studio.ts";
-import { Icon } from "./ui.ts";
+import { Actions, Icon } from "./ui.ts";
 
 export const holdersOf = (projects: readonly Project[], design: string) => projects.filter(({ designs }) => designs.some((link) => link.design === design));
 /** The design of a project that holds nothing else. Such a one-off opens on its design. */
@@ -162,7 +162,8 @@ export const PlaceDesign = Html.component({
 									note && dialog.description(h.p).children(note),
 									warning && h.p.class("warning").children(Icon(h, "alert"), h.span(warning)),
 									error && h.p.class("note-error").attr("role", "alert").children(error),
-									h.div.class("actions").children(
+									Actions(
+										h,
 										Button(h, { props: { type: "submit", disabled: busy || shared === undefined } })
 											.class("button primary")
 											.children(busy && h.span.class("spinner"), copy ? "Make copy" : "Move"),

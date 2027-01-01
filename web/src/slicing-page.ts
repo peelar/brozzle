@@ -14,7 +14,7 @@ import { type Filament, PROFILES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { crumbs, homeOf, PageHeader, wayBack } from "./trail.ts";
-import { Blank, duration, Icon, OneFilament, PlateStrip, PrintColors, Swatch, Warnings, weight } from "./ui.ts";
+import { Actions, Blank, duration, Icon, OneFilament, PlateStrip, PrintColors, Swatch, Warnings, weight } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 import { newId } from "./insecure.ts";
 
@@ -293,6 +293,7 @@ const detail = (
 		design &&
 		!isLocal(design.id) &&
 		AppRoute.Slicing.href({ search: { design: design.id, v: design.version, plate: design.plate, ...(job.fit && { fit: job.fit }) } });
+	const file = job.gcode && gcodeLink(h, job.gcode, `${job.file}.gcode`).class("button");
 	return printPage(h, {
 		id: job.id,
 		label: name,
@@ -343,30 +344,30 @@ const detail = (
 						),
 				),
 			job.gcode && direct && !queued && printer && h.p.class("meta").children("The job stays on hold until you approve it."),
-			job.gcode &&
+			file &&
 				// The queue comes first when the job can go there or has. Otherwise the file is the result.
-				h.div.class("actions").children(
+				Actions(
+					h,
 					queued
 						? h.a.class("button primary").attr("href", AppRoute.Prints.href()).children(Icon(h, "prints"), "View queue")
-						: direct &&
-								printer &&
-								Button(h, {
+						: direct && printer
+							? Button(h, {
 									props: { disabled: model.queueAction !== null || (!job.spools && trays.length > 1 && !tray) },
 									onPress: Message.RequestedQueueAction({
 										action: { kind: "add", request: newId(), slice: job.id, ...(!job.spools && tray && { tray: tray.id }) },
 									}),
 								})
 									.class("button primary")
-									.children(Icon(h, "plus"), adding ? "Adding…" : "Add to queue"),
-					gcodeLink(h, job.gcode, `${job.file}.gcode`).class("button", !queued && !(direct && printer) && "primary"),
-					!queued &&
-						!(direct && printer) &&
-						(connected && (needsSetup || attention)
+									.children(Icon(h, "plus"), adding ? "Adding…" : "Add to queue")
+							: file.class("primary"),
+					queued || (direct && printer)
+						? file
+						: connected && (needsSetup || attention)
 							? h.a
 									.class("button")
 									.attr("href", AppRoute.Printer.href())
 									.children(Icon(h, "prints"), needsSetup ? "Connect a printer" : "Check printer")
-							: prepare && targets.length > 0 && h.a.class("button").attr("href", prepare).children(Icon(h, "prints"), "Slice for printer")),
+							: prepare && targets.length > 0 && h.a.class("button").attr("href", prepare).children(Icon(h, "prints"), "Slice for printer"),
 				),
 		],
 		details: [...slicedFacts(job, filament), ["Sliced by", job.agent]],

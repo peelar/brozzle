@@ -6,7 +6,7 @@ import { Button } from "effect/ui/kit";
 import type { AgentModel, Ask, Design, RaceView, RacerPick } from "../../src/api.ts";
 import { liveModel, ModelView } from "./model-view.ts";
 import { AppRoute, post, wire } from "./studio.ts";
-import { duration, Icon, IconButton, size } from "./ui.ts";
+import { Actions, duration, Icon, IconButton, size } from "./ui.ts";
 
 const send = (path: string, body: object) => Effect.tryPromise({ try: (signal) => post(path, body, signal), catch: (error) => (error as Error).message });
 
@@ -91,14 +91,16 @@ export const RaceOffer = Html.component({
 				h.p.class("meta").children("Each model makes its own design. You pick one. All of them use your plan or key."),
 				h.ol.class("race-entrants").children(
 					...racers.map((racer, index) =>
-						h.li
-							.key(`${index}`)
-							.children(
-								h.div.class("field").children(choice(racer, index)),
-								racers.length > 2 &&
-									IconButton(h, { icon: "close", label: `Leave out ${racer.name}`, disabled: busy, onPress: OfferMessage.Removed({ index }) }),
-								!!racer.why && h.p.class("meta").children(racer.why),
-							),
+						h.li.key(`${index}`).children(
+							h.div.class("field").children(choice(racer, index)),
+							IconButton(h, {
+								icon: "close",
+								label: `Leave out ${racer.name}`,
+								disabled: busy || racers.length <= 2,
+								onPress: OfferMessage.Removed({ index }),
+							}),
+							!!racer.why && h.p.class("meta").children(racer.why),
+						),
 					),
 					racers.length < MOST &&
 						!!next &&
@@ -111,7 +113,8 @@ export const RaceOffer = Html.component({
 									.children(Icon(h, "plus"), "Add a model"),
 							),
 				),
-				h.div.class("actions").children(
+				Actions(
+					h,
 					Button(h, { onPress: OfferMessage.Answered({ accept: true }), props: { disabled: busy } })
 						.class("button primary")
 						.children("Start the race"),
@@ -273,7 +276,8 @@ export const RaceCard = Html.component({
 					!!racer.said && racer.state !== "designing" && h.p(racer.said),
 					racer.saved &&
 						!isGone[at] &&
-						h.div.class("actions").children(
+						Actions(
+							h,
 							!isPicked &&
 								Button(h, { onPress: RaceMessage.Picked({ index: at }), props: { disabled: busy } })
 									.class("button", picked === undefined && "primary")

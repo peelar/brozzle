@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { attempt, date, notice, request, submit, wire } from "./portal-common.ts";
+import { Actions } from "./ui.ts";
 
 type Key = { id: string; name: string; permissions?: { studio?: string[] }; expiresAt?: string; lastRequest?: string };
 const KeyForm = Schema.Struct({ name: Schema.String, days: Schema.String, workspace: Schema.Boolean, print: Schema.Boolean });
@@ -116,11 +117,11 @@ export function Agents() {
 									h.strong("Local MCP URL"),
 									h.pre(url),
 									button("Copy URL", Message.Copy({ client: "Claude Desktop" })),
-									h.p.class("actions").children(h.strong("Brozzle MCP key"), "You’ll only see it once."),
+									h.p.children(h.strong("Brozzle MCP key"), " You’ll only see it once."),
 								)
 							: h.p("You’ll only see it once. Set BROZZLE_MCP_TOKEN in your client environment. Keep it out of chat and source control."),
 						h.pre.attr("id", "secret").onMount(Show()),
-						h.div.class("actions").children(button("Copy key", Message.Copy({ client: null }), "button primary"), button("Test connection", Message.Test())),
+						Actions(h, button("Copy key", Message.Copy({ client: null }), "button primary"), button("Test connection", Message.Test())),
 					),
 					desktop
 						? h.section.children(
@@ -137,7 +138,7 @@ export function Agents() {
 										.attr("open", i ? undefined : "")
 										.children(h.summary(client), h.pre(text), button("Copy instructions", Message.Copy({ client }))),
 								),
-								h.div.class("actions").children(button("Done", Message.Done())),
+								Actions(h, button("Done", Message.Done())),
 							),
 				);
 			if (!keys) return notice(h, status);
@@ -150,12 +151,11 @@ export function Agents() {
 								h.p(
 									"Download the extension on this computer, then create a key. Claude receives tool results, including design previews. Only you can start a print in Brozzle.",
 								),
-								h.div
-									.class("actions")
-									.children(
-										h.a.class("button").attrs({ href: "/brozzle.mcpb", download: "brozzle.mcpb" }).children("Download brozzle.mcpb"),
-										button("Other clients", Message.Desktop({ enabled: false }), "text-button"),
-									),
+								Actions(
+									h,
+									h.a.class("button").attrs({ href: "/brozzle.mcpb", download: "brozzle.mcpb" }).children("Download brozzle.mcpb"),
+									button("Other clients", Message.Desktop({ enabled: false }), "text-button"),
+								),
 							)
 						: h.div.children(
 								h.p

@@ -27,7 +27,7 @@ import { deleteLocal, isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, post, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { crumbs, homeOf, PageHeader, Way, wayBack } from "./trail.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
-import { Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, resizedNote, size, Warnings } from "./ui.ts";
+import { Actions, Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, resizedNote, size, Warnings } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 
@@ -409,7 +409,8 @@ const DesignPage = Html.component({
 											: `${design.versions.length === 1 ? "Its one version goes" : `All ${design.versions.length} versions go`}, and links to it stop working. Prints already queued keep their own file.${orphansNote(h.props.projects ?? [], design.id)} ${restoreNote}`,
 									),
 								model.deleteError && h.p.class("note-error").attr("role", "alert").children(model.deleteError),
-								h.div.class("actions").children(
+								Actions(
+									h,
 									Button(h, { onPress: PageMessage.ConfirmedDelete(), props: { disabled: model.removing } })
 										.class("button danger")
 										.children(model.removing && h.span.class("spinner"), "Delete"),
@@ -533,6 +534,13 @@ const DesignPage = Html.component({
 								Button(h, { onPress: PageMessage.WentToVersion({ number: version.number }) })
 									.class("button set-main")
 									.children("Set as main version"),
+							setup &&
+								cadFor(setup) &&
+								IconLink(h, {
+									icon: "adjust",
+									label: "Adjust",
+									href: AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } }),
+								}).class("stage-markup"),
 							!unavailable &&
 								!inUse &&
 								IconButton(h, {
@@ -587,21 +595,15 @@ const DesignPage = Html.component({
 					version.plates && !model.marking && PlateStrip(h, version, plate?.number, (plate) => PageMessage.SelectedPlate({ plate }), true),
 					// The primary first: sending when a printer takes it, else the file. Marking up has its own.
 					!model.marking &&
-						h.div.class("next-steps").children(
-							canSend &&
-								Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } })
-									.class("button primary send-print")
-									.children(Icon(h, "prints"), "Send to printer"),
-							!canSend && stl,
-							setup &&
-								cadFor(setup) &&
-								h.a
-									.class("button")
-									.attr("href", AppRoute.Adjust.href({ params: { id: design.id }, search: { v: version.number } }))
-									.children(Icon(h, "adjust"), "Adjust"),
-							!canSend && (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Slice"),
-							canSend && stl,
-						),
+						Actions(
+							h,
+							canSend
+								? Button(h, { onPress: PageMessage.Send({ version: version.number }), props: { disabled: model.finding } })
+										.class("button primary send-print")
+										.children(Icon(h, "prints"), "Send to printer")
+								: stl,
+							canSend ? stl : (setup?.engines.slicer || (printer && !isOwn)) && h.a.class("button").attr("href", prepare).children(Icon(h, "slicing"), "Slice"),
+						).class("next-steps"),
 					h.p.class("version-note").children(version.note),
 					h.props.kept.length > 0 &&
 						h.p.class("meta").children(

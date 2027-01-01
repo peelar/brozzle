@@ -6,7 +6,7 @@ import { Button } from "effect/ui/kit";
 import type { Design, PlateArea } from "../../src/api.ts";
 import { ModelView, snapshotOf } from "./model-view.ts";
 import { post, wire } from "./studio.ts";
-import { Icon, IconButton } from "./ui.ts";
+import { Actions, Icon, IconButton } from "./ui.ts";
 import { versionOf } from "./versions.ts";
 
 /** How a message about a version of a design begins, so that the agent knows which one. */
@@ -242,7 +242,8 @@ export const ChatMarkUp = Html.component({
 								[],
 							),
 							h.p.class("meta").children("Turn it to the side you mean, then draw on it."),
-							h.div.class("actions").children(
+							Actions(
+								h,
 								Button(h, { onPress: ChatMarkMessage.ClickedDraw(), props: { disabled: taking || sending } })
 									.class("button primary")
 									.children(Icon(h, "markup"), "Draw on this view"),

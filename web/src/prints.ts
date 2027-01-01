@@ -11,7 +11,7 @@ import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
 import { needsAttention, printName, printPicture, printerStatus, statusLabel } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
 import { crumbs, PageHeader, wayBack } from "./trail.ts";
-import { Blank, date, duration, Failed, Icon, IconButton, Picture, PrintNote, plannedPause, weight } from "./ui.ts";
+import { Actions, Blank, date, duration, Failed, Icon, IconButton, Picture, PrintNote, plannedPause, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
@@ -435,7 +435,8 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 					next: [
 						job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item),
 						(record?.canReprint || opens) &&
-							h.div.class("actions").children(
+							Actions(
+								h,
 								record?.canReprint &&
 									Button(h, {
 										props: { disabled: model.queueAction !== null },
