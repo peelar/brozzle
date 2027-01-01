@@ -2,8 +2,8 @@
 //
 // One picture is the average of many quick ones. Each has the lamp and the sky's light at another place, so shadows get
 // soft and corners dark, and moves the lens a little, which smooths edges and puts the far end of the table out of focus.
+// The lamp stands to the side, so that the shadows it throws show, and the camera low, as for a photo of a product.
 import {
-	AmbientLight,
 	Box3,
 	BufferAttribute,
 	BufferGeometry,
@@ -13,8 +13,10 @@ import {
 	DirectionalLight,
 	Euler,
 	FloatType,
+	Fog,
 	Group,
 	HalfFloatType,
+	HemisphereLight,
 	LatheGeometry,
 	MathUtils,
 	Matrix4,
@@ -51,8 +53,18 @@ const SHOTS = 96;
 /** A slow device stops at fewer, once it has worked this many ms. */
 const ENOUGH = 24;
 const PATIENCE = 6_000;
+/** A device that takes longer than this many ms for one quick picture leaves out the table's mirror, which doubles the work. */
+const SLOW = 60;
+/** How much of what it mirrors the table shows, looked at from low down. */
+const SHINE = 0.7;
+/** How far the table leans for its mirror picture, as a share of its height. */
+const VARNISH = 0.09;
 /** The usual layer height in mm. Lines finer than a pixel fade out, as they do in a photo. */
 const LAYER = 0.2;
+/** How rough printed plastic is. Less, and the lamp shows in it as a spot: more, and it looks like clay. */
+const PRINTED = 0.32;
+/** The matt paint of the wall a print hangs on. */
+const WALL = "#ebe7de";
 const FINISH = { plastic: { roughness: 0.42, metalness: 0 }, paper: { roughness: 0.95, metalness: 0 }, metal: { roughness: 0.3, metalness: 0.7 } };
 
 const random = (seed: number) => () => {
@@ -64,8 +76,17 @@ const random = (seed: number) => () => {
 /** The `n`th point of an even spread over the unit square. */
 const spread = (n: number): [number, number] => [(0.5 + n * 0.7548776662) % 1, (0.5 + n * 0.569840291) % 1];
 
-/** Boards of oak, 256 mm to a side. */
-function wood(): CanvasTexture<OffscreenCanvas> {
+const OAK = [
+	[205, 167, 122],
+	[158, 115, 74],
+] as const;
+const WALNUT = [
+	[122, 88, 62],
+	[72, 48, 34],
+] as const;
+
+/** Boards of oak, or of walnut under a print too light to stand out on oak, 256 mm to a side. */
+function wood([light, dark]: typeof OAK | typeof WALNUT): CanvasTexture<OffscreenCanvas> {
 	const size = 1024;
 	const canvas = new OffscreenCanvas(size, size);
 	const draw = canvas.getContext("2d")!;
@@ -79,10 +100,6 @@ function wood(): CanvasTexture<OffscreenCanvas> {
 		const at = (a: number, b: number) => lattice[(a & 63) + (b & 63) * 64]!;
 		return MathUtils.lerp(MathUtils.lerp(at(i, j), at(i + 1, j), u), MathUtils.lerp(at(i, j + 1), at(i + 1, j + 1), u), v);
 	};
-	const [light, dark] = [
-		[205, 167, 122],
-		[158, 115, 74],
-	] as const;
 	for (let y = 0; y < size; y++) {
 		const board = Math.floor(y / 256);
 		const edge = Math.min(y % 256, 255 - (y % 256));
@@ -105,9 +122,9 @@ function wood(): CanvasTexture<OffscreenCanvas> {
 	return texture;
 }
 
-/** Printed plastic: matt, with a line for each layer once the camera is near enough to see one. */
+/** Printed plastic: it shines where the lamp is mirrored, and has a line for each layer once the camera is near enough to see one. */
 function printedMaterial(color: string, isPainted: boolean, layers: Scene["printed"][number]["layers"]) {
-	const material = new MeshStandardMaterial({ color: isPainted ? "#ffffff" : color, vertexColors: isPainted, roughness: 0.55 });
+	const material = new MeshStandardMaterial({ color: isPainted ? "#ffffff" : color, vertexColors: isPainted, roughness: PRINTED });
 	material.onBeforeCompile = (shader) => {
 		shader.uniforms.up = { value: new Vector3(...layers) };
 		shader.vertexShader = shader.vertexShader
@@ -203,12 +220,12 @@ const degrees = (turn: readonly number[] = [0, 0, 0]) =>
 function boughtMeshes(part: Bought): Group {
 	const group = new Group();
 	const geometry = boughtGeometry(part);
-	const material = new MeshStandardMaterial({ color: part.color, ...FINISH[part.finish ?? "plastic"] });
+	const finish = new MeshStandardMaterial({ color: part.color, ...FINISH[part.finish ?? "plastic"] });
 	const top = part.shape === "keycap" ? KEYCAP_TOP * 0.8 : part.shape === "cylinder" ? 0.7 : 0.96;
 	const [width, height] = [part.size[0] * top, part.size[1] * top];
 	for (const [i, at] of part.at.entries()) {
 		const one = new Group();
-		one.add(new Mesh(geometry, material));
+		one.add(new Mesh(geometry, finish));
 		const label = part.labels?.[i];
 		if (label) {
 			const print = new Mesh(
@@ -250,6 +267,22 @@ function pencil(): Group {
 	add(66, 82, 3.6, 0.9, 24, "#dcb88a", 0.8);
 	add(82, 87.5, 0.9, 0.15, 12, "#3a3937", 0.4);
 	group.position.z = 3.4;
+	return new Group().add(group);
+}
+/** An AA cell. Lies along X with its middle at the origin. */
+function battery(): Group {
+	const group = new Group();
+	const add = (from: number, to: number, r: number, color: string, roughness: number, metalness = 0) => {
+		const mesh = solid(toCreasedNormals(new CylinderGeometry(r, r, to - from, 48), 0.5).rotateZ(-Math.PI / 2), color, roughness, metalness);
+		mesh.position.x = (from + to) / 2;
+		group.add(mesh);
+	};
+	add(-25.25, -24.6, 6.6, "#c9c3b4", 0.3, 0.7);
+	add(-24.6, 12, 7.25, "#2f5d50", 0.35);
+	add(12, 23.6, 7.25, "#e6dfce", 0.35);
+	add(23.6, 24.25, 6.6, "#c9c3b4", 0.3, 0.7);
+	add(24.25, 25.25, 2.75, "#c9c3b4", 0.3, 0.7);
+	group.position.z = 7.25;
 	return new Group().add(group);
 }
 function mug(): Group {
@@ -327,9 +360,13 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 
 	const longest = Math.max(...size.toArray());
 	const kind = scene.beside;
-	const known = { pencil, mug, switch: lightSwitch }[kind]();
-	if (kind === "pencil") {
-		known.position.set(0, placed.min.y - Math.max(16, longest * 0.16), 0);
+	const known = { battery, pencil, mug, switch: lightSwitch }[kind]();
+	if (kind === "battery") {
+		// To the right, where it hides nothing of a print that may be smaller than it is.
+		known.position.set(placed.max.x + 43, placed.min.y + size.y * 0.3, 0);
+		known.rotation.z = -0.25;
+	} else if (kind === "pencil") {
+		known.position.set(0, placed.min.y - Math.max(28, longest * 0.24), 0);
 		known.rotation.z = -0.1;
 	} else if (kind === "mug") {
 		known.position.set(placed.max.x + 75, Math.min(placed.max.y, 40), 0);
@@ -337,14 +374,48 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 	} else known.position.set(placed.max.x + Math.max(40, size.x * 0.18) + 40, 0, 0);
 	world.add(known);
 
+	const subject = placed.clone().union(new Box3().setFromObject(known));
+	const bounds = placed.getBoundingSphere(new Sphere());
+	const lit = subject.getBoundingSphere(new Sphere());
+
 	const reach = longest + 400;
-	const texture = isWall ? undefined : wood();
+	// A light print stands out on dark wood, and a dark one on light.
+	const shades = scene.printed.flatMap(({ color, bands }) => (bands ?? [{ color }]).map(({ color }) => new Color(color).getHSL({ h: 0, s: 0, l: 0 }).l));
+	const boards = shades.reduce((sum, l) => sum + l, 0) / shades.length > 0.62 ? WALNUT : OAK;
+	const texture = isWall ? undefined : wood(boards);
 	texture?.repeat.set((reach * 40) / 256, (reach * 40) / 256);
 	if (texture) texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-	const ground = new Mesh(
-		new PlaneGeometry(reach * 40, reach * 40),
-		new MeshStandardMaterial(isWall ? { color: "#ebe7de", roughness: 0.95 } : { map: texture!, roughness: 0.5 }),
-	);
+	// The table is varnished, and mirrors a little of what stands on it, once the device has shown that it is fast enough.
+	const mirror = isWall ? undefined : new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+	const mirrorMatrix = new Matrix4();
+	const shine = { value: 0 };
+	const paint = new MeshStandardMaterial(isWall ? { color: WALL, roughness: 0.95 } : { map: texture!, roughness: 0.5 });
+	paint.onBeforeCompile = (shader) => {
+		// The lamp lights a pool around the print, and the table or wall gets darker away from it.
+		const pool = new Vector3(lit.center.x, isWall ? lit.center.z : lit.center.y, lit.radius);
+		Object.assign(shader.uniforms, { pool: { value: pool }, mirror: { value: mirror?.texture ?? null }, mirrorMatrix: { value: mirrorMatrix }, shine });
+		shader.vertexShader = shader.vertexShader
+			.replace("#include <common>", "#include <common>\nuniform mat4 mirrorMatrix;\nvarying vec4 vMirror;\nvarying vec2 vSpot;")
+			.replace("#include <project_vertex>", "#include <project_vertex>\nvSpot = position.xy;\nvMirror = mirrorMatrix * modelMatrix * vec4(transformed, 1.0);");
+		shader.fragmentShader = shader.fragmentShader
+			.replace(
+				"#include <common>",
+				"#include <common>\nuniform vec3 pool;\nuniform sampler2D mirror;\nuniform float shine;\nvarying vec4 vMirror;\nvarying vec2 vSpot;",
+			)
+			.replace(
+				"#include <color_fragment>",
+				`#include <color_fragment>
+				diffuseColor.rgb *= 1.0 - ${isWall ? "0.25" : "0.5"} * smoothstep(1.1, 4.5, distance(vSpot, pool.xy) / pool.z);`,
+			)
+			.replace(
+				"#include <opaque_fragment>",
+				`// More of it the flatter the look across the table, as on anything that shines.
+				float across = 1.0 - saturate(dot(normalize(vViewPosition), normal));
+				if (shine > 0.0) outgoingLight += texture2DProj(mirror, vMirror).rgb * (0.06 + 0.94 * pow(across, 3.0)) * shine;
+				#include <opaque_fragment>`,
+			);
+	};
+	const ground = new Mesh(new PlaneGeometry(reach * 40, reach * 40), paint);
 	if (isWall) ground.rotation.x = Math.PI / 2;
 	world.add(ground);
 	world.traverse((mesh) => {
@@ -352,17 +423,21 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 		mesh.castShadow = mesh !== ground && !mesh.userData.flat;
 		mesh.receiveShadow = true;
 	});
+	// Far away the table is lost in the dark of the room, and so is the wall along it.
+	const bounce = isWall ? new Color(WALL) : new Color().setRGB(boards[0][0] / 255, boards[0][1] / 255, boards[0][2] / 255, SRGBColorSpace);
+	const room = isWall ? bounce.clone().multiplyScalar(0.7) : bounce.clone().multiplyScalar(0.16).lerp(new Color("#1d1b1a"), 0.45);
+	world.background = room;
+	const dark = new Fog(room);
+	world.fog = dark;
 
-	// A little light from everywhere. Reflections are of the lamp and the sky, which move all over: a room to reflect takes
-	// a slow device longer to prepare than the first picture, and the page's other 3D views wait for it.
-	world.add(new AmbientLight("#ffffff", 0.9));
-	world.background = new Color("#cfc9bd");
+	// What the table or wall throws back, so that nothing turned away from the lamp and the sky is black.
+	const thrown = new HemisphereLight("#e6edff", bounce, 0.35);
+	thrown.position.set(0, isWall ? -1 : 0, isWall ? 0 : 1);
+	world.add(thrown);
 
-	const subject = placed.clone().union(new Box3().setFromObject(known));
-	const bounds = placed.getBoundingSphere(new Sphere());
-	const lit = subject.getBoundingSphere(new Sphere());
-	const lamp = new DirectionalLight("#fff1dc", 3);
-	const sky = new DirectionalLight("#e6edff", 2.3);
+	const sun = (isWall ? new Vector3(-0.9, -0.6, 0.8) : new Vector3(-1, -0.1, 0.8)).normalize();
+	const lamp = new DirectionalLight("#fff1dc", isWall ? 3.6 : 4.2);
+	const sky = new DirectionalLight("#e6edff", isWall ? 1.9 : 1.2);
 	for (const light of [lamp, sky]) {
 		light.castShadow = true;
 		light.shadow.mapSize.set(1024, 1024);
@@ -377,12 +452,13 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 
 	const camera = new PerspectiveCamera(26, 1, 1, 100_000);
 	camera.up.set(0, 0, 1);
-	const look = isWall ? new Vector3(-0.38, -1, 0.16) : new Vector3(-0.42, -1, 0.62);
+	const look = isWall ? new Vector3(-0.38, -1, 0.16) : new Vector3(-0.5, -1, 0.34);
 	const target = bounds.center.clone();
 	const fit = () => {
-		// All of the design, and most of the object beside it.
-		target.copy(bounds.center).lerp(lit.center, 0.6);
-		const radius = MathUtils.lerp(bounds.radius, lit.radius, 0.6) * 0.92;
+		// All of the design, and most of the object beside it: all of a battery, which is the smaller of the two.
+		const share = kind === "battery" ? 1 : 0.6;
+		target.copy(bounds.center).lerp(lit.center, share);
+		const radius = MathUtils.lerp(bounds.radius, lit.radius, share) * 0.92;
 		const half = MathUtils.degToRad(camera.fov / 2);
 		const distance = radius / Math.sin(Math.min(half, Math.atan(Math.tan(half) * camera.aspect)));
 		camera.position.copy(target).addScaledVector(look.clone().normalize(), distance);
@@ -426,19 +502,21 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 	let frame = 0;
 	let finish!: () => void;
 	const done = new Promise<void>((resolve) => (finish = resolve));
-	const sun = new Vector3(-0.75, isWall ? -0.85 : -0.4, 0.95).normalize();
 	const across = new Vector3().crossVectors(sun, new Vector3(0, 0, 1)).normalize();
 	const above = new Vector3().crossVectors(across, sun);
 	const facing = isWall ? new Matrix4().makeRotationX(Math.PI / 2) : new Matrix4();
 	const eye = new Vector3();
+	const under = new Vector3();
+	const below = new PerspectiveCamera();
+	renderer.shadowMap.autoUpdate = false;
 	const one = () => {
 		const [a, b] = spread(count);
 		const [c, d] = spread(count + 31);
 		const far = lit.radius * 4;
 		lamp.position
 			.copy(sun)
-			.addScaledVector(across, (a - 0.5) * 0.42)
-			.addScaledVector(above, (b - 0.5) * 0.42)
+			.addScaledVector(across, (a - 0.5) * 0.22)
+			.addScaledVector(above, (b - 0.5) * 0.22)
 			.normalize()
 			.multiplyScalar(far)
 			.add(lit.center);
@@ -452,11 +530,32 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 		eye.copy(camera.position);
 		const rotation = camera.quaternion.clone();
 		const focus = controls?.target ?? target;
-		const lens = eye.distanceTo(focus) * 0.003;
+		const away = eye.distanceTo(focus);
+		const lens = away * 0.003;
+		// The dark begins behind the print, from however far the camera looks.
+		[dark.near, dark.far] = isWall ? [away * 2, away * 12] : [away + lit.radius * 1.1, away + lit.radius * 6.5];
 		const angle = d * 2 * Math.PI;
 		const out = lens * Math.sqrt(a);
 		camera.translateX(Math.cos(angle) * out).translateY(Math.sin(angle) * out);
 		camera.lookAt(focus);
+		// The shadows are drawn once for both.
+		renderer.shadowMap.needsUpdate = true;
+		if (mirror && shine.value > 0) {
+			// What the table mirrors is the picture from as far below it as the camera is above. Varnish isn't glass: each
+			// picture is of a table that leans another way a little, so what stands further up is mirrored less sharply.
+			const lean = under.set((c - 0.5) * VARNISH, (d - 0.5) * VARNISH, 1).normalize();
+			const ahead = camera.getWorldDirection(new Vector3()).add(camera.position);
+			below.position.copy(camera.position).reflect(lean);
+			below.up.set(0, 1, 0).applyQuaternion(camera.quaternion).reflect(lean);
+			below.lookAt(ahead.reflect(lean));
+			below.updateMatrixWorld();
+			below.projectionMatrix.copy(camera.projectionMatrix);
+			mirrorMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(below.projectionMatrix).multiply(below.matrixWorldInverse);
+			ground.visible = false;
+			renderer.setRenderTarget(mirror);
+			renderer.render(world, below);
+			ground.visible = true;
+		}
 		renderer.setRenderTarget(shot);
 		renderer.render(world, camera);
 		camera.position.copy(eye);
@@ -477,6 +576,8 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 	const gl = renderer.getContext() as WebGL2RenderingContext;
 	let fence: WebGLSync | null = null;
 	let batch = 1;
+	/** How many pictures the last batch had, and how many batches there were. */
+	let [last, batches] = [0, 0];
 	let began = 0;
 	let sent = 0;
 	/** A new size clears the stage. Until it is drawn again, the page keeps the picture it has. */
@@ -494,6 +595,8 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 			fence = null;
 			const took = performance.now() - sent;
 			batch = took < 20 ? batch * 2 : took > 40 ? Math.max(1, batch >> 1) : batch;
+			// A fast device draws the table with its mirror, from the start. The first batch also builds the shaders, so the second says.
+			if (mirror && ++batches === 2 && took / last < SLOW) [shine.value, count] = [SHINE, 0];
 			if (!isBlank) {
 				if (canvas.width !== stage.width || canvas.height !== stage.height) [canvas.width, canvas.height] = [stage.width, stage.height];
 				shown.drawImage(stage, 0, 0);
@@ -506,7 +609,8 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 		}
 		sent = performance.now();
 		if (count === 0) began = sent;
-		for (let left = Math.min(batch, SHOTS - count); left > 0; left--) one();
+		last = Math.min(batch, SHOTS - count);
+		for (let left = last; left > 0; left--) one();
 		isBlank = false;
 		fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 		gl.flush();
@@ -531,6 +635,7 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 		const { width, height } = stage;
 		shot.setSize(width, height);
 		sum.setSize(width, height);
+		mirror?.setSize(Math.ceil(width / 2), Math.ceil(height / 2));
 		camera.aspect = width / height;
 		if (isTurned) camera.updateProjectionMatrix();
 		else {
@@ -555,7 +660,7 @@ export function createSceneViewer(canvas: HTMLCanvasElement, scene: Scene, stls:
 				// Freeing it waits for what is still queued, and so would the page.
 				if (fence && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return void setTimeout(free, 100);
 				dispose(world);
-				for (const thing of [shot, sum, adding, showing, quad.geometry, lamp, sky]) thing.dispose();
+				for (const thing of [shot, sum, mirror, adding, showing, quad.geometry, lamp, sky]) thing?.dispose();
 				renderer.dispose();
 				// A browser keeps only a few 3D views open at once, so it goes now and not when memory runs short.
 				renderer.forceContextLoss();

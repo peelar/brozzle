@@ -243,8 +243,8 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 					(error: Error) => console.error("The check of a picture in use wasn't drawn:", error.message),
 				);
 				return {
-					// A small print next to a mug, or a large one next to a pencil, would say little.
-					beside: setting === "wall" ? ("switch" as const) : longest <= 140 ? ("pencil" as const) : ("mug" as const),
+					// A small print next to a mug, or a large one next to a battery, would say little.
+					beside: setting === "wall" ? ("switch" as const) : longest <= 70 ? ("battery" as const) : longest <= 140 ? ("pencil" as const) : ("mug" as const),
 					printed: printed.map((name, i) => {
 						const [layers, bands] = [layersOf(own.get(name)?.turn), colors[i]?.bands];
 						return { name, color: colorOf(i), layers, ...(bands && { bands, base: standing(stood[i]!.bbox, sits.get(name)!, layers).base }) };

@@ -70,7 +70,12 @@ export const SceneView = <M>(h: Html.H<M>, scene: Scene, { label, still }: { lab
 		);
 
 /** The everyday objects at their real size. `scene-viewer.ts` draws them. */
-const BESIDE = { pencil: "The pencil is 175 mm long.", mug: "The mug is 95 mm tall.", switch: "The light switch is 80 mm wide." };
+const BESIDE = {
+	battery: "The AA battery is 50 mm long.",
+	pencil: "The pencil is 175 mm long.",
+	mug: "The mug is 95 mm tall.",
+	switch: "The light switch is 80 mm wide.",
+};
 
 /** What in it is the design, and what isn't. */
 export const sceneFacts = ({ version, bought, beside }: Scene) => {

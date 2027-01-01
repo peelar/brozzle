@@ -575,7 +575,7 @@ export type Scene = {
 	createdAt: string;
 	setting: "table" | "wall";
 	/** The everyday object drawn beside it at its real size. */
-	beside: "pencil" | "mug" | "switch";
+	beside: "battery" | "pencil" | "mug" | "switch";
 	/** Degrees about X, then Y, then Z, from how it is printed to how it is used. */
 	stands: [number, number, number];
 	/** Each body where it sits in use, before `stands`: `api/scenes/<id>/<index>.stl`. `layers` is the way it was printed up. */
