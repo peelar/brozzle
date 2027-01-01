@@ -450,7 +450,7 @@ export const designCard = <M>(
 					"in-use",
 					AppRoute.Design.href({ params: { id: pictured.design }, search: { v: pictured.version, chat, view: "use" } }),
 					"In use",
-					scene ? "Look around" : `Illustration of v${pictured.version}`,
+					scene ? "Look around" : `v${pictured.version}`,
 				),
 			!isDeleted &&
 				guides.map(({ id, design, version }) => {

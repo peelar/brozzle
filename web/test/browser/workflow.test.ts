@@ -495,14 +495,14 @@ for (const [label, viewport, mobile] of [
 			assert.equal(await card.getByRole("button", { name: "Show in use" }).count(), 0);
 			await card.getByRole("button", { name: "Back to v2" }).click();
 			await card.getByRole("button", { name: "Show in use" }).click();
-			await card.getByText("Illustration", { exact: true }).waitFor();
+			await card.locator(".scene-view").waitFor();
 			await card.getByText("Not printed: Screw.").waitFor();
 			assert.ok(await card.getByText("Screw is 3 mm away").isHidden());
 			await card.getByText("Warnings (1)").click();
 			await card.getByText("Screw is 3 mm away").waitFor();
 			await card.getByRole("button", { name: "Forward to v3" }).click();
 			await card.locator("canvas[data-triangles]").waitFor();
-			assert.equal(await card.getByText("Illustration", { exact: true }).count(), 0);
+			assert.equal(await card.locator(".scene-view").count(), 0);
 			await card.getByRole("button", { name: "Back to v2" }).click();
 			await card.getByRole("link", { name: "In use" }).click();
 			await page.waitForURL("**/designs/headphone-hook?v=2*");

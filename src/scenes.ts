@@ -279,7 +279,7 @@ export async function makeScene(input: unknown, taskId?: string): Promise<{ scen
 export const showInUse = defineTool({
 	name: "show_in_use",
 	description:
-		"Show the person a realistic picture of a saved version in use: its real bodies in the colors of the design or the filament, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says that it is an illustration. The picture you get back is a plain check of colors and places, without colors by height: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates. The plates of a design with several are brought close together by themselves, with what you put on them.",
+		"Show the person a realistic picture of a saved version in use: its real bodies in the colors of the design or the filament, the bought parts at their real size, on a table or a wall, with an everyday object for scale. Brozzle draws it from the saved shapes, so it costs no image generation, and it says under it what is the design and what isn't. The picture you get back is a plain check of colors and places, without colors by height: look at it, and fix every warning about a part that overlaps or stands off. Use design_bodies for coordinates. The plates of a design with several are brought close together by themselves, with what you put on them.",
 	parameters,
 	replay: "safe",
 	executionMode: "sequential",

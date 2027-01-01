@@ -66,7 +66,6 @@ export const SceneView = <M>(h: Html.H<M>, scene: Scene, { label, still }: { lab
 		.children(
 			h.canvas.attrs({ role: "img", "aria-label": label, tabindex: still ? undefined : "0" }).onMount(ShowScene({ scene, still })),
 			h.p.class("model-view-failed").children("This browser can’t show 3D."),
-			h.span.class("sticker").children("Illustration"),
 		);
 
 /** The everyday objects at their real size. `scene-viewer.ts` draws them. */

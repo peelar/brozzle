@@ -4143,11 +4143,6 @@ a.job-link:hover {
 .chat-design-scene > * {
 	margin: 0;
 }
-.scene-view .sticker {
-	position: absolute;
-	top: 12px;
-	left: 12px;
-}
 .scene-facts {
 	margin: 10px 0 0;
 }
