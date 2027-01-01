@@ -1110,7 +1110,7 @@ for (const [label, viewport, mobile] of [
 			await page.getByLabel("Message", { exact: true }).fill("Half a thought");
 			let build = "";
 			let revision = "";
-			await page.route(`${url}/`, async (route) => {
+			await page.route(`${url}/open`, async (route) => {
 				if (!build) return route.continue();
 				const response = await route.fetch();
 				const html = (await response.text())
@@ -1121,7 +1121,7 @@ for (const [label, viewport, mobile] of [
 			});
 			// As a phone does with an app that was in the background.
 			const comeBack = async () => {
-				const asked = page.waitForResponse(`${url}/`);
+				const asked = page.waitForResponse(`${url}/open`);
 				await page.evaluate(() => {
 					const { now } = Date;
 					const hide = (hidden: boolean) => {

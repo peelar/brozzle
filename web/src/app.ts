@@ -48,6 +48,7 @@ import {
 	needsBoard,
 	keepDrafts,
 	looking,
+	comingBack,
 	keptDrafts,
 	Message,
 	Navigation,
@@ -347,6 +348,7 @@ const StudioNoDeps = StudioDef.make({
 		ToggledMenu: ($, { open }) => $.evolve({ menu: open, settingsMenu: false }),
 		ToggledSettingsMenu: ($, { open }) => $.evolve({ settingsMenu: open }),
 		OpenedEvents: ($) => $.evolve({ lost: false, fresh: true }).run(ReloadDesigns.make(), CheckBuild.make({})),
+		CameBack: ($) => $.run(CheckBuild.make({})),
 		FoundBuild: ($, { build }) =>
 			$.send(
 				ToastProvider,
@@ -744,6 +746,7 @@ const StudioNoDeps = StudioDef.make({
 			Router.subscription(AppRoute, model.route, (route, location) => Message.ChangedRoute({ route, back: follow(location) })),
 			// A static host can answer the event stream request with HTML. Wait for the studio check.
 			AsyncResult.getOrElse(queries.setup, () => undefined)?.connected === true && events(model.chat),
+			AsyncResult.getOrElse(queries.setup, () => undefined)?.connected === false && comingBack,
 			looking(AsyncResult.getOrElse(queries.setup, () => undefined)?.connected === true ? (chatOf(model.route) ?? null) : null),
 			own && slicing(own),
 			keepDrafts(model.drafts),

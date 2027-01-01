@@ -277,6 +277,7 @@ export const Message = UiSchema.TaggedEnum({
 	ToggledMenu: { open: Schema.Boolean },
 	ToggledSettingsMenu: { open: Schema.Boolean },
 	OpenedEvents: {},
+	CameBack: {},
 	LostEvents: {},
 	FoundBuild: { build: Schema.NullOr(Schema.String) },
 	ReceivedChat: { chat: ChatId, update: wire<ChatUpdate | null>() },
@@ -731,7 +732,8 @@ let known: string | undefined;
 export const CheckBuild = Command.make("CheckBuild", { args: {} }, () =>
 	Effect.tryPromise(async (signal) => {
 		known ??= document.querySelector('script[src^="/assets/"]')?.getAttribute("src") ?? undefined;
-		const response = await fetch("/", { cache: "no-store", signal });
+		// Not "/", which is the landing page on the public site. That site serves the app only to a request for a page.
+		const response = await fetch(AppRoute.Open.href(), { cache: "no-store", headers: { accept: "text/html" }, signal });
 		const html = response.ok ? await response.text() : "";
 		const served = scriptOf(html);
 		if (!known || !served || served === known) return Component.noop;
@@ -742,6 +744,9 @@ export const CheckBuild = Command.make("CheckBuild", { args: {} }, () =>
 export class ReloadPrints extends Command.Service<ReloadPrints>()("ReloadPrints", { invalidates: () => [Prints] }) {
 	static readonly layer = this.toLayer(() => Effect.void);
 }
+
+/** How long a page is hidden, in ms, before it looks for what it missed. */
+const AWAY = 10_000;
 
 export const events = (chat: string | null) =>
 	Subscription.make("events", chat, (chat) =>
@@ -804,7 +809,7 @@ export const events = (chat: string | null) =>
 						if (document.hidden) {
 							hiddenAt = Date.now();
 							lostAt = undefined;
-						} else if (Date.now() - hiddenAt > 10_000) reopen();
+						} else if (Date.now() - hiddenAt > AWAY) reopen();
 					};
 					open();
 					document.addEventListener("visibilitychange", onVisibility);
@@ -818,6 +823,24 @@ export const events = (chat: string | null) =>
 			),
 		),
 	);
+
+/** Without a studio there are no events to reconnect, so a page that was away for a while says so itself. */
+export const comingBack = Subscription.make("comingBack", null, () =>
+	Stream.callback<typeof Message.Type>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				let hiddenAt = Date.now();
+				const onVisibility = () => {
+					if (document.hidden) hiddenAt = Date.now();
+					else if (Date.now() - hiddenAt > AWAY) Queue.offerUnsafe(queue, Message.CameBack());
+				};
+				document.addEventListener("visibilitychange", onVisibility);
+				return () => document.removeEventListener("visibilitychange", onVisibility);
+			}),
+			(close) => Effect.sync(close),
+		),
+	),
+);
 
 /** Says which chat is in front of the person, since the studio notifies of an answer in any other. A page that goes silent counts as gone. */
 export const looking = (chat: string | null) =>

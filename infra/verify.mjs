@@ -101,6 +101,28 @@ try {
 		const gcode = await page.getByRole("link", { name: "G-code" }).evaluate(async (link) => (await fetch(link.href)).text());
 		assert.ok(/^; printer_model = Bambu Lab A1 mini$/m.test(gcode));
 		assert.ok(/^; filament_type = PETG$/m.test(gcode));
+		// A tab that comes back to a newer build offers it, with its version.
+		await page.route(origin + "/open", async (route) => {
+			const response = await route.fetch();
+			const body = (await response.text())
+				.replace(/<meta name="revision"[^>]*>/, "")
+				.replace(/\/assets\/index-[^"]+\.js/, "/assets/index-newer.js")
+				.replace("</head>", '<meta name="revision" content="v1.2.3"></head>');
+			await route.fulfill({ response, body });
+		});
+		await page.evaluate(() => {
+			const { now } = Date;
+			const hide = (hidden) => {
+				Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+				document.dispatchEvent(new Event("visibilitychange"));
+			};
+			hide(true);
+			Date.now = () => now() + 60_000;
+			hide(false);
+			Date.now = now;
+		});
+		await page.locator(".toast").getByText("Studio v1.2.3, fresh off the plate.").waitFor();
+		await page.unrouteAll({ behavior: "wait" });
 		assert.deepEqual(errors, []);
 		console.log("Browser CAD, save, reload and slicing passed in workerd");
 	} finally {
