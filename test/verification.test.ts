@@ -14,7 +14,7 @@ import { verify } from "../src/verification.ts";
 const hasCad = spawnSync(process.env.SOLIDCRAFT ?? "solidcraft-cli", ["--version"]).status === 0;
 const data = (process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "brozzle-checks-")));
 after(() => rmSync(data, { force: true, recursive: true }));
-const { listDesigns, oneAtATime, withCad, writeVersion, versionFile } = await import("../src/designs.ts");
+const { listDesigns, oneAtATime, withCad, writeVersion, stageVersion, versionFile, versionNumbers } = await import("../src/designs.ts");
 const statuses = ({ checks }: Verification) => Object.fromEntries(checks.map(({ kind, status }) => [kind, status]));
 
 describe("SolidCraft verification", { skip: !hasCad && "solidcraft-cli is not installed" }, () => {
@@ -52,6 +52,27 @@ describe("SolidCraft verification", { skip: !hasCad && "solidcraft-cli is not in
 				assert.equal(statuses(third.verification).holes, undefined);
 			}),
 		));
+
+	it("keeps a candidate private during review and refuses to publish over a concurrent save", async () => {
+		const design = { name: "Cover", kind: "ongoing" as const, note: "" };
+		await withCad(async (client) => {
+			await command(client, "solid.box", { length: 10, width: 10, height: 5 });
+			const first = await oneAtATime(() => writeVersion(client, { ...design, design: null }));
+			const next = { ...design, design: first.design };
+			const staged = await oneAtATime(() => stageVersion(client, next));
+			try {
+				assert.deepEqual(await versionNumbers(first.design), [1]);
+				await command(client, "solid.box", { length: 4, width: 4, height: 9, corner: [12, 0, 0] });
+				const manual = await oneAtATime(() => writeVersion(client, next));
+				assert.equal(manual.version, 2);
+				await assert.rejects(oneAtATime(staged.publish), /changed/);
+				assert.deepEqual(await versionNumbers(first.design), [2, 1]);
+				assert.deepEqual((await versionFile(first.design, 2)).size, manual.size);
+			} finally {
+				await staged.discard();
+			}
+		});
+	});
 
 	it("flags an unsupported shelf even without CAD checks, until the slicer generates supports", { skip: !hasSlicer() }, () =>
 		withCad(async (client, folder) => {

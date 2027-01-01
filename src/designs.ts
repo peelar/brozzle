@@ -229,22 +229,32 @@ export type Written = SavedVersion & { size: DesignVersion["size"]; library: InL
  * Saves the design this CAD program has open as a new version, made from version `from` or else the one the design is on.
  * The design is on the new one then. Call it inside `oneAtATime`.
  */
-export async function writeVersion(
+export async function writeVersion(client: Client, input: NewVersion): Promise<Written> {
+	const candidate = await stageVersion(client, input);
+	try {
+		return await candidate.publish();
+	} finally {
+		await candidate.discard();
+	}
+}
+
+/** Prepare and publish inside oneAtATime. A model can study these exact pictures between the two without blocking other saves. */
+export async function stageVersion(
 	client: Client,
 	{ design, name, kind, note, author, credit, request, fit, targets, from, chat, isAhead, plates, review }: NewVersion,
-): Promise<Written> {
+) {
 	const extents = await measurePrintable(client);
 	const size = extents.map((mm) => Number(mm.toFixed(1))) as DesignVersion["size"];
 	const { parameters: rows, bodies, problems, snapIds } = await inspect(client);
 	if (review && problems.length) throw new Refused("Correct the failed CAD steps before saving: " + problems.join(". "));
 	const parameters = rows.flatMap(fitParameter);
 	if (design !== null && !(isId(design) && (await versionNumbers(design)).length)) throw new Refused(`There is no design ${design}`);
-	const id = design ?? (await freeId(name));
-	const number = ((await versionNumbers(id))[0] ?? 0) + 1;
+	const number = design === null ? 1 : ((await versionNumbers(design))[0] ?? 0) + 1;
+	const linked = new Map<string, number | undefined>();
 	const tree = design === null ? undefined : await treeOf(design);
-	if (tree) {
+	if (design && tree) {
 		from ??= currentOf(tree);
-		const before = await versionFile(id, from);
+		const before = await versionFile(design, from);
 		chat ??= before.chat ?? undefined;
 		if (targets === undefined) targets = before.verification?.targets;
 		// A change to someone else's model is still theirs.
@@ -253,17 +263,16 @@ export async function writeVersion(
 	}
 
 	// Written aside first, so that a crash leaves no half version.
-	let verification: Verification;
-	let made: DesignBody[] | undefined;
 	const folder = join(DESIGNS, `.${randomUUID()}`);
 	await mkdir(folder);
+	const discard = () => rm(folder, { recursive: true, force: true });
 	try {
 		await run(client, "save", { path: join(folder, "model.sc") });
 		await run(client, "export", { path: join(folder, "model.stl") });
 		const stl = await readFile(join(folder, "model.stl"));
-		made = await bodiesIn(client, folder, stl).catch(() => undefined);
+		const made = await bodiesIn(client, folder, stl).catch(() => undefined);
 		const paint = paintOf(made);
-		verification = await verify(client, bodies, extents, targets);
+		const verification = await verify(client, bodies, extents, targets);
 		if (review && snapIds.length) verification.checks.push(...(await snapCoverage(client, snapIds, targets)));
 		if (targets) {
 			verification.checks.push(...lengthsOf(targets, parameters));
@@ -276,12 +285,15 @@ export async function writeVersion(
 			if (targets.matches?.length) {
 				const sources = new Map<string, VersionFile>();
 				for (const { design: source, version } of targets.matches) {
-					if (source === id || !isId(source)) throw new Refused("Match a length of another saved design.");
+					if (source === design || !isId(source)) throw new Refused("Match a length of another saved design.");
 					const key = source + "@" + (version ?? "main");
 					if (sources.has(key)) continue;
 					const saved = await versionNumbers(source);
-					if (version === undefined ? saved.length : saved.includes(version))
-						sources.set(key, await versionFile(source, version ?? (await currentVersion(source))));
+					if (version === undefined ? saved.length : saved.includes(version)) {
+						const actual = version ?? (await currentVersion(source));
+						sources.set(key, await versionFile(source, actual));
+						if (version === undefined || !linked.has(source)) linked.set(source, version === undefined ? actual : undefined);
+					}
 				}
 				verification.checks.push(...matchChecks(targets, { parameters, bodies: made }, (source, v) => sources.get(source + "@" + (v ?? "main"))));
 			}
@@ -309,21 +321,32 @@ export async function writeVersion(
 			request,
 			fit,
 		};
-		await writeFile(join(folder, "version.json"), JSON.stringify(version));
-		await mkdir(join(DESIGNS, id), { recursive: true });
-		// A version it names that isn't there yet counts as the newest one.
-		await writeDesign(id, { name, kind, current: isAhead && tree ? currentOf(tree) : number, tip: number });
-		await rename(folder, folderOf(id, number));
-	} finally {
-		await rm(folder, { recursive: true, force: true });
+		const publish = async (): Promise<Written> => {
+			const id = design ?? (await freeId(name));
+			if (tree && ((await versionNumbers(id))[0] !== number - 1 || (await currentVersion(id)) !== currentOf(tree)))
+				throw new Refused("The design changed during review. Open the latest version and apply your changes there.");
+			for (const [source, expected] of linked)
+				if (!(await versionNumbers(source)).length || (expected !== undefined && (await currentVersion(source)) !== expected))
+					throw new Refused("A linked design changed during review. Check its dimensions and save again.");
+			await writeFile(join(folder, "version.json"), JSON.stringify(version));
+			await mkdir(join(DESIGNS, id), { recursive: true });
+			// A version it names that isn't there yet counts as the newest one.
+			await writeDesign(id, { name, kind, current: isAhead && tree ? currentOf(tree) : number, tip: number });
+			await rename(folder, folderOf(id, number));
+
+			// The version is safe by now.
+			const library = await libraryFiles(id, number).catch(
+				(error): InLibrary => (console.error("The STL is not in the library yet:", error), { library_file_id: null }),
+			);
+			for (const listener of changed) listener();
+			for (const listener of saved) listener(id, number);
+			return { design: id, version: number, size, library, verification, bodies: made };
+		};
+		return { publish, discard, folder, verification, size };
+	} catch (error) {
+		await discard();
+		throw error;
 	}
-	// The version is safe by now.
-	const library = await libraryFiles(id, number).catch(
-		(error): InLibrary => (console.error("The STL is not in the library yet:", error), { library_file_id: null }),
-	);
-	for (const listener of changed) listener();
-	for (const listener of saved) listener(id, number);
-	return { design: id, version: number, size, library, verification, bodies: made };
 }
 
 /** Puts a design on a version, or on the one before or after it. Call it inside `oneAtATime`. */
