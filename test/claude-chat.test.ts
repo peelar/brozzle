@@ -255,6 +255,8 @@ return { denied, saved: await designs.save("Box", "A box", "one-off", { new_desi
 	}
 	const { listDesigns } = await import("../src/designs.ts");
 	assert.equal((await listDesigns()).find(({ id }) => id === "base")!.versions.length, 1, "the person's own design stays as it was");
+	// Its CAD program would keep this process running.
+	await (await import("../src/draft.ts")).closeDraft(chat.id);
 	await chat.waitForIdle(context);
 	assert.ok(
 		chatRuns().some(({ content }) => JSON.stringify(content.at(-1)).includes("is over.")),
