@@ -127,6 +127,7 @@ const DesignPage = Html.component({
 		design: wire<Design>(),
 		settings: wire<StudioModel["sliceSettings"]>(),
 		printed: Schema.UndefinedOr(Schema.Number),
+		kept: Schema.Array(Schema.Number),
 		version: Schema.optional(Schema.Number),
 		/** The number of the plate that shows, instead of all of them. */
 		plate: Schema.optional(Schema.Number),
@@ -597,6 +598,17 @@ const DesignPage = Html.component({
 							canSend && stl,
 						),
 					h.p.class("version-note").children(version.note),
+					h.props.kept.length > 0 &&
+						h.p.class("meta").children(
+							"In use",
+							h.props.kept.map((v) =>
+								h.a
+									.key(String(v))
+									.class("text-button")
+									.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v } }))
+									.children("v" + v),
+							),
+						),
 					version.credit && credit(h, version.credit),
 					h.p.class("meta").children(
 						plate && h.span(plate.name),
@@ -789,14 +801,22 @@ export const designView = StudioDef.fragment(
 				if (design && view === "adjust")
 					return Bench(h, { key: `${id}/${number}`, props: { from: { design, version: number! }, setup: setup!, back, of }, onEmit });
 				if (design && view === "editor") return Editor(h, { key: `${id}/${number}`, props: { design, version: number!, setup: setup!, back, of }, onEmit });
-				const printed = number && printsOf(model.prints, id).find((p) => p.state === "completed" && p.plate === undefined && p.version <= number);
+				const completed = printsOf(model.prints, id).filter((p) => p.state === "completed" && p.plate === undefined);
+				const kept = [...new Set(completed.filter((p) => p.outcome?.inUse).map((p) => p.version))];
+				const printed =
+					number &&
+					(kept.length ? kept.length === 1 && completed.find((p) => p.version === kept[0] && p.outcome?.inUse) : completed.find((p) => p.version <= number));
 				return design
 					? DesignPage(h, {
 							key: id,
 							props: {
 								design,
 								settings: model.sliceSettings,
-								printed: printed && printed.version !== number && (!printed.outcome || printed.outcome.result === "worked") ? printed.version : undefined,
+								kept,
+								printed:
+									printed && printed.version !== number && (!printed.outcome || printed.outcome.inUse || printed.outcome.result === "worked")
+										? printed.version
+										: undefined,
 								setup,
 								printer,
 								back,

@@ -265,7 +265,7 @@ export type ChatEntry =
 
 export type AssistantPart = { type: "text"; text: string } | { type: "call"; id: string; name: string; args: unknown };
 
-export type PrintOutcome = { result: "worked" | "change" | "failed"; note: string };
+export type PrintOutcome = { result: "worked" | "change" | "failed"; note: string; inUse?: true };
 
 /** An outcome the page explains in its own words, with what to do next. Its note says it to everyone else. */
 export type PrintCode = "control-blocked" | "start-unconfirmed";
@@ -277,7 +277,14 @@ export type Print = {
 	chat: string;
 	queueItemId: number;
 	/** The local file and setup at approval, independent of the recent slicings list. */
-	local?: { fileId: number; nozzle: string; material: string | null; mode?: Mode; fit?: { id: string; filament: string }; source?: SavedVersion };
+	local?: {
+		fileId: number;
+		nozzle: string;
+		material: string | null;
+		mode?: Mode;
+		fit?: { id: string; printerId: number; filament: string };
+		source?: SavedVersion;
+	};
 	/** Only a confirmed end on the printer. A declined approval is also done, but never printed. */
 	finished?: { at: string; state: "completed" | "failed"; outcome?: PrintOutcome };
 	/** Read from the sliced file and the queue, never from the model. */

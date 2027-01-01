@@ -61,7 +61,7 @@ import { askModel, watchPrints } from "./watcher.ts";
 import { receiveUpload } from "./imports.ts";
 import { instructionPart, listInstructions, onInstructionsChanged, recordAssembly } from "./instructions.ts";
 import { listScenes, onScenesChanged, scenePart } from "./scenes.ts";
-import { getFile, getJob } from "./library.ts";
+import { getFile } from "./library.ts";
 import { fitJobs } from "./workshop.ts";
 import { changeMemories, MemoriesDoc } from "./memories.ts";
 import { forReview, isForHistory, recordHistoryOutcome, recordOutcome } from "./outcomes.ts";
@@ -696,7 +696,7 @@ function json(response: ServerResponse, status: number, body: unknown) {
 
 async function completedTests() {
 	const { prints } = (await harness.snapshot(PrintsDoc, context))!;
-	return fitJobs(prints, (queueId) => getJob(queueId)?.printerId);
+	return fitJobs(prints);
 }
 async function get({ pathname, searchParams }: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
 	if (pathname === "/api/events") return events(searchParams.get("chat"), request, response);

@@ -18,7 +18,7 @@ import { findBodies, findChats, listDesigns, listDesignsTool, retakePictures } f
 import { following, loadDrafts } from "./draft.ts";
 import { fitImages, keepPictures } from "./images.ts";
 import { MemoriesDoc, preferences, rememberPreference } from "./memories.ts";
-import { inspectPrint, printHistory } from "./outcomes.ts";
+import { inspectPrint, printHistory, workshop } from "./outcomes.ts";
 import { LanPrint, requestLanPrint } from "./lan-print.ts";
 import { designBodiesTool, makeInstructionsTool } from "./instructions.ts";
 import { printerControls, printerMethods } from "./lan-tools.ts";
@@ -94,6 +94,8 @@ A maker's size can be wrong for the user's copy. When the part is marked owned, 
 Once a version is saved, place every one of the part in it with save_part and \`at\`, then run check_assembly. Do it again when a new version moves them. When a result lists remake_instructions or remake_pictures, correct the design if the new size asks for it, then make those again.
 
 # Changes and fit
+With memories on, call studio.workshop before designing replacements, accessories or precision fits. Distinguish the versions in use, last printed, last confirmed working, newest and main. Choose the in-use one when unambiguous. Check the owner’s note, plate and job with inspect_print. Ask which copy only if it matters. For a replacement, open the exact version and pin matches to it. Keep working parts unchanged.
+Use a suggested_mm only for the same mating feature, parameter and intended fit, printed on the same printer, nozzle, material, layer height and orientation. Check the actual setup and previous geometry first. Never generalize an absolute dimension to a different object or infer fit from a completed print. Treat inconsistent or missing evidence as uncertainty and offer a small sample.
 Model edits and test pieces yourself too. Preserve the original and any features outside the requested change. For a mesh, inspect its geometry first. If you cannot verify a feature, say so before substituting a reconstruction.
 ${offerFitTest("propose_fit_test")}
 Use show_checks for existing checks and results. Only the person can say which sample fits. Geometry checks alone never establish real fit.
@@ -176,6 +178,7 @@ const studio = (connected = false) =>
 				searchThreads,
 				readThread,
 				printHistory,
+				workshop,
 				inspectPrint,
 				showChecks,
 				proposeFit,

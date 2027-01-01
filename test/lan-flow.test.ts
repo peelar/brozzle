@@ -79,7 +79,7 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		const [slice] = JSON.parse(readFileSync(join(studio.data, "slices.json"), "utf8")) as Slice[];
 		assert.deepEqual([slice!.status, slice!.libraryFileId, slice!.design?.id], ["done", sliced.library_file_id, design!.id]);
 
-		const outcome = { result: "worked", note: "Lid slides freely" };
+		const outcome = { result: "worked", note: "Lid slides freely", inUse: true };
 		const recall = async () =>
 			studio.ask<{ text: string; isError: boolean }>("use", { chat: "second", tool: "print_history", args: { design_id: design!.id, query: "PLA lid" } });
 		assert.match(await studio.ask<string>("outcome", { job, outcome }), /finished print/);
@@ -103,6 +103,13 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 			assert.equal(result.isError, false, result.text);
 			return JSON.parse(result.text);
 		};
+		const physical = async () => (await history("workshop", { design_id: design!.id })).designs[0];
+		const kept = await physical();
+		assert.equal(kept.in_use[0].version, 1);
+		assert.equal(kept.newest, 1);
+		assert.equal(kept.main, 1);
+		assert.equal(kept.last_printed.version, 1);
+		assert.equal(kept.last_worked.version, 1);
 		const filter = { query: "lid slides", design_id: design!.id, printer: "Mini", material: "PLA" };
 		const [hit] = (await history("search_threads", filter)).threads;
 		assert.equal(hit.thread_id, record.thread_id);
@@ -144,10 +151,14 @@ describe("from a model to the printer", { skip: !hasSlicer() && "the slicer isn'
 		await studio.ask("memories", { action: "toggle", enabled: false });
 		assert.deepEqual(await studio.ask("use", { tool: "recall_prints", args: { design_id: design!.id } }), { isError: true, text: "Workshop recall is off." });
 		assert.deepEqual(await recall(), { isError: true, text: "Workshop recall is off." });
+		assert.deepEqual(await studio.ask("use", { tool: "workshop", args: {} }), { isError: true, text: "Workshop recall is off." });
+		const hidden = await history("show_checks", { design: design!.id, version: 1 });
+		assert.equal(hidden.fits[0].result, undefined);
 		assert.deepEqual(await denied(false), { isError: true, text: "Workshop recall is off." });
 		await studio.ask("memories", { action: "toggle", enabled: true });
 		const changed = { result: "change", note: "Lid catches at the end" };
 		await studio.ask("outcome", { job, previous: outcome, outcome: changed });
+		assert.deepEqual((await physical()).in_use, []);
 		assert.match(await studio.ask<string>("outcome", { job, previous: outcome, outcome: null }), /changed/);
 		assert.deepEqual(JSON.parse((await recall()).text).prints[0].outcome, changed);
 		assert.equal((await history("search_threads", filter)).total, 0);

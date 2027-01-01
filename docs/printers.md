@@ -62,6 +62,14 @@ In LAN Only Mode, Bambu's cloud no longer keeps your prints, so brozzle does. Ev
 
 brozzle learns of a print from the status the printer reports, and only records prints it saw running: one that starts and ends while brozzle is off isn't kept. The filament used is known only for files brozzle sliced. For this, brozzle only reads the printer's status and camera, and sends it no command.
 
+### Parts in use and fit tests
+
+When you record the outcome of a completed print tied to a saved version, tick **I’m using this print** to keep track of the copy you have. Edit the outcome to clear it when you retire the part. With memories on, the agent can check a replacement against that version even after you revise the design.
+
+Ask for a fit test to try three sizes of the same feature. Keep the samples in order beside the A/B/C index when you lift them off the bed. Choose the print you tried and the sample that fits, then review the change before saving a new version. **None worked** records a miss without changing the model.
+
+The agent can suggest a size after at least three distinct completed tests agree on the same measurement for the same feature and setup. A conflicting result or a miss withholds the suggestion. You can record a test printed elsewhere. Only jobs matched to the actual samples with verified filament count toward calibration.
+
 ## Models from MakerWorld
 
 Download the model on MakerWorld yourself, then attach the file in the chat or open it with **New design → Open a file**. brozzle doesn't download from MakerWorld, because its [terms](https://makerworld.com/en/user-agreement) forbid automated programs and AI services from doing so.

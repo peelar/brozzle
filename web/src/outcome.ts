@@ -21,6 +21,7 @@ const Outcome = wire<PrintOutcome | null>();
 const Action = UiSchema.TaggedEnum({
 	Pick: { result: wire<PrintOutcome["result"]>() },
 	Typed: { note: Schema.String },
+	Keep: {},
 	Close: {},
 	Saved: {},
 	Save: { outcome: Outcome },
@@ -47,7 +48,13 @@ const Reveal = Mount.make("RevealOutcome", {}, (actions: HTMLElement) =>
 
 const Card = Html.component({
 	name: "PrintOutcome",
-	props: Schema.Struct({ job: Schema.String, saved: Outcome, troubleshoot: Schema.Boolean, assembly: Schema.optional(Schema.Boolean) }),
+	props: Schema.Struct({
+		job: Schema.String,
+		saved: Outcome,
+		troubleshoot: Schema.Boolean,
+		version: Schema.optional(Schema.Number),
+		assembly: Schema.optional(Schema.Boolean),
+	}),
 	model: Schema.Struct({ draft: Outcome, previous: Outcome, busy: Schema.Boolean, error: Schema.String }),
 	message: Action,
 	events: Events,
@@ -56,7 +63,18 @@ const Card = Html.component({
 	init: () => ({ draft: null, previous: null, busy: false, error: "" }),
 	update: {
 		Pick: ($, { result }) =>
-			$.evolve({ draft: { result, note: $.model.draft?.note ?? $.props.saved?.note ?? "" }, previous: $.model.draft ? $.model.previous : $.props.saved }),
+			$.evolve({
+				draft: {
+					result,
+					note: $.model.draft?.note ?? $.props.saved?.note ?? "",
+					...(result !== "failed" && ($.model.draft ?? $.props.saved)?.inUse && { inUse: true as const }),
+				},
+				previous: $.model.draft ? $.model.previous : $.props.saved,
+			}),
+		Keep: ($) => {
+			const { result, note, inUse } = $.model.draft!;
+			return $.evolve({ draft: { result, note, ...(!inUse && { inUse: true as const }) } });
+		},
 		Typed: ($, { note }) => $.evolve({ draft: { ...$.model.draft!, note } }),
 		Close: ($) => $.evolve({ draft: null, previous: null, busy: false, error: "" }),
 		Saved: ($) => $.evolve({ draft: null, previous: null, busy: false, error: "" }).emit(Events.Saved()),
@@ -92,6 +110,7 @@ const Card = Html.component({
 						.on("click", Action.Pick({ result: saved.result }))
 						.children("Edit"),
 				),
+				saved.inUse && h.p.class("meta").children(`In use · v${h.props.version}`),
 				saved.note && h.p(saved.note),
 				help,
 			);
@@ -115,6 +134,16 @@ const Card = Html.component({
 					.value(draft.note)
 					.disabled(busy)
 					.on("input", ({ value }) => Action.Typed({ note: value })),
+				h.props.version !== undefined &&
+					draft.result !== "failed" &&
+					h.label.class("check").children(
+						h.input
+							.attrs({ type: "checkbox" })
+							.disabled(busy)
+							.checked(!!draft.inUse)
+							.on("change", () => Action.Keep()),
+						`I’m using this print of v${h.props.version}`,
+					),
 				!assembly && h.p.class("meta").children("Brozzle can recall this across chats when memories are on."),
 				error && h.p.class("note-error").attr("role", "alert").children(error),
 				(assembly ? h.div.onMount(Reveal()) : h.div).class("actions").children(
@@ -146,7 +175,7 @@ export function outcomeCard(h: Html.H<typeof Message.Type>, job: string, print: 
 		: `About my print of ${part} on ${print.facts.printer} (queue-${print.queueItemId}): ${saved ? `${outcomeLabels[saved.result]}. ${saved.note}` : ""}`;
 	return Card(h, {
 		key: job,
-		props: { job, saved, troubleshoot },
+		props: { job, saved, troubleshoot, ...(print.finished?.state === "completed" && source && { version: source.version }) },
 		onEmit: {
 			Discuss: ({ pickPhotos }) => Message.ClickedDiscuss({ chat, text, pickPhotos }),
 			// The chat's print jobs come back by themselves.
