@@ -11,13 +11,13 @@ export const isInstalled = () => matchMedia("(display-mode: standalone)").matche
 
 /** Why this browser can't get the studio's notifications, in a line. Nothing when it can. */
 function obstacle(): string | undefined {
-	if (window.brozzleDesktop) return "The Brozzle app shows these on this Mac by itself while it runs.";
-	if (location.protocol !== "https:") return "Notifications need the studio’s HTTPS address. Open it there to turn them on.";
-	if (isApple() && !isInstalled())
-		return "On iPhone and iPad they work only in Brozzle on the Home Screen, on iOS 16.4 or later: Share → Add to Home Screen, then open it from there.";
+	if (window.brozzleDesktop) return "On while the Brozzle app runs.";
+	if (location.protocol !== "https:") return "Open the studio at its HTTPS address to turn them on.";
+	if (isApple() && !isInstalled()) return "Add Brozzle to the Home Screen and open it from there: Share → Add to Home Screen.";
 	if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
-		return isApple() ? "This needs iOS 16.4 or later." : "This browser can’t get notifications.";
-	if (Notification.permission === "denied") return "Notifications are blocked for this site. Allow them in the browser’s settings, then come back.";
+		return isApple() ? "Needs iOS 16.4 or later." : "This browser can’t get notifications.";
+	if (Notification.permission === "denied")
+		return isApple() ? "Blocked. Allow them in the device’s Settings → Notifications." : "Blocked. Allow them in the browser’s settings.";
 	return undefined;
 }
 
@@ -58,7 +58,7 @@ const TurnOn = Command.make("TurnOnNotifications", { args: {} }, () =>
 				.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(publicKey) })
 				.catch((error: Error) => Promise.reject(new Error(`This browser couldn’t sign up with its push service: ${error.message}.`)));
 			await tell(signal, made);
-			return Change.Settled({ on: true, note: "On. Send a test to see one." });
+			return Change.Settled({ on: true, note: "" });
 		},
 		({ reason }) => Change.Failed({ error: reason }),
 	),
@@ -80,7 +80,7 @@ const SendTest = Command.make("SendTestNotification", { args: {} }, () =>
 			const subscription = await current();
 			if (!subscription) return Change.Settled({ on: false, note: "" });
 			await request(signal, "/api/notifications/test", { endpoint: subscription.endpoint });
-			return Change.Settled({ on: true, note: "Sent. It shows up in a few seconds." });
+			return Change.Settled({ on: true, note: "Sent." });
 		},
 		({ reason }) => Change.Failed({ error: reason }),
 	),
@@ -138,17 +138,16 @@ export const Notifications = Html.component({
 						.attrs({ type: "button", role: "switch", "aria-label": "Notifications on this device", "aria-checked": on ? "true" : "false" })
 						.onMount(AskOnPress({})),
 			),
-			h.p
-				.class("meta")
-				.children("When the agent answers in a chat you aren’t looking at, when a print ends or needs you, and when the print watcher sees a problem."),
+			h.p.class("meta").children(blocked ?? "Agent replies, finished prints and printer problems."),
 			on &&
 				!blocked &&
 				h.div.class("row").children(h.button.class("button").attr("type", "button").disabled(busy).on("click", Change.Test()).children("Send a test")),
-			(blocked || error || note) &&
+			!blocked &&
+				(error || note) &&
 				h.p
 					.class(error ? "problem" : "meta")
 					.attr("role", "status")
-					.children(blocked ?? (error || note)),
+					.children(error || note),
 		);
 	},
 });
