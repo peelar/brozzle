@@ -33,8 +33,8 @@ const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 
 const Menu = Schema.Literals(["versions", "actions"]);
 const destinations = wire<readonly DirectPrinter[]>();
-/** One of the pictures by its place, the design in use, or null for the model in 3D. */
-const Shown = Schema.NullOr(Schema.Union([Schema.Number, Schema.Literal("use")]));
+/** One of the pictures by its place, the version like a photo, the model in 3D, or null until the person picks one. */
+const Shown = Schema.NullOr(Schema.Union([Schema.Number, Schema.Literals(["use", "3d"])]));
 /** Moving it to another project, or putting a copy there. */
 const Placing = Schema.Literals(["move", "copy"]);
 const PageMessage = UiSchema.TaggedEnum({
@@ -46,6 +46,8 @@ const PageMessage = UiSchema.TaggedEnum({
 	/** Undefined shows all of them side by side. */
 	SelectedPlate: { plate: Schema.UndefinedOr(Schema.Number) },
 	SelectedPicture: { index: Shown },
+	/** The version like a photo couldn't be drawn. */
+	SceneFailed: {},
 	PreviewFailed: { failure: PreviewFailure },
 	StillUnavailable: { src: Schema.String },
 	RetriedPreview: { stl: Schema.String },
@@ -136,7 +138,7 @@ const DesignPage = Html.component({
 		back: Way,
 		/** The title of the chat it was opened from, where talking about it goes. Else it goes to a new chat. */
 		chat: Schema.optional(Schema.String),
-		/** Opens on the design in use. */
+		/** Opens on the design like a photo, also where the agent made no scene of it. */
 		inUse: Schema.Boolean,
 		/** The chat this version was made in. */
 		origin: Schema.optional(Schema.Struct({ id: Schema.String, title: Schema.String })),
@@ -190,11 +192,13 @@ const DesignPage = Html.component({
 		SelectedVersion: ($, { number }) => $.evolve({ menu: null }).run(showVersion($.props.design.id, number)),
 		WentToVersion: ($, { number }) => $.run(showVersion($.props.design.id, number)).emit(PageEvents.Went({ version: number })),
 		SelectedPlate: ($, { plate }) =>
-			// A plate has other pictures from CAD, and one in use of its own.
-			$.evolve({ picture: $.model.picture === "use" ? "use" : null, zoomed: false }).run(
+			// A plate has other pictures from CAD.
+			$.evolve({ picture: typeof $.model.picture === "number" ? null : $.model.picture, zoomed: false }).run(
 				Router.patchSearch(AppRoute, AppRoute.Design({ params: { id: $.props.design.id }, search: {} }), { plate }).pipe(Command.asNoop),
 			),
 		SelectedPicture: ($, { index }) => $.evolve({ picture: index }),
+		// Nobody picked it, so the model shows instead, or else a picture of it.
+		SceneFailed: ($) => ($.model.picture === null ? $.evolve({ picture: "3d" }) : $.model),
 		PreviewFailed: ($, { failure }) => $.evolve({ previewFailure: failure }),
 		StillUnavailable: ($, { src }) => $.evolve({ missingStill: src, zoomed: false }),
 		RetriedPreview: ($, { stl }) =>
@@ -202,7 +206,7 @@ const DesignPage = Html.component({
 				? $.model
 				: $.model.previewFailure?.reason === "viewer"
 					? $.evolve({ reloading: true }).run(ReloadPreview.make())
-					: $.evolve({ picture: null, previewFailure: null, fresh: stl, missingStill: null, zoomed: false }),
+					: $.evolve({ picture: "3d", previewFailure: null, fresh: stl, missingStill: null, zoomed: false }),
 		ClickedMarkUp: ($, args) => $.run(TakeStill.make(args)),
 		TookStill: ($, { still }) => $.evolve({ marking: still }),
 		ClosedMarkUp: ($) => ($.model.marking ? $.evolve({ marking: null }).run(Forget.make({ src: $.model.marking.src })) : $.model),
@@ -251,8 +255,10 @@ const DesignPage = Html.component({
 		const failure = model.previewFailure;
 		const failed = failure !== null && (failure.stl === null || failure.stl === part.stl);
 		const look = lookOf(design, version, plate);
-		const inUse = model.picture === "use" ? look : undefined;
-		const chosen = model.picture === "use" ? null : model.picture;
+		// A scene the agent made says what the version is for, so that shows until the person picks another view.
+		const shown = model.picture ?? (look.scene ? "use" : "3d");
+		const inUse = shown === "use" ? look : undefined;
+		const chosen = typeof shown === "number" ? shown : null;
 		const fallback = chosen === null && failed && !inUse;
 		const selected = chosen ?? (fallback ? 0 : null);
 		const index = selected === null ? null : Math.min(selected, part.pictures.length - 1);
@@ -469,7 +475,7 @@ const DesignPage = Html.component({
 						})
 					: h.div.class("stage-view").children(
 							inUse
-								? SceneView(h, inUse, { label: `${title} ${whereIn(inUse)}`, still: false })
+								? SceneView(h, inUse, { label: `${title} ${whereIn(inUse)}`, still: false, onFailed: PageMessage.SceneFailed() })
 								: unavailable
 									? h.div.class("model-view stage-unavailable").children(h.p.attr("role", "status").children("3D preview unavailable."), retryButton())
 									: picture === undefined
@@ -550,7 +556,7 @@ const DesignPage = Html.component({
 							"aria-pressed": `${index === null && !failed && !inUse}`,
 							disabled: model.marking || model.reloading ? "" : undefined,
 						})
-						.on("click", failed ? retry : PageMessage.SelectedPicture({ index: null }))
+						.on("click", failed ? retry : PageMessage.SelectedPicture({ index: "3d" }))
 						.children(Icon(h, "designs"), h.span.class("stencil").children("3D")),
 					h.button
 						.key("use")

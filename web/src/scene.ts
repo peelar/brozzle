@@ -123,18 +123,21 @@ const ShowScene = Mount.make("ShowScene", { args: { look: wire<Look>(), still: S
 		return yield* Effect.never;
 	}).pipe(
 		Effect.scoped,
+		// It ends only when it couldn't be drawn.
 		Effect.catch(() => Effect.sync(() => void (canvas.dataset.failed = ""))),
-		Effect.as(Component.noop),
 	),
 );
 
-export const SceneView = <M>(h: Html.H<M>, look: Look, { label, still }: { label: string; still: boolean }) =>
+/** `onFailed` is sent when it can't be drawn, as where the browser has no WebGL. */
+export const SceneView = <M>(h: Html.H<M>, look: Look, { label, still, onFailed }: { label: string; still: boolean; onFailed?: M }) =>
 	h.div
 		.key(look.key)
 		.class("model-view scene-view")
 		.attr("data-still", still ? "" : undefined)
 		.children(
-			h.canvas.attrs({ role: "img", "aria-label": label, tabindex: still ? undefined : "0" }).onMount(ShowScene({ look, still })),
+			h.canvas
+				.attrs({ role: "img", "aria-label": label, tabindex: still ? undefined : "0" })
+				.onMount(ShowScene({ look, still }).pipe(Mount.map(() => onFailed ?? Component.noop))),
 			h.p.class("model-view-failed").children("This browser can’t show 3D."),
 		);
 

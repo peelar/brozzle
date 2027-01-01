@@ -99,6 +99,62 @@ for (const [step, noStill] of [
 	});
 }
 
+/** The agent made a scene of v2 of the headphone hook and of v1 of the cable box, with a screw that is bought for it. */
+async function withScenes(page: Page) {
+	const id = "e".repeat(32);
+	const scene = {
+		id,
+		createdAt: new Date().toISOString(),
+		setting: "table",
+		beside: "pencil",
+		stands: [0, 0, 0],
+		printed: [{ name: "Hook", color: "#5b8fb0", layers: [0, 0, 1] }],
+		bought: [{ name: "Screw", shape: "cylinder", size: [8, 8, 4], color: "#cccccc", at: [[15, 10, 4]] }],
+		warnings: ["Screw is 3 mm away from everything else."],
+	};
+	await page.route("**/api/designs", async (route) => {
+		if (route.request().method() !== "GET") return route.fallback();
+		const response = await route.fetch();
+		const designs = (await response.json()) as { id: string }[];
+		await route.fulfill({
+			response,
+			json: designs.map((design) =>
+				design.id === "headphone-hook" || design.id === "cable-box"
+					? { ...design, scenes: [{ ...scene, design: design.id, version: design.id === "cable-box" ? 1 : 2 }] }
+					: design,
+			),
+		});
+	});
+	await page.route(`**/api/scenes/${id}/0.stl`, async (route) => route.fulfill({ response: await route.fetch({ url: `${url}/api/designs/hh/v2/model.stl` }) }));
+}
+
+it("shows the model, or else a picture of it, where the scene of a version can't be drawn", async () => {
+	await fake("reset");
+	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+	try {
+		await withScenes(page);
+		// No WebGL at all, so neither the scene nor the model is drawn.
+		await page.addInitScript(() => {
+			for (const kind of [HTMLCanvasElement, OffscreenCanvas]) {
+				const getContext = kind.prototype.getContext as (this: unknown, type: string, options?: unknown) => unknown;
+				kind.prototype.getContext = function (this: unknown, type: string, options?: unknown) {
+					return type === "webgl2" ? null : getContext.call(this, type, options);
+				} as never;
+			}
+		});
+		await page.goto(`${url}/designs/headphone-hook?v=2`);
+		await page.getByRole("button", { name: "Retry 3D" }).waitFor();
+		await page.getByRole("button", { name: "View 1 of 2", pressed: true }).waitFor();
+		assert.equal(await page.getByText("This browser can’t show 3D.").count(), 0);
+		// Who asks for the scene is told why it isn't there.
+		await page.getByRole("button", { name: "View in use" }).click();
+		await page.getByText("This browser can’t show 3D.").waitFor();
+	} finally {
+		await page.unrouteAll({ behavior: "wait" });
+		await page.context().close();
+	}
+});
+
 for (const [label, viewport, mobile] of [
 	["phone", { width: 390, height: 844 }, true],
 	["desktop", { width: 1440, height: 900 }, false],
@@ -459,36 +515,8 @@ for (const [label, viewport, mobile] of [
 			await card.getByRole("button", { name: "Back to v1" }).and(page.locator(":disabled")).waitFor();
 		});
 
-		it("shows every saved version like a photo, in the chat and on the page, and in use where the agent made a scene of it", async () => {
-			const id = "e".repeat(32);
-			const scene = {
-				id,
-				design: "headphone-hook",
-				version: 2,
-				createdAt: new Date().toISOString(),
-				setting: "table",
-				beside: "pencil",
-				stands: [0, 0, 0],
-				printed: [{ name: "Hook", color: "#5b8fb0", layers: [0, 0, 1] }],
-				bought: [{ name: "Screw", shape: "cylinder", size: [8, 8, 4], color: "#cccccc", at: [[15, 10, 4]] }],
-				warnings: ["Screw is 3 mm away from everything else."],
-			};
-			await page.route("**/api/designs", async (route) => {
-				if (route.request().method() !== "GET") return route.fallback();
-				const response = await route.fetch();
-				const designs = (await response.json()) as { id: string }[];
-				await route.fulfill({
-					response,
-					json: designs.map((design) =>
-						design.id === "headphone-hook" || design.id === "cable-box"
-							? { ...design, scenes: [{ ...scene, design: design.id, version: design.id === "cable-box" ? 1 : 2 }] }
-							: design,
-					),
-				});
-			});
-			await page.route(`**/api/scenes/${id}/0.stl`, async (route) =>
-				route.fulfill({ response: await route.fetch({ url: `${url}/api/designs/hh/v2/model.stl` }) }),
-			);
+		it("shows a version in use first where the agent made a scene of it, and every other one like a photo with a tap", async () => {
+			await withScenes(page);
 			// A canvas is 300 wide until the first picture of the saved shape is on it. Without a GPU that takes seconds, and longer
 			// while the other tests draw too.
 			const drawn = async (view: Locator) =>
@@ -500,13 +528,11 @@ for (const [label, viewport, mobile] of [
 			await start("/chats/7");
 			const card = page.locator(".chat-design[data-open]");
 			await card.getByText("v3 · 62 × 40 × 48 mm").waitFor();
-			// Nobody asked for a picture of v3. It shows as it is saved, which isn't in use, and says what the gray is.
-			await card.getByRole("button", { name: "Show on a table" }).click();
-			await drawn(card);
-			await card.getByText("The AA battery is 50 mm long. Gray means no color was chosen.").waitFor();
-			assert.equal(await card.getByRole("link", { name: "In use" }).count(), 0);
-			// The agent made a scene of v2, with what is bought for it.
+			// Nobody made a scene of v3, so its model shows.
+			await card.locator("canvas[data-triangles]").waitFor();
+			// The agent made one of v2, with what is bought for it. That shows first.
 			await card.getByRole("button", { name: "Back to v2" }).click();
+			await drawn(card);
 			await card.getByText("Not printed: Screw.").waitFor();
 			assert.ok(await card.getByText("Screw is 3 mm away").isHidden());
 			await card.getByText("Warnings (1)").click();
@@ -515,11 +541,22 @@ for (const [label, viewport, mobile] of [
 			await card.getByRole("button", { name: "Show in 3D" }).click();
 			await card.locator("canvas[data-triangles]").waitFor();
 			assert.ok(await card.getByText("Not printed: Screw.").isHidden());
-			await card.getByRole("link", { name: "In use" }).click();
-			await page.waitForURL("**/designs/headphone-hook?v=2*");
-			await page.locator(".stage-view .scene-view").waitFor();
+			assert.match((await card.getByRole("link", { name: "In use" }).getAttribute("href"))!, /headphone-hook\?v=2&.*view=use/);
+			// v3 has a picture too, of the print as it is saved. That isn't in use, and it says what the gray is.
+			await card.getByRole("button", { name: "Forward to v3" }).click();
+			await card.getByRole("button", { name: "Show on a table" }).click();
+			await drawn(card);
+			await card.getByText("The AA battery is 50 mm long. Gray means no color was chosen.").waitFor();
+			assert.equal(await card.getByRole("link", { name: "In use" }).count(), 0);
+			// The design's page opens on the scene of v2 as well, and on the model of v3.
+			await page.goto(`${url}/designs/headphone-hook?v=2`);
+			await drawn(page.locator(".stage-view"));
 			await page.getByText("The print has v2’s real shape.").waitFor();
+			assert.equal(await page.getByRole("button", { name: "View in use" }).getAttribute("aria-pressed"), "true");
 			await page.getByRole("button", { name: "Forward to v3" }).click();
+			await page.locator(".stage-view canvas[data-triangles]").waitFor();
+			// What the person picks stays from then on.
+			await page.getByRole("button", { name: "View on a table" }).click();
 			await page.getByText("The AA battery is 50 mm long.").waitFor();
 			assert.equal(await page.getByText("Not printed: Screw.").count(), 0);
 			// A version that is only looked at shows its own picture, and the design stays where it is.
@@ -530,6 +567,8 @@ for (const [label, viewport, mobile] of [
 			await page.getByText("Warnings (1)").click();
 			await page.getByText("Screw is 3 mm away").waitFor();
 			await page.getByRole("button", { name: "Set as main version" }).waitFor();
+			await page.getByRole("button", { name: "View in 3D" }).click();
+			await page.locator(".stage-view canvas[data-triangles]").waitFor();
 			// The scene is of all plates together. One plate shows as it is saved.
 			await page.goto(`${url}/designs/cable-box?v=1&view=use`);
 			await page.getByText("Not printed: Screw.").waitFor();

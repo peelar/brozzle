@@ -207,6 +207,7 @@ const ViewMessage = UiSchema.TaggedEnum({
 	Failed: { failure: PreviewFailure },
 	Retried: { stl: Schema.String },
 	Switched: { inUse: Schema.Boolean },
+	SceneFailed: {},
 	Pulled: { isApart: Schema.Boolean },
 });
 
@@ -223,7 +224,7 @@ const DesignView = Html.component({
 		look: Schema.optional(wire<Look>()),
 		/** The parts of a design that has several. */
 		parts: Schema.optional(wire<Omit<Parts, "isApart">>()),
-		/** Starts like a photo, because the request asked for a scene. */
+		/** Starts like a photo, because the agent made a scene of what shows. */
 		inUse: Schema.Boolean,
 	}),
 	model: Schema.Struct({
@@ -241,6 +242,8 @@ const DesignView = Html.component({
 	update: {
 		Failed: ($, { failure }) => $.evolve({ failure }),
 		Switched: ($, { inUse }) => $.evolve({ inUse }),
+		// Nobody switched to it, so the model shows instead, or else a picture of it.
+		SceneFailed: ($) => ($.model.inUse === null ? $.evolve({ inUse: false }) : $.model),
 		Pulled: ($, { isApart }) => $.evolve({ isApart }),
 		Retried: ($, { stl }) =>
 			$.model.failure?.reason === "viewer" ? $.evolve({ reloading: true }).run(ReloadPreview.make()) : $.evolve({ failure: null, fresh: stl }),
@@ -251,7 +254,7 @@ const DesignView = Html.component({
 		const isShown = stl === null || !failure || (failure.stl !== null && failure.stl !== stl);
 		return h.div.children(
 			inUse
-				? SceneView(h, look, { label: label.replace(/in 3D$/, whereIn(look)), still: true })
+				? SceneView(h, look, { label: label.replace(/in 3D$/, whereIn(look)), still: true, onFailed: ViewMessage.SceneFailed() })
 				: isShown
 					? ModelView(
 							h,
@@ -407,7 +410,7 @@ export const designCard = <M>(
 							still: live ? `api/draft/${chat}/${live.revision}/preview.png` : still,
 							...(look && { look }),
 							...(parts && { parts }),
-							inUse: !!inUse,
+							inUse: !!look?.scene,
 						},
 					}),
 					listed && on && VersionSteps(h, listed, on.number, { disabled: isBusy, onGo: (number) => onGo({ design: listed.id, to: number }) }),
