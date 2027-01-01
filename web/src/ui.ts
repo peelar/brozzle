@@ -29,21 +29,13 @@ export const PrintNote = <M>(h: Html.H<M>, note: string, code: PrintCode | undef
 	}
 };
 
-export const Wordmark = <M>(h: Html.H<M>) =>
-	h.span
+const wordmark = new URL("./wordmark.png", import.meta.url).href;
+
+export const Wordmark = <M>(h: Html.H<M>, href: string, label = "Brozzle") =>
+	h.a
 		.class("wordmark")
-		.attrs({ role: "img", "aria-label": "Brozzle" })
-		.children(
-			h.span.attr("aria-hidden", "true").children(
-				"Brozz",
-				// Drawn in the page, so the logo never waits on another request.
-				h.svg
-					.class("wordmark-l")
-					.attrs({ viewBox: "0 0 30 55" })
-					.children(h.path.attrs({ fill: "currentColor", d: "M7 3Q10 -1 15 1Q17 2 16 8L10 43L25 40Q30 39 29 44Q29 47 25 48L6 54Q0 55 1 48L6 9Z" })),
-				"e",
-			),
-		);
+		.attrs({ href, "aria-label": label })
+		.children(h.img.attrs({ src: wordmark, alt: "", width: "132", height: "44" }));
 
 type Glyph = { readonly stroke: string; readonly tint?: string; readonly fill?: string };
 

@@ -263,7 +263,7 @@ const menu = StudioDef.fragment((h, model: StudioModel) => {
 										.children(
 											h.header.children(
 												drawer.title(h.h2.class("hidden")).children("Menu"),
-												Wordmark(h),
+												Wordmark(h, AppRoute.NewChat.href()).on("click", close),
 												drawer.close(h.button.class("icon-button").attrs({ "aria-label": "Close the menu", title: "Close" })).children(Icon(h, "close")),
 											),
 											h.div.class("menu-scroll").children(navigation(h, model, "menu")),
@@ -780,7 +780,7 @@ const StudioNoDeps = StudioDef.make({
 						h.div
 							.class("studio-choice")
 							.children(
-								h.header.children(Wordmark(h)),
+								h.header.children(Wordmark(h, AppRoute.NewChat.href())),
 								h.section.children(
 									!account.signedIn
 										? [
@@ -818,7 +818,7 @@ const StudioNoDeps = StudioDef.make({
 			// Without a studio, the page opens a design from a file or a link, to look at, adjust, slice and download, and lists those saved in this browser.
 			return h.div.class("shell viewer").children(
 				h.header.class("side viewer-bar").children(
-					h.a.attrs({ href: AppRoute.Open.href(), "aria-label": "Brozzle, open a design" }).children(Wordmark(h)),
+					Wordmark(h, AppRoute.Open.href(), "Brozzle, open a design"),
 					h.span.class("gap"),
 					h.a
 						.class("saved")
@@ -867,7 +867,7 @@ const StudioNoDeps = StudioDef.make({
 			: undefined;
 		const notice = elsewhere.length === 1 ? "A print needs your OK" : `${elsewhere.length} prints need your OK`;
 		return h.div.class("shell").children(
-			h.div.class("side rail").children(Wordmark(h), navigation(h, model, "rail")),
+			h.div.class("side rail").children(Wordmark(h, AppRoute.NewChat.href()), navigation(h, model, "rail")),
 			next &&
 				h.a
 					.class("notice")

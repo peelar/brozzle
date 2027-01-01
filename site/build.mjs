@@ -3,6 +3,7 @@ import { cp, readFile, rm, writeFile } from "node:fs/promises";
 await rm("dist", { recursive: true, force: true });
 await cp("src", "dist", { recursive: true });
 await cp("../web/src/buttons.css", "dist/buttons.css");
+await cp("../web/src/wordmark.png", "dist/wordmark.png");
 await cp("../web/public/icon.svg", "dist/icon.svg");
 await cp(new URL(import.meta.resolve("@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2")), "dist/archivo.woff2");
 await cp(new URL(import.meta.resolve("@fontsource/sedgwick-ave-display/files/sedgwick-ave-display-latin-400-normal.woff2")), "dist/marker.woff2");

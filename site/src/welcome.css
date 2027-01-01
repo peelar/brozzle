@@ -88,38 +88,10 @@ nav .text-button {
 .text-button {
 	gap: 7px;
 }
-.wordmark-l {
-	width: 0.46em;
-	height: 0.85em;
-	vertical-align: -0.05em;
-	overflow: visible;
-}
-.logo path {
-	stroke: var(--ink);
-	stroke-width: 4.4;
-	paint-order: stroke;
-}
-.logo {
-	font: 44px/1 Marker;
-	text-decoration: none;
-	display: flex;
-	align-items: center;
-	min-height: 44px;
-	color: var(--pink);
-	transform: rotate(-5deg);
-	-webkit-text-stroke: 3px var(--ink);
-	paint-order: stroke;
-	text-shadow: 1px 2px var(--ink);
-	position: relative;
-}
-.logo:after {
-	content: "";
-	position: absolute;
-	inset: auto -3% -0.08em 3%;
-	height: 0.18em;
-	clip-path: polygon(0 60%, 35% 12%, 97% 5%, 100% 50%, 35% 70%, 4% 100%);
-	background: var(--accent);
-	z-index: -1;
+.logo img {
+	display: block;
+	max-width: 100%;
+	height: auto;
 }
 main {
 	display: grid;
@@ -693,7 +665,7 @@ span.port {
 	pointer-events: auto;
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-	:is(.button, .text-button):hover svg:not(.mark, .wordmark-l) {
+	:is(.button, .text-button):hover svg:not(.mark) {
 		translate: 3px;
 	}
 	.text-button[href$=".md"]:hover svg {
@@ -848,8 +820,7 @@ code {
 		height: 76px;
 	}
 	.logo {
-		font-size: 31px;
-		-webkit-text-stroke-width: 2px;
+		width: min(40vw, 165px);
 	}
 	nav {
 		gap: 8px;

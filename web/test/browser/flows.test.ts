@@ -1490,6 +1490,16 @@ for (const [label, viewport, mobile] of [
 			assert.ok(await rail.getByRole("link", { name: "Settings" }).isVisible());
 		});
 
+		it("opens a new chat from the Brozzle logo", async () => {
+			await start("/chats/5");
+			if (mobile) await openMenu(page);
+			const logo = page.getByRole("link", { name: "Brozzle", exact: true });
+			await logo.locator("img").evaluate((img: HTMLImageElement) => img.decode());
+			await logo.click();
+			await page.waitForURL(url + "/");
+			await page.getByRole("dialog", { name: "Menu" }).waitFor({ state: "detached" });
+		});
+
 		it("goes everywhere from one menu on a phone", { skip: !mobile }, async () => {
 			const menu = page.getByRole("dialog", { name: "Menu" });
 			const button = page.getByRole("button", { name: "Menu" });
@@ -1498,6 +1508,7 @@ for (const [label, viewport, mobile] of [
 			const first = await place();
 			await openMenu(page);
 			assert.deepEqual(await menu.getByRole("link").evaluateAll((links) => links.map((link) => (link.ariaLabel ?? link.textContent!).slice(0, 15))), [
+				"Brozzle",
 				"Projects",
 				"Printing",
 				"I want a hook f",

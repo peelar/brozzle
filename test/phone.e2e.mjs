@@ -123,7 +123,9 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await shot(mac, "connected");
 
 	// Welcome offers only provider choices. Settings still offers MCP without connecting a model.
-	const welcome = phone.getByRole("main");
+	const main = phone.getByRole("main");
+	assert.equal(await main.getByRole("link", { name: "Brozzle", exact: true }).getAttribute("href"), "/");
+	const welcome = main.locator("section");
 	assert.deepEqual(await welcome.getByRole("link").or(welcome.getByRole("button")).allTextContents(), ["Continue with ChatGPT", "Choose another provider"]);
 	const chatgpt = phone.getByRole("button", { name: "Continue with ChatGPT", exact: true });
 	assert.ok(await chatgpt.evaluate((button) => button.classList.contains("primary")));

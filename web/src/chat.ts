@@ -1634,7 +1634,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 								h.h1
 									.class("chat-title")
 									.attr("title", title)
-									.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h)] : title),
+									.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h, AppRoute.NewChat.href())] : title),
 								h.span.class("gap"),
 							],
 					!isNew &&

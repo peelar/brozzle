@@ -166,7 +166,7 @@ const Start = Html.component({
 export const chatEntry = StudioDef.fragment((h, download: string | undefined, command: string | undefined, start: string) =>
 	h.main.class("onboarding").children(
 		h.div.class("studio-choice").children(
-			h.header.children(Wordmark(h)),
+			h.header.children(Wordmark(h, AppRoute.NewChat.href())),
 			Start(h, { props: { href: start, download: download ?? null, command: command ?? null } }),
 			h.footer.children(
 				// It has no chat and no printer: it opens, adjusts and slices a file.

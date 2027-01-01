@@ -43,18 +43,10 @@ nav,
 header {
 	justify-content: space-between;
 }
-header > a {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	font-size: 23px;
-	font-weight: 950;
-	text-decoration: none;
-	letter-spacing: -1px;
+header .wordmark img {
+	display: block;
 }
-header img {
-	width: 38px;
-}
+
 a {
 	color: inherit;
 	text-underline-offset: 3px;

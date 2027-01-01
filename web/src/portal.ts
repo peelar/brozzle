@@ -5,7 +5,7 @@ import type { PlateArea, Print } from "../../src/api.ts";
 import { cadWords, type Subject, wordedCheck } from "../../src/design-name.ts";
 import { type Access, attempt, notice, request, wire } from "./portal-common.ts";
 import { LiveCamera } from "./camera.ts";
-import { Actions, IconLink, plannedPause, PrintColors, turned, Warnings } from "./ui.ts";
+import { Actions, IconLink, plannedPause, PrintColors, turned, Warnings, Wordmark } from "./ui.ts";
 import css from "./portal.css?inline";
 
 // Built with the app's, so that both share buttons.css.
@@ -291,7 +291,7 @@ const Portal = Html.component({ name: "Portal", model: State, message: Message, 
 				path.startsWith("/s/") &&
 					cameFromStudio &&
 					IconLink(h, { icon: "back", label: "Back", href: "/" }).on("click", Message.WentBack(), { preventDefault: true }),
-				h.a.attr("href", "/").children(h.img.attrs({ src: "/icon.svg", alt: "" }), "brozzle"),
+				Wordmark(h, "/"),
 				h.nav.children(state.me?.workspace && [h.a.attr("href", "/projects").children("Projects"), h.a.attr("href", "/devices").children("Settings")]),
 			),
 			h.main
