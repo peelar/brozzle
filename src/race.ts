@@ -65,7 +65,7 @@ export const raceSection = section("race", async ({ read, conversationId }, cont
 	const named = racersToName(models);
 	const more = models.length - named.length;
 	const when = canSuggest(models)
-		? `It shows real alternatives when the shape is open: a stand, a handle, an organizer, something decorative, or a design that several attempts didn't get right. Once it is clear what to make and there is more than one good way to do it, call offer_race instead of designing at once, or right after your first version. Offer it by yourself once per chat, and not for a part with one obvious shape, a change of size or a fix.`
+		? `It is one possibility among many, and most chats never need it. Design the part yourself first, and don't mention races before the user has seen a design. Then offer one only when they are unhappy with the shape or the idea itself, such as “not what I had in mind” or “show me something different”, or when your corrections still don't get it right. Not for a change of size, a fit, a color or a fix: make those yourself. When you can tell what they want instead, do that and offer nothing. Once per chat at most.`
 		: "Only one provider is connected, so never offer or mention it by yourself.";
 	return `Several models can design the same thing at once, and the user picks the best one. That is a race. ${when} When the user asks for a race, or for several models to try, call offer_race whatever the part.
 Propose three models, strong ones from different makers, unless the user named them. They can swap them on the card, and only their tap starts the race. Say first in a sentence what the models would be designing. Each of them uses the user's tokens, so never say that it is free.
@@ -103,10 +103,19 @@ export function checkRacers(input: unknown): { provider: string; model: string }
 	return racers;
 }
 
+/** Whether the user wrote after a design was saved in this chat. The newest entry comes first. */
+function hasAnswered(entries: readonly EntryRecord[]): boolean {
+	const before = entries.slice(entries.findIndex(({ kind }) => kind === "studio.message") + 1);
+	return before.some(
+		({ kind, model }) =>
+			kind === "studio.saved" || model?.some((message) => message.role === "toolResult" && message.toolName === "save_version" && !message.isError),
+	);
+}
+
 export const offerRace = defineTool({
 	name: "offer_race",
 	description:
-		"Pause on a card that offers a race: several models design the same thing at once, and the user watches and picks one. The card shows the models you propose, which the user can swap, with a Start button and Not now. Starts nothing by itself. Returns the answer.",
+		"Only when the user asked for a race, or is unhappy with a design they have seen: pause on a card that offers a race. Several models design the same thing at once, and the user watches and picks one. The card shows the models you propose, which the user can swap, with a Start button and Not now. Starts nothing by itself. Returns the answer.",
 	parameters: obj({
 		title: str({ minLength: 1, maxLength: 60, description: "What they design, in the user's language, e.g. Headphone stand" }),
 		brief: str({
@@ -148,13 +157,17 @@ export const offerRace = defineTool({
 			}
 			if (proposed.length < 2) return text("Name at least two different models.", true);
 			const by = String(tool.taskId);
-			const offered = await tool.commit(async (tx) => {
+			const refused = await tool.commit(async (tx) => {
 				const doc = await tx.doc(RaceOfferDoc, tool.conversationId);
-				if (!asked && doc.by && doc.by !== by) return true;
+				if (!asked && doc.by !== by) {
+					if (doc.by) return "Already offered in this chat";
+					if (!hasAnswered((await tx.scanEntries({ conversationId: tool.conversationId }, 200)).items))
+						return "The user hasn't seen and answered a design in this chat yet";
+				}
 				doc.by = by;
-				return false;
+				return undefined;
 			}, context);
-			if (offered) return text("Already offered in this chat, and the user hasn't asked for one. Nothing is shown. Design it yourself.");
+			if (refused) return text(`${refused}, and they haven't asked for a race. Nothing is shown, so don't mention it. Design it yourself.`);
 			await tellQuestion(tool, `It offers a race between models: ${title}`);
 			await tool.details({ title, racers: proposed, task: by } satisfies Omit<Extract<Ask, { tool: "offer_race" }>, "tool">, context);
 			return { kind: "sleep", signals: [RaceOffer.key("offer")] };

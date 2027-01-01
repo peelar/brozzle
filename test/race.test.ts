@@ -66,11 +66,17 @@ describe("models race", { skip: !hasCad && "solidcraft-cli is not installed" }, 
 	};
 	const over = () => until("the race is over", async () => ((await race())?.endedAt ? race() : undefined), 60);
 
-	it("isn't offered unasked with one provider connected", async () => {
+	it("is offered unasked only between providers, once, and after a design the person answered", async () => {
 		await offer("A design box 20", false);
 		await studio.ask("idle");
 		assert.equal(await studio.ask("offered"), undefined);
 		await studio.ask("connectAnother");
+		// Nor before the person has seen a design and answered it.
+		await offer("A design box 20", false);
+		await studio.ask("idle");
+		assert.equal(await studio.ask("offered"), undefined);
+		await studio.ask("say", { text: "Please design box 20" });
+		await studio.ask("idle");
 		await offer("A design box 20", false);
 		await studio.ask("race", { task: (await card()).task });
 		await studio.ask("idle");
