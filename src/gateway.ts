@@ -24,6 +24,7 @@ export function worker(id: string, origin: string): Promise<string> {
 	for (const key of [
 		"PATH",
 		"TMPDIR",
+		"NODE_EXTRA_CA_CERTS",
 		"ENGINES_DIR",
 		"SOLIDCRAFT",
 		"OPENAI_BASE_URL",

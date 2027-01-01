@@ -21,6 +21,7 @@ import { Decision, DECISION_KEY, PrintsDoc } from "../src/print-job.ts";
 import { photo } from "../src/printers.ts";
 import { followPrinters } from "../src/notices.ts";
 import { addDevice, removeDevices } from "../src/push.ts";
+import { look } from "../src/replies.ts";
 import { dismiss, isWatching, openAlerts, pause, setWatching } from "../src/alerts.ts";
 import { askModel, WATCHER_PROMPT, watchPrints } from "../src/watcher.ts";
 
@@ -263,6 +264,8 @@ process.on("message", async ({ id, name, args }: { id: number; name: string; arg
 		photos: async () => (await Promise.all(Array.from({ length: args.count }, () => photo(args.printer)))).map((frame) => frame.length),
 		/** Turns notifications on for a browser, as Settings does, or with `session` alone off for all of its sign-in. */
 		subscribe: async () => addDevice(args.subscription, "test-session", "Test browser"),
+		/** A page shows this chat, or with `away` no longer does. */
+		look: async () => look({ page: args.page, chat: args.away ? null : String(chat.id) }),
 		signOut: async () => removeDevices({ session: "test-session" }),
 		/** The print watcher's open alerts, how many pictures it looked at, and what a person does on an alert. */
 		alerts: async () => ({ alerts: openAlerts(), looks }),

@@ -140,7 +140,7 @@ export const Notifications = Html.component({
 			),
 			h.p
 				.class("meta")
-				.children("When a print finishes, fails or is cancelled, when a printer stops for filament or an error, and when the print watcher sees a problem."),
+				.children("When the agent answers in a chat you aren’t looking at, when a print ends or needs you, and when the print watcher sees a problem."),
 			on &&
 				!blocked &&
 				h.div.class("row").children(h.button.class("button").attr("type", "button").disabled(busy).on("click", Change.Test()).children("Send a test")),

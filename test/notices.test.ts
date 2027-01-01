@@ -21,7 +21,7 @@ describe("a phone hears what happens on the printer", () => {
 		writeFileSync(join(studio.data, "printers.json"), JSON.stringify({ next: 2, printers: [{ id: 1, name: "Big one", ...printer.address }] }), {
 			mode: 0o600,
 		});
-		await studio.open({ NODE_EXTRA_CA_CERTS: service.ca });
+		await studio.open({ NODE_EXTRA_CA_CERTS: service.ca, SLEEP_MINUTE_MS: "300" });
 		await studio.ask("subscribe", { subscription: service.subscription });
 	});
 	after(async () => {
@@ -91,7 +91,49 @@ describe("a phone hears what happens on the printer", () => {
 		});
 	});
 
+	it("when the agent answers in a chat nobody looks at, with the start of the answer", async () => {
+		await studio.ask("say", { chat: "away", text: "Hello" });
+		const chat = await studio.ask<string>("chat", { chat: "away" });
+		const { body, url, tag, urgency } = await until("the answer is told", async () => service.received[0]);
+		assert.deepEqual({ body, url, tag, urgency }, { body: "Done.", url: `/chats/${chat}`, tag: `chat-${chat}`, urgency: "normal" });
+
+		// Looking at another chat doesn't count, and a page that left it doesn't either.
+		await studio.ask("look", { chat: "other", page: "mac" });
+		await studio.ask("look", { chat: "away", page: "phone" });
+		await studio.ask("look", { chat: "away", page: "phone", away: true });
+		service.received = [];
+		await studio.ask("say", { chat: "away", text: "Again" });
+		await until("the next answer is told", async () => service.received[0]);
+	});
+
+	it("not when a page shows the chat, the person stopped the agent, or it woke up by itself", async () => {
+		await studio.ask("look", { chat: "here", page: "mac" });
+		await studio.ask("say", { chat: "here", text: "Hello" });
+		await studio.ask("begin", { chat: "stopped", text: "design slowly" });
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		await studio.ask("stop", { chat: "stopped" });
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		assert.deepEqual(service.received, []);
+
+		await studio.ask("say", { chat: "sleeper", text: `use sleep ${JSON.stringify({ minutes: 1, note: "Look at the brim" })}` });
+		await until("it woke up", async () => (await studio.ask<string[]>("events", { chat: "sleeper" })).some((text) => text.startsWith("Came back")));
+		await studio.ask("idle", { chat: "sleeper" });
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		assert.equal(service.received.length, 1, "the answer to the message, and nothing for the wake-up");
+	});
+
+	it("when the agent asks something on a card, once", async () => {
+		const form = { title: "Your drawer", fields: [{ object: "Drawer", label: "Inside width", suggested: 400 }] };
+		await studio.ask("measure", { chat: "asking", form, values: [412], photo: [false] });
+		await until("the answer is told too", async () => service.received.length > 1);
+		assert.deepEqual(
+			service.received.map(({ body }) => body),
+			["It asks you to measure: Your drawer", "Done."],
+		);
+	});
+
 	it("when it waits at a planned pause, with what the pause is for, once", async () => {
+		await studio.ask("look", { page: "mac" });
 		await printer.say({ layer_num: 5, total_layer_num: 45, mc_remaining_time: 80 });
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		const scheduled = await studio.ask<{ text: string; isError: boolean }>("use", {

@@ -115,7 +115,7 @@ export const cancelSleep = defineTool({
 export const notifyUser = defineTool({
 	name: "notify_user",
 	description:
-		"Send a notification to the user's devices that have notifications on. It opens this chat. Only for something they should hear of while they are away, after a wake-up or a studio event: never in answer to a message they just wrote, since they are reading. Say the rest in your answer.",
+		"Send a notification to the user's devices that have notifications on. It opens this chat. Only for something they should hear of while they are away, after a wake-up or a studio event: never in answer to a message they just wrote, since the studio tells them of that answer itself. Say the rest in your answer.",
 	parameters: obj({
 		title: str({ minLength: 1, maxLength: 60, description: "What happened, in a few words, in the user's language" }),
 		body: str({ minLength: 1, maxLength: 160, description: "What you saw and what they should do, in a sentence" }),

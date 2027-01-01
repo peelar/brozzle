@@ -80,6 +80,7 @@ import {
 import { EFFORTS, Refused } from "./portable.ts";
 import { Decision, DECISION_KEY, PrintsDoc } from "./print-job.ts";
 import { importReference, MAX_STEP, referenceMesh } from "./references.ts";
+import { look, tellFailure } from "./replies.ts";
 import { showFiles, withoutFiles } from "./reply-files.ts";
 import { getSlices, onSlicesChanged } from "./slices.ts";
 import { FOREVER, sendFile, serveWeb } from "./web.ts";
@@ -619,7 +620,9 @@ async function message(form: FormData): Promise<MessageAnswer> {
 	const question = known && pendingAsk(liveOf(await docsOf(known)));
 	if (question?.tool === "offer_project") await harness.signal(question.task as never, ProjectOffer, "offer", {}, context);
 	if (known && mentionsProject(text)) await harness.commit(async (tx) => void ((await tx.doc(OfferDoc, known.id)).by = null), context);
-	await chats.send(chat, input, zoneOf(form.get("zone")));
+	const sent = await chats.send(chat, input, zoneOf(form.get("zone")));
+	// It ends without a word when the studio closes.
+	void tellFailure(harness, chat.id, sent).catch(() => {});
 	return { chat: String(chat.id) };
 }
 
@@ -920,6 +923,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			removeDevices({ session });
 			return claude.setup.endSession(session);
 		}
+		case "/api/notifications/looking":
+			return look((await body.json().catch(() => null)) ?? {});
 		case "/api/notifications/watching":
 			return setWatching(((await body.json().catch(() => null)) ?? {}).on);
 		case "/api/alerts/pause":

@@ -52,6 +52,7 @@ import {
 	tidyDeleted,
 } from "./projects.ts";
 import { hasSlicer } from "./profiles.ts";
+import { tellReplies } from "./replies.ts";
 import { cancelSleep, notifyUser, Sleep, sleep } from "./sleep.ts";
 import { readThread, searchThreads } from "./threads.ts";
 import { codePrints, endChoices, joinModels, savedInChats, upgrade } from "./upgrade.ts";
@@ -201,7 +202,7 @@ const studio = (connected = false) =>
 	});
 
 const registry = createRegistry();
-for (const extension of [studio(), webSearch, fitImages, keepPictures, claudeChat]) registry.install(extension);
+for (const extension of [studio(), webSearch, fitImages, keepPictures, tellReplies, claudeChat]) registry.install(extension);
 
 const RETRY = 30_000;
 const changes = new EventEmitter().setMaxListeners(0);
@@ -259,7 +260,7 @@ export const checkConnection = () =>
 
 /** What every chat runs with. Only the names of the extensions are stored, so all chats gain and lose the printer's tools at once. */
 const AGENT = {
-	extensions: [studio(), webSearch, fitImages, keepPictures],
+	extensions: [studio(), webSearch, fitImages, keepPictures, tellReplies],
 	/** Modelling a part, slicing it and asking to print it can take a hundred rounds of tools. */
 	maxTurns: 120,
 } satisfies AgentChange;
@@ -368,7 +369,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 	const chats = createChats(harness, (doc, own) => {
 		const pick = resolve(own, chosen(doc));
 		const extensions = providers.get(pick.provider)?.extensions;
-		return { ...AGENT, ...settings(pick), ...(extensions && { extensions: [...extensions, fitImages] }) };
+		return { ...AGENT, ...settings(pick), ...(extensions && { extensions: [...extensions, fitImages, tellReplies] }) };
 	});
 	reconfigure = () => chats.configure();
 	const choices = async (): Promise<AgentChoices> => {

@@ -33,7 +33,7 @@ import type {
 	Slice,
 	StopRequest,
 } from "../../src/api.ts";
-import { copy } from "./insecure.ts";
+import { copy, newId } from "./insecure.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import type { SliceSettings } from "../../src/project.ts";
 import { slice } from "./slicing/slicer.ts";
@@ -805,6 +805,40 @@ export const events = (chat: string | null) =>
 					};
 				}),
 				(close) => Effect.sync(close),
+			),
+		),
+	);
+
+/** Says which chat is in front of the person, since the studio notifies of an answer in any other. A page that goes silent counts as gone. */
+export const looking = (chat: string | null) =>
+	Subscription.make("looking", chat, () =>
+		Stream.callback<typeof Message.Type>(() =>
+			Effect.acquireRelease(
+				Effect.sync(() => {
+					if (chat === null) return () => {};
+					const page = newId();
+					const say = (isShown: boolean) => {
+						const body = JSON.stringify({ page, chat: isShown ? chat : null });
+						void fetch("/api/notifications/looking", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(
+							() => {},
+						);
+					};
+					const now = () => say(!document.hidden);
+					const leave = () => say(false);
+					const timer = setInterval(() => document.hidden || say(true), 15_000);
+					now();
+					document.addEventListener("visibilitychange", now);
+					window.addEventListener("pagehide", leave);
+					window.addEventListener("pageshow", now);
+					return () => {
+						clearInterval(timer);
+						document.removeEventListener("visibilitychange", now);
+						window.removeEventListener("pagehide", leave);
+						window.removeEventListener("pageshow", now);
+						leave();
+					};
+				}),
+				(stop) => Effect.sync(stop),
 			),
 		),
 	);

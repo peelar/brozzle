@@ -47,6 +47,7 @@ import {
 	isNewChat,
 	needsBoard,
 	keepDrafts,
+	looking,
 	keptDrafts,
 	Message,
 	Navigation,
@@ -737,6 +738,7 @@ const StudioNoDeps = StudioDef.make({
 			Router.subscription(AppRoute, model.route, (route, location) => Message.ChangedRoute({ route, back: follow(location) })),
 			// A static host can answer the event stream request with HTML. Wait for the studio check.
 			AsyncResult.getOrElse(queries.setup, () => undefined)?.connected === true && events(model.chat),
+			looking(AsyncResult.getOrElse(queries.setup, () => undefined)?.connected === true ? (chatOf(model.route) ?? null) : null),
 			own && slicing(own),
 			keepDrafts(model.drafts),
 		];

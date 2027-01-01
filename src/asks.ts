@@ -8,6 +8,7 @@ import { sizesOf } from "./part-sizes.ts";
 import { measurePart, outdated, partToMeasure } from "./parts.ts";
 import { Refused } from "./portable.ts";
 import { ProjectsDoc } from "./projects.ts";
+import { tellQuestion } from "./replies.ts";
 
 export const Measurements = defineSignal({
 	name: "studio.measurements",
@@ -82,6 +83,7 @@ export const askDimensions = defineTool({
 					throw error;
 				}
 			}
+			await tellQuestion(tool, `It asks you to measure: ${args.title}`);
 			await tool.details({ ...args, fields, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "ask_dimensions" }>, "tool">, context);
 			return { kind: "sleep", signals: [Measurements.key("fit")] };
 		}
@@ -124,6 +126,7 @@ export const askMarkup = defineTool({
 		if (answer?.kind !== "value") {
 			const saved = (await listDesigns()).find((d) => d.id === args.design)?.versions.some((v) => v.number === args.version);
 			if (!saved) return text("No such saved version.", true);
+			await tellQuestion(tool, `It asks you to draw on the model: ${args.request}`);
 			await tool.details({ ...args, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "ask_markup" }>, "tool">, context);
 			return { kind: "sleep", signals: [Drawing.key("markup")] };
 		}
@@ -190,6 +193,7 @@ export const offerProject = defineTool({
 				return false;
 			}, context);
 			if (offered) return text("Already offered in this chat, and the user hasn't brought up projects since. Nothing is shown or saved.");
+			await tellQuestion(tool, `It offers to keep this in a project: ${name}`);
 			await tool.details(
 				{ name, project: args.project, contents: args.contents, task: String(tool.taskId) } satisfies Omit<Extract<Ask, { tool: "offer_project" }>, "tool">,
 				context,
