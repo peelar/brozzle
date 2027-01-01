@@ -5,6 +5,7 @@ import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { Drawer, NavigationLinks, Toaster, ToasterRelay, ToastProvider } from "effect/ui/kit";
 import type { AssistantPart, ChatEntry } from "../../src/api.ts";
 import { PRINTER } from "../../src/presets.ts";
+import { FILAMENT_NAMES } from "../../src/project.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { cadFor } from "./cad.ts";
 import { chatEntry } from "./chat-entry.ts";
@@ -308,6 +309,8 @@ const StudioNoDeps = StudioDef.make({
 			ownSlices: [],
 			targetPrinter: null,
 			selectedTray: null,
+			pickedMaterial: null,
+			pickedPreset: null,
 			pickedSpools: [],
 			queueAction: null,
 			queueError: null,
@@ -408,8 +411,14 @@ const StudioNoDeps = StudioDef.make({
 		SelectedPrinter: ($, { defaults }) =>
 			$.evolve({ sliceSettings: (now) => ({ ...now, ...defaults }) }).run(RememberPrinter.make({ defaults }).pipe(Command.asNoop)),
 		ChangedSliceSettings: ($, { settings }) => $.evolve({ sliceSettings: (now) => ({ ...now, ...settings }) }),
-		SelectedTarget: ($, { printer }) => $.evolve({ targetPrinter: printer, pickedSpools: [], queueError: null }),
+		SelectedTarget: ($, { printer }) => $.evolve({ targetPrinter: printer, pickedMaterial: null, pickedPreset: null, pickedSpools: [], queueError: null }),
 		SelectedTray: ($, { tray }) => $.evolve({ selectedTray: tray, queueError: null }),
+		PickedMaterial: ($, { material }) => {
+			const filament = FILAMENT_NAMES.find((name) => name === material);
+			// The browser slices the usual materials only, and keeps the last one of those.
+			return $.evolve({ pickedMaterial: material, ...(filament && { sliceSettings: (now) => ({ ...now, filament }) }) });
+		},
+		PickedPreset: ($, { preset }) => $.evolve({ pickedPreset: preset }),
 		PickedSpool: ($, { design, tray }) => $.evolve({ pickedSpools: (now) => [...now.filter((spool) => spool.design !== design), { design, tray }] }),
 		RequestedQueueAction: ($, { action }) => {
 			if ($.model.queueAction) return $.model;

@@ -4178,6 +4178,10 @@ a.job-link:hover {
 	border-radius: 8px;
 	background: var(--wall-dark);
 }
+.choice.wraps {
+	grid-auto-flow: row;
+	grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+}
 .choice button {
 	min-height: 44px;
 	padding: 4px 8px;

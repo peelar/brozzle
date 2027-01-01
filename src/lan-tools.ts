@@ -16,7 +16,7 @@ import { plannedPause, printOf, schedulePause } from "./pauses.ts";
 import { PLATES } from "./presets.ts";
 import { PrintsDoc, reviewPath } from "./print-job.ts";
 import { type Known, ownPrinter, ownPrinters, reach } from "./printers.ts";
-import { filamentOf, pickPreset, presetNames } from "./profiles.ts";
+import { filamentOf, pickPreset, presetNames, presetOf } from "./profiles.ts";
 import { ChatsDoc } from "./chats.ts";
 import { clockIn, minutesUntil, zoneName } from "./clock.ts";
 import { type Pause, type PauseAt, slice as runSlicer } from "./slicer.ts";
@@ -86,15 +86,6 @@ function pickProfile(profile: string | undefined): string {
 	const profiles = [...new Set(ownPrinters().map((printer) => printer.profile))];
 	if (profiles.length === 1) return profiles[0]!;
 	throw new Error(`Say which printer profile, since the printers differ: ${profiles.join(", ")}`);
-}
-
-/** The presets for the filament the printer says is loaded. Bambu's spools name themselves. */
-function presetOf({ filamentId }: Tray, profile: string): string | undefined {
-	try {
-		return filamentId ? presetNames("filament", profile).find((name) => filamentOf(name).id === filamentId) : undefined;
-	} catch {
-		return undefined;
-	}
 }
 
 const findPresets = defineTool({
@@ -179,6 +170,12 @@ function colorsFor(
 	return { paint, spools };
 }
 
+/** A printer only knows Bambu Studio's own filaments, so a person names another brand's spool there as a generic one. */
+export function isNamedGeneric(filamentId: string | null, preset: string, profile: string): boolean {
+	const there = presetOf(filamentId, profile);
+	return !!there && filamentOf(there).vendor === "Generic" && filamentOf(preset).vendor !== "Bambu Lab";
+}
+
 async function slicePart(
 	args: Static<typeof sliceParameters>,
 	tool: ToolExecutionApi,
@@ -256,8 +253,9 @@ async function slicePart(
 			if (problem && !args.estimate_only) throw new Error(problem);
 			if (problem) risks.push(problem);
 			if (current.state === "busy") risks.push("Printer is busy.");
-			if (tray && !presetOf(tray, current.profile)) risks.push("Loaded filament preset is unknown. Check the spool.");
-			else if (tray && tray.filamentId !== facts.filamentId) risks.push("Loaded spool differs from the selected filament preset.");
+			if (tray && !presetOf(tray.filamentId, current.profile)) risks.push("Loaded filament preset is unknown. Check the spool.");
+			else if (tray && tray.filamentId !== facts.filamentId && !isNamedGeneric(tray.filamentId, facts.filament, current.profile))
+				risks.push("Loaded spool differs from the selected filament preset.");
 		}
 		const estimate = {
 			print_time_minutes: facts.minutes,
@@ -389,7 +387,7 @@ const printerStatus = defineTool({
 						name: tray.name,
 						filament: tray.type ?? "not known",
 						color: tray.color,
-						preset: presetOf(tray, printer.profile) ?? null,
+						preset: presetOf(tray.filamentId, printer.profile) ?? null,
 					})),
 				}),
 			})),

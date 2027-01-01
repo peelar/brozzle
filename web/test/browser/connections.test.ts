@@ -851,7 +851,7 @@ for (const [label, viewport, mobile] of [
 			});
 			await page.goto(`${url}/printer`);
 			await page.locator(".printers li").nth(2).waitFor();
-			assert.equal(await page.locator("main select, main input").count(), 0);
+			assert.equal(await page.locator("main select, main input").filter({ visible: true }).count(), 0);
 			await shot("connections-several");
 		});
 

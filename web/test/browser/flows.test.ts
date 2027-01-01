@@ -70,6 +70,7 @@ const RULED = [
 	"/prints/history/gone",
 	"/agents",
 	"/printer",
+	"/printer|Remove Acme Silk @BBL X1",
 	"/nope",
 	"empty:/projects",
 	"empty:/prints",

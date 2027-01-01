@@ -8,6 +8,7 @@ import { chooseSpools, colorsIn, spoolsFor } from "./colors.ts";
 import { fileNameOf, subjectOf } from "./design-name.ts";
 import { createQueue, DESIGNS, listDesigns } from "./designs.ts";
 import { fitStl, getFit } from "./fit.ts";
+import { filamentPresets } from "./filaments.ts";
 import { filamentProblem, hasSeveralSpools, misfit, spoolsOf } from "./lan-print.ts";
 import { addFile, addJob, claimPrepared, getFile, getJob, keepPrepared, listJobs, prepared, readChecked } from "./library.ts";
 import { getRecord } from "./print-lifecycle.ts";
@@ -32,7 +33,7 @@ export function directPrinters(connection: Connection): DirectPrinter[] {
 		const own = ownPrinter(id);
 		if (!own?.status || own.problem || !Object.hasOwn(PROFILES, own.profile)) return [];
 		const trays = own.status.trays.map(({ id, name, type, color }) => ({ id, name, type, color }));
-		return [{ id, name, profile: own.profile, trays }];
+		return [{ id, name, profile: own.profile, trays, filaments: filamentPresets(own.profile) }];
 	});
 }
 
@@ -62,7 +63,7 @@ const serial = createQueue();
 
 export async function preparePrint(connection: Connection, input: unknown): Promise<Slice> {
 	if (!input || typeof input !== "object") throw new Refused("Choose a design and printer.");
-	const { request, design, version, plate, printer, mode, filament, supports, fit, spools } = input as Record<string, unknown>;
+	const { request, design, version, plate, printer, mode, filament, preset: picked, supports, fit, spools } = input as Record<string, unknown>;
 	if (
 		!isRequest(request) ||
 		typeof design !== "string" ||
@@ -72,14 +73,17 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		(fit !== undefined && !isRequest(fit)) ||
 		typeof mode !== "string" ||
 		!Object.hasOwn(MODES, mode) ||
-		!FILAMENT_NAMES.includes(filament as Filament) ||
+		typeof filament !== "string" ||
+		(picked === undefined && !FILAMENT_NAMES.includes(filament as Filament)) ||
 		typeof supports !== "boolean" ||
 		(spools !== undefined && !(Array.isArray(spools) && spools.length && spools.every(isChoice)))
 	)
 		throw new Refused("Invalid print settings.");
 	const target = printerFor(connection, printer);
-	const preset = PROFILES[target.profile]!.filaments[filament as Filament];
-	if (!preset) throw new Refused("Choose a material supported by this printer.");
+	const wanted = picked === undefined ? PROFILES[target.profile]!.filaments[filament as Filament] : picked;
+	const preset = target.filaments.find(({ name, type }) => name === wanted && type === filament)?.name;
+	if (preset === undefined)
+		throw new Refused(picked === undefined ? "Choose a material supported by this printer." : "Choose a filament profile for this printer and material.");
 	const settings = JSON.stringify([
 		design,
 		version,
@@ -91,6 +95,7 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		...(fit ? [fit] : []),
 		...(plate === undefined ? [] : [{ plate }]),
 		...(spools ? [{ spools }] : []),
+		...(picked === undefined ? [] : [{ preset }]),
 	]);
 	return serial(async () => {
 		const old = prepared(request);
@@ -109,8 +114,8 @@ export async function preparePrint(connection: Connection, input: unknown): Prom
 		if (strip && (strip.design !== design || strip.version !== version)) throw new Refused("Choose a test from this design version.");
 		const name = fileNameOf(ref) + (strip ? `-fit-${strip.id.slice(0, 8)}` : "");
 		const title = strip ? `Fit strip · ${saved.name} v${version} · ${strip.widths.join(" / ")} mm` : subjectOf(name, ref, [saved]).name;
-		const colors = spools && !strip ? colorsFor(part.paint, spools, filament as string, target) : undefined;
-		const direct = { title, printer: target.id, name: target.name, material: filament as Filament, warnings: [] };
+		const colors = spools && !strip ? colorsFor(part.paint, spools, filament, target) : undefined;
+		const direct = { title, printer: target.id, name: target.name, material: filament, warnings: [] };
 		let preview: Slice = {
 			id: request,
 			chat: "",

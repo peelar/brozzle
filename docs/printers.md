@@ -23,6 +23,14 @@ Stripes one above the other need one change each. Colors side by side at one hei
 
 Printing in color is new and was tested with the real slicer and simulated printers only, so stay near the printer for your first color print.
 
+### Print another brand's filament
+
+**New print** offers the slicer's filament profiles for the printer: Bambu Lab's, generic ones, and those of brands such as eSUN, Overture, Polymaker and SUNLU. Nothing needs setting up: it starts with Bambu Lab's for the material, and you can pick another. In the chat, name the filament.
+
+You only need this for a filament that isn't in that list. Many manufacturers publish profiles for more of theirs. Download the one for your printer and Bambu Studio, for example from [eSUN](https://www.esun3d.com/parameters-download/) or [Polymaker](https://presets.polymaker.com/), and add the `.json` or `.zip` file in **Settings → Printer → Filament profiles**. New print and the agent offer it from then on, also when it is for a material New print has no button for otherwise, such as ASA.
+
+brozzle takes the temperatures, speeds, cooling and flow from the file. It leaves out G-code, which would reach the printer as it is, and uses that of the slicer's own profile for the material. Like printing in color, this was tested with the real slicer and simulated printers only, so stay near the printer for the first print with an added profile. Process profiles in the file are left out too. A preview sliced in the browser uses Bambu Lab's profiles only.
+
 ### Test printer control
 
 In **Settings → Printer** or **Printing**, choose **Test printer control** while the printer is idle. Brozzle reads the external spool settings and sends the same values back once. This writes to the printer. It does not start a print or move the toolhead. If the printer doesn't report enough information, Brozzle skips the write.

@@ -127,6 +127,8 @@ export type QueueAction =
 			printer: number;
 			mode: SliceSettings["mode"];
 			filament: string;
+			/** The filament preset. */
+			preset?: string;
 			supports: boolean;
 			/** The spool for each color of the design. */
 			spools?: { design: string | null; tray: number }[];
@@ -247,6 +249,10 @@ const StudioModel = Schema.Struct({
 	sliceSettings: wire<SliceSettings>(),
 	targetPrinter: Schema.NullOr(Schema.Number),
 	selectedTray: Schema.NullOr(Schema.Number),
+	/** The material picked for a printer, when only an added preset is for it. */
+	pickedMaterial: Schema.NullOr(Schema.String),
+	/** The filament preset the person picked, instead of Bambu's own. */
+	pickedPreset: Schema.NullOr(Schema.String),
 	/** The spools the person picked for colors of the design, instead of the closest ones. */
 	pickedSpools: wire<readonly { design: string | null; tray: number }[]>(),
 	queueAction: Schema.NullOr(wire<QueueAction>()),
@@ -283,6 +289,8 @@ export const Message = UiSchema.TaggedEnum({
 	ChangedSliceSettings: { settings: wire<Partial<SliceSettings>>() },
 	SelectedTarget: { printer: Schema.Number },
 	SelectedTray: { tray: Schema.Number },
+	PickedMaterial: { material: Schema.String },
+	PickedPreset: { preset: Schema.String },
 	PickedSpool: { design: Schema.NullOr(Schema.String), tray: Schema.Number },
 	RequestedQueueAction: { action: wire<QueueAction>() },
 	SettledQueueAction: { error: Schema.NullOr(Schema.String) },
@@ -592,7 +600,7 @@ export class Surroundings extends Query.Service<Surroundings>()("Surroundings", 
 	static readonly layer = this.toLayer(() => Effect.promise(loadSetup));
 }
 
-const load = <T>(path: string) =>
+export const load = <T>(path: string) =>
 	Effect.tryPromise({
 		try: async (signal) => {
 			const response = await fetch(path, { signal });

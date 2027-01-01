@@ -58,6 +58,8 @@ it("a saved version makes one held job across retries, only on the chosen printe
 	};
 	await assert.rejects(preparePrint(connection, { ...input, design: "../block" }), /saved design/);
 	await assert.rejects(preparePrint(connection, { ...input, printer: 2 }), /connected printer/);
+	for (const preset of ["Generic PLA", "Generic PETG @BBL A1M", "../block"])
+		await assert.rejects(preparePrint(connection, { ...input, preset }), /filament profile for this printer/);
 	const preview = await preparePrint(connection, input);
 	assert.equal(preview.status, "done");
 	assert.equal(preview.direct?.material, "PLA");

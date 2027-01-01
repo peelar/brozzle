@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { ColorCost, Mode, Paint, SpoolUse, Verification } from "./api.ts";
 import { colorName, colorsIn, type Piece, piecesOf } from "./colors.ts";
 import { MODES } from "./presets.ts";
-import { filamentOf, machineOf, pickPreset, presetNames, processSettings } from "./profiles.ts";
+import { addedPresets, filamentOf, machineOf, pickPreset, presetNames, processSettings } from "./profiles.ts";
 import { pack, type Place, type Presets, type Rotation, standingOf, stlCorners, towerPlaces, towerSize } from "./project.ts";
 import { spawnWorker } from "./runtime.ts";
 import type { SliceInfo, SlicerAnswer } from "./slicer-process.ts";
@@ -33,7 +33,8 @@ function run(input: Uint8Array, onProgress: Progress, signal?: AbortSignal): Pro
 			else if (answer.kind === "done") resolve(answer);
 			else reject(new Error(answer.message));
 		});
-		child.send(input);
+		// Only those of one slice would do, but there are few of them.
+		child.send({ input, filaments: addedPresets() });
 	}).finally(() => {
 		clearTimeout(timer);
 		signal?.removeEventListener("abort", stop);

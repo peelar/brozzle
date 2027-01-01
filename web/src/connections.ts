@@ -8,6 +8,7 @@ import { printerCapabilities } from "../../src/capabilities.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { AccountPanel, workspace } from "./account-panel.ts";
 import { ClaudeCodeSetup } from "./claude-setup.ts";
+import { FilamentProfiles } from "./filament-profiles.ts";
 import { ConnectionForm } from "./connection-forms.ts";
 import { Blank, DeveloperMode, Icon, IconButton } from "./ui.ts";
 
@@ -359,6 +360,7 @@ export const printerView = StudioDef.fragment((h, { connection, checkingConnecti
 							.class("account-panel")
 							.onMount(AccountPanel({ path: "/watching" })),
 				),
+				!!connection?.printers.length && connection.slicer !== false && FilamentProfiles(h, { key: "filament-profiles", props: {} }),
 			),
 );
 

@@ -6,3 +6,12 @@
 	width: 100%;
 	min-width: 0;
 }
+.filament-profiles li > div {
+	display: grid;
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.actions.filament-files {
+	justify-content: start;
+}

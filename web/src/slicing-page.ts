@@ -1,7 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
-import type { ColorCost, Design, DesignRef, DirectPrinter, Mode, Slice, SpoolUse } from "../../src/api.ts";
+import type { ColorCost, Design, DesignRef, DirectPrinter, FilamentPreset, Mode, Slice, SpoolUse } from "../../src/api.ts";
 import { chooseSpools, colorName, colorsIn, PLAIN, spoolsFor } from "../../src/colors.ts";
 import { subjectOf } from "../../src/design-name.ts";
 import { printerStatus } from "./printing.ts";
@@ -9,7 +9,7 @@ import { printerCapabilities } from "../../src/capabilities.ts";
 import { Compare } from "./compare.ts";
 import { stripUrl } from "./fit.ts";
 import { gcodeLink, printPage, slicedFacts } from "./print-page.ts";
-import { PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
+import { type Filament, PROFILES, FILAMENT_NAMES } from "../../src/project.ts";
 import { isLocal } from "./store.ts";
 import { AppRoute, Message, type Setup, StudioDef, type StudioModel } from "./studio.ts";
 import { crumbs, homeOf, PageHeader, wayBack } from "./trail.ts";
@@ -78,6 +78,22 @@ const jobs = ({ slices, ownSlices }: StudioModel): Job[] => [
 	})),
 ];
 
+/** The presets for a material by brand: Bambu's first, and the generic ones last. */
+function byVendor(presets: readonly FilamentPreset[]): [string, FilamentPreset[]][] {
+	const rank = (vendor: string) => (vendor === "Bambu Lab" ? 0 : vendor === "Generic" ? 2 : 1);
+	return [...Map.groupBy(presets, ({ vendor }) => vendor)]
+		.map(([vendor, own]): [string, FilamentPreset[]] => [vendor, own.toSorted((a, b) => a.label.localeCompare(b.label))])
+		.toSorted(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+/** The preset the person picked, else Bambu's own. An added one leads only for a material without one of Bambu's. */
+function presetFor(target: DirectPrinter, material: string, picked: string | null): { preset: FilamentPreset | undefined; presets: FilamentPreset[] } {
+	const presets = target.filaments.filter(({ type }) => type === material);
+	const find = (wanted: string | null | undefined) => presets.find(({ name }) => name === wanted);
+	const preset = find(picked) ?? find(PROFILES[target.profile]!.filaments[material as Filament]) ?? presets.find(({ added }) => added);
+	return { preset, presets };
+}
+
 const form = (
 	h: H,
 	designs: readonly Design[],
@@ -96,8 +112,10 @@ const form = (
 	const settings = model.sliceSettings;
 	const profile = target?.profile ?? settings.profile;
 	const printer = PROFILES[profile]!;
-	const materials = FILAMENT_NAMES.filter((name) => printer.filaments[name]);
-	const filament = materials.includes(settings.filament) ? settings.filament : materials[0]!;
+	const usual: string[] = FILAMENT_NAMES.filter((name) => printer.filaments[name]);
+	const materials = [...new Set([...usual, ...(target?.filaments ?? []).filter(({ added }) => added).map(({ type }) => type)])];
+	const filament = [model.pickedMaterial, settings.filament].find((name) => name && materials.includes(name)) ?? materials[0]!;
+	const { preset, presets } = target ? presetFor(target, filament, model.pickedPreset) : { preset: undefined, presets: [] };
 	const version = versionOf(design, v);
 	const strip = design.fits?.find((f) => f.id === fit && f.version === version.number);
 	if (fit !== undefined && !strip) return Blank(h, "fit", "Fit test unavailable", "Open the saved design to choose a strip.");
@@ -148,7 +166,7 @@ const form = (
 							browser && h.option.attr("value", "0").children("Preview only"),
 						),
 				),
-			h.p.class("meta").children(profile, " · ", printer.filaments[filament]!.split(" @")[0]),
+			h.p.class("meta").children(profile, !target && ` · ${printer.filaments[filament as Filament]!.split(" @")[0]}`),
 			isLocal(id) && targets.length > 0 && h.p.class("meta").children("Save this design to the studio to queue a print."),
 			h.div.class("field").children(
 				h.span.attr("id", "quality").children("Quality"),
@@ -175,14 +193,37 @@ const form = (
 					props: { value: [filament], items: materials.map((value) => ({ value })) },
 					onEmit: ({ value: [value] }) => {
 						const filament = materials.find((name) => name === value);
-						return filament && Message.ChangedSliceSettings({ settings: { filament } });
+						return filament === undefined ? undefined : Message.PickedMaterial({ material: filament });
 					},
 					view: (group) =>
 						group
-							.root(h.div.class("choice").attr("aria-labelledby", "filament"))
+							.root(h.div.class(materials.length > 4 ? "choice wraps" : "choice").attr("aria-labelledby", "filament"))
 							.children(materials.map((value) => group.item({ element: h.button.key(value), value }).children(value))),
 				}),
 			),
+			preset &&
+				h.label.class("field").children(
+					"Filament profile",
+					h.select
+						.key(`${target!.id} ${filament}`)
+						.value(preset.name)
+						.on("change", ({ value }) => Message.PickedPreset({ preset: value }))
+						.children(
+							byVendor(presets).map(([vendor, own]) =>
+								h.optgroup
+									.key(vendor)
+									.attr("label", vendor)
+									.children(
+										own.map(({ name, label }) =>
+											h.option
+												.key(name)
+												.attrs({ value: name, selected: name === preset.name ? "" : undefined })
+												.children(label),
+										),
+									),
+							),
+						),
+				),
 			paint &&
 				(spools.length
 					? h.div
@@ -221,9 +262,10 @@ const form = (
 			),
 			strip &&
 				browser &&
+				usual.includes(filament) &&
 				Compare(h, {
 					key: JSON.stringify([strip.id, profile, filament, settings.mode, settings.supports]),
-					props: { strip: stripUrl(strip.id), whole: version.stl, engine: browser, settings: { ...settings, profile, filament } },
+					props: { strip: stripUrl(strip.id), whole: version.stl, engine: browser, settings: { ...settings, profile, filament: filament as Filament } },
 				}),
 			Button(h, {
 				props: { disabled: loading || (!target && !browser) || model.queueAction !== null },
@@ -239,6 +281,7 @@ const form = (
 								printer: target.id,
 								mode: settings.mode,
 								filament,
+								...(preset && { preset: preset.name }),
 								supports: settings.supports,
 								...(spools.length > 0 && { spools: spools.map(({ design, tray }) => ({ design, tray })) }),
 							},

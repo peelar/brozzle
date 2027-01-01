@@ -1310,7 +1310,9 @@ const server = createServer(async (request, response) => {
 				s.deleted.map(({ projects: _projects, gone: _gone, ...item }) => item),
 			);
 		case "/api/queue/printers":
-			return json(200, [{ id: 1, name: "Workshop", profile: "Bambu Lab P1S 0.4 nozzle", trays: [] }]);
+			return json(200, [{ id: 1, name: "Workshop", profile: "Bambu Lab P1S 0.4 nozzle", trays: [], filaments: [] }]);
+		case "/api/filaments":
+			return json(200, [{ name: "Acme Silk @BBL X1", label: "Acme Silk", type: "PLA", vendor: "Acme", printers: ["Bambu Lab P1S 0.4 nozzle"] }]);
 		case "/api/board":
 			return fails.board ? json(500, { error: "No board" }) : json(200, s.board);
 	}

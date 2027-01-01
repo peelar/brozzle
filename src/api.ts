@@ -630,7 +630,13 @@ export type DirectPrinter = {
 	name: string;
 	profile: string;
 	trays: { id: number; name: string; type: string | null; color: string | null }[];
+	filaments: FilamentPreset[];
 };
+
+/** A filament preset of the slicer, or one `added` from a manufacturer's file. `label` is its name without the printer. */
+export type FilamentPreset = { name: string; label: string; type: string; vendor: string; added?: boolean };
+/** `GET /api/filaments`: the added ones, with the printer profiles each is for. */
+export type AddedFilament = FilamentPreset & { printers: string[] };
 
 export type Slice = {
 	warnings?: string[];

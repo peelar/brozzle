@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { type Conversation, type ConversationView, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
+import { addFilaments, listAdded, MAX_FILAMENTS, removeFilament } from "./filaments.ts";
 import { printerSetup } from "./printer-setup.ts";
 import { agentPictures, programCards } from "./program.ts";
 import { checkConnection, context, getConnection, onConnectionChanged, openStudio, refreshPrinters } from "./agent.ts";
@@ -737,6 +738,7 @@ async function get({ pathname, searchParams }: URL, request: IncomingMessage, re
 	}
 	if (pathname === "/api/notifications/stream") return noticeStream(request, response);
 	if (pathname === "/api/queue/printers") return json(response, 200, directPrinters(getConnection()));
+	if (pathname === "/api/filaments") return json(response, 200, listAdded());
 	if (pathname === "/api/board") return json(response, 200, board(await listDesigns()));
 	if (pathname === "/api/health") return json(response, 200, { signedIn: providers.isSignedIn() } satisfies Health);
 
@@ -782,6 +784,10 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return previewRemix(await body.json());
 		case "/api/remix/save":
 			return housed(await saveRemix(await body.json()));
+		case "/api/filaments/add":
+			return addFilaments((await body.formData().catch(() => null))?.get("file"));
+		case "/api/filaments/remove":
+			return removeFilament((await body.json().catch(() => null))?.name);
 		case "/api/queue/prepare":
 			return preparePrint(getConnection(), await body.json().catch(() => null));
 		case "/api/queue/add":
@@ -968,6 +974,10 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 	if (url.pathname.startsWith("/api/remix/")) {
 		response.setHeader("Cache-Control", "no-store");
 		if (Number(request.headers["content-length"] ?? Infinity) > 12 * 1024 * 1024) return json(response, 413, { error: "Choose an STL up to 8 MB." });
+	}
+	if (url.pathname.startsWith("/api/filaments")) {
+		response.setHeader("Cache-Control", "no-store");
+		if (Number(request.headers["content-length"]) > MAX_FILAMENTS + 65536) return json(response, 413, { error: "Choose a file up to 20 MB." });
 	}
 	if (url.pathname.startsWith("/api/projects")) {
 		response.setHeader("Cache-Control", "no-store");

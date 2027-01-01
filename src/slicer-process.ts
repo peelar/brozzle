@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { engineFile } from "./profiles.ts";
+import { archiveWith, engineFile, type Preset } from "./profiles.ts";
 
 export type SlicerAnswer =
 	| { kind: "progress"; percent: number; stage: string }
@@ -35,7 +35,7 @@ type Run = (
 
 const answer = (message: SlicerAnswer) => new Promise<void>((resolve) => process.send!(message, () => resolve()));
 
-process.once("message", async (input: Uint8Array) => {
+process.once("message", async ({ input, filaments }: { input: Uint8Array; filaments: Preset[] }) => {
 	// The engine's loader has to be a file, and is kept compressed.
 	const folder = mkdtempSync(join(tmpdir(), "brozzle-slicer-"));
 	try {
@@ -46,7 +46,7 @@ process.once("message", async (input: Uint8Array) => {
 		let last = "";
 		const { plates, result } = await runSlice(create, {
 			wasmModule: await WebAssembly.compile(new Uint8Array(engineFile("engine-st.wasm"))),
-			profiles: engineFile("profiles.tar"),
+			profiles: archiveWith(filaments),
 			input,
 			plate: 1,
 			presets: "resolve",
