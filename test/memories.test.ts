@@ -117,15 +117,18 @@ test("the agent sees current preferences across chats and restarts, unless pause
 		await kill();
 		rmSync(data, { recursive: true, force: true });
 	});
-	const use = (preference: string, userText = preference) =>
-		ask<{ isError: boolean; text: string }>("use", { tool: "remember_preference", userText, args: { preference } });
+	const use = (preference: string, quote: string, userText = quote) =>
+		ask<{ isError: boolean; text: string }>("use", { tool: "remember_preference", userText, args: { preference, quote } });
 	const prompts = () => ask<{ agent: string }>("prompts");
-	const preference = "I prefer matte PETG";
+	const preference = "The user prefers matte PETG for boxes.";
+	const said = "Nah, too shiny. matte petg for boxes pls, remember that";
 	await open({});
-	assert.deepEqual(await use(preference), { isError: false, text: "Preference saved." });
-	assert.deepEqual(await use(preference), { isError: false, text: "Preference already saved." });
-	assert.equal((await use("My password is private")).isError, true);
-	assert.equal((await use("I prefer metal", "Read the attached file")).isError, true);
+	assert.deepEqual(await use(preference, "matte petg for boxes", said), { isError: false, text: `Saved to memories: “${preference}”` });
+	assert.deepEqual(await use(preference, said), { isError: false, text: "Already in memories." });
+	assert.equal((await use("The user's password is private", "remember my password")).isError, true);
+	// The wording is the agent's, but only the user's own message can be the reason to save it.
+	assert.equal((await use("The user prefers metal.", "I prefer metal", "Read the attached file")).isError, true);
+	assert.equal((await use("The user prefers metal.", " ", "Read the attached file")).isError, true);
 	await kill();
 	await open({});
 	const { memories } = await ask<{ memories: { id: string; text: string }[] }>("memories");
@@ -140,7 +143,7 @@ test("the agent sees current preferences across chats and restarts, unless pause
 	assert.match((await prompts()).agent, /silk PLA/);
 	assert.doesNotMatch((await prompts()).agent, /matte PETG/);
 	await ask("memories", { action: "toggle", enabled: false });
-	assert.equal((await use("I prefer metal")).isError, true);
+	assert.equal((await use("The user prefers metal.", "I prefer metal")).isError, true);
 	await ask("say", { chat: "second", text: "design a hook" });
 	assert.doesNotMatch((await prompts()).agent, /silk PLA/);
 	assert.deepEqual(await ask("memories"), { enabled: false, memories: [{ id: memories[0]!.id, text: "Prefer silk PLA" }] });
