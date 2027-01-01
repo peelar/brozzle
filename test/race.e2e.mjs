@@ -30,7 +30,8 @@ const designs = {
 	],
 };
 const MODELS = Object.keys(designs);
-const ASTRA = "GPT-6.3 Astra";
+/** As the page names them. */
+const [ASTRA, FABLE, GROK] = ["GPT-6.3 Astra", "Claude Fable 5.2", "Grok 4.7"];
 const offer = {
 	title: "Phone stand",
 	brief: "A stand that holds a phone upright on a desk and leaves room for the charging cable. Prints without supports.",
@@ -136,9 +137,9 @@ test("models race for a design, and the chat goes on with the picked one", { tim
 	await both((page) => page.getByRole("button", { name: "Start the race" }).waitFor());
 	await shot("1-offer");
 	assert.deepEqual(await phone.locator(".race-entrants select").evaluateAll((all) => all.map(({ selectedOptions }) => selectedOptions[0].textContent)), [
-		"claude-fable-5.2",
+		FABLE,
 		ASTRA,
-		"grok-4.7",
+		GROK,
 	]);
 	await phone.getByRole("button", { name: "Start the race" }).click();
 
@@ -163,7 +164,7 @@ test("models race for a design, and the chat goes on with the picked one", { tim
 	gates.rest.resolve();
 	await both((page) => page.getByText("3 of 3 ready").waitFor());
 	await both((page) => page.getByText("All three stand on their own.").waitFor());
-	await both((page) => lane(page, MODELS[2]).click());
+	await both((page) => lane(page, GROK).click());
 	await both((page) => page.getByText(`My stand from ${MODELS[2]}`).waitFor());
 	// Every lane has the picture of what was saved, not of a step on the way.
 	await both((page) =>
@@ -176,13 +177,13 @@ test("models race for a design, and the chat goes on with the picked one", { tim
 	await shot("5-over");
 	await phone.getByRole("button", { name: "Pick this one" }).click();
 	// Both pages show the pick, and the agent goes on with that design in this chat.
-	await both((page) => lane(page, MODELS[2]).getByText("Your pick").waitFor());
+	await both((page) => lane(page, GROK).getByText("Your pick").waitFor());
 	await both((page) => page.getByText("This is the one we go on with.").waitFor());
 	await shot("6-picked");
 	// The racers' own chats stay out of the list.
 	assert.equal(await desktop.locator(`a[href*="/chats/"]`).filter({ hasText: "Phone stand" }).count(), 1);
 	await desktop.getByRole("link", { name: "Open design" }).click();
-	await desktop.getByRole("heading", { name: `Phone stand (${MODELS[2]})` }).waitFor();
+	await desktop.getByRole("heading", { name: `Phone stand (${GROK})` }).waitFor();
 	await desktop.locator("canvas[data-triangles]").waitFor();
 	if (proof) await desktop.screenshot({ path: join(proof, "desktop-7-design.png") });
 });

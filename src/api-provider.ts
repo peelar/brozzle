@@ -4,6 +4,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { opencodeProvider } from "@earendil-works/pi-ai/providers/opencode";
 import { API, OPENROUTER, apiBase as baseUrl } from "./auth.ts";
+import { modelName } from "./model-names.ts";
 import { modelRecommendation } from "./model-recommendations.ts";
 import { Refused } from "./portable.ts";
 
@@ -54,11 +55,11 @@ export const apiProvider = ({ piId, name, baseUrl, webSearch }: ApiConnection, m
 };
 
 /** The limits stay the ones every compatible model had before, so that a known model only adds how it reasons. */
-function compatibleModel(id: string, listed = false): ApiModel {
+function compatibleModel(id: string, listed = false, given?: unknown): ApiModel {
 	const known = catalog.get(id);
 	return {
 		id,
-		name: known?.name ?? id,
+		name: known?.name ?? modelName(id, given),
 		provider: API,
 		api: responses ? "openai-responses" : "openai-completions",
 		baseUrl,
@@ -82,11 +83,15 @@ const get = (url: string, key: string, timeout: number) =>
 async function listApiModels(key: string) {
 	try {
 		const response = await get(baseUrl + "/models", key, 10_000);
-		const { data } = (await response.json()) as { data?: { id?: unknown }[] };
+		const { data } = (await response.json()) as { data?: { id?: unknown; name?: unknown }[] };
+		const names = new Map((data ?? []).map(({ id, name }) => [id, name]));
 		const ids = (data ?? []).flatMap(({ id }) => (typeof id === "string" && id.length <= 200 ? [id] : []));
 		// pi-ai lists OpenAI's models oldest first.
 		const listed = responses ? [...catalog.keys()].filter((id) => ids.includes(id)).toReversed() : ids.toSorted();
-		return [compatibleModel(modelId, listed.includes(modelId)), ...listed.filter((id) => id !== modelId).map((id) => compatibleModel(id, true))];
+		return [
+			compatibleModel(modelId, listed.includes(modelId), names.get(modelId)),
+			...listed.filter((id) => id !== modelId).map((id) => compatibleModel(id, true, names.get(id))),
+		];
 	} catch {
 		// Never relay a provider error, as checkToken says. The configured model still works.
 		return [compatibleModel(modelId)];
@@ -171,7 +176,7 @@ async function listRouterModels(key: string): Promise<ApiModel[]> {
 		const image = architecture.input_modalities.includes("image");
 		models.set(id, {
 			id,
-			name: typeof name === "string" && name ? name : id,
+			name: modelName(id, name),
 			provider: OPENROUTER,
 			api: "openai-completions",
 			baseUrl: routerUrl.href,
