@@ -12,6 +12,8 @@ Edit [`src/model-recommendations.ts`](../src/model-recommendations.ts) to change
 
 For [Claude Code](https://code.claude.com/docs/en/model-config#model-aliases), recommend the CLI aliases Brozzle supports: `fable` for the hardest designs, `opus` for complex designs, `sonnet` for everyday designs and `haiku` for simple designs. `fable` appears only when the CLI lists it for the account. Claude Fable 5.2, also recommended on OpenRouter and Zen, has no score in the tables below: its caption follows Anthropic's own “for your toughest challenges”. They appear for the **Default** model only, once Claude Code is connected. Claude Code resolves these aliases for the studio's CLI version and account; they don't pin a model version. The studio asks the CLI which version each alias means and shows it in the menu, again whenever the installed CLI changes. Brozzle doesn't test account access with paid requests.
 
+For Grok, recommend `grok-4.7` for simple designs. It scored 905 Elo at xhigh on the leaderboard below on 2027-01-01, between Claude Sonnet 5.5 and Claude Haiku 5.5. Its IDs come from the pinned pi-ai catalog.
+
 Snapshot: 2026-12-21, Artificial Analysis [AA-3D v2 leaderboard](https://artificialanalysis.ai/evaluations/aa-3d) and [methodology](https://artificialanalysis.ai/methodology/aa-3d). The benchmark ranks interactive Three.js scenes built through Stirrup by blind preference votes. Use it as a signal for design work, not as a test of printable CAD, print quality, or video generation. The GPT runs used the OpenAI Responses API. None of these scores measures Brozzle at its default efforts or through OpenRouter.
 
 | Model | ChatGPT and OpenAI API ID | OpenRouter ID | AA-3D v2 effort and result |

@@ -16,8 +16,8 @@ type H = Html.H<typeof Message.Type>;
 
 const outside = (h: H, href: string, text: string) => h.a.attrs({ href, target: "_blank", rel: "noopener noreferrer" }).children(text);
 
-/** Where ChatGPT shows how much of the plan Brozzle used, and where Brozzle can be disconnected. */
-const USAGE = "https://chatgpt.com/settings/usage";
+/** Where a provider shows how much of the plan was used. ChatGPT's page can also disconnect Brozzle. */
+const usage = (id: string) => (id === "grok" ? "https://grok.com/dashboard/billing" : "https://chatgpt.com/settings/usage");
 
 const PROBLEM = {
 	expired: "The sign-in ran out before ChatGPT answered.",
@@ -28,24 +28,32 @@ const PROBLEM = {
 	unrevoked: "Signed out here, but ChatGPT didn't confirm it. To be sure, disconnect Brozzle in ChatGPT’s settings.",
 } as const;
 
+const GROK_PROBLEM: Partial<Record<keyof typeof PROBLEM, string>> = {
+	expired: "The sign-in ran out before Grok answered.",
+	failed: "The sign-in failed. Try again.",
+	declined: "The sign-in was declined in Grok. Sign in again and allow it.",
+};
+
 /** The studio may run on this computer. ChatGPT's last page reaches it then. */
 const isHere = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
 const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primary: boolean) => {
-	const { id, name, link, error, connected, email, legacy } = provider;
+	const { id, name, link, code, error, connected, email, legacy } = provider;
 	const finish = () => ConnectionForm(h, { props: { path: "sign-in/finish", provider: id } });
+	const waiting = h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), `Waiting for ${name}`);
+	const openLink = h.a.class("button primary").attrs({ href: link, target: "_blank", rel: "noopener noreferrer" }).children(`Open ${name}`);
+	if (link && code)
+		return h.div
+			.key(`${id}-link`)
+			.class("step")
+			.children(h.p(`Allow access in ${name} if its page shows the code `, h.strong(code), "."), h.div.class("actions").children(openLink, waiting));
 	return link
 		? h.div
 				.key(`${id}-link`)
 				.class("step")
 				.children(
 					h.p(`Allow Brozzle in ${name}. Use an account on a paid plan.`),
-					h.div
-						.class("actions")
-						.children(
-							h.a.class("button primary").attrs({ href: link, target: "_blank", rel: "noopener noreferrer" }).children(`Open ${name}`),
-							isHere() && h.p.class("waiting").attr("role", "status").children(h.span.class("spinner"), `Waiting for ${name}`),
-						),
+					h.div.class("actions").children(openLink, isHere() && waiting),
 					isHere()
 						? h.details.children(
 								h.summary.class("text-button").children("Stuck after allowing it?"),
@@ -68,9 +76,9 @@ const oauthControls = (h: H, provider: ProviderStatus, settings: boolean, primar
 							.class("note-error")
 							.attr("role", "alert")
 							.children(
-								PROBLEM[error],
+								(id === "grok" && GROK_PROBLEM[error]) || PROBLEM[error],
 								error === "other-account" && (settings ? " To switch, choose Use another account." : " To switch accounts, open ChatGPT in Agents settings."),
-								error === "unrevoked" && [" ", outside(h, USAGE, `Open ${name} settings`)],
+								error === "unrevoked" && [" ", outside(h, usage(id), `Open ${name} settings`)],
 							),
 					legacy &&
 						h.p
@@ -289,7 +297,7 @@ const providerRow = (h: H, provider: ProviderStatus, open: boolean) => {
 						!link &&
 						h.p.children(
 							connected
-								? [email ? `Signed in as ${email}. ` : `${name} plan. `, outside(h, USAGE, "Manage usage").class("text-button")]
+								? [email ? `Signed in as ${email}. ` : `${name} plan. `, outside(h, usage(id), "Manage usage").class("text-button")]
 								: `Use your paid ${name} plan.`,
 						),
 					auth === "api-key" && connected && provider.api && h.p.children(provider.api.modelId && `${provider.api.modelId} · `, provider.api.baseUrl),

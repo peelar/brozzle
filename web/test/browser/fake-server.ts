@@ -1620,7 +1620,9 @@ const server = createServer(async (request, response) => {
 		} else if (name === "sign-in") {
 			log.push(`sign-in${data.another ? " with another account" : ""}`);
 			const providers = s.account.providers.map((provider) =>
-				provider.id === (data.provider ?? "chatgpt") ? { ...provider, link: "https://example.com/authorize" } : provider,
+				provider.id === (data.provider ?? "chatgpt")
+					? { ...provider, link: "https://example.com/authorize", ...(provider.id === "grok" && { code: "FMCW-9GVF" }) }
+					: provider,
 			);
 			s.account = { ...s.account, providers };
 			clients.forEach((client) => emit(client, "account", s.account));

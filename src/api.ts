@@ -62,6 +62,8 @@ export type ProviderStatus = {
 	legacy?: boolean;
 	/** Set while a sign-in waits for the person to allow it at this address. */
 	link?: string;
+	/** The page at `link` shows this code too. Allowing it there is all, so nothing comes back to paste. */
+	code?: string;
 	/**
 	 * Why the last sign-in failed or what to know about it. `free` is an account whose plan doesn't have the models used
 	 * here, `declined` a sign-in that didn't allow Brozzle to use the plan, `other-account` a sign-in with another account

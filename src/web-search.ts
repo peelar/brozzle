@@ -1,8 +1,9 @@
 /**
- * Web search for the agent, run by OpenAI: the Responses API's own `web_search` tool, which a ChatGPT
+ * Web search for the agent, run by OpenAI or xAI: the Responses API's own `web_search` tool, which a ChatGPT
  * plan allows (https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), and so does an API
- * token for OpenAI itself. Other OpenAI-compatible providers go through Chat Completions, which has no such tool, so
- * there the agents say that they can't search.
+ * token for OpenAI itself. xAI has the same tool (https://docs.grok.com/developers/tools/web-search). Other
+ * OpenAI-compatible providers go through Chat Completions, which has no such tool, so there the agents say that they
+ * can't search.
  */
 import { defineExtension, GenerationTask, hook, section } from "@earendil-works/pi-durable";
 import { compatibleApi } from "./api-provider.ts";
@@ -21,8 +22,9 @@ export function setWebSearchCheck(check: (piProviderId: string) => boolean) {
 
 function unavailable(model: { provider: string; modelId: string } | undefined): string | undefined {
 	if (!on) return "the studio's host turned web search off";
-	if (!model || !searching(model.provider)) return "it works only with Sign in with ChatGPT or an OpenAI API key, and this model's provider doesn't support it";
-	if (refused.has(key(model))) return "OpenAI refused it for this account or model";
+	if (!model || !searching(model.provider))
+		return "it works only with Sign in with ChatGPT or Grok, or an OpenAI API key, and this model's provider doesn't support it";
+	if (refused.has(key(model))) return "the provider refused it for this account or model";
 	return undefined;
 }
 

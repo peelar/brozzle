@@ -4970,6 +4970,9 @@ a.job-link:hover {
 [data-provider="opencode"] .provider-mark {
 	--wash: #a8d6fa;
 }
+[data-provider="grok"] .provider-mark {
+	--wash: #e4e1d8;
+}
 .provider-mark :is(svg, img) {
 	width: 26px;
 	height: 26px;

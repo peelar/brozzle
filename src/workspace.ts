@@ -925,7 +925,7 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			const providerId = typeof input?.provider === "string" && input.provider ? input.provider : CHATGPT_PROVIDER;
 			const target = providers.get(providerId);
 			if (!target?.signIn) throw new BadRequest("Unknown sign-in provider.");
-			if (providers.busy()) throw new Refused("Another sign-in is in progress.");
+			if (target.busy()) throw new Refused("Another sign-in is in progress.");
 			if (!browserId(request)) throw new Refused("Enable cookies and reload the studio to sign in.");
 			return target.signIn(browserId(request), input?.another === true);
 		}
@@ -958,8 +958,8 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 		}
 		case "/api/disconnect": {
 			const input = await body.json().catch(() => null);
-			if (providers.busy()) throw new Refused("Wait for sign-in to finish.");
 			const providerId = typeof input?.provider === "string" && input.provider ? input.provider : undefined;
+			if (providerId ? providers.get(providerId)?.busy() : providers.busy()) throw new Refused("Wait for sign-in to finish.");
 			await providers.disconnect(providerId, models);
 			clearCooldown();
 			await chats.configure();
@@ -1004,11 +1004,11 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 
 async function connectToken(browser: string, request: IncomingMessage) {
 	if (!browser) throw new Refused("Enable cookies and reload the studio.");
-	if (providers.busy()) throw new Refused("Another sign-in is in progress.");
 	const input = await new Response(Readable.toWeb(request) as ReadableStream).json().catch(() => null);
 	const providerId = typeof input?.provider === "string" && input.provider ? input.provider : OPENAI_API_PROVIDER;
 	const target = providers.get(providerId);
 	if (!target?.connectKey) throw new Refused("Unknown API provider.");
+	if (target.busy()) throw new Refused("Another sign-in is in progress.");
 	const key = typeof input?.key === "string" ? input.key.trim() : "";
 	if (!key || /\s/.test(key)) throw new Refused("Enter an API key.");
 	await target.connectKey(key, models);

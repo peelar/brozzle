@@ -129,7 +129,7 @@ Stop the studio before backing up all of `DATA_DIR`. Keep the account database, 
 
 ## Connect an AI
 
-In **Settings → Agents**, connect **ChatGPT**, **Claude Code**, **OpenRouter**, **OpenCode Zen**, or any combination. Choose **Other** for an OpenAI API key or another OpenAI-compatible endpoint.
+In **Settings → Agents**, connect **ChatGPT**, **Grok**, **Claude Code**, **OpenRouter**, **OpenCode Zen**, or any combination. Choose **Other** for an OpenAI API key or another OpenAI-compatible endpoint.
 
 Choose **Connect** next to **Claude Code**. Brozzle checks for Claude Code and its sign-in on the studio you’re connected to, even if you opened it in the Mac app. If you’re already signed in, choose **Connect** once more. If the studio can’t find Claude Code, **Install Claude Code** downloads and verifies the official CLI from Anthropic. Nothing downloads until you choose that button. While Claude Code is connected, the studio then keeps that copy on Anthropic’s newest release. It looks when it starts and every six hours, and each update downloads about 340 MB. A copy you installed another way stays as it is.
 
@@ -151,6 +151,8 @@ OpenAI's [terms for Sign in with ChatGPT](https://openai.com/policies/sign-in-wi
 
 Studios that signed in before Brozzle had its own sign-in go through Codex's. They keep working, and **Settings → Agents** asks to sign in again.
 
+For **Grok**, choose **Continue with Grok**, then **Open Grok**. Sign in with the account that has your SuperGrok, X Premium or X Subscription plan, and allow access if the page shows the same code as Brozzle. This works from any device, and Brozzle connects by itself. A sign-in waits 15 minutes, also if you leave the page. Brozzle isn’t registered with xAI as an app of its own: it uses the sign-in of [pi](https://github.com/earendil-works/pi), the library it runs models with, so xAI’s page may show another name. Chats then use xAI’s API on your plan. **Disconnect** deletes the sign-in from the studio. An `XAI_API_KEY` on the host is never used.
+
 Or add an **OpenAI API** key, over HTTPS or on localhost. Brozzle shows the model and destination before you submit. **Check and save** sends a short test request that may incur a charge. The studio saves the key on the server.
 
 A key for OpenAI goes to its Responses API. For another OpenAI-compatible provider, set `OPENAI_BASE_URL` and `OPENAI_MODEL` on the host before starting Brozzle; Brozzle talks to it over Chat Completions. Use a model with streaming, tool calls and image input. Brozzle asks the provider which models the key can use and lists them next to `OPENAI_MODEL`; for OpenAI only its chat models. Effort is offered for the models Brozzle knows reason, such as OpenAI's GPT-5 and later; another provider's models run at their own default. Changing the endpoint requires entering a key for that endpoint.
@@ -161,13 +163,13 @@ Brozzle lists supported chat models with tools from your account, marks models t
 
 If `OPENAI_BASE_URL` already points to OpenRouter, the **OpenAI compatible** connection still uses its saved key, model picks and billing route. Adding the **OpenRouter** connection does not move anything, and disconnecting it does not touch the compatible key. To move over, connect **OpenRouter** and choose its models before changing or removing the compatible slot.
 
-With ChatGPT or an OpenAI API key, chats search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI runs the search; a workspace whose admin turned it off goes on without. With a key for another provider they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
+With ChatGPT, Grok or an OpenAI API key, chats search the web when a real part is involved, such as the size of a display or a screw, and link their sources in the answer. OpenAI or xAI runs the search; a workspace whose admin turned it off goes on without. With a key for another provider they can't search, and say so. The host turns search off with `WEB_SEARCH=0`.
 
 Neither is needed when [your own AI client](agents.md) does the thinking over MCP.
 
 ### Models, effort and fallback
 
-Once at least one provider is connected, **Settings → Agents → Models** lists the models from every connected provider. Choose the **Default** model and effort that chats start with, and an optional **Fallback** model and effort. The model you chat with also models your parts, so choose one that designs well. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models Brozzle can set offer it. Until you choose, chats run `AGENT_MODEL` at medium effort on ChatGPT, or `OPENAI_MODEL` with the OpenAI-compatible key ([Settings](settings.md)). If only OpenRouter is connected, they start with the first eligible model by name.
+Once at least one provider is connected, **Settings → Agents → Models** lists the models from every connected provider. Choose the **Default** model and effort that chats start with, and an optional **Fallback** model and effort. The model you chat with also models your parts, so choose one that designs well. Effort is how long a model reasons before it answers, from **None** to **Max**, and only models Brozzle can set offer it. Until you choose, chats run `AGENT_MODEL` at medium effort on ChatGPT, or `OPENAI_MODEL` with the OpenAI-compatible key ([Settings](settings.md)). With only Grok connected, they start with Grok 4.7. If only OpenRouter is connected, they start with the first eligible model by name.
 
 Brozzle used to have a separate **Design** model. A studio from then starts its chats with that one instead of its **Conversation** model, unless that was Claude Code. A model you picked in a chat stays.
 

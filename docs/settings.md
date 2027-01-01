@@ -15,7 +15,7 @@ Environment variables of the studio server. Each has a default, so a studio star
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | API base URL for the OpenAI-compatible API key provider. Use HTTPS or loopback HTTP |
 | `OPENAI_MODEL` | `gpt-4.1` | Default model for the API key provider, until other models are chosen in **Settings → Agents** |
 | `AGENT_MODEL` | `gpt-6.3-astra` | ChatGPT model that chats and designs, at medium effort, until another is chosen in **Settings → Agents** |
-| `WEB_SEARCH` | `1` | Set to `0` to keep chat and design from searching the web. Search runs at OpenAI, with Sign in with ChatGPT or a key for `api.openai.com` only |
+| `WEB_SEARCH` | `1` | Set to `0` to keep chat and design from searching the web. Search runs at OpenAI or xAI, with Sign in with ChatGPT, Sign in with Grok or a key for `api.openai.com` only |
 | `POSTHOG_PROJECT_TOKEN` | Unset | A `phc_` PostHog project token. Both this and `POSTHOG_REGION` are required to [send diagnostics](server.md#posthog-diagnostics) |
 | `POSTHOG_REGION` | Unset | The PostHog Cloud project's region: `us` or `eu` |
 | `BROZZLE_REVISION` | Unset from source, the build's commit in Docker | Optional Git revision attached to diagnostic logs |

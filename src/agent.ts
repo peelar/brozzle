@@ -12,6 +12,7 @@ import { offerFitTest, proposeFit, showChecks } from "./visuals.ts";
 import { askDimensions, askMarkup, offerProject, REPLIES, suggestReplies } from "./asks.ts";
 import { type AgentDefaults, ChatsDoc, createChats, listChats, NameChat, nameOldChats, naming } from "./chats.ts";
 import { claudeChat, createClaudeProvider } from "./claude.ts";
+import { createGrokProvider } from "./grok.ts";
 import { type FallbackNotice, type FallbackTarget, withFallback } from "./fallback.ts";
 import { fitEffort } from "./portable.ts";
 import { findBodies, findChats, listDesigns, listDesignsTool, retakePictures } from "./designs.ts";
@@ -297,6 +298,11 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 			createOpenRouterProvider(),
 			createZenProvider(),
 			claude,
+			// Last, so that connecting it doesn't change what chats start with.
+			createGrokProvider(models, async () => {
+				fallback.clearCooldown("xai");
+				await reconfigure();
+			}),
 		],
 		(piProviderId) => fallback.limitedUntil(piProviderId),
 	);

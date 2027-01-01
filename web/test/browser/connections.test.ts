@@ -537,6 +537,45 @@ for (const [label, viewport, mobile] of [
 			await button("Other OpenAI API compatible").waitFor();
 		});
 
+		it("connects Grok with a code to compare and nothing to paste", async () => {
+			const grok = (is: object, signedIn = false) =>
+				fake(
+					`account?is=${encodeURIComponent(
+						JSON.stringify({
+							signedIn,
+							providers: [
+								{ id: "chatgpt", name: "ChatGPT", auth: "oauth", connected: false },
+								{ id: "grok", name: "Grok", auth: "oauth", connected: false, ...is },
+							],
+						}),
+					)}`,
+				);
+			await grok({});
+			await page.goto(`${url}/agents?workspace`);
+			await button("Grok Connect").click();
+			await page.getByText("Use your paid Grok plan.").waitFor();
+			await shot("grok-connect");
+			await button("Continue with Grok").click();
+			await button("Grok Finish sign-in").waitFor();
+			await page.getByText("FMCW-9GVF").waitFor();
+			await page.getByText("Waiting for Grok").waitFor();
+			assert.equal(await link("Open Grok").getAttribute("href"), "https://example.com/authorize");
+			assert.equal(await page.getByLabel("Address of the last page").count(), 0);
+			await shot("grok-code");
+			await grok({ error: "declined" });
+			await page.getByText("The sign-in was declined in Grok.").waitFor();
+			await shot("grok-declined");
+			await button("Continue with Grok").click();
+			await link("Open Grok").waitFor();
+			await grok({ connected: true }, true);
+			await page.getByText("Grok connected", { exact: true }).waitFor();
+			await button("Grok Connected").click();
+			assert.equal(await link("Manage usage").getAttribute("href"), "https://grok.com/dashboard/billing");
+			await shot("grok-connected");
+			await button("Disconnect").click();
+			await button("Grok Connect").waitFor();
+		});
+
 		it("opens one provider at a time and keeps the model choices in place", async () => {
 			await account({ signedIn: true });
 			await page.goto(`${url}/agents?workspace`);
