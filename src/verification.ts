@@ -7,17 +7,17 @@ type Point = [number, number, number];
 type Location = { body: string; face: number };
 
 // Brozzle’s default design guidelines, independent of which printer eventually slices the part.
-const WALL = 1.2;
+const minimumWall = (nozzle = 0.4) => Number((3 * nozzle).toFixed(3));
 const ANGLE = 45;
 const format = (n: number) => Number(n.toFixed(3));
 
-async function thickness(client: Client, bodies: number): Promise<Check> {
+async function thickness(client: Client, bodies: number, minimum: number): Promise<Check> {
 	const report = await analysis<{
 		thinnest?: Location & { point: Point; thickness: number };
 		bodies: { measured: number; unmeasured: number }[];
 		left_out?: unknown[];
 		measuring?: unknown[];
-	}>(client, "inspect.thickness", { min: `${WALL} mm` });
+	}>(client, "inspect.thickness", { min: `${minimum} mm` });
 	const kind = "thickness";
 	const thin = report.thinnest;
 	if (!thin || !Number.isFinite(thin.thickness)) return { kind, status: "unknown", detail: "No wall measurement available." };
@@ -26,11 +26,11 @@ async function thickness(client: Client, bodies: number): Promise<Check> {
 		report.measuring?.length ||
 		report.bodies.length !== bodies ||
 		report.bodies.some((body) => !body.measured || body.unmeasured !== 0);
-	const below = thin.thickness < WALL - 1e-6;
+	const below = thin.thickness < minimum - 1e-6;
 	return {
 		kind,
 		status: below ? "warning" : incomplete ? "unknown" : "pass",
-		detail: `${format(thin.thickness)} mm measured · ${WALL} mm minimum.${incomplete ? " Some areas were not checked." : ""}`,
+		detail: `${format(thin.thickness)} mm measured · ${minimum} mm minimum.${incomplete ? " Some areas were not checked." : ""}`,
 		body: thin.body,
 		face: thin.face,
 		point: thin.point,
@@ -135,7 +135,7 @@ export async function verify(client: Client, bodies: number, extents: Point, tar
 	if (size) checks.push(size);
 	const expected = targets?.holes;
 	if (expected?.length) await check("holes", () => holes(client, expected, tolerance));
-	await check("thickness", () => thickness(client, bodies));
+	await check("thickness", () => thickness(client, bodies, targets?.wall ?? minimumWall(targets?.nozzle)));
 	await check("overhang", () => overhang(client));
 	if (bodies > 1) await check("interference", () => interference(client, bodies));
 	// Otherwise its colors cover those of the parts in every later picture.

@@ -395,8 +395,24 @@ export type Design = {
 	tip?: number;
 };
 
+export type MotionTargets = {
+	spaces?: { name: string; at: number[]; size: number[] }[];
+	motions?: (
+		| { body: string; against: string[]; kind: "hinge"; pivot: number[]; axis: "x" | "y" | "z"; degrees: number }
+		| { body: string; against: string[]; kind: "slide"; by: number[] }
+	)[];
+};
+
 /** CAD dimensions in mm, before slicing. Hole centres refer to the XY plane of the saved model. */
-export type DesignTargets = {
+export type DesignTargets = MotionTargets & {
+	/** Minimum wall and nozzle diameter, in mm. */
+	wall?: number;
+	nozzle?: number;
+	/** Fixed named dimensions and dimensions that follow the main version of another design. */
+	lengths?: { name: string; value: number }[];
+	matches?: ({ name: string; design: string; parameter: string; offset?: number } | { body: string; design: string; source_body: string })[];
+	/** Require a clear, support-free orientation in the modeled pose. */
+	support_free?: boolean;
 	x?: number;
 	y?: number;
 	z?: number;
@@ -408,7 +424,20 @@ export type Verification = {
 	targets?: DesignTargets;
 	engine: string;
 	checks: {
-		kind: "thickness" | "overhang" | "interference" | "dimensions" | "holes";
+		kind:
+			| "thickness"
+			| "overhang"
+			| "interference"
+			| "dimensions"
+			| "holes"
+			| "motion"
+			| "clearance"
+			| "stability"
+			| "warping"
+			| "floating"
+			| "length"
+			| "assembly"
+			| "match";
 		status: "pass" | "warning" | "unknown";
 		detail: string;
 		body?: string;

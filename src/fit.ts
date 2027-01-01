@@ -186,7 +186,10 @@ export async function answerFit(input: unknown): Promise<FitTest> {
 			await withCad(async (client) => {
 				await applyWidth(client, test, width);
 				result.version = (await versionNumbers(design))[0]! + 1;
+				const { targets } = (await versionFile(design, version)).verification ?? {};
+				const lengths = (targets?.lengths ?? []).filter((rule) => rule.name !== parameter);
 				await writeVersion(client, {
+					targets: { ...targets, lengths: [...lengths, { name: parameter, value: width }] },
 					design,
 					name,
 					kind,

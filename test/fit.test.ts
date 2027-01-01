@@ -88,6 +88,9 @@ it("models three labelled openings in one strip and applies a single result to t
 	});
 	assert.equal(changes, 5);
 	stop();
+	assert.deepEqual((await listDesigns()).find((item) => item.id === "case")!.versions.find((v) => v.number === 2)!.verification?.targets?.lengths, [
+		{ name: "opening", value: 12.6 },
+	]);
 	assert.deepEqual(await fitParameters("case", 2), [{ name: "opening", value: 12.6 }]);
 	assert.deepEqual(await fitParameters("case", 1), [{ name: "opening", value: 12 }]);
 	await assert.rejects(answerFit({ ...answer, choice: "C" }), Stale);

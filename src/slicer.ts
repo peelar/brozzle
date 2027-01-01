@@ -196,7 +196,9 @@ function configOf(gcode: Buffer): Map<string, string> {
 function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, verification: Verification | undefined, turned: boolean) {
 	const warnings = new Set<string>();
 	// The CAD overhang check measured the saved orientation. A turned part has only the slicer's evidence.
-	const checks = verification?.checks.filter((check) => check.status === "warning" && !(turned && check.kind === "overhang")) ?? [];
+	const checks =
+		verification?.checks.filter((check) => check.status === "warning" && !(turned && ["overhang", "warping", "floating", "stability"].includes(check.kind))) ??
+		[];
 	// The engine reports support_used even when supports were enabled but none were generated.
 	const overhang = checks.some(({ kind }) => kind === "overhang") || gcode.includes("\n; FEATURE: Overhang wall");
 	if (overhang && !gcode.includes("\n; FEATURE: Support")) {
@@ -211,6 +213,14 @@ function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, 
 		interference: "Check that these parts should fuse.",
 		dimensions: "Check the size before printing.",
 		holes: "Check the mounting holes.",
+		match: "Check the matching part.",
+		length: "Check the dimensions.",
+		clearance: "Check the clearance.",
+		motion: "Check the travel.",
+		assembly: "Check the assembly.",
+		stability: "The part may tip.",
+		warping: "The corners may lift.",
+		floating: "Check the first layers.",
 	};
 	for (const { kind, detail } of checks) if (kind !== "overhang") warnings.add(`${advice[kind]} ${detail}`);
 	// This flow never requests a timelapse.

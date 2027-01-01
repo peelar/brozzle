@@ -5,7 +5,7 @@ import { defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { DesignRef, Paint, Slice, SpoolUse } from "./api.ts";
 import { chooseSpools, colorName, colorsIn, paintOf, spoolsFor } from "./colors.ts";
 import { refOf } from "./design-name.ts";
-import { designFile, savedSource, toStl, versionFile } from "./designs.ts";
+import { designFile, findVersion, savedSource, toStl } from "./designs.ts";
 import type { Command, Tray } from "./lan.ts";
 import { filamentProblem, hasSeveralSpools, misfit, requestLanPrint, spoolsOf } from "./lan-print.ts";
 import { addFile, addJob, cancelPause, deleteJob, getFile, getJob, type LibraryFile, listFiles, listJobs, listPauses, pathOf, readChecked } from "./library.ts";
@@ -191,7 +191,7 @@ async function slicePart(
 	const printer = pickProfile(args.printer);
 	const data = readChecked(file);
 	const source = await savedSource(file.name, data);
-	const version = source && (await versionFile(source.design, source.version));
+	const version = source && (await findVersion(source.design, source.version));
 	const plate = version?.plates?.find(({ number }) => number === source?.plate);
 	const paint = plate ? plate.paint : paintOf(version?.bodies);
 	const colors = args.spools && colorsFor(paint, args.spools, args.filament_presets[0]!, target?.printerId, printer);

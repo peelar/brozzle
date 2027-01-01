@@ -6,8 +6,22 @@ import { wordedCheck } from "../../src/design-name.ts";
 import { ModelView } from "./model-view.ts";
 import { wire } from "./studio.ts";
 
-const titles = { thickness: "Wall thickness", overhang: "Overhangs", interference: "Overlap", dimensions: "Dimensions", holes: "Holes" };
-const labels = { warning: "Review", pass: "Passed", unknown: "Incomplete" };
+const titles = {
+	length: "Required size",
+	match: "Linked size",
+	clearance: "Free space",
+	motion: "Moving parts",
+	assembly: "Assembly",
+	floating: "Unsupported starts",
+	stability: "Balance",
+	warping: "Corner lift",
+	thickness: "Wall thickness",
+	overhang: "Overhangs",
+	interference: "Overlap",
+	dimensions: "Dimensions",
+	holes: "Holes",
+};
+const labels = { warning: "Review", pass: "Passed", unknown: "Uncertain" };
 const Actions = UiSchema.TaggedEnum({ Locate: { index: Schema.Number } });
 
 export const Checks = Html.component({
@@ -33,13 +47,13 @@ export const Checks = Html.component({
 			paint,
 			version,
 		} = h.props;
+		const warnings = checks.filter((c) => c.status === "warning").length;
+		const unknown = checks.filter((c) => c.status === "unknown").length;
+		const summary = [warnings && warnings + " to review", unknown && unknown + " uncertain"].filter(Boolean).join(" · ") || checks.length + " checked";
 		return h.details
 			.class("geometry-checks") // Leave the open state to the browser so it survives re-renders.
 			.children(
-				h.summary.children(
-					"Design checks",
-					h.span.class("meta").children(`v${version} · ${checks.filter((c) => c.status === "pass").length}/${checks.length} passed`),
-				),
+				h.summary.children("Design checks", h.span.class("meta").children(`v${version} · ${summary}`)),
 				checks.map(({ kind, detail, status, point, body }, index) =>
 					h.div
 						.key(String(index))

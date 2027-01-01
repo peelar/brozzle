@@ -1568,7 +1568,7 @@ for (const [label, viewport, mobile] of [
 			const summary = page.locator("summary").filter({ hasText: "Design checks" });
 			const open = () => summary.evaluate((el) => (el.parentElement as HTMLDetailsElement).open);
 			const collapsed = async (version: number) => {
-				await summary.getByText(`v${version} · 1/3 passed`).waitFor();
+				await summary.getByText(`v${version} · 1 to review · 1 uncertain`).waitFor();
 				assert.equal(await open(), false);
 			};
 			await collapsed(3);

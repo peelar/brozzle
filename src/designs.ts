@@ -32,6 +32,9 @@ import { BED_FILE, checkPlates, movesTogether, PLATES_FILE, readPlates, splitPla
 import { cleanText, designKind, portable, Refused } from "./portable.ts";
 import { hasOwnPrinters } from "./printers.ts";
 import { stlCorners } from "./project.ts";
+import { checkMotion } from "./motion.ts";
+import { printability } from "./printability.ts";
+import { lengthsOf, matchChecks, refreshMatches } from "./requirements.ts";
 import { verify } from "./verification.ts";
 import { unzip, zipEntries } from "./zip.ts";
 
@@ -129,6 +132,7 @@ export async function listDesigns(): Promise<Design[]> {
 			designs.push({ ...design, id, kind: designKind(design.kind), versions });
 		}
 	}
+	refreshMatches(designs);
 	return designs.sort((a, b) => b.versions[0]!.createdAt.localeCompare(a.versions[0]!.createdAt));
 }
 
@@ -208,6 +212,8 @@ type NewVersion = Pick<DesignFile, "name" | "kind"> &
 	Pick<VersionFile, "note" | "author" | "credit" | "request" | "fit" | "from"> & {
 		design: string | null;
 		targets?: DesignTargets;
+		/** A rejected agent draft must never enter history or the print library. */
+		review?: (report: Verification, stl: string) => Promise<void>;
 		/** The chat it was made in. By default that of the version it was made from. */
 		chat?: string;
 		/** Keeps the design on the version it is on, with the new one ahead of it. */
@@ -223,11 +229,12 @@ export type Written = SavedVersion & { size: DesignVersion["size"]; library: InL
  */
 export async function writeVersion(
 	client: Client,
-	{ design, name, kind, note, author, credit, request, fit, targets, from, chat, isAhead, plates }: NewVersion,
+	{ design, name, kind, note, author, credit, request, fit, targets, from, chat, isAhead, plates, review }: NewVersion,
 ): Promise<Written> {
 	const extents = await measurePrintable(client);
 	const size = extents.map((mm) => Number(mm.toFixed(1))) as DesignVersion["size"];
-	const { parameters: rows, bodies } = await inspect(client);
+	const { parameters: rows, bodies, problems } = await inspect(client);
+	if (review && problems.length) throw new Refused("Correct the failed CAD steps before saving: " + problems.join(". "));
 	const parameters = rows.flatMap(fitParameter);
 	if (design !== null && !(isId(design) && (await versionNumbers(design)).length)) throw new Refused(`There is no design ${design}`);
 	const id = design ?? (await freeId(name));
@@ -255,7 +262,21 @@ export async function writeVersion(
 		made = await bodiesIn(client, folder, stl).catch(() => undefined);
 		const paint = paintOf(made);
 		verification = await verify(client, bodies, extents, targets);
-		const printed = await writePlates(folder, plates ?? [], paint);
+		if (targets) {
+			verification.checks.push(...lengthsOf(targets, parameters));
+			if (targets.matches?.length) {
+				const sources = new Map<string, VersionFile>();
+				for (const { design: source } of targets.matches) {
+					if (source === id || !isId(source)) throw new Refused("Match a length of another saved design.");
+					if (!sources.has(source) && (await versionNumbers(source)).length) sources.set(source, await versionFile(source, await currentVersion(source)));
+				}
+				verification.checks.push(...matchChecks(targets, { parameters, bodies: made }, (source) => sources.get(source)));
+			}
+			if (targets.spaces?.length || targets.motions?.length) verification.checks.push(...(await checkMotion(join(folder, "model.sc"), targets)));
+		}
+		if (!plates?.length) verification.checks.push(...printability(stl, targets?.nozzle ?? 0.4));
+		await review?.(verification, join(folder, "model.stl"));
+		const printed = await writePlates(folder, plates ?? [], paint, targets?.nozzle);
 		if (!printed.length && !(hasBands(paint) && (await paintPictures(folder, stl, paint!)))) await takePictures(client, folder);
 		const version: VersionFile = {
 			number,
@@ -484,7 +505,12 @@ export async function findBodies(): Promise<void> {
 }
 
 /** Cuts each plate out of the version in `folder`, with a picture and geometry checks of its own, and takes the pictures of the whole. */
-async function writePlates(folder: string, areas: readonly PlateArea[], paint: readonly Paint[] | undefined): Promise<NonNullable<VersionFile["plates"]>> {
+async function writePlates(
+	folder: string,
+	areas: readonly PlateArea[],
+	paint: readonly Paint[] | undefined,
+	nozzle = 0.4,
+): Promise<NonNullable<VersionFile["plates"]>> {
 	const stl = await readFile(join(folder, "model.stl"));
 	const split = areas.length ? splitPlates(stl, areas, paint) : [];
 	if (!split.length) return [];
@@ -494,7 +520,8 @@ async function writePlates(folder: string, areas: readonly PlateArea[], paint: r
 			const path = (extension: string) => join(folder, `plate-${plate.number}.${extension}`);
 			await writeFile(path("stl"), mesh);
 			await run(client, "open", { path: path("stl") });
-			const verification = await verify(client, 1, plate.size);
+			const verification = await verify(client, 1, plate.size, { nozzle });
+			verification.checks.push(...printability(mesh, nozzle));
 			if (plate.paint) await openPainted(client, scratch, mesh, plate.paint);
 			await run(client, "screenshot", { view: "iso", source: "model", grid: false, width: 1200, height: 900, path: path("png") });
 			plates.push({ ...plate, verification });
