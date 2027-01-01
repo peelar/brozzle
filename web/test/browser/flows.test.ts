@@ -271,7 +271,7 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(await layout(), stacked);
 			await shot("long-message");
 			// The same field, so the cursor is still in it.
-			await page.keyboard.press("Control+A");
+			await page.keyboard.press("ControlOrMeta+A");
 			await page.keyboard.type("A phone stand");
 			assert.deepEqual(await layout(), mobile ? stacked : oneRow);
 		});

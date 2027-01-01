@@ -186,7 +186,9 @@ test("turn on the phone's address, scan the code and sign the phone out again", 
 	await mac.getByRole("img", { name: /QR code/ }).waitFor();
 	await shot(mac, "connect");
 	assert.equal(Object.keys(tailscale.read().serve.Web).length, 1);
-	const laptop = await (await browser.newContext({ viewport: { width: 1280, height: 850 }, ignoreHTTPSErrors: true })).newPage();
+	// A fixed computer, as the browser otherwise names the one that runs the test.
+	const userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+	const laptop = await (await browser.newContext({ viewport: { width: 1280, height: 850 }, ignoreHTTPSErrors: true, userAgent })).newPage();
 	laptop.setDefaultTimeout(8000);
 	await laptop.goto(await mac.locator("#login-link").textContent());
 	await laptop.getByText("Step 1 of 2").waitFor();
