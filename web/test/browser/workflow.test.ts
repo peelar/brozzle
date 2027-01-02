@@ -795,8 +795,8 @@ for (const [label, viewport, mobile] of [
 				"Cable clip\nv1 · 18 × 12 × 9 mm",
 			]);
 			// Only the clip was printed, and nobody said yet whether it worked.
-			assert.deepEqual(await page.locator(".project-piece").nth(2).locator(".sticker").allInnerTexts(), ["Printed"]);
-			assert.equal(await page.locator(".project-piece .sticker").count(), 1);
+			assert.deepEqual(await page.locator(".project-piece").nth(2).locator(".status-text").allInnerTexts(), ["Printed"]);
+			assert.equal(await page.locator(".project-piece .status-text").count(), 1);
 			assert.equal(await page.getByRole("link", { name: /Assembly instructions/ }).getAttribute("href"), "/designs/cable-box/instructions/" + "c".repeat(32));
 			const line = (name: string) => page.getByRole("button", { name, exact: true });
 			for (const name of ["Warnings (2)", "Notes (2)", "Chats (1)"]) assert.equal(await line(name).getAttribute("aria-expanded"), "false", name);

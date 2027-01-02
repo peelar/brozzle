@@ -222,7 +222,7 @@ const printer = (h: H, connection: Connection, copied: string | null) => {
 							h.strong(name),
 							model && h.span.class("meta").children(model),
 							h.span
-								.class("sticker")
+								.class("status-text")
 								.attr("data-state", problem ? "offline" : state)
 								.children(problem && state === "ready" ? "Not ready" : STATE[state]),
 							problem && h.p.class("printer-problem").children(problem),

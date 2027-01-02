@@ -170,7 +170,7 @@
 	font: 700 13px var(--mono);
 	color: var(--dust);
 }
-.assembly-guide-sticker {
+.assembly-guide-status {
 	position: absolute;
 	top: 14px;
 	right: 14px;
@@ -283,25 +283,24 @@
 .assembly-guide-parts {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 6px;
+	gap: 6px 14px;
 	align-items: center;
 }
-.assembly-guide-chip {
-	background: var(--accent);
-	border: 1.5px solid var(--ink);
-	border-radius: 4px;
-	padding: 2px 8px;
-	font:
-		700 13px/1.3 Archivo,
-		sans-serif;
+.assembly-guide-part {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 14px;
+	font-weight: 700;
+	overflow-wrap: anywhere;
 }
-.assembly-guide-chip.placed {
-	background: var(--wall-dark);
+.assembly-guide-part.bought {
+	font-weight: 500;
 }
-/* A bought part or a tool: named, not printed. */
-.assembly-guide-chip.bought {
-	background: var(--paper);
-	border-style: dashed;
+.assembly-guide-part .icon {
+	width: 16px;
+	height: 16px;
+	color: var(--dust);
 }
 /* What it takes, a line each: a mark, the name, and how it stands. */
 .assembly-needs {

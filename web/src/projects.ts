@@ -879,7 +879,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 					slots: {
 						link: h.a
 							.attrs({ href: AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }), inert: selecting ? "" : undefined })
-							.children(words, state && h.span.class("sticker").attr("data-state", state.state).children(state.text)),
+							.children(words, state && h.span.class("status-text").attr("data-state", state.state).children(state.text)),
 						edit: modify,
 					},
 					onEmit: { Deleted: () => Page.DesignDeleted(), Selected: ({ range }) => selected(design.id, range) },
@@ -943,7 +943,7 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 							// Only the owner says whether it went together.
 							guide.result &&
 								h.span
-									.class("sticker")
+									.class("status-text")
 									.attr("data-state", guide.result.result === "worked" ? "completed" : "held")
 									.children(guide.result.result === "worked" ? "Built" : "Needs a change"),
 							!guide.current && h.p.class("meta").children(`Made for ${guide.name} v${guide.version}`),

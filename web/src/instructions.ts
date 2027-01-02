@@ -244,24 +244,22 @@ const Player = Html.component({
 			.class("assembly-guide")
 			.attrs({ "aria-label": "Assembly instructions", "data-at": !at ? "cover" : end ? "end" : "step" })
 			.children(
-				h.div.class("model-view").children(
-					h.canvas
-						.attrs({ role: "img", tabindex: "0", "aria-label": current ? `${guide.title}, step ${at}: ${current.title}` : guide.title })
-						.onMount(ShowStep({ guide, at, replay })),
-					h.p.class("model-view-failed").children("This browser can’t show 3D."),
-					current && h.p.class("assembly-guide-count").children(h.span(String(at)), h.span(`of ${total}`)),
-					(end || current?.warning) &&
-						h.span
-							.class("sticker assembly-guide-sticker")
-							.attr("data-state", end ? "completed" : "failed")
-							.children(end ? "Built" : "Check fit"),
-					h.div
-						.class("model-tools")
-						.children(
-							current?.from && current.parts.length > 0 && IconButton(h, { label: "Replay", icon: "reload", onPress: Action.Replay() }),
-							end && IconButton(h, { label: "Start over", icon: "reload", onPress: go(0) }),
-						),
-				),
+				h.div
+					.class("model-view")
+					.children(
+						h.canvas
+							.attrs({ role: "img", tabindex: "0", "aria-label": current ? `${guide.title}, step ${at}: ${current.title}` : guide.title })
+							.onMount(ShowStep({ guide, at, replay })),
+						h.p.class("model-view-failed").children("This browser can’t show 3D."),
+						current && h.p.class("assembly-guide-count").children(h.span(String(at)), h.span(`of ${total}`)),
+						current?.warning && h.span.class("status-text assembly-guide-status").attr("data-state", "failed").children("Check fit"),
+						h.div
+							.class("model-tools")
+							.children(
+								current?.from && current.parts.length > 0 && IconButton(h, { label: "Replay", icon: "reload", onPress: Action.Replay() }),
+								end && IconButton(h, { label: "Start over", icon: "reload", onPress: go(0) }),
+							),
+					),
 				h.nav
 					.class("assembly-guide-rail")
 					.attr("aria-label", "Steps")
@@ -293,9 +291,7 @@ const Player = Html.component({
 											Icon(h, "prints"),
 											h.strong(`${bodies.length} printed ${bodies.length === 1 ? "part" : "parts"}`),
 											h.span.class("meta").children(printed),
-											h.span
-												.class("assembly-guide-parts")
-												.children(bodies.map(({ name }) => h.span.class("assembly-guide-chip placed").children(wordedCheck(name)))),
+											h.span.class("assembly-guide-parts").children(bodies.map(({ name }) => h.span.class("assembly-guide-part").children(wordedCheck(name)))),
 										),
 									needs.map(need),
 								),
@@ -311,8 +307,10 @@ const Player = Html.component({
 								[
 									text && h.p(text),
 									h.p.class("assembly-guide-parts").children(
-										indexes.map((index) => parts[index]!.need === undefined && h.span.class("assembly-guide-chip").children(wordedCheck(parts[index]!.name))),
-										uses.map(({ need, count }) => h.span.class("assembly-guide-chip bought").children(amount(count, needs[need]!.name))),
+										indexes.map((index) => parts[index]!.need === undefined && h.span.class("assembly-guide-part").children(wordedCheck(parts[index]!.name))),
+										uses.map(({ need, count }) =>
+											h.span.class("assembly-guide-part bought").children(needs[need]!.tool && Icon(h, "tool"), amount(count, needs[need]!.name)),
+										),
 										from && h.span.class("assembly-guide-side").children(Icon(h, "down").style({ rotate: `${ARROW[from]}deg` }), `from the ${from}`),
 									),
 									warning && h.p.class("warning").children(Icon(h, "alert"), h.span(warning)),

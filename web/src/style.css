@@ -208,35 +208,18 @@ code {
 	font-size: 14px;
 	font-variant-numeric: tabular-nums;
 }
-.sticker {
-	display: inline-block;
-	padding: 3px 8px;
-	border: 1px solid rgb(0 0 0 / 0.18);
-	border-radius: 3px;
-	background: var(--paper);
+.status-text {
+	font-size: 14px;
+	font-weight: 700;
 	color: var(--ink);
-	font-size: 13px;
-	font-stretch: 78%;
-	font-weight: 750;
-	letter-spacing: 0.01em;
-	line-height: 1.25;
-	rotate: -2deg;
-	box-shadow: 1px 2px 0 rgb(0 0 0 / 0.42);
 }
-.sticker[data-state="printing"],
-.sticker.warn {
-	background: var(--accent);
+.status-text:is([data-state="failed"], [data-state="offline"]),
+.printer-panel .printer-problem,
+.watch-alert[data-status="open"] .status-text {
+	color: var(--red);
 }
-.sticker[data-state="completed"] {
-	background: var(--green);
-}
-.sticker[data-state="failed"] {
-	background: var(--red);
-	rotate: 2deg;
-}
-.sticker[data-state="held"] {
-	background: var(--secondary);
-	rotate: 1deg;
+.status-text:is([data-state="completed"], [data-state="ready"]) {
+	color: #286849;
 }
 
 /* Controls: the buttons are in buttons.css. */
@@ -596,20 +579,20 @@ code {
 .chat-row:is(:hover, :focus-within) .chat-archive {
 	opacity: 1;
 }
-.chat-row:is(:hover, :focus-within) .chat-link :is(.sticker, .chat-busy) {
+.chat-row:is(:hover, :focus-within) .chat-link :is(.approval-signal, .chat-busy) {
 	visibility: hidden;
 }
 .chat-row:is(:hover, :focus-within) .chat-name {
 	mask-image: linear-gradient(to left, transparent 34px, #000 60px);
 }
 /* A keyboard gets no tooltip, so the mark moves beside the button and stays in view. */
-.chat-row:has(:focus-visible) .chat-link:has(.sticker, .chat-busy) {
+.chat-row:has(:focus-visible) .chat-link:has(.approval-signal, .chat-busy) {
 	padding-right: 48px;
 }
-.chat-row:has(:focus-visible) .chat-link:has(.sticker, .chat-busy) .chat-name {
+.chat-row:has(:focus-visible) .chat-link:has(.approval-signal, .chat-busy) .chat-name {
 	mask-image: none;
 }
-.chat-row:has(:focus-visible) .chat-link :is(.sticker, .chat-busy) {
+.chat-row:has(:focus-visible) .chat-link :is(.approval-signal, .chat-busy) {
 	visibility: visible;
 }
 /* Without hover it is there for a keyboard or a screen reader only. A finger pulls the row instead. */
@@ -621,7 +604,7 @@ code {
 	.chat-row:not(:has(.chat-archive:focus-visible)) .chat-name {
 		mask-image: none;
 	}
-	.chat-row:not(:has(.chat-archive:focus-visible)) .chat-link :is(.sticker, .chat-busy) {
+	.chat-row:not(:has(.chat-archive:focus-visible)) .chat-link :is(.approval-signal, .chat-busy) {
 		visibility: visible;
 	}
 }
@@ -701,18 +684,16 @@ code {
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
-.chat-link :is(.sticker, .chat-busy) {
+.chat-link :is(.approval-signal, .chat-busy) {
 	flex: none;
 }
-.chat-link .sticker {
+.chat-link .approval-signal {
 	display: inline-flex;
-	padding: 3px 5px;
-	background: var(--secondary);
-	color: var(--ink);
+	color: var(--secondary);
 }
-.chat-link .sticker .icon {
-	width: 16px;
-	height: 16px;
+.chat-link .approval-signal .icon {
+	width: 20px;
+	height: 20px;
 }
 
 /* The menu of a phone. Its button lies over the start of the bar, so that it is in the same place on each page. */
@@ -987,9 +968,11 @@ code {
 }
 .reconnecting {
 	position: absolute;
-	top: 6px;
-	left: 50%;
-	translate: -50%;
+	inset: 0 0 auto;
+	padding: 6px;
+	text-align: center;
+	background: var(--wall);
+	pointer-events: none;
 	z-index: 2;
 }
 .log:focus-visible {
@@ -1505,17 +1488,8 @@ code {
 .approval-linked :is(button, summary, a:not(.approval-job-link)) {
 	position: relative;
 }
-.approval .sticker {
-	background: var(--ink);
-	color: var(--paper);
-	rotate: 3deg;
-	transition:
-		background-color 180ms ease,
-		color 180ms ease;
-}
-.approval[data-status="awaiting_approval"] .sticker {
-	background: var(--secondary);
-	color: var(--ink);
+.approval .status-text {
+	flex: none;
 }
 /* Each part of a file's name is one piece on the line, and breaks inside only when it alone is too long for it. */
 .file-name > [aria-hidden] > span {
@@ -2559,17 +2533,6 @@ button.design-version[aria-expanded="true"] {
 	padding-block: 20px;
 	color: var(--dust);
 }
-.print-state {
-	font-weight: 700;
-	color: var(--ink);
-}
-.print-state[data-state="failed"],
-.printer-panel .printer-problem {
-	color: var(--red);
-}
-.print-state[data-state="completed"] {
-	color: #286849;
-}
 .item .meta {
 	column-gap: 9px;
 }
@@ -2823,15 +2786,9 @@ button.design-version[aria-expanded="true"] {
 	line-height: 1.15;
 	overflow-wrap: anywhere;
 }
-.print-about > header .sticker {
+.print-about > header .status-text {
 	flex: none;
 	margin-top: 4px;
-}
-.print-page[data-status="awaiting_approval"] > .print-about > header .sticker {
-	background: var(--secondary);
-}
-.print-page:is([data-status="starting"], [data-status="waiting"], [data-status="printing"]) > .print-about > header .sticker {
-	background: var(--accent);
 }
 .print-about dl,
 .print-about dd {
@@ -3020,17 +2977,15 @@ button.design-version[aria-expanded="true"] {
 	color: var(--dust);
 	line-height: 1.4;
 }
-/* A small sticker, as on prints: yellow when something worked, red when it didn't. */
 .toast-mark {
 	display: grid;
 	place-items: center;
 	flex: none;
-	width: 30px;
-	height: 30px;
-	border: 1.5px solid var(--ink);
-	border-radius: 5px;
-	background: var(--accent);
-	rotate: -3deg;
+	width: 24px;
+	height: 26px;
+}
+.toast[data-type="success"] .toast-mark {
+	color: #286849;
 }
 .toast-mark .icon {
 	width: 18px;
@@ -3038,9 +2993,7 @@ button.design-version[aria-expanded="true"] {
 	stroke-width: 2.6;
 }
 .toast[data-type="error"] .toast-mark {
-	background: var(--red);
-	color: var(--paper);
-	rotate: 3deg;
+	color: var(--red);
 }
 .toast[data-starting-style],
 .toast[data-ending-style] {
@@ -3276,10 +3229,6 @@ button.design-version[aria-expanded="true"] {
 	border: 2px solid var(--ink);
 	box-shadow: 3px 4px var(--ink);
 }
-:root .sticker[data-state="failed"],
-:root .sticker[data-state="completed"] {
-	color: white;
-}
 :root :focus-visible {
 	outline-color: var(--ink);
 }
@@ -3319,10 +3268,6 @@ button.design-version[aria-expanded="true"] {
 }
 .approval h2 {
 	font-size: clamp(17px, 5vw, 26px);
-}
-.approval .sticker {
-	rotate: -4deg;
-	flex-shrink: 0;
 }
 .eyebrow {
 	font: 12px/1.5 var(--mono);
@@ -4115,8 +4060,7 @@ a.job-link:hover {
 .job-link .progress {
 	grid-column: 1 / -1;
 }
-/* A sticker sits before the arrow. */
-.job-link:has(> .sticker) {
+.job-link:has(> .status-text) {
 	grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 .page > .job-link {
@@ -4470,7 +4414,8 @@ a.job-link:hover {
 	}
 }
 
-.bar .sticker {
+.bar .status-text {
+	color: inherit;
 	flex: none;
 	white-space: nowrap;
 }
@@ -4602,12 +4547,8 @@ a.job-link:hover {
 .printers li + li {
 	border-top: 1px solid var(--line);
 }
-.printers .sticker {
+.printers .status-text {
 	margin-left: auto;
-}
-.sticker[data-state="ready"] {
-	background: var(--secondary);
-	color: var(--ink);
 }
 /* Safari gives its own select a fixed height. */
 .field select {
@@ -5115,7 +5056,7 @@ a.job-link:hover {
 	border-radius: 6px;
 	background: var(--paper);
 }
-.map-node[data-mark="studio"] :is(.map-icon, .sticker) {
+.map-node[data-mark="studio"] .map-icon {
 	background: var(--accent);
 }
 .map-text {
@@ -5143,8 +5084,10 @@ a.job-link:hover {
 	max-width: 100%;
 	font-weight: 700;
 }
-.map-name .sticker {
+.map-name .status-text {
 	flex: none;
+	color: var(--dust);
+	font-weight: 500;
 }
 .map-text small {
 	display: block;
@@ -5701,10 +5644,6 @@ a.job-link:hover {
 }
 .watch-alert::before {
 	background: repeating-linear-gradient(-45deg, var(--ink) 0 14px, var(--red) 14px 28px);
-}
-.watch-alert[data-status="open"] .sticker {
-	background: var(--red);
-	color: white;
 }
 .alert-picture {
 	display: block;

@@ -37,7 +37,7 @@ export const draftView = StudioDef.fragment((h, model: StudioModel) => {
 					title: design?.name || "Open design",
 					name: !!design?.name,
 				},
-				[design?.base && h.span.class("sticker").children(`${design.unsaved === false ? "" : "from "}v${design.base.version}`)],
+				[design?.base && h.span.class("status-text").children(`${design.unsaved === false ? "" : "from "}v${design.base.version}`)],
 			),
 			design === null || design.bodies === 0
 				? h.div

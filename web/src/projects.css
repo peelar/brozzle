@@ -323,7 +323,7 @@
 .project-line > .project-line-text {
 	padding-block: 6px;
 }
-.project-line .sticker {
+.project-line .status-text {
 	flex: none;
 }
 .project-guide {

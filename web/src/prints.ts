@@ -58,10 +58,10 @@ function finishedJobs(model: StudioModel) {
 const printState = (h: H, { halted, state }: BoardItem) =>
 	halted
 		? h.span
-				.class("print-state")
+				.class("status-text")
 				.attr("data-state", halted === "error" ? "failed" : "held")
 				.children(halted === "error" ? "Error" : "Paused")
-		: h.span.class("print-state").attr("data-state", state).children(STATE[state]);
+		: h.span.class("status-text").attr("data-state", state).children(STATE[state]);
 
 const printItem = (
 	h: H,
@@ -256,7 +256,7 @@ const alertCard = (h: H, alert: Alert, { alertBusy }: StudioModel) => {
 			h.header(
 				h.h2.class("tag").children(SAW[alert.problem]),
 				h.span
-					.class("print-state")
+					.class("status-text")
 					.attr("role", "status")
 					.children(isOpen ? "Print watcher" : "Paused"),
 			),

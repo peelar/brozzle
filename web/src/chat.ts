@@ -701,9 +701,9 @@ const pauses = (h: H, { facts, status }: Print) =>
 		h.p.class("approval-pause").children(Icon(h, "pause"), plannedPause(layer, status === "awaiting_approval" ? Date.now() + minutes * 60_000 : null, reason)),
 	);
 
-const sticker = (h: H, print: Print) =>
+const printStatus = (h: H, print: Print) =>
 	h.span
-		.class("sticker")
+		.class("status-text")
 		.attr("role", "status")
 		.children(isDeclined(print) ? "Declined" : PRINT_STATUS[print.status]);
 
@@ -735,7 +735,7 @@ const approvalCard = (h: H, job: string, print: Print, designs: readonly Design[
 						.attrs({ href, "aria-label": `Open print job: ${name}` })
 						.children(isAsking ? "Print this?" : name, Icon(h, "next")),
 				),
-				!isAsking && sticker(h, print),
+				!isAsking && printStatus(h, print),
 			),
 			isAsking && [
 				h.div.children(
@@ -790,7 +790,7 @@ const printJob = (h: H, job: string, print: Print, model: StudioModel, designs: 
 		isLoading,
 		gcode: file?.gcode,
 		state: status,
-		status: sticker(h, print),
+		status: printStatus(h, print),
 		news: isAsking ? [] : [reply, ...(status === "done" ? [] : pauses(h, print))],
 		essentials: [
 			["Time", time],
@@ -1634,7 +1634,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 				.onMount(SwipeToMenu({}).pipe(Mount.map(() => Message.ToggledMenu({ open: true }))))
 				.children(
 					log(h, model),
-					model.entries !== null && model.lost && h.span.class("sticker warn reconnecting").attr("role", "status").children("Reconnecting"),
+					model.entries !== null && model.lost && h.span.class("status-text reconnecting").attr("role", "status").children("Reconnecting"),
 					!model.atBottom &&
 						model.unread &&
 						Button(h, { onPress: Message.ClickedLatest() })

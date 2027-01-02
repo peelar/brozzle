@@ -113,15 +113,7 @@
 	font-weight: 700;
 }
 .poster-lead[data-kind="waiting"] .poster-state {
-	padding: 4px 9px;
-	border: 2px solid var(--ink);
-	border-radius: 5px;
-	background: var(--secondary);
-	box-shadow: 2px 3px 0 var(--ink);
-	font-size: 14px;
 	font-weight: 750;
-	line-height: 1.2;
-	rotate: -3deg;
 }
 .poster-lead[data-kind="done"] .poster-state {
 	font: 400 25px/1.1 var(--marker);

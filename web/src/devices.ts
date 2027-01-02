@@ -46,7 +46,7 @@ const node = (h: H, { icon, name, tag, about = [], action, below, mark }: Node) 
 			),
 			action,
 		);
-const tag = (h: H, text: string) => h.span.class("sticker").children(text);
+const tag = (h: H, text: string) => h.span.class("status-text").children(text);
 
 /** Which computer the studio is, said from where the reader sits. In the Mac app it also opens the window that changes studios. */
 const studioNode = (h: H, { mac, here, name, address }: Place["studio"]) =>
