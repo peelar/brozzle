@@ -19,6 +19,7 @@ import { workspace } from "./account-panel.ts";
 import { isDesktopAgent } from "./portal-common.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { firstRun, printerStep, signIn } from "./connections.ts";
+import { BulkDesignActions, RemoveSelectedDesigns, selectDesignRow } from "./design-actions.ts";
 import { designsView, designView } from "./designs.ts";
 import { draftView } from "./draft.ts";
 import { instructionsView } from "./instructions.ts";
@@ -285,6 +286,8 @@ const StudioNoDeps = StudioDef.make({
 		const defaults = inCloud() ? browserDefaults() : undefined;
 		return $.set({
 			route: $.props.route,
+			designSelection: null,
+			deletingDesigns: false,
 			back: wayFrom($.props.route),
 			...openChat(chatOf($.props.route) ?? null),
 			chats: null,
@@ -334,6 +337,7 @@ const StudioNoDeps = StudioDef.make({
 			return $.evolve({
 				route,
 				back,
+				designSelection: null,
 				menu: false,
 				settingsMenu: false,
 				toolsMenu: false,
@@ -421,6 +425,27 @@ const StudioNoDeps = StudioDef.make({
 			// Its page keeps the chat it was opened from.
 			const chat = route._tag === "Design" && route.params.id === design ? route.search.chat : undefined;
 			return $.run(Navigation.Design.replace({ params: { id: design }, search: { v: version, ...(chat !== undefined && { chat }) } }).pipe(Command.asNoop));
+		},
+		SelectedDesignRow: ($, { design, range, order }) =>
+			$.model.deletingDesigns ? $.model : $.evolve({ designSelection: selectDesignRow($.model.designSelection, design, range, order) }),
+		ClearedDesignSelection: ($) => ($.model.deletingDesigns ? $.model : $.evolve({ designSelection: null })),
+		ConfirmedDesignSelection: ($, { open }) => {
+			const { designSelection, deletingDesigns } = $.model;
+			return designSelection && !deletingDesigns ? $.evolve({ designSelection: { ...designSelection, confirming: open, error: null } }) : $.model;
+		},
+		DeletedDesignSelection: ($) => {
+			const { designSelection, deletingDesigns } = $.model;
+			return designSelection?.confirming && !deletingDesigns
+				? $.evolve({ deletingDesigns: true }).run(RemoveSelectedDesigns.make({ ids: designSelection.ids }))
+				: $.model;
+		},
+		FinishedDesignDeletion: ($, { remaining, error }) => {
+			const { designSelection } = $.model;
+			const next = $.evolve({
+				deletingDesigns: false,
+				designSelection: designSelection && remaining.length ? { ...designSelection, ids: remaining, error } : null,
+			}).run(ReloadDesigns.make(), ReloadProjects.make());
+			return error && !designSelection ? next.send(ToastProvider, complain("Some designs couldn’t be deleted", error)) : next;
 		},
 		DeletedDesignFromList: ($) => $.run(ReloadDesigns.make(), ReloadProjects.make()),
 		DeletedDesign: ($) => $.run(ReloadDesigns.make(), Navigation.Designs.replace().pipe(Command.asNoop)),
@@ -858,7 +883,7 @@ const StudioNoDeps = StudioDef.make({
 					const { route } = model;
 					switch (route._tag) {
 						case "Designs":
-							return designsView(h, setup);
+							return designsView(h, setup, model.designSelection);
 						case "Design":
 							return designView(h, model, "show", route.params.id, route.search, setup, false);
 						case "Adjust":
@@ -877,6 +902,7 @@ const StudioNoDeps = StudioDef.make({
 							return open();
 					}
 				})(),
+				BulkDesignActions(h, model),
 			);
 		}
 		// The cards are in the chat itself, not on its other views. Those of the open chat go first.
@@ -948,6 +974,7 @@ const StudioNoDeps = StudioDef.make({
 				Integrations: () => settingsView(h, model, setup, "Integrations"),
 				NotFound: () => deadEnd(h),
 			}),
+			BulkDesignActions(h, model),
 		);
 	},
 });

@@ -61,6 +61,7 @@ export const projectsView = StudioDef.fragment(
 			key: id ?? "projects",
 			props: {
 				context: { project, projects, designs, chats },
+				designSelection: model.designSelection,
 				prints: model.prints,
 				id,
 				view,
@@ -74,7 +75,12 @@ export const projectsView = StudioDef.fragment(
 				failed,
 				back,
 			},
-			onEmit: { Reload: () => Message.ClickedReload(), Describe: () => Message.ClickedNewDesign(), DesignDeleted: () => Message.DeletedDesignFromList() },
+			onEmit: {
+				Reload: () => Message.ClickedReload(),
+				Describe: () => Message.ClickedNewDesign(),
+				DesignDeleted: () => Message.DeletedDesignFromList(),
+				DesignSelected: (event) => Message.SelectedDesignRow(event),
+			},
 		});
 	},
 );
@@ -169,7 +175,9 @@ function stateOf(print: PiecePrint | undefined, earlier: PiecePrint | undefined)
 /** A design an outside agent has open and hasn't saved. */
 type AgentDraft = { id: string; revision: number; name: string; author: string };
 
+const designSelected = { design: Schema.String, range: Schema.Boolean, order: Schema.Array(Schema.String) };
 const Page = UiSchema.TaggedEnum({
+	DesignSelected: designSelected,
 	Reload: {},
 	/** Starts a chat about a new design. */
 	Describe: {},
@@ -219,7 +227,7 @@ const AgentPreviews = Mount.makeStream("AgentPreviews", {}, () =>
 		),
 	).pipe(Stream.repeat(Schedule.spaced(4000))),
 );
-const Events = UiSchema.TaggedEnum({ Reload: {}, Describe: {}, DesignDeleted: {} });
+const Events = UiSchema.TaggedEnum({ Reload: {}, Describe: {}, DesignDeleted: {}, DesignSelected: designSelected });
 const Model = Schema.Struct({
 	edit: Schema.NullOr(wire<Edit>()),
 	status: Schema.String,
@@ -238,6 +246,7 @@ const ProjectsDef = Html.component({
 	name: "Projects",
 	props: Schema.Struct({
 		context: wire<Context>(),
+		designSelection: wire<StudioModel["designSelection"]>(),
 		prints: wire<StudioModel["prints"]>(),
 		id: Schema.UndefinedOr(Schema.String),
 		view: Schema.UndefinedOr(Schema.String),
@@ -281,6 +290,7 @@ const Projects = ProjectsDef.make({
 	update: {
 		Reload: ($) => $.emit(Events.Reload()),
 		DesignDeleted: ($) => $.emit(Events.DesignDeleted()),
+		DesignSelected: ($, event) => $.emit(Events.DesignSelected(event)),
 		Describe: ($) => $.evolve({ adding: false }).emit(Events.Describe()),
 		Drafts: ($, { drafts }) => $.evolve({ drafts }),
 		// Keep the revision the editor opened with, even when a newer one arrives over SSE.
@@ -338,7 +348,11 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 		filter,
 		failed,
 		context: { project, projects, designs, chats },
+		designSelection,
 	} = h.props;
+	const selecting = designSelection !== null;
+	const order: string[] = [];
+	const selected = (design: string, range: boolean) => Page.DesignSelected({ design, range, order: [...order] });
 	const deleted = h.props.deleted.filter((item) => !model.restored.includes(item.id));
 	const action = (action: Edit["action"] | "copy", label: string, icon: IconName, index = -1, labelled = false, owner = "") =>
 		h.button
@@ -618,8 +632,9 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 						: h.span.class("project-folder", icon === "plug" && "part").children(Icon(h, icon)),
 				);
 		const line = (key: string, href: string, picture: ReturnType<typeof front>, name: string, about: string, toBuy = 0, design?: Design) => {
+			if (design) order.push(design.id);
 			const link = h.a
-				.attr("href", href)
+				.attrs({ href, inert: design && selecting ? "" : undefined })
 				.children(
 					picture,
 					h.div.children(
@@ -632,9 +647,9 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 				design
 					? DesignRow(h, {
 							key: design.id,
-							props: { design, projects, layout: "index" },
+							props: { design, projects, layout: "index", selecting, checked: designSelection?.ids.includes(design.id) ?? false },
 							slots: { link },
-							onEmit: { Deleted: () => Page.DesignDeleted() },
+							onEmit: { Deleted: () => Page.DesignDeleted(), Selected: ({ range }) => selected(design.id, range) },
 						})
 					: link,
 			);
@@ -856,17 +871,18 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 			.class("project-line-text")
 			.children(h.strong(name), h.span.class("meta").children(about), test && h.span.class("meta").children(fitLabel(test)));
 		const modify = edit("design", "Edit " + name + " in this project", index);
+		if (design && saved) order.push(design.id);
 		return design && saved
 			? DesignRow(h, {
 					key: design.id,
-					props: { design, projects, layout: "project" },
+					props: { design, projects, layout: "project", selecting, checked: designSelection?.ids.includes(design.id) ?? false },
 					slots: {
 						link: h.a
-							.attr("href", AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }))
+							.attrs({ href: AppRoute.Design.href({ params: { id: design.id }, search: { v: version } }), inert: selecting ? "" : undefined })
 							.children(words, state && h.span.class("sticker").attr("data-state", state.state).children(state.text)),
 						edit: modify,
 					},
-					onEmit: { Deleted: () => Page.DesignDeleted() },
+					onEmit: { Deleted: () => Page.DesignDeleted(), Selected: ({ range }) => selected(design.id, range) },
 				})
 			: h.div.key(String(index)).class("project-line project-piece").children(words, modify);
 	};

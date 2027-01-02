@@ -683,7 +683,7 @@ const emptyDesigns = <M>(h: Html.H<M>) =>
 /** WebKit deletes what a site stored after seven days of use without a tap on that site, except for one on the Home Screen. Every browser on an iPhone is WebKit. */
 const forgetsSites = () => /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent) && !isInstalled();
 
-const gallery = (h: Html.H<typeof Message.Type>, designs: readonly Design[], canOpen: boolean) =>
+const gallery = (h: Html.H<typeof Message.Type>, designs: readonly Design[], canOpen: boolean, selection: StudioModel["designSelection"]) =>
 	h.div.class("design-gallery").children(
 		designs.length > 0 &&
 			h.p
@@ -697,11 +697,14 @@ const gallery = (h: Html.H<typeof Message.Type>, designs: readonly Design[], can
 						const version = versionOf(design);
 						return h.li.key(design.id).children(
 							DesignRow(h, {
-								props: { design, projects: [], layout: "gallery" },
-								onEmit: { Deleted: () => Message.DeletedDesignFromList() },
+								props: { design, projects: [], layout: "gallery", selecting: selection !== null, checked: selection?.ids.includes(design.id) ?? false },
+								onEmit: {
+									Deleted: () => Message.DeletedDesignFromList(),
+									Selected: ({ range }) => Message.SelectedDesignRow({ design: design.id, range, order: designs.map(({ id }) => id) }),
+								},
 								slots: {
 									link: h.a
-										.attr("href", AppRoute.Design.href({ params: { id: design.id } }))
+										.attrs({ href: AppRoute.Design.href({ params: { id: design.id } }), inert: selection ? "" : undefined })
 										.children(
 											Picture(h, version.pictures[0]),
 											h.div.class("gallery-name").children(design.name),
@@ -718,7 +721,7 @@ const gallery = (h: Html.H<typeof Message.Type>, designs: readonly Design[], can
 	);
 
 /** The designs saved in this browser, for the page without a studio. A studio lists its designs in their projects. */
-export const designsView = StudioDef.fragment((h, setup: Setup) =>
+export const designsView = StudioDef.fragment((h, setup: Setup, selection: StudioModel["designSelection"]) =>
 	h.main.class("page").children(
 		h.header
 			.class("bar")
@@ -730,7 +733,7 @@ export const designsView = StudioDef.fragment((h, setup: Setup) =>
 		AsyncResult.match(h.queries.designs, {
 			onInitial: () => h.ul.class("gallery").attrs({ "aria-busy": "true", "aria-label": "Loading designs" }),
 			onFailure: () => Failed(h, "Couldn’t load your designs.", Message.ClickedReload()),
-			onSuccess: ({ value }) => gallery(h, value, !!cadFor(setup)),
+			onSuccess: ({ value }) => gallery(h, value, !!cadFor(setup), selection),
 		}),
 	),
 );

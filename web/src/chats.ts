@@ -97,9 +97,9 @@ const keepsSwipe = (target: Element, page: HTMLElement) => {
 	return false;
 };
 
-/** Reports a swipe to the right across the page, where the chats are in the menu and not next to it. */
+/** On a phone, open the menu by swiping right. A design row can also be held to select it. */
 export const SwipeToMenu = Mount.makeStream("SwipeToMenu", { args: { row: Schema.optionalKey(Schema.Boolean) } }, (page: HTMLElement, { row }) =>
-	Stream.callback<void>((queue) =>
+	Stream.callback<"swiped" | "held">((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				const narrow = matchMedia("(max-width: 899px)");
@@ -107,19 +107,34 @@ export const SwipeToMenu = Mount.makeStream("SwipeToMenu", { args: { row: Schema
 				const { signal } = listening;
 				let start: { x: number; y: number } | null = null;
 				let sideways = false;
+				let held = false;
+				let timer: ReturnType<typeof setTimeout> | undefined;
 				const onStart = (event: TouchEvent) => {
+					clearTimeout(timer);
 					const touch = event.touches[0]!;
 					sideways = false;
+					held = false;
 					start =
 						narrow.matches && (!row || touch.clientX > 24) && event.touches.length === 1 && !keepsSwipe(event.target as Element, page)
 							? { x: touch.clientX, y: touch.clientY }
 							: null;
+					if (row && start && !(event.target as Element).closest("button")) {
+						timer = setTimeout(() => {
+							held = true;
+							Queue.offerUnsafe(queue, "held");
+						}, 450);
+					}
 				};
 				const onMove = (event: TouchEvent) => {
 					if (!start) return;
+					if (held) {
+						if (event.cancelable) event.preventDefault();
+						return;
+					}
 					const dx = event.touches[0]!.clientX - start.x;
 					const dy = event.touches[0]!.clientY - start.y;
-					// The first clear move decides. One that scrolls the conversation never opens the menu.
+					if (Math.hypot(dx, dy) >= 8) clearTimeout(timer);
+					// The first clear move decides. One that scrolls never opens the menu.
 					if (!sideways) {
 						if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
 						sideways = dx > Math.abs(dy);
@@ -128,16 +143,33 @@ export const SwipeToMenu = Mount.makeStream("SwipeToMenu", { args: { row: Schema
 					if (event.cancelable) event.preventDefault();
 					if (dx < REACH) return;
 					start = null;
-					Queue.offerUnsafe(queue, undefined);
+					Queue.offerUnsafe(queue, "swiped");
 				};
-				const onEnd = () => void (start = null);
+				const onEnd = (event: TouchEvent) => {
+					// A completed hold consumes the tap that would have opened the design.
+					if (held && event.cancelable) event.preventDefault();
+					clearTimeout(timer);
+					start = null;
+					held = false;
+				};
 				page.addEventListener("touchstart", onStart, { passive: true, signal });
 				page.addEventListener("touchmove", onMove, { passive: false, signal });
-				page.addEventListener("touchend", onEnd, { signal });
+				page.addEventListener("touchend", onEnd, { passive: false, signal });
 				page.addEventListener("touchcancel", onEnd, { signal });
-				return listening;
+				if (row)
+					page.addEventListener(
+						"contextmenu",
+						(event) => {
+							if (start || held) event.preventDefault();
+						},
+						{ signal },
+					);
+				return () => {
+					clearTimeout(timer);
+					listening.abort();
+				};
 			}),
-			(listening) => Effect.sync(() => listening.abort()),
+			(stop) => Effect.sync(stop),
 		),
 	),
 );

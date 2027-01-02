@@ -5741,3 +5741,82 @@ a.job-link:hover {
 .gallery-row > .design-row-actions > .icon-button {
 	background: var(--wall);
 }
+
+.design-row {
+	position: relative;
+}
+@media (pointer: coarse) {
+	.design-row > a {
+		-webkit-touch-callout: none;
+		user-select: none;
+	}
+}
+.design-row-selection {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	padding: 0 12px;
+	min-width: 44px;
+	min-height: 44px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--ink);
+	cursor: pointer;
+}
+.design-row-selection:focus-visible {
+	outline-offset: -2px;
+}
+.design-row:has(.design-row-selection) > a {
+	padding-inline-end: 44px;
+}
+.gallery-row:has(.design-row-selection) > a {
+	padding-inline-end: 0;
+}
+.gallery-row .design-row-selection {
+	align-items: flex-start;
+	padding-block-start: 10px;
+}
+.design-check {
+	display: grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border: 2px solid currentColor;
+	border-radius: 4px;
+	background: var(--wall);
+}
+.design-check .icon {
+	width: 16px;
+	height: 16px;
+}
+.design-row-selection[aria-checked="true"] .design-check {
+	background: var(--accent);
+}
+.bulk-designs {
+	position: fixed;
+	z-index: 4;
+	inset-inline: var(--design-selection-start, 0) 0;
+	bottom: calc(12px + var(--safe-bottom));
+	width: max-content;
+	max-width: calc(100% - 24px);
+	margin-inline: auto;
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 8px 12px;
+	border: 1px solid var(--ink);
+	border-radius: 8px;
+	background: var(--wall);
+	box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+}
+@media (min-width: 900px) {
+	.shell:not(.viewer) > .bulk-designs {
+		--design-selection-start: 248px;
+	}
+}
+.shell:has(> .bulk-designs) > main {
+	padding-bottom: calc(96px + var(--safe-bottom));
+}

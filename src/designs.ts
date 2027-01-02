@@ -109,29 +109,34 @@ export const currentVersion = async (id: string) => currentOf(await treeOf(id));
 export async function listDesigns(): Promise<Design[]> {
 	const designs: Design[] = [];
 	for (const id of (await readdir(DESIGNS).catch(() => [])).filter(isId)) {
-		const versions = await Promise.all(
-			(await versionNumbers(id)).map(async (number) => {
-				const url = `api/designs/${id}/v${number}`;
-				const { request: _request, fit: _fit, plates, isTogether, ...version } = await versionFile(id, number);
-				// An id saved here before named a file in Bambuddy's library, which the studio no longer uses.
-				version.libraryFileId = null;
-				const paint = paintOf(version.bodies);
-				return {
-					...version,
-					...(paint && { paint }),
-					...(plates && {
-						plates: plates.map((plate) => ({ ...plate, picture: `${url}/plate-${plate.number}.png`, stl: `${url}/plate-${plate.number}.stl` })),
-					}),
-					// Browsers keep a picture for good, so one that was taken again needs an address of its own.
-					pictures: VIEWS.map((view) => `${url}/${view}.png${isTogether ? "?together" : ""}`),
-					stl: `${url}/model.stl`,
-					source: `${url}/model.sc`,
-				};
-			}),
-		);
-		if (versions.length) {
-			const design = await readJson<DesignFile>(designPath(id));
-			designs.push({ ...design, id, kind: designKind(design.kind), versions });
+		try {
+			const versions = await Promise.all(
+				(await versionNumbers(id)).map(async (number) => {
+					const url = `api/designs/${id}/v${number}`;
+					const { request: _request, fit: _fit, plates, isTogether, ...version } = await versionFile(id, number);
+					// An id saved here before named a file in Bambuddy's library, which the studio no longer uses.
+					version.libraryFileId = null;
+					const paint = paintOf(version.bodies);
+					return {
+						...version,
+						...(paint && { paint }),
+						...(plates && {
+							plates: plates.map((plate) => ({ ...plate, picture: `${url}/plate-${plate.number}.png`, stl: `${url}/plate-${plate.number}.stl` })),
+						}),
+						// Browsers keep a picture for good, so one that was taken again needs an address of its own.
+						pictures: VIEWS.map((view) => `${url}/${view}.png${isTogether ? "?together" : ""}`),
+						stl: `${url}/model.stl`,
+						source: `${url}/model.sc`,
+					};
+				}),
+			);
+			if (versions.length) {
+				const design = await readJson<DesignFile>(designPath(id));
+				designs.push({ ...design, id, kind: designKind(design.kind), versions });
+			}
+		} catch (error) {
+			// A delete can move the whole design after we read its version numbers.
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT" || (await versionNumbers(id)).length) throw error;
 		}
 	}
 	refreshMatches(designs);

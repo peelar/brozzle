@@ -1942,6 +1942,82 @@ for (const [label, viewport, mobile] of [
 			await shot("design-list-deleted");
 		});
 
+		it("selects and deletes designs in bulk from the projects list", async () => {
+			await start("/projects");
+			const actions = page.getByRole("button", { name: "Actions for Drill guide" });
+			const menu = page.getByRole("dialog", { name: "Drill guide", exact: true });
+			const guide = page.getByRole("checkbox", { name: "Drill guide" });
+			const shelf = page.getByRole("checkbox", { name: "Shelf bracket" });
+			const foot = page.getByRole("checkbox", { name: /^Spool dryer foot/ });
+			const bar = page.locator(".bulk-designs");
+			const confirm = page.getByRole("alertdialog");
+
+			await actions.click();
+			await menu.getByRole("button", { name: "Select" }).click();
+			await bar.getByText("1 selected").waitFor();
+			if (!mobile) assert.ok(await guide.evaluate((row) => row === document.activeElement));
+			await bar.getByRole("button", { name: "Cancel" }).click();
+			await bar.waitFor({ state: "detached" });
+
+			const link = page.getByRole("link", { name: /^Drill guide v1/ });
+			if (mobile && !isWebkit) {
+				await link.scrollIntoViewIfNeeded();
+				const { x, y, height } = (await link.boundingBox())!;
+				const cdp = await page.context().newCDPSession(page);
+				await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + 36, y: y + height / 2 }] });
+				await guide.waitFor();
+				await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+				await cdp.detach();
+			} else {
+				await actions.click();
+				await menu.getByRole("button", { name: "Select" }).click();
+			}
+			assert.equal(await guide.getAttribute("aria-checked"), "true");
+			await shelf.click({ modifiers: mobile ? [] : ["Shift"] });
+			assert.equal(await foot.getAttribute("aria-checked"), mobile ? "false" : "true");
+			if (mobile) await foot.tap();
+			await bar.getByText("3 selected").waitFor();
+			await shot("bulk-designs-selected");
+
+			await bar.getByRole("button", { name: "Delete" }).click();
+			await confirm.getByRole("heading", { name: "Delete 3 designs?" }).waitFor();
+			await shot("bulk-designs-confirm");
+			await page.keyboard.press("Escape");
+			await confirm.waitFor({ state: "hidden" });
+			await bar.getByText("3 selected").waitFor();
+			assert.equal(await shelf.getAttribute("aria-checked"), "true");
+			if (!mobile) {
+				await page.keyboard.press("Escape");
+				await bar.waitFor({ state: "detached" });
+				await actions.click();
+				await menu.getByRole("button", { name: "Select" }).click();
+				await shelf.click({ modifiers: ["Shift"] });
+			}
+
+			await bar.getByRole("button", { name: "Delete" }).click();
+			// A refused request only leaves that design in the selection for Retry.
+			await page.route(
+				"**/api/designs/delete",
+				async (route) => {
+					if (route.request().postDataJSON().design === "drill-guide") {
+						await route.fulfill({ status: 409, json: { error: "Try again." } });
+					} else await route.continue();
+				},
+				{ times: 1 },
+			);
+			await confirm.getByRole("button", { name: "Delete" }).click();
+			await confirm.getByText("Couldn’t delete the remaining design.", { exact: false }).waitFor();
+			await shot("bulk-designs-retry");
+			await confirm.getByRole("button", { name: "Retry" }).click();
+			await bar.waitFor({ state: "detached" });
+			await actions.waitFor({ state: "detached" });
+			await page.getByRole("link", { name: "Recently deleted" }).click();
+			for (const name of ["Drill guide", "Shelf bracket", "Spool dryer foot with a rather long name"]) {
+				await page.getByRole("button", { name: `Restore ${name}` }).waitFor();
+			}
+			await shot("bulk-designs-deleted");
+		});
+
 		it("goes back from every other page to where it was opened", async () => {
 			// The old address of the list of designs.
 			await start("/designs");

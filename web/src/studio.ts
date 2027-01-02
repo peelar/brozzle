@@ -194,7 +194,16 @@ const Back = Schema.NullOr(Schema.Struct({ url: Schema.String, by: Schema.Number
 const ChatAction = Schema.Literals(["rename", "move", "delete"]);
 const ChatChange = { chat: Schema.String, action: ChatAction, value: Schema.String };
 
+const DesignSelection = Schema.Struct({
+	ids: Schema.Array(Schema.String),
+	anchor: Schema.String,
+	confirming: Schema.Boolean,
+	error: Schema.NullOr(Schema.String),
+});
+
 const StudioModel = Schema.Struct({
+	designSelection: Schema.NullOr(DesignSelection),
+	deletingDesigns: Schema.Boolean,
 	route: AppRoute,
 	/** The page this one was opened from, `by` history entries back. Null when it was opened directly. */
 	back: Back,
@@ -403,6 +412,11 @@ export const Message = UiSchema.TaggedEnum({
 	SettledAlert: { error: Schema.NullOr(Schema.String) },
 	DeletedDesign: {},
 	DeletedDesignFromList: {},
+	SelectedDesignRow: { design: Schema.String, range: Schema.Boolean, order: Schema.Array(Schema.String) },
+	ClearedDesignSelection: {},
+	ConfirmedDesignSelection: { open: Schema.Boolean },
+	DeletedDesignSelection: {},
+	FinishedDesignDeletion: { remaining: Schema.Array(Schema.String), error: Schema.NullOr(Schema.String) },
 });
 
 const EMPTY: Draft = { text: "", files: [], references: [], messageId: null, sending: false, error: null };
