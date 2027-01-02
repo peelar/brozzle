@@ -140,7 +140,7 @@ const inDesktop = () => isDesktopAgent(globalThis.navigator?.userAgent);
 
 declare global {
 	interface Window {
-		brozzleDesktop?: { version: string; changeStudio?: boolean };
+		brozzleDesktop?: { version: string; changeStudio?: boolean; releaseChannel?: boolean };
 	}
 }
 

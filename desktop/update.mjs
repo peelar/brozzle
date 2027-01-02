@@ -23,21 +23,27 @@ export function agentConfig(bundle, dir) {
 
 export const assetName = "brozzle-macos-arm64.zip";
 const repo = "peelar/brozzle";
-const version = /^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/;
+const version = /^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})(?:-nightly\.([1-9]\d{0,14}))?$/;
 
-export function newer(next, current) {
-	if (typeof next !== "string" || typeof current !== "string" || !version.test(next) || !version.test(current)) return false;
-	const installed = current.split(".").map(Number);
-	for (const [i, part] of next.split(".").entries()) {
-		if (+part !== installed[i]) return +part > installed[i];
-	}
-	return false;
+export function releaseChannel(dir) {
+	return existsSync(join(dir, "nightly")) ? "nightly" : "stable";
 }
 
-export function candidate(release, current) {
-	if (release.draft || release.prerelease || !release.tag_name?.startsWith("v")) return;
+export function newer(next, current, channel = "stable") {
+	const offered = typeof next === "string" && version.exec(next);
+	const installed = typeof current === "string" && version.exec(current);
+	if (!offered || !installed || (offered[4] && channel !== "nightly")) return false;
+	for (let i = 1; i <= 3; i++) {
+		if (offered[i] !== installed[i]) return Number(offered[i]) > Number(installed[i]);
+	}
+	// A stable release follows every nightly with the same major, minor and patch.
+	return !!installed[4] && (!offered[4] || Number(offered[4]) > Number(installed[4]));
+}
+
+export function candidate(release, current, channel = "stable") {
+	if (release.draft || !release.tag_name?.startsWith("v")) return;
 	const next = release.tag_name.slice(1);
-	if (!newer(next, current)) return;
+	if (Boolean(release.prerelease) !== next.includes("-nightly.") || !newer(next, current, channel)) return;
 	const asset = release.assets.find((entry) => entry.name === assetName);
 	if (
 		!asset ||
@@ -136,19 +142,21 @@ function running() {
 }
 
 export async function update({ app, dir, swap, get = download, busy = running, reopen = () => run("/usr/bin/open", app) }) {
+	await rm(join(dir, "requests/check"), { force: true });
 	const staged = join(dir, "Brozzle.app");
 	const marker = join(dir, "ready.json");
 	const restart = join(dir, "requests/restart.json");
 	const request = await readState(restart);
 	if (request) await rm(restart, { force: true });
 	const current = installedVersion(app);
+	const channel = releaseChannel(dir);
 	let ready = await readState(marker);
 	const clear = async () => {
 		await rm(marker, { force: true });
 		await rm(staged, { recursive: true, force: true });
 	};
 	const restarting = request && Math.abs(Date.now() - request.time) < 60_000;
-	if (!ready || !newer(ready.version, current)) {
+	if (!ready || !newer(ready.version, current, channel)) {
 		await clear();
 		ready = undefined;
 	}
@@ -157,9 +165,14 @@ export async function update({ app, dir, swap, get = download, busy = running, r
 		for (let i = 0; i < 60 && busy(); i++) await sleep(500);
 	} else {
 		try {
-			const latest = await get(`https://api.github.com/repos/${repo}/releases/latest`);
-			const next = candidate(await latest.json(), ready?.version ?? current);
-			if (next) ready = await stage(dir, next, get);
+			const releases = `https://api.github.com/repos/${repo}/releases`;
+			const response = await get(channel === "nightly" ? releases : releases + "/latest");
+			const feed = channel === "nightly" ? await response.json() : [await response.json()];
+			let next;
+			for (const release of feed) {
+				next = candidate(release, next?.version ?? ready?.version ?? current, channel) ?? next;
+			}
+			if (next && channel === releaseChannel(dir)) ready = await stage(dir, next, get);
 		} catch (error) {
 			// Without a connection, a closed app still gets the version that is staged.
 			if (!ready || busy()) throw error;
@@ -177,7 +190,7 @@ export async function update({ app, dir, swap, get = download, busy = running, r
 			await clear();
 			throw error;
 		}
-		if (busy() || installedVersion(app) !== current) return;
+		if (busy() || installedVersion(app) !== current || !newer(ready.version, current, releaseChannel(dir))) return;
 		// If there is no permission to replace this bundle, leave it installed and
 		// let the user reopen it. The next hourly check can try again.
 		run(swap, staged, app);

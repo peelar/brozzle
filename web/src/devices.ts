@@ -91,6 +91,9 @@ const map = (h: H, { signingOut }: StudioModel, { sessions, studio }: Place, add
 									tag: tag(h, macApp() ? "This Mac" : "This device"),
 									// The Mac app runs its own studio or uses another, never both.
 									about: [macApp() && !own && "Its own studio is off"],
+									below:
+										macApp()?.releaseChannel &&
+										h.button.class("text-button").attrs({ type: "button", "data-desktop": "release-channel" }).children("Release channel…"),
 									action: !own && signOut(null),
 									mark: "current",
 								})

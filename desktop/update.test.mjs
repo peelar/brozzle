@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { assetName, candidate, installedVersion, newer, readState, update, writeState } from "./update.mjs";
+import { assetName, candidate, installedVersion, newer, readState, releaseChannel, update, writeState } from "./update.mjs";
 
 test("only newer stable numeric releases from the fixed asset path qualify", () => {
 	assert.ok(newer("0.10.0", "0.9.9"));
@@ -19,6 +19,32 @@ test("only newer stable numeric releases from the fixed asset path qualify", () 
 	assert.equal(candidate({ ...release, prerelease: true }, "0.1.0"), undefined);
 	assert.equal(candidate({ ...release, draft: true }, "0.1.0"), undefined);
 	assert.throws(() => candidate({ ...release, assets: [{ ...asset, digest: null }] }, "0.1.0"));
+});
+
+test("nightly updates opt in, compare counters numerically and graduate to the same stable version", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "brozzle-channel-"));
+	t.after(() => rm(dir, { force: true, recursive: true }));
+	assert.equal(releaseChannel(dir), "stable");
+	await writeFile(join(dir, "nightly"), "");
+	assert.equal(releaseChannel(dir), "nightly");
+	const nightly = "0.6.1-nightly.10";
+	const asset = { name: assetName, digest: "sha256:" + "a".repeat(64), size: 10, state: "uploaded" };
+	const preview = { tag_name: "v" + nightly, prerelease: true, assets: [asset] };
+	const previous = "0.6.1-nightly.9";
+	assert.equal(candidate(preview, previous), undefined);
+	assert.equal(candidate(preview, previous, "nightly").version, nightly);
+	assert.equal(candidate({ ...preview, prerelease: false }, previous, "nightly"), undefined);
+	assert.equal(candidate({ ...preview, draft: true }, previous, "nightly"), undefined);
+	assert.equal(newer(previous, nightly, "nightly"), false);
+	assert.equal(newer(nightly, "0.6.1", "nightly"), false);
+	assert.equal(newer(nightly, "0.6.0", "nightly"), true);
+	assert.equal(newer(nightly, "0.6.0"), false);
+	assert.equal(newer("0.6.0", nightly), false);
+	assert.equal(newer("0.6.1", nightly), true);
+	assert.equal(newer("0.6.1", nightly, "nightly"), true);
+	for (const suffix of ["0", "01", "beta", "1/extra", "1.1", "1+hash", ""]) {
+		assert.equal(newer("0.6.1-nightly." + suffix, "0.6.0", "nightly"), false);
+	}
 });
 
 test(
@@ -76,6 +102,7 @@ test(
 			reopen: () => opened++,
 			get: async (url) => {
 				if (url.endsWith("/latest")) return { json: () => release };
+				if (url.endsWith("/releases")) return { json: () => [release] };
 				downloads++;
 				return { body: createReadStream(archive) };
 			},
@@ -144,5 +171,19 @@ test(
 		await writeState(join(dir, "requests/restart.json"), { time: Date.now() });
 		await update({ ...opts, get: offline });
 		assert.equal(opened, 3);
+
+		// Leaving Nightly invalidates a verified, staged preview, even while offline.
+		const channel = join(dir, "nightly");
+		await writeFile(channel, "");
+		await publish("0.15.0-nightly.1");
+		release.prerelease = true;
+		busy = true;
+		await update(opts);
+		assert.equal((await readState(ready)).version, "0.15.0-nightly.1");
+		await rm(channel);
+		busy = false;
+		await assert.rejects(update({ ...opts, get: offline }), /offline/);
+		assert.equal(await readState(ready), undefined);
+		assert.equal(installedVersion(app), "0.14.0");
 	},
 );

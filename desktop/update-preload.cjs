@@ -1,13 +1,16 @@
 // The isolated preload owns the button. The page gets no Node or update API.
 const { contextBridge, ipcRenderer } = require("electron");
 const version = process.argv.find((arg) => arg.startsWith("--brozzle-version="))?.slice("--brozzle-version=".length);
-if (process.isMainFrame && version) contextBridge.exposeInMainWorld("brozzleDesktop", { version, changeStudio: true });
-// Settings → Devices marks its button for the window that changes studios. Only a person's click opens it.
+if (process.isMainFrame && version)
+	contextBridge.exposeInMainWorld("brozzleDesktop", { version, changeStudio: true, releaseChannel: process.argv.includes("--brozzle-release-channel") });
+// Only a person's click in Settings → Devices opens a native dialog. The page can't choose a release channel.
 if (process.isMainFrame)
 	window.addEventListener(
 		"click",
 		(event) => {
-			if (event.isTrusted && event.target instanceof Element && event.target.closest("[data-desktop='change-studio']")) ipcRenderer.send("studio:change");
+			if (!event.isTrusted || !(event.target instanceof Element)) return;
+			if (event.target.closest("[data-desktop='change-studio']")) ipcRenderer.send("studio:change");
+			if (event.target.closest("[data-desktop='release-channel']")) ipcRenderer.send("updates:channel");
 		},
 		true,
 	);

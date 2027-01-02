@@ -2,7 +2,7 @@ import { app, dialog, ipcMain, shell } from "electron";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { agentConfig, label, newer, readState } from "./update.mjs";
+import { agentConfig, label, newer, readState, releaseChannel } from "./update.mjs";
 
 const releases = "https://github.com/peelar/brozzle/releases/latest";
 
@@ -49,7 +49,7 @@ export function desktopUpdates() {
 
 	async function refresh() {
 		const staged = await readState(join(dir, "ready.json"));
-		ready = !existsSync(disabled) && newer(staged?.version, app.getVersion()) ? staged.version : "";
+		ready = !existsSync(disabled) && newer(staged?.version, app.getVersion(), releaseChannel(dir)) ? staged.version : "";
 		if (win && !win.isDestroyed()) win.webContents.send("updates:ready", ready);
 		if (checking) {
 			const result = await readState(join(dir, "result.json"));
@@ -117,8 +117,44 @@ export function desktopUpdates() {
 		if (win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame) void restart();
 	});
 
+	async function chooseChannel() {
+		if (!supported || prompting || restarting) return;
+		const nightly = releaseChannel(dir) === "nightly";
+		prompting = true;
+		const { response } = await dialog.showMessageBox({
+			message: nightly ? "Switch this Mac to Stable?" : "Switch this Mac to Nightly?",
+			detail: nightly
+				? "This Mac will stay on its current version until the next stable release catches up."
+				: "Get the latest changes before they reach Stable. Nightly builds can have bugs.",
+			buttons: [nightly ? "Use Stable" : "Use Nightly", "Cancel"],
+			defaultId: 1,
+			cancelId: 1,
+		});
+		prompting = false;
+		if (response !== 0) return;
+		try {
+			const marker = join(dir, "nightly");
+			if (nightly) rmSync(marker, { force: true });
+			else writeFileSync(marker, "", { mode: 0o600 });
+			checking = 0;
+			await refresh();
+			if (!existsSync(disabled)) {
+				// launchd picks up the request even if a download is in progress.
+				register();
+				writeFileSync(join(dir, "requests/check"), "");
+			}
+		} catch {
+			void notify("Couldn’t apply the update channel. Check that Brozzle is installed in Applications.");
+		}
+	}
+
+	ipcMain.on("updates:channel", (event) => {
+		if (win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame) void chooseChannel();
+	});
+
 	function check() {
-		if (!supported || existsSync(disabled)) return shell.openExternal(releases);
+		if (!supported || existsSync(disabled))
+			return shell.openExternal(releaseChannel(dir) === "nightly" ? "https://github.com/peelar/brozzle/releases" : releases);
 		if (ready) return restart();
 		if (checking && Date.now() - checking < 30 * 60_000) return notify("Brozzle is checking for updates.");
 		try {
@@ -132,6 +168,7 @@ export function desktopUpdates() {
 	}
 
 	return {
+		supported,
 		attach(window) {
 			win = window;
 			win.webContents.on("did-finish-load", () => {
@@ -144,6 +181,7 @@ export function desktopUpdates() {
 				submenu: [
 					{ role: "about" },
 					{ label: "Check for Updates…", click: check },
+					{ label: "Release Channel…", enabled: supported, click: chooseChannel },
 					{
 						label: "Automatically Check for Updates",
 						type: "checkbox",

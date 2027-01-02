@@ -170,7 +170,7 @@ function openStudio(studio, checked = false, embedded = false, first = "/") {
 		webPreferences: {
 			...sandbox,
 			preload: join(import.meta.dirname, "update-preload.cjs"),
-			additionalArguments: [`--brozzle-version=${app.getVersion()}`],
+			additionalArguments: [`--brozzle-version=${app.getVersion()}`, ...(updates.supported ? ["--brozzle-release-channel"] : [])],
 		},
 	});
 	updates.attach(win);
