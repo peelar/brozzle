@@ -38,7 +38,9 @@ if (files.every((path) => path.endsWith(".md"))) {
 
 	// Bun records the Mac app's version in the lockfile even when every dependency stayed the same.
 	const lockChanged = changed(/^bun\.lock$/) && (firstPush || git("diff", '-I^[[:space:]]*"version": "[0-9.]*",$', base, tip, "--", "bun.lock") !== "");
-	const dependencies = changed(/^package\.json$/) || lockChanged;
+	// Changing how checks run doesn't change a dependency or any of the built apps.
+	const manifestChanged = changed(/^package\.json$/) && (firstPush || git("diff", '-I^[[:space:]]*"check(:[^"]*)?": ', base, tip, "--", "package.json") !== "");
+	const dependencies = manifestChanged || lockChanged;
 	const studio = dependencies || changed(/^(src\/|scripts\/(engines|install)\.ts|claude-desktop\/)/);
 	const web = dependencies || changed(/^(web\/(?!test\/desktop\/)|cad\/)/);
 	const desktop = dependencies || changed(/^(desktop\/|web\/test\/desktop\/)/);

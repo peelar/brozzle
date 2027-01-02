@@ -19,7 +19,7 @@
 		"start": "node src/server.ts",
 		"compile": "bun compile --no-script --no-aot --asset src/bambu-ca.pem --asset src/portal.html --asset node_modules/@earendil-works/pi-images/pi-images.wasm src/studio-entry.ts src/assembly-worker.ts src/remix-worker.ts",
 		"connect": "bun scripts/workspace-connect.ts",
-		"check": "bun run --parallel check:lint check:fmt check:types check:web-test check:root-test check:knip",
+		"check": "bun run check:root-test && bun run --parallel check:lint check:fmt check:types check:web-test check:knip",
 		"check:lint": "bun run lint",
 		"check:fmt": "bun fmt --no-script --check",
 		"check:types": "bun check --no-script && bun check --no-script -p web && bun check --no-script -p infra",
