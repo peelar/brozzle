@@ -1056,7 +1056,7 @@ for (const [label, viewport, mobile] of [
 		};
 		const chatActions = () => page.getByRole("button", { name: "Chat actions" });
 		const newChat = async () => {
-			if (mobile) await chatActions().click();
+			if (mobile) await openMenu(page);
 			await page.getByRole("link", { name: "New chat" }).click();
 		};
 
@@ -1247,6 +1247,7 @@ for (const [label, viewport, mobile] of [
 				getComputedStyle(button.closest(".design-actions")!).backgroundColor,
 			]);
 			assert.notEqual(text, background);
+			assert.equal(await page.locator(".design-actions").getByText("New chat", { exact: true }).count(), 0);
 			await shot("chat-actions");
 			await page.keyboard.press("Escape");
 			await archive.waitFor({ state: "hidden" });

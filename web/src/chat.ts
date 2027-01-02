@@ -1637,7 +1637,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 									.children(isNew ? [h.span.class("only-wide").children(title), Wordmark(h, AppRoute.NewChat.href())] : title),
 								h.span.class("gap"),
 							],
-					!isNew &&
+					chat &&
 						Popover(h, {
 							key: "chat-actions",
 							props: { open: model.chatMenu, id: "chat-actions", triggerId: "chat-actions-trigger", align: "end", sideOffset: 4 },
@@ -1655,11 +1655,9 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 										popup.positioner(h.div).children(
 											popup.popup(h.div.class("design-actions")).children(
 												popup.title(h.h2.class("hidden")).children(title),
-												h.a.class("design-action").attr("href", AppRoute.NewChat.href()).children(Icon(h, "compose"), "New chat"),
-												chat &&
-													Button(h, { onPress: Message.ClickedArchive({ chat: chat.id, archived: !chat.archived }) })
-														.class("design-action")
-														.children(Icon(h, chat.archived ? "unarchive" : "archive"), chat.archived ? "Unarchive" : "Archive"),
+												Button(h, { onPress: Message.ClickedArchive({ chat: chat.id, archived: !chat.archived }) })
+													.class("design-action")
+													.children(Icon(h, chat.archived ? "unarchive" : "archive"), chat.archived ? "Unarchive" : "Archive"),
 											),
 										),
 									),
