@@ -20,6 +20,7 @@ import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboard } from "effect/ui/kit";
 import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, MessageReference, Project, Print, Slice } from "../../src/api.ts";
 import { effortName, fitEffort } from "../../src/portable.ts";
+import { chatActions } from "./chat-actions.ts";
 import { awaiting, SwipeToMenu } from "./chats.ts";
 import { designOf, printSubject, refOf, subjectOf } from "../../src/design-name.ts";
 import { isDeclined } from "./printing.ts";
@@ -1605,9 +1606,8 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 	const title = isNew ? "New chat" : (chat?.title ?? "");
 	const { route } = model;
 	// The project the chat belongs to, or the one a new chat starts in.
-	const project = AsyncResult.getOrElse(h.queries.projects, () => []).find(({ id, chats }) =>
-		isNew ? route._tag === "ProjectChat" && id === route.params.id : chats.includes(model.chat!),
-	);
+	const projects = AsyncResult.getOrElse(h.queries.projects, () => []);
+	const project = projects.find(({ id, chats }) => (isNew ? route._tag === "ProjectChat" && id === route.params.id : chats.includes(model.chat!)));
 	const isAsking = awaiting(model).some(({ chat }) => chat === model.chat);
 	return (
 		missingChat(h, model) ||
@@ -1626,32 +1626,7 @@ export const chatView = StudioDef.fragment((h, model: StudioModel) => {
 									.children(isNew ? Wordmark(h, AppRoute.NewChat.href()) : title),
 								h.span.class("gap"),
 							],
-					chat &&
-						Popover(h, {
-							key: "chat-actions",
-							props: { open: model.chatMenu, id: "chat-actions", triggerId: "chat-actions-trigger", align: "end", sideOffset: 4 },
-							onEmit: {
-								RequestedOpen: () => Message.ToggledChatMenu({ open: true }),
-								RequestedClose: () => Message.ToggledChatMenu({ open: false }),
-								Settled: () => undefined,
-							},
-							view: (popup) =>
-								h.div.children(
-									popup
-										.trigger({ element: h.button.class("icon-button").attrs({ id: "chat-actions-trigger", "aria-label": "Chat actions" }) })
-										.children(Icon(h, "more")),
-									popup.portal(h.div)?.children(
-										popup.positioner(h.div).children(
-											popup.popup(h.div.class("design-actions")).children(
-												popup.title(h.h2.class("hidden")).children(title),
-												Button(h, { onPress: Message.ClickedArchive({ chat: chat.id, archived: !chat.archived }) })
-													.class("design-action")
-													.children(Icon(h, chat.archived ? "unarchive" : "archive"), chat.archived ? "Unarchive" : "Archive"),
-											),
-										),
-									),
-								),
-						}),
+					chat && chatActions(h, model, chat, projects),
 				),
 			h.div
 				.key("log")

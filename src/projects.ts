@@ -435,9 +435,12 @@ export function restoreDeleted(commit: Commit, input: unknown): Promise<void> {
 		await commit(async (tx) => {
 			const doc = await tx.doc(ProjectsDoc);
 			const { projects } = doc;
-			doc.deleted = plain(doc.deleted ?? []).filter((one) => one.id !== kept.id);
+			// A chat may have moved or been deleted while the files were being restored.
+			const deleted = plain(doc.deleted ?? []);
+			const restoring = deleted.find((one) => one.id === kept.id)!;
+			doc.deleted = deleted.filter((one) => one.id !== kept.id);
 			const { design, name } = kept;
-			for (const before of kept.projects) {
+			for (const before of restoring.projects) {
 				const project = projects.find((one) => one.id === before.id);
 				if (project) {
 					if (design !== undefined && !holds(project, design) && project.designs.length < 100) putBack(project, before, design);
@@ -480,6 +483,18 @@ export function tidyDeleted(commit: Commit): Promise<void> {
 			doc.deleted = plain(doc.deleted ?? []).filter((kept) => !old.some(({ id }) => id === kept.id));
 		});
 	});
+}
+
+/** Moving a chat leaves existing designs where they are. Restoring a deleted project must not bring the chat back. */
+export async function moveChat(tx: Tx, chat: string, target: string | null): Promise<void> {
+	if (!(await tx.doc(ChatsDoc)).chats[chat]) throw new Refused("There is no such chat.");
+	if (target !== null) await joinProject(tx, target, chat);
+	const { projects, deleted } = await tx.doc(ProjectsDoc);
+	for (const project of [...projects, ...(deleted ?? []).flatMap((one) => one.projects)]) {
+		if (project.id === target || !project.chats.includes(chat)) continue;
+		project.chats.splice(project.chats.indexOf(chat), 1);
+		project.revision++;
+	}
 }
 
 /** A chat started on a project's page is one of its chats. */

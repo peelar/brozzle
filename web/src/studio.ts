@@ -9,6 +9,9 @@ import type {
 	AgentPick,
 	Alert,
 	ArchiveRequest,
+	RenameChatRequest,
+	MoveChatRequest,
+	DeleteChatRequest,
 	Project,
 	RaceView,
 	Account,
@@ -188,6 +191,9 @@ export type Draft = typeof Draft.Type;
 
 const Back = Schema.NullOr(Schema.Struct({ url: Schema.String, by: Schema.Number }));
 
+const ChatAction = Schema.Literals(["rename", "move", "delete"]);
+const ChatChange = { chat: Schema.String, action: ChatAction, value: Schema.String };
+
 const StudioModel = Schema.Struct({
 	route: AppRoute,
 	/** The page this one was opened from, `by` history entries back. Null when it was opened directly. */
@@ -201,6 +207,8 @@ const StudioModel = Schema.Struct({
 	/** The archived chats show below the others. */
 	showArchived: Schema.Boolean,
 	settingsMenu: Schema.Boolean,
+	chatMenu: Schema.Boolean,
+	chatEdit: Schema.NullOr(Schema.Struct({ ...ChatChange, saving: Schema.Boolean, error: Schema.String })),
 	/** The + menu of the message box is open. */
 	toolsMenu: Schema.Boolean,
 	/** The designs to choose from are open over the page. */
@@ -208,7 +216,6 @@ const StudioModel = Schema.Struct({
 	/** The @ search in the message. `designs` is false when Reference opened it, because the + menu has Designs for those. */
 	picker: Schema.NullOr(Schema.Struct({ start: Schema.Number, end: Schema.Number, index: Schema.Number, designs: Schema.Boolean })),
 	/** The model menu of the message box is open. */
-	chatMenu: Schema.Boolean,
 	agentMenu: Schema.Boolean,
 	providerPanel: Schema.NullOr(Schema.String),
 	/** The model and effort picked for a new chat, sent with its first message. */
@@ -358,6 +365,12 @@ export const Message = UiSchema.TaggedEnum({
 	ClickedLatest: {},
 	ToggledTools: { open: Schema.Boolean },
 	ToggledChatMenu: { open: Schema.Boolean },
+	OpenedChatEdit: ChatChange,
+	ChangedChatEdit: { value: Schema.String },
+	CancelledChatEdit: {},
+	SubmittedChatEdit: {},
+	SavedChatEdit: ChatChange,
+	FailedChatEdit: { chat: Schema.String, reason: Schema.String },
 	ToggledAgentMenu: { open: Schema.Boolean },
 	ToggledProvider: { id: Schema.String },
 	/** A model or effort picked in the message box, for the open chat from its next message on. */
@@ -500,6 +513,21 @@ export const Decide = Command.make("Decide", { args: { job: Schema.String, allow
 const send = (path: string, body: object) =>
 	request(path, body).pipe(Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedPost({ reason }) }));
 export const Stop = Command.make("Stop", { args: { chat: Schema.String } }, (stop) => send("stop", stop satisfies StopRequest));
+export const EditChat = Command.make("EditChat", { args: ChatChange }, ({ chat, action, value }) => {
+	const change =
+		action === "rename"
+			? request("chats/rename", { chat, title: value } satisfies RenameChatRequest)
+			: action === "move"
+				? request("chats/move", { chat, project: value || null } satisfies MoveChatRequest)
+				: request("chats/delete", { chat } satisfies DeleteChatRequest);
+	return change.pipe(
+		Effect.match({
+			onSuccess: () => Message.SavedChatEdit({ chat, action, value }),
+			onFailure: (reason) => Message.FailedChatEdit({ chat, reason }),
+		}),
+	);
+});
+
 export const Archive = Command.make("Archive", { args: { chat: Schema.String, archived: Schema.Boolean } }, (change) =>
 	request("chats/archive", change satisfies ArchiveRequest).pipe(
 		Effect.match({ onSuccess: () => Component.noop, onFailure: (reason) => Message.FailedArchive({ ...change, reason }) }),

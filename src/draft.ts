@@ -135,7 +135,7 @@ async function remove(owner: ConversationId): Promise<void> {
 	for (const path of [fileOf(owner), notesFileOf(owner)]) await rm(path, { force: true });
 }
 
-export async function loadDrafts(): Promise<void> {
+export async function loadDrafts(chats: ReadonlySet<string>): Promise<void> {
 	const names = await readdir(FOLDER).catch(() => []);
 	const known = new Set<ConversationId>();
 	for (const name of names) {
@@ -144,6 +144,8 @@ export async function loadDrafts(): Promise<void> {
 		const owner = Number(id) as ConversationId;
 		const notes = await readJson<Notes>(join(FOLDER, name));
 		known.add(owner);
+		// Deletion can be interrupted between the chat commit and removing its draft.
+		if (!chats.has(notes.chat)) continue;
 		// Ids ascend, so the highest one was the last.
 		if (owner < (sessions.get(notes.chat)?.owner ?? 0)) continue;
 		sessions.set(notes.chat, { owner, notes: { ...notes, draft: withoutSteps(notes.draft) }, isWorking: false, ...untold() });
@@ -151,6 +153,18 @@ export async function loadDrafts(): Promise<void> {
 	// Before per-chat notes, a designer could leave just a .sc file for crash recovery.
 	for (const { owner } of sessions.values()) known.delete(owner);
 	for (const owner of known) await remove(owner);
+}
+
+/** A deleted chat leaves its saved versions in the library. Only its working copy goes. */
+export async function discardDraft(chat: string): Promise<void> {
+	if (!sessions.has(chat)) return;
+	await inTurn(chat, async () => {
+		const session = sessions.get(chat);
+		if (!session) return;
+		sessions.delete(chat);
+		await closeProgram(session);
+		await remove(session.owner);
+	});
 }
 
 /** Gives `owner` the design that is open in its chat. */

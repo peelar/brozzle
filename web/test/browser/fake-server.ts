@@ -1764,6 +1764,21 @@ const server = createServer(async (request, response) => {
 			else delete chat.agent;
 			all();
 		}
+		if (name === "chats/rename") {
+			s.chats.find(({ id }) => id === data.chat)!.title = data.title;
+			all();
+		}
+		if (name === "chats/move" || name === "chats/delete") {
+			if (name === "chats/delete") s.chats = s.chats.filter(({ id }) => id !== data.chat);
+			for (const project of s.projects) {
+				const joining = name === "chats/move" && project.id === data.project;
+				if (project.chats.includes(data.chat) === joining) continue;
+				project.chats = joining ? [...project.chats, data.chat] : project.chats.filter((id) => id !== data.chat);
+				project.revision++;
+			}
+			clients.forEach((client) => emit(client, "projects", null));
+			all();
+		}
 		if (name === "chats/archive") {
 			s.chats.find(({ id }) => id === data.chat)!.archived = data.archived;
 			all();

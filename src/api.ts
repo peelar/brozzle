@@ -116,7 +116,7 @@ export type Printer = {
 };
 export type Chat = {
 	id: string;
-	/** How its first message begins. */
+	/** The name given by the person or the studio. */
 	title: string;
 	/** When the last message was sent, in epoch milliseconds. */
 	at: number;
@@ -851,6 +851,9 @@ export type Engine = {
  *   Each `reference` is chat:id, project:id or design:id:version (up to six). Without a chat it starts one. Answers `MessageAnswer`.
  * - `POST /api/decisions`: `DecisionRequest`.
  * - `POST /api/stop`: `StopRequest`. Stops the answer being written in a chat. Prints go on.
+ * - `POST /api/chats/rename`: `RenameChatRequest`. Replaces the automatic title.
+ * - `POST /api/chats/move`: `MoveChatRequest`. Moves the chat alone. A null project takes it out of all projects.
+ * - `POST /api/chats/delete`: `DeleteChatRequest`. Removes an idle chat and its draft from the studio. Saved designs and prints stay.
  * - `POST /api/chats/archive`: `ArchiveRequest`. Hides a chat from the list or brings it back. Its messages and designs stay.
  * - `POST /api/sign-in`: starts a ChatGPT sign-in. Its link comes as an `account` event.
  * - `POST /api/sign-in/finish`: `{ address }`, the one ChatGPT sent the browser to. Only needed on another computer than the studio's.
@@ -861,6 +864,9 @@ export type Engine = {
  */
 export type DecisionRequest = { job: string; allow: boolean };
 export type StopRequest = { chat: string };
+export type RenameChatRequest = { chat: string; title: string };
+export type MoveChatRequest = { chat: string; project: string | null };
+export type DeleteChatRequest = { chat: string };
 export type ArchiveRequest = { chat: string; archived: boolean };
 export type MessageAnswer = { chat: string };
 export type DraftRequest = { chat: string; revision: number } & ({ parameters: Record<string, string> } | { step: "back" | "forward" });

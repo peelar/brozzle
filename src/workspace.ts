@@ -6,7 +6,7 @@ import { extname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
-import { type Conversation, type ConversationView, type EntryRecord, type InputSubmissionDraft } from "@earendil-works/pi-durable";
+import { type Conversation, type ConversationView, type EntryRecord, InboxDoc, type InputSubmissionDraft, LiveDoc } from "@earendil-works/pi-durable";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { addFilaments, listAdded, MAX_FILAMENTS, removeFilament, setFilamentDefault } from "./filaments.ts";
@@ -17,6 +17,9 @@ import { CHATGPT_PROVIDER, OPENAI_API_PROVIDER } from "./providers.ts";
 import type {
 	AgentChange,
 	ArchiveRequest,
+	DeleteChatRequest,
+	MoveChatRequest,
+	RenameChatRequest,
 	AssistantPart,
 	Chat,
 	ChatEntry,
@@ -45,7 +48,7 @@ import { answerFit, fitStl, listFits, onFitsChanged, previewFit } from "./fit.ts
 import { printSubject } from "./design-name.ts";
 import { sliceDesign } from "./lan-tools.ts";
 import { createQueue, DESIGNS, listDesigns, onDesignsChanged, platesIn, rebuild, saveFromBrowser, Stale } from "./designs.ts";
-import { changeDraft, draftFile, draftStep, getDraft, goTo, onDraftChanged, type SaveDetails, takeNews, UPLOADS } from "./draft.ts";
+import { changeDraft, discardDraft, draftFile, draftStep, getDraft, goTo, onDraftChanged, type SaveDetails, takeNews, UPLOADS } from "./draft.ts";
 import { liveStill, readPhoto } from "./camera.ts";
 import { directPrinters, enqueuePrint, preparePrint, queueReprint } from "./direct-queue.ts";
 import { zoneOf } from "./clock.ts";
@@ -72,6 +75,7 @@ import {
 	houseDesign,
 	joinProject,
 	listDeleted,
+	moveChat,
 	placeDesign,
 	ProjectsDoc,
 	removeDesign,
@@ -420,12 +424,16 @@ async function showRaces(id: string, send: Send): Promise<() => void> {
 	};
 }
 
-async function showChats(send: Send): Promise<() => void> {
+async function showChats(send: Send, open: string | null): Promise<() => void> {
 	const stored = (await harness.watchDoc(ChatsDoc, context))!;
 	const tasks = await harness.watchTaskGraph(context);
 	let last: Chat[] | undefined;
 	const show = async () => {
 		const list = listChats(stored.value.chats, tasks.value);
+		if (open !== null && !list.some(({ id }) => id === open)) {
+			send("chat", null);
+			open = null;
+		}
 		if (!isDeepStrictEqual(list, last)) send("chats", (last = list));
 	};
 	await show();
@@ -515,16 +523,21 @@ async function events(id: string | null, request: IncomingMessage, response: Ser
 			untilClosed(onDraftChanged((chat, draft) => chat === id && send("draft", draft)));
 			untilClosed(await showRaces(id, send));
 			untilClosed(await showChat(chat, send));
-		} else send("chat", null);
+		}
 	}
 	untilClosed(await showPrints(send));
-	untilClosed(await showChats(send));
+	untilClosed(await showChats(send, id));
 }
 
 async function chatOf(id: unknown): Promise<Conversation> {
 	const chat = await chats.find(String(id));
 	if (!chat || (await harness.snapshot(ChatsDoc, context))!.chats[String(id)]?.race) throw new BadRequest("There is no such chat");
 	return chat;
+}
+
+function selectedChat(id: unknown) {
+	if (typeof id !== "string") throw new BadRequest("Choose a chat.");
+	return chatOf(id);
 }
 
 async function messageReferences(keys: FormDataEntryValue[], notes: string[]) {
@@ -672,9 +685,36 @@ async function decide({ job, allow }: DecisionRequest): Promise<void> {
 	await harness.signal(task as never, Decision, DECISION_KEY, { allow, at: Date.now() }, context);
 }
 
+/** pi-durable keeps an append-only transcript. The studio and the agent read only chats still in ChatsDoc. */
+async function deleteChat(chat: Conversation) {
+	const id = String(chat.id);
+	const removed = await chat.commit(async (tx) => {
+		if ((await tx.doc(LiveDoc, chat.id)).run || (await tx.doc(InboxDoc, chat.id)).items.length)
+			throw new Refused("Wait for the agent to finish or stop it before deleting this chat.");
+		const { prints } = await tx.doc(PrintsDoc);
+		if (Object.values(prints).some((print) => print.chat === id && print.status !== "done"))
+			throw new Refused("Finish or decline this chat’s print before deleting the chat.");
+		const { races } = await tx.doc(RacesDoc);
+		const ids = [id];
+		for (const race of Object.values(races)) {
+			if (race.chat !== id) continue;
+			if (!race.endedAt) throw new Refused("Wait for the race to finish or stop it before deleting this chat.");
+			ids.push(...race.racers.map((racer) => racer.chat));
+			delete races[race.id];
+		}
+		await moveChat(tx, id, null);
+		const { chats } = await tx.doc(ChatsDoc);
+		for (const one of ids) delete chats[one];
+		return ids;
+	}, context);
+	// Startup also discards drafts whose chats are gone if cleanup was interrupted.
+	await Promise.all(removed.map(discardDraft)).catch((error) => console.error("Couldn’t remove a deleted chat’s draft:", error));
+}
+
 async function chatPicture(entryId: number, index: number) {
 	const entry = await harness.commit((tx) => tx.entry(entryId as never), context);
-	const content = entry?.model?.[0]?.content;
+	if (!entry || !(await harness.snapshot(ChatsDoc, context))!.chats[String(entry.conversationId)]) return;
+	const content = entry.model?.[0]?.content;
 	const part = Array.isArray(content) ? content[index] : undefined;
 	return part?.type === "image" ? { data: Buffer.from(part.data, "base64"), mimeType: part.mimeType } : undefined;
 }
@@ -915,6 +955,20 @@ async function post(pathname: string, request: IncomingMessage): Promise<unknown
 			return rebuild((await body.json()) as RebuildRequest);
 		case "/api/stop":
 			return (await chatOf(((await body.json()) as StopRequest).chat)).abort(context);
+		case "/api/chats/rename": {
+			const { chat, title } = ((await body.json().catch(() => null)) ?? {}) as Partial<RenameChatRequest>;
+			return chats.rename(await selectedChat(chat), title);
+		}
+		case "/api/chats/move": {
+			const { chat, project } = ((await body.json().catch(() => null)) ?? {}) as Partial<MoveChatRequest>;
+			if (project !== null && typeof project !== "string") throw new BadRequest("Choose a project.");
+			const conversation = await selectedChat(chat);
+			return conversation.commit((tx) => moveChat(tx, String(conversation.id), project), context);
+		}
+		case "/api/chats/delete": {
+			const { chat } = ((await body.json().catch(() => null)) ?? {}) as Partial<DeleteChatRequest>;
+			return deleteChat(await selectedChat(chat));
+		}
 		case "/api/chats/archive": {
 			const { chat, archived } = ((await body.json().catch(() => null)) ?? {}) as Partial<ArchiveRequest>;
 			if (typeof archived !== "boolean") throw new BadRequest("Say whether to archive the chat");

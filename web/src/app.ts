@@ -5,6 +5,7 @@ import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { Drawer, NavigationLinks, Toaster, ToasterRelay, ToastProvider } from "effect/ui/kit";
 import type { AssistantPart, ChatEntry } from "../../src/api.ts";
 import { PRINTER } from "../../src/presets.ts";
+import { cleanText, MAX_CHAT_TITLE } from "../../src/portable.ts";
 import { FILAMENT_NAMES } from "../../src/project.ts";
 import { browserDefaults, RememberPrinter } from "./browser-printer.ts";
 import { cadFor } from "./cad.ts";
@@ -31,6 +32,7 @@ import {
 	AgentModels,
 	AppRoute,
 	Archive,
+	EditChat,
 	AttachModel,
 	ChooseAgent,
 	ReloadAgentModels,
@@ -293,6 +295,7 @@ const StudioNoDeps = StudioDef.make({
 			choosingDesign: false,
 			picker: null,
 			chatMenu: false,
+			chatEdit: null,
 			agentMenu: false,
 			providerPanel: null,
 			newAgent: {},
@@ -337,6 +340,7 @@ const StudioNoDeps = StudioDef.make({
 				choosingDesign: false,
 				picker: null,
 				chatMenu: false,
+				chatEdit: null,
 				agentMenu: false,
 				providerPanel: null,
 				voice: null,
@@ -627,6 +631,29 @@ const StudioNoDeps = StudioDef.make({
 			$.evolve({ decided: (jobs) => jobs.filter((other) => other !== job) }).send(ToastProvider, complain("Your answer didn't get through", reason)),
 
 		ClickedStop: ($) => ($.model.chat === null ? $.model : $.run(Stop.make({ chat: $.model.chat }))),
+		OpenedChatEdit: ($, { chat, action, value }) => $.evolve({ chatMenu: false, chatEdit: { chat, action, value, saving: false, error: "" } }),
+		ChangedChatEdit: ($, { value }) => $.evolve({ chatEdit: (edit) => edit && { ...edit, value, error: "" } }),
+		CancelledChatEdit: ($) => ($.model.chatEdit?.saving ? $.model : $.evolve({ chatEdit: null })),
+		SubmittedChatEdit: ($) => {
+			const edit = $.model.chatEdit;
+			if (!edit || edit.saving) return $.model;
+			const { chat, action, value } = edit;
+			return $.evolve({ chatEdit: { ...edit, saving: true, error: "" } }).run(
+				EditChat.make({ chat, action, value: action === "rename" ? cleanText(value, MAX_CHAT_TITLE) : value }),
+			);
+		},
+		FailedChatEdit: ($, { chat, reason }) => $.evolve({ chatEdit: (edit) => (edit?.chat === chat ? { ...edit, saving: false, error: reason } : edit) }),
+		SavedChatEdit: ($, { chat, action, value }) => {
+			const next = $.evolve({ chatEdit: (edit) => (edit?.chat === chat ? null : edit) });
+			if (action === "move") return next.run(ReloadProjects.make());
+			if (action === "rename")
+				return next.evolve({ chats: (chats) => chats?.map((other) => (other.id === chat ? { ...other, title: value } : other)) ?? null });
+			const remaining = $.model.chats?.filter((other) => other.id !== chat) ?? [];
+			const removed = next
+				.evolve({ ...withoutDraft($.model, chat), chats: remaining, showArchived: $.model.showArchived && remaining.some((other) => other.archived) })
+				.run(ReloadProjects.make());
+			return chatOf($.model.route) === chat ? removed.run(Navigation.NewChat.replace().pipe(Command.asNoop)) : removed;
+		},
 		ClickedArchive: ($, { chat, archived }) => {
 			const { chats, route } = $.model;
 			const shown = (chats ?? []).filter((other) => !other.archived);

@@ -82,6 +82,9 @@ const RULED = [
 	"alone:/designs",
 	"/prints|Menu",
 	"/chats/7|Chat actions",
+	"/chats/5|Chat actions|Rename",
+	"/chats/5|Chat actions|Move to project",
+	"/chats/5|Chat actions|Delete",
 	"/chats/7|Add",
 	"/|Model: GPT-6.3 Astra, effort Medium. Change it for this chat",
 	"/chats/5|Add|Designs Draw on one or add it",
@@ -1057,6 +1060,10 @@ for (const [label, viewport, mobile] of [
 			await page.locator(".menu").waitFor({ state: "detached" });
 		};
 		const chatActions = () => page.getByRole("button", { name: "Chat actions" });
+		const chooseChatAction = async (name: string) => {
+			await chatActions().click();
+			await page.locator(".design-actions").getByRole("button", { name, exact: true }).click();
+		};
 		const newChat = async () => {
 			if (mobile) await openMenu(page);
 			await page.getByRole("link", { name: "New chat" }).click();
@@ -1237,6 +1244,59 @@ for (const [label, viewport, mobile] of [
 			await start("/");
 			await swipe(chat, 200, 0);
 			await menu.waitFor();
+		});
+
+		it("renames the open chat and moves it to a project", async () => {
+			await start("/chats/5");
+			await chooseChatAction("Rename");
+			const name = page.getByRole("textbox", { name: "Chat name" });
+			assert.equal(await name.inputValue(), "Drawer dividers for the workshop");
+			await name.fill("PETG dividers");
+			await shot("chat-rename");
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+			const title = page.getByRole("heading", { name: "PETG dividers", level: 1 });
+			await title.waitFor();
+			await chooseChatAction("Move to project");
+			const picker = page.getByRole("combobox", { name: "Project" });
+			assert.equal(await picker.inputValue(), "");
+			await picker.selectOption({ label: "Drawer dividers" });
+			await shot("chat-move");
+			await page.getByRole("button", { name: "Move", exact: true }).click();
+			const project = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Drawer dividers" });
+			await project.waitFor();
+			await page.reload();
+			await title.waitFor();
+			assert.equal(await project.getAttribute("href"), "/projects/drawers");
+			await shot("chat-moved");
+			await chooseChatAction("Move to project");
+			assert.equal(await picker.inputValue(), "drawers");
+			await picker.selectOption({ label: "No project" });
+			await page.getByRole("button", { name: "Move", exact: true }).click();
+			await project.waitFor({ state: "detached" });
+			await title.waitFor();
+		});
+
+		it("deletes the open chat only after confirmation", async () => {
+			await start("/chats/5");
+			await chooseChatAction("Delete");
+			const confirm = page.getByRole("alertdialog");
+			await confirm.waitFor();
+			await shot("chat-delete");
+			await confirm.getByRole("button", { name: "Cancel" }).click();
+			await confirm.waitFor({ state: "hidden" });
+			assert.ok(!(await log()).includes("POST /api/chats/delete"));
+			await chooseChatAction("Delete");
+			const remove = confirm.getByRole("button", { name: "Delete", exact: true });
+			await fake("fail?path=chats/delete");
+			await remove.click();
+			await confirm.getByText(/The studio is restarting/).waitFor();
+			assert.equal(new URL(page.url()).pathname, "/chats/5");
+			await shot("chat-delete-failed");
+			await remove.click();
+			await page.locator(".welcome").waitFor();
+			await page.goto(url + "/chats/5");
+			await page.getByText("Chat missing").waitFor();
+			assert.equal(await chatActions().count(), 0);
 		});
 
 		it("archives and unarchives the open chat from its header", async () => {

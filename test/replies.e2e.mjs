@@ -94,6 +94,9 @@ test("an answer notifies the phone only while its chat is out of sight", { timeo
 	const first = await send("Make a hook for my desk");
 	await page.waitForURL(/\/chats\/\d+$/);
 	const url = new URL(page.url()).pathname;
+	const refused = await access(origin, "/api/chats/delete", { chat: url.split("/").at(-1) }, cookie);
+	assert.equal(refused.status, 400);
+	assert.match((await refused.json()).error, /agent to finish/);
 	first.answer("Reading along.");
 	await page.getByText("Reading along.").waitFor();
 	await quiet();

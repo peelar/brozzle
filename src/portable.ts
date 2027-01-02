@@ -146,6 +146,7 @@ function readMesh(data: Uint8Array) {
 	};
 }
 
+export const MAX_CHAT_TITLE = 100;
 export const cleanText = (value: unknown, limit: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, limit) : "");
 
 export const makeShare = (name: string, kind: Share["kind"], note: string, design: unknown, plates?: readonly PlateArea[]): Share => ({

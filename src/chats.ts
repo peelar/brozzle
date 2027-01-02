@@ -15,13 +15,14 @@ import {
 } from "@earendil-works/pi-durable";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { AgentChange, AgentPick, Chat, Effort } from "./api.ts";
-import { fitEffort } from "./portable.ts";
+import { cleanText, fitEffort, MAX_CHAT_TITLE, Refused } from "./portable.ts";
 
 type Stored = Pick<Chat, "title" | "at"> & {
 	/** The message that started it. */
 	messageId: string | null;
 	/** While the title is only the start of the first message: the task that names the chat, or "" when none runs. */
 	naming?: string;
+	renamed?: true;
 	external?: boolean;
 	/** The chat whose race this one runs in, with one of the models. Only that race shows it. */
 	race?: string;
@@ -56,7 +57,6 @@ export const ChatsDoc = defineDoc<{ chats: Record<string, Stored>; namedOld?: tr
 
 const conversationOf = (id: string) => Number(id) as ConversationId;
 
-const MAX_TITLE = 100;
 /** One plain line: no Markdown, quotes or closing punctuation, whoever wrote it. */
 export function cleanTitle(text: string) {
 	const line = text
@@ -71,7 +71,7 @@ export function cleanTitle(text: string) {
 		.replace(/^(?:title|name)\s*:\s*/i, "")
 		.replace(/^["'“”‘’«»„\s]+/, "")
 		.replace(/["'“”‘’«»„\s.,:;!?…]+$/, "")
-		.slice(0, MAX_TITLE);
+		.slice(0, MAX_CHAT_TITLE);
 }
 export const titleOf = ({ text, files }: { text: string; files: readonly string[] }) => cleanTitle(text) || cleanTitle(files.join(", "));
 
@@ -114,6 +114,7 @@ export const NameChat = defineTask<{ at: number }, NamingState, null>({
 					}
 					return { status: "terminal", outcome: { status: "completed", result: null } };
 				}, context);
+			if ((await runtime.snapshot(ChatsDoc, context))?.chats[String(runtime.conversationId)]?.naming !== String(runtime.taskId)) return finish();
 			const { model: ref } = await runtime.agent(context);
 			let problem: string;
 			try {
@@ -168,12 +169,12 @@ export async function nameOldChats(harness: Harness): Promise<void> {
 	const { chats, namedOld } = (await harness.snapshot(ChatsDoc, context))!;
 	if (namedOld) return;
 	const unnamed: string[] = [];
-	for (const [id, { title, external, race, naming }] of Object.entries(chats)) {
-		if (external || race || naming !== undefined) continue;
+	for (const [id, { title, external, race, naming, renamed }] of Object.entries(chats)) {
+		if (external || race || renamed || naming !== undefined) continue;
 		const { items } = (await (await harness.conversation(conversationOf(id), context))?.entries(firstMessage, 100, undefined, context)) ?? { items: [] };
 		const first = items.find(({ kind }) => kind === "studio.message")?.data as FirstMessage | undefined;
 		// Before titles were cleaned, they were the start of the whole message.
-		const start = first && (first.text || first.files.join(", ")).replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
+		const start = first && (first.text || first.files.join(", ")).replace(/\s+/g, " ").trim().slice(0, MAX_CHAT_TITLE);
 		if (first && [titleOf(first), start].includes(title)) unnamed.push(id);
 	}
 	unnamed.sort((a, b) => chats[b]!.at - chats[a]!.at);
@@ -195,9 +196,9 @@ export function listChats(stored: Readonly<Record<string, Stored>>, { tasks }: T
 		Object.entries(stored)
 			.filter(([, chat]) => !chat.external && !chat.race)
 			// Chats from before titles were cleaned keep their Markdown in storage.
-			.map(([id, { title, at, archived, agent }]) => ({
+			.map(([id, { title, renamed, at, archived, agent }]) => ({
 				id,
-				title: cleanTitle(title) || title,
+				title: renamed ? title : cleanTitle(title) || title,
 				at,
 				busy: busy.has(id),
 				archived: !!archived,
@@ -232,6 +233,13 @@ export async function startRacer(
 	await configure(tx, id, agent(stored, pick, true));
 	stored.chats[String(id)] = { title, at: Date.now(), messageId, race: String(parent), agent: pick };
 	return String(id);
+}
+
+/** Check membership in the same commit as the change. Another device may have deleted the chat. */
+function storedChat(chats: Record<string, Stored>, id: string) {
+	const stored = chats[id];
+	if (!stored) throw new Refused("There is no such chat.");
+	return stored;
 }
 
 export function createChats(harness: Harness, agent: MakeAgent) {
@@ -270,7 +278,7 @@ export function createChats(harness: Harness, agent: MakeAgent) {
 		/** Writing in an archived chat brings it back. `zone` is the time zone of the browser it came from. */
 		send(chat: Conversation, input: InputSubmissionDraft, zone?: string): Promise<SubmissionId> {
 			return chat.commit(async (tx) => {
-				const stored = (await tx.doc(ChatsDoc)).chats[String(chat.id)]!;
+				const stored = storedChat((await tx.doc(ChatsDoc)).chats, String(chat.id));
 				stored.at = Date.now();
 				delete stored.archived;
 				if (zone) stored.zone = zone;
@@ -280,10 +288,21 @@ export function createChats(harness: Harness, agent: MakeAgent) {
 			}, context);
 		},
 
+		async rename(chat: Conversation, input: unknown): Promise<void> {
+			const title = cleanText(input, MAX_CHAT_TITLE + 1);
+			if (!title || title.length > MAX_CHAT_TITLE) throw new Refused(`Enter a chat name of up to ${MAX_CHAT_TITLE} characters.`);
+			await chat.commit(async (tx) => {
+				const stored = storedChat((await tx.doc(ChatsDoc)).chats, String(chat.id));
+				stored.title = title;
+				stored.renamed = true;
+				delete stored.naming;
+			}, context);
+		},
+
 		/** Only hides it: its messages, designs and any work still running stay. */
 		async archive(chat: Conversation, archived: boolean): Promise<void> {
 			await chat.commit(async (tx) => {
-				const stored = (await tx.doc(ChatsDoc)).chats[String(chat.id)]!;
+				const stored = storedChat((await tx.doc(ChatsDoc)).chats, String(chat.id));
 				if (archived) stored.archived = true;
 				else delete stored.archived;
 			}, context);
@@ -293,7 +312,7 @@ export function createChats(harness: Harness, agent: MakeAgent) {
 		async choose(chat: Conversation, change: AgentChange): Promise<void> {
 			await chat.commit(async (tx) => {
 				const doc = await tx.doc(ChatsDoc);
-				const stored = doc.chats[String(chat.id)]!;
+				const stored = storedChat(doc.chats, String(chat.id));
 				const own = { ...stored.agent };
 				apply(own, change);
 				if (Object.keys(own).length > 0) stored.agent = own as AgentPick;

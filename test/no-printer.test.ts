@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import type { Chat, ChatEntry, Design, MessageAnswer, Rebuilt, SaveRequest } from "../src/api.ts";
+import type { Chat, ChatEntry, Deleted, Design, MessageAnswer, Project, Rebuilt, SaveRequest } from "../src/api.ts";
 
 const PORT = 8131;
 const URL_ = `http://localhost:${PORT}`;
@@ -34,20 +34,26 @@ const save = (change: Partial<SaveRequest>): SaveRequest => ({
 describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not installed" }, () => {
 	let server: ChildProcess;
 	let data: string;
-	before(async () => {
-		data = mkdtempSync(join(tmpdir(), "brozzle-"));
-		mkdirSync(join(data, "draft"));
-		writeFileSync(join(data, "draft", "123.sc"), "previous session");
+	const start = async () => {
 		server = spawn(process.execPath, [MAIN], { env: { ...env, DATA_DIR: data, PORT: String(PORT), ORIGIN: URL_ }, stdio: ["ignore", "pipe", "inherit"] });
 		await new Promise<void>((resolve, reject) => {
 			server.stdout!.on("data", (text) => String(text).includes("Listening") && resolve());
 			server.once("exit", (code) => reject(new Error(`The studio exited with ${code}`)));
 		});
-	});
-	after(async () => {
+	};
+	const stop = async () => {
 		const gone = new Promise((resolve) => server.once("exit", resolve));
 		server.kill("SIGKILL");
 		await gone;
+	};
+	before(async () => {
+		data = mkdtempSync(join(tmpdir(), "brozzle-"));
+		mkdirSync(join(data, "draft"));
+		writeFileSync(join(data, "draft", "123.sc"), "previous session");
+		await start();
+	});
+	after(async () => {
+		await stop();
 		rmSync(data, { recursive: true });
 	});
 
@@ -96,12 +102,24 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 		}
 	});
 
-	it("keeps what is open in a chat to that chat", async () => {
+	const send = async (text: string, chat?: string) => {
 		const form = new FormData();
 		form.set("id", crypto.randomUUID());
-		form.set("text", "A hook");
-		const sent = await fetch(`${URL_}/api/messages`, { method: "POST", headers: { origin: URL_ }, body: form });
-		const { chat } = (await sent.json()) as MessageAnswer;
+		form.set("text", text);
+		if (chat) form.set("chat", chat);
+		return ((await (await fetch(`${URL_}/api/messages`, { method: "POST", headers: { origin: URL_ }, body: form })).json()) as MessageAnswer).chat;
+	};
+	const heard = async (path: string, event: string) => {
+		const events = (await fetch(`${URL_}/api/${path}`)).body!.pipeThrough(new TextDecoderStream()).getReader();
+		let text = "";
+		const pattern = new RegExp(`event: ${event}\\ndata: (.*)\\n`);
+		while (!pattern.test(text)) text += (await events.read()).value ?? "";
+		await events.cancel();
+		return JSON.parse(pattern.exec(text)![1]!);
+	};
+
+	it("keeps what is open in a chat to that chat", async () => {
+		const chat = await send("A hook");
 		const first = async (path: string, until: RegExp) => {
 			const events = (await fetch(`${URL_}/api/${path}`)).body!.pipeThrough(new TextDecoderStream()).getReader();
 			let text = "";
@@ -117,21 +135,6 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 	});
 
 	it("archives a chat without losing it, and brings it back when it is written in", async () => {
-		const send = async (text: string, chat?: string) => {
-			const form = new FormData();
-			form.set("id", crypto.randomUUID());
-			form.set("text", text);
-			if (chat) form.set("chat", chat);
-			return ((await (await fetch(`${URL_}/api/messages`, { method: "POST", headers: { origin: URL_ }, body: form })).json()) as MessageAnswer).chat;
-		};
-		const heard = async (path: string, event: string) => {
-			const events = (await fetch(`${URL_}/api/${path}`)).body!.pipeThrough(new TextDecoderStream()).getReader();
-			let text = "";
-			const pattern = new RegExp(`event: ${event}\\ndata: (.*)\\n`);
-			while (!pattern.test(text)) text += (await events.read()).value ?? "";
-			await events.cancel();
-			return JSON.parse(pattern.exec(text)![1]!);
-		};
 		const archived = async (chat: string) => (await heard("events", "chats")).find(({ id }: Chat) => id === chat).archived;
 		const chat = await send("A shelf");
 		const other = await send("A clip");
@@ -154,5 +157,50 @@ describe("a studio without a printer", { skip: !hasCad && "solidcraft-cli is not
 
 		assert.equal((await post("chats/archive", { chat: "999", archived: true })).status, 400);
 		assert.equal((await post("chats/archive", { chat })).status, 400);
+	});
+
+	it("renames, moves and deletes chats without moving or deleting saved designs", async () => {
+		const chat = await send("A wall rack");
+		const other = await send("A stand");
+		const { design } = (await post("designs", save({ name: "Rack" }))).body;
+		const project = async (name: string, chats: string[], designs: Project["designs"]): Promise<Project> => {
+			const result = await post("projects", { id: "", revision: 0, name, chats, designs, parts: [] });
+			assert.equal(result.status, 200);
+			return result.body;
+		};
+		const first = await project("Hall", [chat, other], [{ design, version: 1, requirement: "" }]);
+		const next = await project("Workshop", [], []);
+		const old = await project("Storage", [chat, other], []);
+		assert.equal((await post("projects/delete", { id: old.id, revision: old.revision })).status, 200);
+		const read = async (project: Project) => (await get<Project[]>("projects")).find(({ id }) => id === project.id)!;
+		const move = (project: string | null) => post("chats/move", { chat, project });
+		for (const title of [" ", "x".repeat(101)]) assert.equal((await post("chats/rename", { chat, title })).status, 400);
+		assert.equal((await post("chats/rename", { chat, title: "  Rack v2!  " })).status, 200);
+		assert.equal((await move(crypto.randomUUID())).status, 400);
+		assert.deepEqual(await read(first), first);
+		assert.equal((await move(next.id)).status, 200);
+		assert.deepEqual((await read(first)).chats, [other]);
+		assert.equal((await post("projects", first)).status, 409);
+		assert.equal((await post("projects", next)).status, 409);
+		assert.equal((await move(null)).status, 200);
+		assert.deepEqual((await read(next)).chats, []);
+		assert.equal((await move(next.id)).status, 200);
+		assert.equal((await post("chats/delete", { chat: other })).status, 200);
+
+		await stop();
+		await start();
+		const chats: Chat[] = await heard("events", "chats");
+		assert.equal(chats.find(({ id }) => id === chat)?.title, "Rack v2!");
+		assert.deepEqual((await read(next)).chats, [chat]);
+		assert.ok(!chats.some(({ id }) => id === other));
+		assert.equal(await heard(`events?chat=${other}`, "chat"), null);
+		assert.equal((await post("chats/rename", { chat: other, title: "Gone" })).status, 400);
+		assert.deepEqual(await read(first), { ...first, revision: first.revision + 2, chats: [] });
+		assert.ok((await get<Design[]>("designs")).some(({ id }) => id === design));
+
+		// Restoring the project must not return either chat to it.
+		const [deleted] = await get<Deleted[]>("projects/deleted");
+		assert.equal((await post("projects/restore", { id: deleted!.id })).status, 200);
+		assert.deepEqual((await read(old)).chats, []);
 	});
 });

@@ -429,7 +429,7 @@ export async function openStudio(baseModels = createModels({ credentials: new Fi
 		const chat = listChats((await harness.snapshot(ChatsDoc, context))!.chats, graph.value).find((chat) => chat.id === id);
 		return !chat || chat.busy;
 	};
-	await loadDrafts();
+	await loadDrafts(new Set(Object.keys((await harness.snapshot(ChatsDoc, context))!.chats)));
 	void findChats(() => savedInChats(harness))
 		.catch((error) => console.error("Couldn't look up the chats of the saved versions:", error))
 		.then(() => tidyDeleted((change) => harness.commit(change, context)))
