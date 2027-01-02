@@ -4,6 +4,7 @@
 # To move in the studio the Mac app exported, pass the file:
 #   curl -fsSL https://raw.githubusercontent.com/peelar/brozzle/main/server/install.sh | sh -s -- brozzle-studio.tar.gz
 # Other devices reach the studio at this computer's Tailscale HTTPS address. Set ORIGIN to use an HTTPS address of your own instead.
+# Set BROZZLE_CHANNEL=nightly in the studio's .env to follow previews. The default is stable.
 # It puts the brozzle command in ~/.local/bin, which runs in the studio's container: brozzle status says what is left to set up.
 set -eu
 dir=${BROZZLE_DIR:-$HOME/brozzle}
@@ -42,7 +43,8 @@ cat >compose.yml <<'EOF'
 # Written by Brozzle's installer, which rewrites it on each run. Put settings in .env.
 services:
   brozzle:
-    image: ${BROZZLE_IMAGE:-ghcr.io/peelar/brozzle:main}
+    # :main follows the stable channel, including on installations made before channels existed.
+    image: ${BROZZLE_IMAGE:-ghcr.io/peelar/brozzle:${BROZZLE_CHANNEL:-main}}
     container_name: brozzle
     # Starts with Docker at boot, and again after a crash.
     restart: unless-stopped
