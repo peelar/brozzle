@@ -1,0 +1,321 @@
+name: Release
+
+on:
+  schedule:
+    - cron: "8,38 * * * *"
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Build a nightly from main or promote the latest successful nightly
+        type: choice
+        options: [nightly, stable]
+        required: true
+
+# Serialize both channels. A promotion and a new preview must never claim the same patch.
+concurrency: brozzle-release
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+      channel: ${{ steps.plan.outputs.channel }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel || (github.event.schedule == '23 */6 * * *' && 'stable' || 'nightly') }}
+        run: bun scripts/release.mjs
+      - name: Check that only a person can start a print
+        if: steps.plan.outputs.version
+        env:
+          SHA: ${{ steps.plan.outputs.sha }}
+        run: |
+          git checkout --detach "$SHA"
+          bun test test/boundaries.test.ts
+
+  mac:
+    needs: plan
+    if: needs.plan.outputs.version
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/Library/Caches/electron
+          key: bun-desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-desktop-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: desktop/dist/cache
+          key: desktop-assets-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/package-studio.sh', 'desktop/build-speech.sh') }}
+      # So that a release doesn't depend on the engines' hosts answering.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            engines/slicer
+            engines/solidcraft
+            engines/speech
+          key: engines-${{ runner.os }}-${{ hashFiles('src/engines.json', 'scripts/engines.ts', 'scripts/install.ts') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: engines/cad
+          key: browser-cad-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/engines.json', 'cad/Cargo.*', 'cad/src/**', 'cad/build.rs', 'scripts/cad.ts', 'scripts/install.ts') }}
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run engines && bun run cad
+      - name: Stamp the Mac app and its bundled studio
+        run: |
+          bun -e '
+            const file = Bun.file("desktop/package.json");
+            const app = await file.json();
+            app.version = process.env.VERSION;
+            await Bun.write(file, JSON.stringify(app, null, "\t") + "\n");
+          '
+      - run: bun run release:mac
+        working-directory: desktop
+      - name: Check the app the updater will install
+        working-directory: desktop
+        run: |
+          dir="dist/v$VERSION"
+          (cd "$dir" && shasum -a 256 -c brozzle-macos-arm64.zip.sha256)
+          rm -rf "$RUNNER_TEMP/check" && mkdir "$RUNNER_TEMP/check"
+          ditto -x -k "$dir/brozzle-macos-arm64.zip" "$RUNNER_TEMP/check"
+          codesign --verify --deep --strict "$RUNNER_TEMP/check/Brozzle.app"
+          cmp ../web/dist/brozzle.mcpb "$RUNNER_TEMP/check/Brozzle.app/Contents/Resources/studio/web/dist/brozzle.mcpb"
+          bun -e '
+            import { installedVersion } from "./update.mjs";
+            const found = installedVersion(process.argv[1]);
+            if (found !== process.env.VERSION) throw new Error(`The app says ${found}, not ${process.env.VERSION}`);
+          ' "$RUNNER_TEMP/check/Brozzle.app"
+          test "$(lipo -archs "$RUNNER_TEMP/check/Brozzle.app/Contents/MacOS/Brozzle")" = arm64
+      # An installed app updates itself with its own studio binary. If that can't run, no later release reaches it.
+      - name: Check that the app can still update itself
+        working-directory: desktop
+        run: |
+          node --test update.test.mjs
+          # The updater writes its result even when GitHub can't be reached.
+          "$RUNNER_TEMP/check/Brozzle.app/Contents/Resources/studio/bin/brozzle-studio" --brozzle-update "$RUNNER_TEMP/updates" || true
+          test -s "$RUNNER_TEMP/updates/result.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: |
+            desktop/dist/v${{ env.VERSION }}/brozzle-macos-arm64.zip*
+            web/dist/brozzle.mcpb
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  image:
+    needs: plan
+    if: needs.plan.outputs.version
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            REVISION=${{ needs.plan.outputs.sha }}
+            STUDIO_VERSION=v${{ needs.plan.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.plan.outputs.sha }}
+          cache-from: type=gha,scope=build-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=build-${{ matrix.arch }}
+      - run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: digests-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [plan, image, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: write
+    environment: cloudflare-production
+    env:
+      RELEASE_SHA: ${{ needs.plan.outputs.sha }}
+      VITE_REVISION: v${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
+      # So that a release doesn't depend on the engines' hosts answering.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            engines/slicer
+            engines/solidcraft
+            engines/speech
+          key: engines-${{ runner.os }}-${{ hashFiles('src/engines.json', 'scripts/engines.ts', 'scripts/install.ts') }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: engines/cad
+          key: browser-cad-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/engines.json', 'cad/Cargo.*', 'cad/src/**', 'cad/build.rs', 'scripts/cad.ts', 'scripts/install.ts') }}
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(bun -e 'console.log((await import("./infra/node_modules/playwright/package.json")).default.version)')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: bun run engines && bun run cad
+      - run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+            ./node_modules/.bin/playwright install-deps chromium
+          else
+            ./node_modules/.bin/playwright install --with-deps chromium
+          fi
+        working-directory: infra
+      - run: bun run build
+        working-directory: infra
+      # The only test a deploy waits for: a broken move would delete designs from visitors' browsers for good.
+      - name: Check that designs in old libraries survive
+        run: node library.mjs
+        working-directory: infra
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+          path: /tmp/mac
+      - name: Reserve the version for this commit and stage verified downloads
+        run: |
+          set -euo pipefail
+          git fetch origin --tags
+          if git rev-parse --verify --quiet "refs/tags/$VITE_REVISION"; then
+            test "$(git rev-parse "$VITE_REVISION^{commit}")" = "$RELEASE_SHA"
+          else
+            git push origin "$RELEASE_SHA:refs/tags/$VITE_REVISION"
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          if ! git diff --quiet "$PREVIOUS" HEAD -- desktop/release-notes.md && test -s desktop/release-notes.md; then
+            cp desktop/release-notes.md "$notes"
+          else
+            git log --no-merges --format='- %s' "$PREVIOUS..HEAD" > "$notes"
+          fi
+          if ! gh release view "$VITE_REVISION" --json isDraft --jq .isDraft > "$RUNNER_TEMP/draft"; then
+            gh release create "$VITE_REVISION" --verify-tag --draft --target "$RELEASE_SHA" \
+              --title "Brozzle $VITE_REVISION" --notes-file "$notes"
+          else
+            test "$(cat "$RUNNER_TEMP/draft")" = true
+          fi
+          cd "/tmp/mac/desktop/dist/$VITE_REVISION"
+          sha256sum -c brozzle-macos-arm64.zip.sha256
+          gh release upload "$VITE_REVISION" --repo "$GITHUB_REPOSITORY" --clobber \
+            brozzle-macos-arm64.zip brozzle-macos-arm64.zip.sha256 /tmp/mac/web/dist/brozzle.mcpb
+      - name: Deploy the browser studio
+        working-directory: infra
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.BROZZLE_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          args=()
+          if [ "$CHANNEL" = nightly ]; then args+=(--name brozzle-studio-nightly); fi
+          ./node_modules/.bin/wrangler deploy "${args[@]}" --message "$VITE_REVISION ($RELEASE_SHA)"
+      - name: Publish both architectures and the Mac download
+        run: |
+          tags=(-t "$IMAGE:$VITE_REVISION" -t "$IMAGE:$CHANNEL")
+          release=(--draft=false)
+          if [ "$CHANNEL" = stable ]; then
+            tags+=(-t "$IMAGE:main")
+            release+=(--latest)
+          else
+            release+=(--prerelease --latest=false)
+          fi
+          sources=()
+          for file in /tmp/digests/*; do
+            sources+=("$IMAGE@sha256:$(basename "$file")")
+          done
+          test "${#sources[@]}" = 2
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          gh release edit "$VITE_REVISION" "${release[@]}"

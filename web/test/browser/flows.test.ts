@@ -1166,9 +1166,9 @@ for (const [label, viewport, mobile] of [
 			await toast.getByText("Studio v1.2.3, fresh off the plate.").waitFor();
 			await shot("updated-release");
 			build = "newest";
-			revision = "v1.2.3+0123456";
+			revision = "v1.2.4-nightly.1";
 			await comeBack();
-			await toast.getByText("Studio v1.2.3+0123456, fresh off the plate.").waitFor();
+			await toast.getByText("Studio v1.2.4-nightly.1, fresh off the plate.").waitFor();
 			await shot("updated");
 			await page.waitForTimeout(6000);
 			const loaded = page.waitForEvent("load");

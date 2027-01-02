@@ -14,9 +14,8 @@ COPY src/api.ts src/assembly.ts src/beside.ts src/bodies.ts src/capabilities.ts 
 COPY claude-desktop ../claude-desktop/
 COPY web ./
 # CI supplies the studio version for Settings and the commit for diagnostics.
-ARG REVISION=""
 ARG STUDIO_VERSION=""
-RUN VITE_REVISION="${STUDIO_VERSION:-$REVISION}" bun run build
+RUN VITE_REVISION="$STUDIO_VERSION" bun run build
 
 FROM oven/bun:1.5-slim AS studio
 WORKDIR /app

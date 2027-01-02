@@ -36,9 +36,9 @@ Cloudflare [limits individual assets to 25 MiB](https://developers.cloudflare.co
 
 ## Deploy
 
-GitHub Actions deploys the current `main` commit on every push, once it builds and `library.mjs` shows that no visitor's designs get lost. It doesn't wait for CI or the other tests, so run them before you push. The landing page records that commit in its `revision` meta tag. The studio records its version there and shows it in Settings. The two builds share one Cloudflare deployment and roll back together.
+The Release workflow deploys Stable to `brozzle-studio` and Nightly to `brozzle-studio-nightly` on workers.dev. Each Worker serves the site and studio together. A browser keeps its designs separately for each address. The landing page records the commit in its `revision` meta tag. The studio records the release version there and shows it in Settings.
 
-Changing just the site's pages, scripts or tests does not release a Mac app or Docker image. The Image workflow compares Docker inputs against the revision on the published `:main` image, so a skipped run cannot hide an earlier studio change. It builds if it cannot read the published revision. Changes to shared build inputs such as `bun.lock` still count.
+Both deployments run `library.mjs` to check that visitors keep their designs. [Release schedule and manual releases](../docs/development.md#release).
 
 The workflow uses `CLOUDFLARE_API_TOKEN` from the `cloudflare-production` GitHub Actions environment, an Edit Cloudflare Workers token scoped to the production account, and stays off until the repository variable `BROZZLE_CLOUDFLARE_ACCOUNT_ID` exists.
 

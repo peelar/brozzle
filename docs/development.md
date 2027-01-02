@@ -2,6 +2,14 @@
 
 [`AGENTS.md`](../AGENTS.md) lists the checks and the rules. [Run it from source](server.md#run-it-from-source) lists what the studio needs.
 
+## Before pushing
+
+`bun install` installs the pre-push hook in each checkout. If you installed with `--ignore-scripts`, run `bun run prepare` once there. Commit locally as often as you like. Push to `main` from a clean checkout.
+
+To run the checks ahead of time, fetch `origin/main`, then run `node scripts/check-push.mjs` after committing. The hook reuses a successful check for the same pair of commits in that checkout. A failed check stops the push.
+
+Markdown-only changes run the docs checks. Other changes run `bun run check` and the suites selected by the files in the push. Changes to the studio or web app run the full end-to-end suite. Run the separate phone and desktop browser tests when changing the web app. Run the Mac app integration tests on macOS.
+
 ## Try it without a printer or account
 
 Build the web app with `bun run --cwd web build`, run `node web/test/browser/fake-server.ts` and open the printed address in a browser, or in the Mac app with `--studio`. This simulator resets when stopped.
@@ -99,7 +107,11 @@ To use an existing server for one launch, pass `--studio=https://studio.example.
 
 ### Release
 
-`.github/workflows/desktop.yml` publishes every release, as `AGENTS.md` says. To build the release ZIP on a Mac without publishing it, with Xcode Command Line Tools installed, run `bun run --cwd desktop release:mac`. It lands in `desktop/dist/v<version>/`, with the version in `desktop/package.json`, which lags behind the patch releases CI makes. Test the extracted app by setting `BROZZLE_DESKTOP_BINARY` to the absolute path of `Brozzle.app/Contents/MacOS/Brozzle` when running `bun run --cwd desktop test`.
+The Release workflow checks for changes twice an hour. At 00:23, 06:23, 12:23 and 18:23 UTC it promotes the latest published nightly commit to Stable. Empty windows skip the builds. The first nightly for the next patch looks like `v0.6.1-nightly.1`. Its stable release is `v0.6.1`.
+
+For an urgent release, run **Actions → Release → Run workflow** on `main` with **nightly**, verify the published build, then run **stable**. Check the latest nightly first because a scheduled run can publish another one. A tag without a published release reserves its commit for the next attempt.
+
+To build the release ZIP on a Mac without publishing it, with Xcode Command Line Tools installed, run `bun run --cwd desktop release:mac`. It lands in `desktop/dist/v<version>/`, with the version in `desktop/package.json`, which lags behind automatic patch releases. Test the extracted app by setting `BROZZLE_DESKTOP_BINARY` to the absolute path of `Brozzle.app/Contents/MacOS/Brozzle` when running `bun run --cwd desktop test`.
 
 ## Without a server
 

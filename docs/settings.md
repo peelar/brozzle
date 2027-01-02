@@ -27,4 +27,6 @@ Two more are read when the web app is built, not by the server:
 | Variable | Default | |
 |---|---|---|
 | `VITE_DESKTOP_DOWNLOAD_URL` | The latest Mac release on GitHub | HTTPS installer URL that **Download for Mac** points to |
-| `VITE_REVISION` | The version in `desktop/package.json` with `-dev` | Studio version shown in Settings and when a page finds a newer build. Published browser and Docker builds add the short commit as SemVer build metadata, for example `v0.5.39+ea044d1` |
+| `VITE_REVISION` | The version in `desktop/package.json` with `-dev` | Studio version shown in Settings and when a page finds a newer build. Examples include `v0.6.0` and `v0.6.1-nightly.1` |
+
+The [Docker installer](server.md) follows Stable by default. Set `BROZZLE_CHANNEL=nightly` in its `.env` for previews. An explicit `BROZZLE_IMAGE` takes precedence. The Mac app has its own **Brozzle → Release Channel…** setting.

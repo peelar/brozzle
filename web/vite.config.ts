@@ -8,7 +8,7 @@ import desktop from "../desktop/package.json" with { type: "json" };
 const api = process.env.API ?? "http://localhost:8080";
 const revision = process.env.VITE_REVISION;
 const developmentVersion = `v${desktop.version}-dev`;
-const version = revision?.startsWith("v") ? revision : revision ? `${developmentVersion}+${revision.slice(0, 7)}` : developmentVersion;
+const version = revision?.startsWith("v") ? revision : developmentVersion;
 
 export default defineConfig({
 	define: { "import.meta.env.VITE_REVISION": JSON.stringify(version) },

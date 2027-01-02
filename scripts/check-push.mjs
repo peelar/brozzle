@@ -46,8 +46,7 @@ if (files.every((path) => path.endsWith(".md"))) {
 
 	if (dependencies || changed(/^(site|infra|cad)\//)) run("bun run --cwd infra test");
 	if (studio || changed(/^test\/.*\.ts$/)) run("bun run test");
-	if (web) run("bun run --cwd web test:browser");
-	else if (endToEnd || (desktop && process.platform === "darwin")) run("bun run --cwd web build");
+	if (endToEnd || (desktop && process.platform === "darwin")) run("bun run --cwd web build");
 	if (endToEnd) run("bun run test:e2e");
 	if (desktop) run(process.platform === "darwin" ? "bun run --cwd desktop test" : "node --test desktop/update.test.mjs");
 }
