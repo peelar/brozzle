@@ -13,7 +13,7 @@ const ABOUT = {
 	assembly: {
 		name: "How it went together",
 		ask: "Did it go together?",
-		labels: { worked: "Went together", change: "Needs a change" },
+		labels: { worked: "Went together", change: "Had trouble" },
 		hints: { ...hints, change: "What didn’t fit?" },
 		save: "Save",
 	},

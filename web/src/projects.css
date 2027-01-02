@@ -327,14 +327,31 @@
 	flex: none;
 }
 .project-guide {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 12px 14px;
-	margin-top: 8px;
+	border-top: 1px solid var(--line);
+	overflow-wrap: anywhere;
 }
-.project-guide .meta {
-	flex-basis: 100%;
+.project-guide a {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 48px;
+	text-decoration: none;
+}
+.project-guide a:hover strong {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.project-guide a .meta {
+	margin-left: auto;
+	flex: none;
+}
+.assembly-feedback {
+	font-size: 14px;
+	line-height: 1.45;
+	color: var(--dust);
+}
+.project-guide p + p {
+	margin-top: 4px;
 }
 .project-line .icon-button,
 .project-row > .icon-button:last-child,

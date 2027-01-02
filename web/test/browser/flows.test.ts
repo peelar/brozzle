@@ -427,21 +427,22 @@ for (const [label, viewport, mobile] of [
 			await page.getByRole("link", { name: "Back to the design" }).waitFor();
 			// The end asks whether it went together, and keeps the answer with the instructions.
 			const went = current.getByRole("group", { name: "How it went together" });
-			assert.deepEqual(await went.getByRole("button").allTextContents(), ["Went together", "Needs a change"]);
+			assert.deepEqual(await went.getByRole("button").allTextContents(), ["Went together", "Had trouble"]);
 			await page.waitForTimeout(300);
 			await shot("instructions-end");
-			await went.getByRole("button", { name: "Needs a change" }).click();
+			await went.getByRole("button", { name: "Had trouble" }).click();
 			await went.getByLabel("Outcome note").fill("The lid is tight.");
 			await went.getByRole("button", { name: "Save", exact: true }).click();
 			await went.getByText("The lid is tight.").waitFor();
-			assert.equal(await went.locator("strong").innerText(), "Needs a change");
+			assert.equal(await went.locator("strong").innerText(), "Had trouble");
 			await shot("instructions-result");
 			await page.reload();
 			await went.getByText("The lid is tight.").waitFor();
 			// The project shows it on its way in, and from there the instructions end at the project.
 			await page.goto(url + "/projects/lamp");
 			const together = page.getByRole("link", { name: /Assembly instructions/ });
-			assert.equal(await page.locator(".project-guide .status-text").innerText(), "Needs a change");
+			await page.locator(".assembly-feedback").getByText("The lid is tight.", { exact: false }).waitFor();
+			await together.getByText("4 steps").waitFor();
 			await together.click();
 			await page.getByRole("button", { name: "Start" }).waitFor();
 			await page.keyboard.press("End");
@@ -452,7 +453,7 @@ for (const [label, viewport, mobile] of [
 			await page.goBack();
 			await went.getByRole("button", { name: "Discuss" }).click();
 			await page.waitForURL("**/projects/lamp/chat");
-			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "About putting Cable box v1 together: Needs a change. The lid is tight.");
+			assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "About putting Cable box v1 together: Had trouble. The lid is tight.");
 			await page.goto(url + "/designs/cable-box/instructions/" + "c".repeat(32) + "?step=3");
 			await current.getByRole("heading", { name: "Put on the lid" }).waitFor();
 			if (mobile) {

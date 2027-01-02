@@ -933,21 +933,22 @@ const library = ProjectsDef.fragment((h, model: typeof Model.Type) => {
 						shown && piece(shown, pieces.indexOf(shown), true),
 						pieces.map((one, index) => one !== shown && piece(one, index, false)),
 					),
-					// For the whole build, so a button after the designs and not one more line among them.
 					guide &&
-						h.div.class("project-guide").children(
-							h.a
-								.class("button")
-								.attr("href", instructionsLink(guide.design, guide.id))
-								.children(Icon(h, "tool"), `Assembly instructions · ${count(guide.steps.length, "step")}`),
-							// Only the owner says whether it went together.
-							guide.result &&
-								h.span
-									.class("status-text")
-									.attr("data-state", guide.result.result === "worked" ? "completed" : "held")
-									.children(guide.result.result === "worked" ? "Built" : "Needs a change"),
-							!guide.current && h.p.class("meta").children(`Made for ${guide.name} v${guide.version}`),
-						),
+						h.div
+							.class("project-guide")
+							.children(
+								h.a
+									.attr("href", instructionsLink(guide.design, guide.id))
+									.children(h.strong("Assembly instructions"), h.span.class("meta").children(count(guide.steps.length, "step")), Icon(h, "next")),
+								!guide.current && h.p.class("meta").children(`Made for ${guide.name} v${guide.version}`),
+								guide.result &&
+									h.p
+										.class("assembly-feedback")
+										.children(
+											h.strong(guide.result.result === "worked" ? "Assembled" : "Assembly issue reported"),
+											guide.result.note && ` · ${guide.result.note}`,
+										),
+							),
 				),
 			parts.length > 0 &&
 				h.section.class("project-section project-buy").children(
