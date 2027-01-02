@@ -729,9 +729,8 @@ export class ReloadDesigns extends Command.Service<ReloadDesigns>()("ReloadDesig
 }
 /** The page's own script, which every build names anew. A sign-in page or the dev server has none. */
 const scriptOf = (html: string) => /<script[^>]* src="(\/assets\/[^"]+)"/.exec(html)?.[1];
-/** What the app calls a build of the studio: a release by its version, any other by its commit. */
-export const studioBuild = (revision: string | undefined) =>
-	revision ? (revision.startsWith("v") ? `Studio ${revision}` : `Studio build ${revision.slice(0, 7)}`) : null;
+/** Older pages can still serve a commit hash as their revision. */
+export const studioBuild = (revision: string | undefined) => (revision?.startsWith("v") ? `Studio ${revision}` : null);
 const revisionOf = (html: string) => /<meta name="revision" content="([^"]+)"/.exec(html)?.[1];
 let known: string | undefined;
 /** iOS keeps an installed app's page for days, so it asks whether the studio serves a newer one. It says so once per build. */

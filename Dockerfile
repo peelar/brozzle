@@ -13,9 +13,10 @@ WORKDIR /app/web
 COPY src/api.ts src/assembly.ts src/beside.ts src/bodies.ts src/capabilities.ts src/check-slice.ts src/colors.ts src/design-name.ts src/fit-geometry.ts src/gcode.ts src/history.ts src/impact.ts src/mechanical-checks.ts src/part-sizes.ts src/pieces.ts src/plates.ts src/presets.ts src/portable.ts src/project.ts ../src/
 COPY claude-desktop ../claude-desktop/
 COPY web ./
-# The commit this image is built from, shown in Settings. CI passes it; without it nothing is shown.
+# CI supplies the studio version for Settings and the commit for diagnostics.
 ARG REVISION=""
-RUN VITE_REVISION="$REVISION" bun run build
+ARG STUDIO_VERSION=""
+RUN VITE_REVISION="${STUDIO_VERSION:-$REVISION}" bun run build
 
 FROM oven/bun:1.5-slim AS studio
 WORKDIR /app

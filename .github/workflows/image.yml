@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.inputs.outputs.build }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +46,12 @@ jobs:
         if: steps.inputs.outputs.build == 'true'
         with:
           bun-version: "1.5.0"
+      - name: Set the studio version
+        id: version
+        if: steps.inputs.outputs.build == 'true'
+        run: |
+          version=$(bun scripts/studio-version.mjs)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       # The only test a release waits for: a later fix can't undo a print that started by mistake.
       - name: Check that only a person can start a print
         if: steps.inputs.outputs.build == 'true'
@@ -81,7 +88,9 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          build-args: REVISION=${{ env.SHA }}
+          build-args: |
+            REVISION=${{ env.SHA }}
+            STUDIO_VERSION=${{ needs.plan.outputs.version }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.SHA }}

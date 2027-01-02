@@ -27,4 +27,4 @@ Two more are read when the web app is built, not by the server:
 | Variable | Default | |
 |---|---|---|
 | `VITE_DESKTOP_DOWNLOAD_URL` | The latest Mac release on GitHub | HTTPS installer URL that **Download for Mac** points to |
-| `VITE_REVISION` | Unset | The studio's commit, or its version such as `v0.5.9` in the Mac app. Shown in the Settings header in the browser and when an open page finds a newer build. A build without it shows none |
+| `VITE_REVISION` | The version in `desktop/package.json` with `-dev` | Studio version shown in Settings and when a page finds a newer build. Published browser and Docker builds add the short commit as SemVer build metadata, for example `v0.5.39+ea044d1` |

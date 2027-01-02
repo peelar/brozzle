@@ -36,7 +36,7 @@ Cloudflare [limits individual assets to 25 MiB](https://developers.cloudflare.co
 
 ## Deploy
 
-GitHub Actions deploys the current `main` commit on every push, once it builds and `library.mjs` shows that no visitor's designs get lost. It doesn't wait for CI or the other tests, so run them before you push. The site records that commit in its `revision` meta tag. The two builds share one Cloudflare deployment and roll back together.
+GitHub Actions deploys the current `main` commit on every push, once it builds and `library.mjs` shows that no visitor's designs get lost. It doesn't wait for CI or the other tests, so run them before you push. The landing page records that commit in its `revision` meta tag. The studio records its version there and shows it in Settings. The two builds share one Cloudflare deployment and roll back together.
 
 Changing just the site's pages, scripts or tests does not release a Mac app or Docker image. The Image workflow compares Docker inputs against the revision on the published `:main` image, so a skipped run cannot hide an earlier studio change. It builds if it cannot read the published revision. Changes to shared build inputs such as `bun.lock` still count.
 

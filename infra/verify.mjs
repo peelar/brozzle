@@ -71,6 +71,9 @@ try {
 		await page.getByRole("link", { name: "Open a design file" }).click();
 		await page.waitForURL(origin + "/open");
 		await page.getByRole("link", { name: "Settings" }).click();
+		const version = await page.locator('meta[name="revision"]').getAttribute("content");
+		assert.match(version, /^v\d+\.\d+\.\d+/);
+		assert.equal(await page.locator(".build-version").textContent(), `Studio ${version}`);
 		await page.getByLabel("Printer model").selectOption({ label: "Bambu Lab A1 mini" });
 		await page.getByText("180 × 180 × 180 mm", { exact: false }).waitFor();
 		await page.getByLabel("Filament").selectOption("PETG");

@@ -3,17 +3,21 @@ import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 import { zipSync } from "fflate";
 import { defineConfig } from "vite";
+import desktop from "../desktop/package.json" with { type: "json" };
 
 const api = process.env.API ?? "http://localhost:8080";
+const revision = process.env.VITE_REVISION;
+const developmentVersion = `v${desktop.version}-dev`;
+const version = revision?.startsWith("v") ? revision : revision ? `${developmentVersion}+${revision.slice(0, 7)}` : developmentVersion;
 
 export default defineConfig({
+	define: { "import.meta.env.VITE_REVISION": JSON.stringify(version) },
 	worker: { format: "es" },
 	plugins: [
 		{
 			name: "build-revision",
 			// An open page reads it from the newer page the studio serves, to say which build that is.
-			transformIndexHtml: () =>
-				process.env.VITE_REVISION ? [{ tag: "meta", attrs: { name: "revision", content: process.env.VITE_REVISION }, injectTo: "head" as const }] : [],
+			transformIndexHtml: () => [{ tag: "meta", attrs: { name: "revision", content: version }, injectTo: "head" }],
 		},
 		{
 			name: "claude-desktop-extension",
