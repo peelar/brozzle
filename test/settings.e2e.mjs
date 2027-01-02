@@ -58,7 +58,7 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	const primary = ["Devices", "Agents", "Printer"];
 	await more.waitFor();
 	assert.deepEqual(await tabs.getByRole("link").allTextContents(), primary);
-	const model = page.getByRole("combobox", { name: "Default", exact: true });
+	const model = button("Default");
 	// The studio, and this browser joined to it with its sign-out. Alone, it is offered another device.
 	const devices = page.getByRole("region", { name: "Devices" });
 	await devices.getByText("In the Brozzle app on this Mac", { exact: true }).waitFor();
@@ -97,20 +97,27 @@ test("choose a ChatGPT model and manage memories across visits from workspace se
 	await page.keyboard.press("Escape");
 	await extra("MCP").waitFor({ state: "hidden" });
 	assert.equal(new URL(page.url()).pathname, "/agents");
-	assert.equal(await model.locator("option:checked").innerText(), "GPT-6.3 Astra (default) · For complex designs");
-	const fallback = page.getByRole("combobox", { name: "Fallback", exact: true });
-	assert.equal(await fallback.locator("option:checked").innerText(), "None");
-	for (const [id, fb] of [
-		["chatgpt/gpt-6-luna", "chatgpt/gpt-6.3-astra"],
-		["chatgpt/gpt-6.3-astra", ""],
+	await model.getByText("GPT-6.3 Astra", { exact: true }).waitFor();
+	const fallback = button("Fallback");
+	await fallback.getByText("None", { exact: true }).waitFor();
+	const search = page.getByRole("combobox", { name: "Search models", exact: true });
+	const option = (key) => page.getByRole("option").and(page.locator(`[data-model="${key}"]`));
+	for (const [id, label, fb, fallbackLabel] of [
+		["gpt-5.6-sol", "GPT-5.6 Sol", "gpt-6.3-astra", "GPT-6.3 Astra"],
+		["gpt-6.3-astra", "GPT-6.3 Astra", null, "None"],
 	]) {
-		await model.selectOption(id);
-		await fallback.selectOption(fb);
+		await model.click();
+		await search.fill(id);
+		await option(`chatgpt/${id}`).waitFor();
+		await search.press("Enter");
+		await model.getByText(label, { exact: true }).waitFor();
+		await fallback.click();
+		await option(fb ? `chatgpt/${fb}` : "none").click();
 		await button("Save").click();
 		await page.getByText(/^Saved\./).waitFor();
 		await page.reload();
-		assert.equal(await model.inputValue(), id);
-		assert.equal(await fallback.inputValue(), fb);
+		await model.getByText(label, { exact: true }).waitFor();
+		await fallback.getByText(fallbackLabel, { exact: true }).waitFor();
 	}
 	await more.click();
 	await extra("Memories").click();

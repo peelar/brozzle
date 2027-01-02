@@ -1,4 +1,5 @@
 @import "./buttons.css";
+@import "./model-picker.css";
 @import "./settings.css";
 @import "./warnings.css";
 @import "./print-colors.css";
@@ -5361,17 +5362,20 @@ a.job-link:hover {
 }
 .agent-menu {
 	display: grid;
-	grid-auto-flow: column;
-	grid-template-rows: auto auto;
+	grid-template-columns: minmax(0, 1fr) max-content;
+	width: min(440px, calc(100vw - 32px));
 	gap: 0 4px;
 }
-.agent-column {
-	grid-row: 1;
-	align-self: start;
+.agent-menu > .model-catalog {
+	grid-area: 1 / 1;
 }
-.agent-models {
-	max-height: min(44dvh, 360px);
-	overflow-y: auto;
+/* Keep the search in place as results narrow in a menu anchored above the composer. */
+.agent-menu .model-results {
+	height: min(40dvh, 360px, calc(var(--model-rows) * 44px + 28px));
+}
+.agent-column {
+	grid-area: 1 / 2;
+	align-self: start;
 }
 .agent-heading {
 	margin: 6px 8px 2px;
@@ -5380,9 +5384,6 @@ a.job-link:hover {
 	letter-spacing: 0.06em;
 	text-transform: uppercase;
 	color: var(--dust);
-}
-.agent-models .agent-heading:not(:first-child) {
-	margin-top: 14px;
 }
 .agent-menu .design-action {
 	gap: 8px;

@@ -1,0 +1,122 @@
+.model-picker-backdrop {
+	position: fixed;
+	inset: 0;
+	background: #1c1c1970;
+}
+.model-picker-viewport {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: start center;
+	padding: clamp(16px, 16dvh, 144px) 16px 16px;
+}
+.model-picker-popup {
+	position: relative;
+	width: min(100%, 440px);
+	max-height: 100%;
+	overflow: auto;
+	text-align: left;
+	background: var(--paper, var(--slab));
+	border: 2px solid var(--ink);
+	border-radius: 10px;
+	padding: 12px;
+	box-shadow: 3px 4px var(--ink);
+}
+.model-picker-popup h2 {
+	min-height: 44px;
+	margin: 0 52px 4px 2px;
+	display: flex;
+	align-items: center;
+}
+.model-picker-close {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+}
+.model-catalog {
+	min-width: 0;
+}
+.model-search {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 2px;
+	padding-inline: 8px;
+	border: 1px solid var(--line, var(--ink));
+	border-radius: var(--radius);
+}
+.model-search:focus-within {
+	outline: 2px solid var(--ink);
+	outline-offset: 1px;
+}
+.model-search svg,
+.model-result-check svg,
+.model-picker-close svg {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.model-search input {
+	width: 100%;
+	min-width: 0;
+	min-height: 44px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 16px;
+}
+.model-results {
+	max-height: min(40dvh, 360px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-gutter: stable;
+}
+.model-group-label,
+.model-catalog-empty {
+	margin: 8px 8px 2px;
+	color: var(--dust);
+	font-size: 13px;
+}
+.model-group-label {
+	font-weight: 700;
+}
+.model-result {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 5px 8px;
+	border-radius: 5px;
+	cursor: pointer;
+}
+.model-result[data-highlighted] {
+	background: var(--accent);
+	color: var(--ink);
+}
+.model-result-check {
+	display: grid;
+	flex: none;
+	width: 18px;
+}
+.model-result-label {
+	display: grid;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	line-height: 1.25;
+}
+.model-result-label span {
+	color: var(--dust);
+	font-size: 13px;
+}
+.model-result[data-highlighted] .model-result-label span {
+	color: inherit;
+}

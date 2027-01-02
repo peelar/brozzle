@@ -2,19 +2,15 @@ import { Effect, Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { AgentChange, AgentChoices, AgentModel, AgentPick, Effort, ProviderSupport, ResolvedAgentPick } from "../../src/api.ts";
-import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
+import { effortName, fitEffort } from "../../src/portable.ts";
 import { attempt, notice, request, submit, wire } from "./portal-common.ts";
+import { ModelPicker } from "./model-picker.ts";
 import { Actions, Icon } from "./ui.ts";
 
 type Role = "chat" | "fallback";
 type Picks = { chat: ResolvedAgentPick; fallback: ResolvedAgentPick | null };
 type SavePayload = { chat?: AgentChange; fallback?: AgentChange | null };
 
-const encodeModel = (provider: string, model: string) => `${provider}/${model}`;
-const decodeModel = (value: string): { provider: string; model: string } => {
-	const sep = value.indexOf("/");
-	return sep < 0 ? { provider: "", model: value } : { provider: value.slice(0, sep), model: value.slice(sep + 1) };
-};
 const sameModel = (a: { provider: string; model: string }, b: { provider: string; model: string }) => a.provider === b.provider && a.model === b.model;
 const findModel = (models: readonly AgentModel[], provider: string, id: string) => models.find((m) => m.provider === provider && m.id === id);
 
@@ -96,18 +92,12 @@ export const Models = Html.component({
 	view: (h, { choices, picks, saved, busy, error }) => {
 		if (!choices || !picks) return notice(h, error);
 		const { models, builtIn } = choices;
-		const recommended = recommendedAgentModels(models);
 		const supports = (provider: string, use: keyof ProviderSupport) => choices.providers.some(({ id, supports }) => id === provider && supports[use]);
 		const offers = {
-			chat: recommended,
-			fallback: recommended.filter(({ provider }) => supports(provider, "fallback")),
+			chat: models,
+			fallback: models.filter(({ provider }) => supports(provider, "fallback")),
 		};
 		const chatProvider = choices.providers.find(({ id }) => id === picks.chat.provider);
-		const option = (value: string, label: string, chosen: string, isDefault = false, caption?: string) =>
-			h.option
-				.key(value)
-				.attrs({ value, selected: value === chosen ? "" : undefined })
-				.children(`${label}${isDefault ? " (default)" : ""}${caption ? ` · ${caption}` : ""}`);
 
 		const pickable = (role: Role) => {
 			const available = offers[role];
@@ -116,42 +106,16 @@ export const Models = Html.component({
 			const model = current && findModel(models, current.provider, current.model);
 			const efforts = model?.efforts ?? [];
 			const defaultEffort = role !== "fallback" && current && changed(choices, builtIn, { provider: current.provider, model: current.model }).effort;
-			const chosenValue = current ? encodeModel(current.provider, current.model) : "";
-			const hasChoice = !!current && !!findModel(available, current.provider, current.model);
-			const modelName = model?.name ?? current?.model ?? "None";
-			const currentLabel = current && !hasChoice ? `${role}-current-model` : undefined;
-			const multiProvider = new Set(available.map((m) => m.provider)).size > 1;
 			const label = role === "chat" ? "Default" : "Fallback";
 			return h.div
 				.key(role)
 				.class("agent-pick")
 				.children(
 					h.div.class("model-role").children(Icon(h, role === "chat" ? "chat" : "reload"), label),
-					h.label.class("model-choice").children(
-						h.strong.attr("id", currentLabel).children(modelName),
-						h.span(
-							model ? [model.providerName, model.textOnly ? "Text only" : model.recommendation?.caption].filter(Boolean).join(" · ") : "When tokens run out",
-						),
-						h.select
-							.attrs({ name: role + "-model", "aria-label": label, "aria-describedby": currentLabel })
-							.value(chosenValue)
-							.disabled(role !== "fallback" && available.length <= Number(hasChoice))
-							.on("change", ({ value }) => ModelMessage.Picked({ role, pick: value === "" ? { model: "" } : decodeModel(value) }))
-							.children(
-								role === "fallback" && option("", "None", chosenValue),
-								available.length > 0 &&
-									h.optgroup
-										.key("recommended")
-										.attr("label", "Recommended")
-										.children(
-											available.map((m) => {
-												const isDefault = role !== "fallback" && m.provider === builtIn.provider && m.id === builtIn.model;
-												const label = multiProvider ? `${m.name} · ${m.providerName}` : m.name;
-												return option(encodeModel(m.provider, m.id), label, chosenValue, isDefault, m.recommendation?.caption);
-											}),
-										),
-							),
-					),
+					ModelPicker(h, {
+						props: { models: available, current, builtIn: role === "chat" ? builtIn : null, label, inline: false, allowNone: role === "fallback" },
+						onEmit: { Picked: ({ provider, model }) => ModelMessage.Picked({ role, pick: { provider, model } }) },
+					}),
 					current &&
 						efforts.length > 1 &&
 						h.label.class("model-choice").children(
@@ -160,7 +124,14 @@ export const Models = Html.component({
 							h.select
 								.attrs({ name: role + "-effort", "aria-label": `${label} effort` })
 								.on("change", ({ value }) => ModelMessage.Picked({ role, pick: { effort: value as Effort } }))
-								.children(efforts.map((e) => option(e, effortName(e), current.effort, e === defaultEffort))),
+								.children(
+									efforts.map((e) =>
+										h.option
+											.key(e)
+											.attrs({ value: e, selected: e === current.effort ? "" : undefined })
+											.children(effortName(e) + (e === defaultEffort ? " (default)" : "")),
+									),
+								),
 						),
 				);
 		};
@@ -177,7 +148,6 @@ export const Models = Html.component({
 							.children(h.h2("Models"), h.p.attr("role", "status").children(saved && "Saved."), submit(h, "Save", busy || !edits(choices, picks), false)),
 						pickable("chat"),
 						pickable("fallback"),
-						!recommended.length && h.p("No recommended models are available from your connected providers."),
 						chatProvider && !chatProvider.supports.fallback && h.p(`${chatProvider.name} doesn’t use the fallback model.`),
 					),
 			),

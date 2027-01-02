@@ -1,4 +1,5 @@
 @import "./buttons.css";
+@import "./model-picker.css";
 @import "./settings.css";
 @import "./warnings.css";
 @import "./print-colors.css";
@@ -343,7 +344,7 @@ summary {
 	fill: var(--accent);
 	stroke: none;
 }
-.agent-pick > label {
+.agent-pick > :is(label, .model-picker) {
 	min-width: 0;
 	margin: 0;
 }
@@ -357,6 +358,14 @@ summary {
 	border: 1.5px solid var(--ink);
 	border-radius: var(--radius);
 	line-height: 1.35;
+}
+button.model-choice {
+	width: 100%;
+	font: inherit;
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+	overflow-wrap: anywhere;
 }
 .model-choice strong {
 	font-weight: 700;
@@ -399,7 +408,7 @@ summary {
 		gap: 6px 8px;
 	}
 	.model-role,
-	.model-choice:only-of-type {
+	.model-picker:not(:has(~ .model-choice)) {
 		grid-column: 1 / -1;
 	}
 	.model-choice {

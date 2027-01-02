@@ -9,6 +9,7 @@ import { Checks } from "./checks.ts";
 import { LiveCamera } from "./camera.ts";
 import { dimensionForm, Dimensions, OWN } from "./dimensions.ts";
 import { about, ChatMarkUp } from "./markup.ts";
+import { ModelPicker } from "./model-picker.ts";
 import { DesignPicker } from "./design-picker.ts";
 import { Dictate } from "./dictation.ts";
 import { WarmSpeech } from "./nano.ts";
@@ -18,7 +19,7 @@ import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 import { Button, Collapsible, Dialog, FileDrop, Popover, Progress, VirtualKeyboard } from "effect/ui/kit";
 import type { AgentChoices, AgentModel, AgentPick, Ask, AssistantPart, ChatEntry, Design, MessageReference, Project, Print, Slice } from "../../src/api.ts";
-import { effortName, fitEffort, recommendedAgentModels } from "../../src/portable.ts";
+import { effortName, fitEffort } from "../../src/portable.ts";
 import { awaiting, SwipeToMenu } from "./chats.ts";
 import { designOf, printSubject, refOf, subjectOf } from "../../src/design-name.ts";
 import { isDeclined } from "./printing.ts";
@@ -1275,27 +1276,15 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 	const multiProvider = providers.length > 1;
 	const ambiguousName = multiProvider && models.filter((m) => m.name === current.name).length > 1;
 	const triggerModel = ambiguousName ? `${current.providerName} · ${current.name}` : current.name;
-	const recommended = recommendedAgentModels(models);
-	const item = (key: string, label: string, chosen: boolean, isDefault: boolean, pick: AgentPick, provider?: string) =>
+	const item = (key: string, label: string, chosen: boolean, isDefault: boolean, pick: AgentPick) =>
 		Button(h, { onPress: Message.PickedAgent({ pick }) })
 			.key(key)
 			.class("design-action")
 			.attr("aria-pressed", chosen ? "true" : "false")
 			.children(
 				h.span.class("agent-check").children(chosen && Icon(h, "check")),
-				h.span
-					.class("tool-label")
-					.children(label, (provider || isDefault) && h.span.class("meta").children([provider, isDefault && "Default"].filter(Boolean).join(" · "))),
+				h.span.class("tool-label").children(label, isDefault && h.span.class("meta").children("Default")),
 			);
-	const modelItem = (m: AgentModel) =>
-		item(
-			`model-${m.provider}-${m.id}`,
-			m.name,
-			m.provider === current.provider && m.id === current.id,
-			m.provider === defaults.provider && m.id === defaults.model,
-			{ provider: m.provider, model: m.id },
-			multiProvider ? m.providerName : undefined,
-		);
 	return Popover(h, {
 		// Its own ids, so that it isn't placed against the + menu's trigger.
 		props: { open: model.agentMenu, id: "agent-menu", triggerId: "agent-choice", side: "top", align: "end", sideOffset: 6 },
@@ -1320,12 +1309,18 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 					popup.positioner(h.div).children(
 						popup.popup(h.div.class("design-actions agent-menu")).children(
 							popup.title(h.h2.class("hidden")).children("Model and effort for this chat"),
-							recommended.length > 0 &&
-								h.div
-									.class("agent-column", "agent-models")
-									.attr("role", "group")
-									.attr("aria-label", "Model")
-									.children(h.p.class("agent-heading").children("Recommended"), ...recommended.map(modelItem)),
+							model.agentMenu &&
+								ModelPicker(h, {
+									props: {
+										models,
+										current: { provider: current.provider, model: current.id },
+										builtIn: defaults,
+										label: "Model",
+										inline: true,
+										allowNone: false,
+									},
+									onEmit: { Picked: ({ provider, model }) => Message.PickedAgent({ pick: { provider, model } }) },
+								}),
 							current.efforts.length > 1 &&
 								h.div
 									.class("agent-column")
@@ -1335,13 +1330,7 @@ const agentControl = (h: H, model: StudioModel, choices: AgentChoices | null, di
 										h.p.class("agent-heading").children("Effort"),
 										current.efforts.map((e) => item(`effort-${e}`, effortName(e), e === effort, e === defaultEffort, { effort: e })),
 									),
-							h.p
-								.class("agent-note")
-								.children(
-									recommended.length
-										? "For this chat, from the next message. New chats start with the defaults in Settings → Agents."
-										: "No recommended models are available from your connected providers.",
-								),
+							h.p.class("agent-note").children("For this chat, from the next message."),
 						),
 					),
 				),
