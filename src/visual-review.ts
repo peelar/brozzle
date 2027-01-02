@@ -17,7 +17,6 @@ type Verdict = { verdict: "match" | "uncertain" | "revise"; finding: string };
 export type Objection = { request: string; fingerprint: string; attempts: number; finding: string };
 type Result = { objection?: Objection; uncertainty?: string };
 
-export const MAX_REVIEWS = 3;
 const words = (text: string): TextContent => ({ type: "text", text });
 
 /** Read actual user input, including a racer's inherited brief. Never replay a builder's claims, tool history or studio file paths. */
@@ -79,7 +78,6 @@ function parse(text: string): Verdict | undefined {
 export async function reviewDraft(tool: ToolExecutionApi, context: Context, candidate: Candidate, previous?: Objection): Promise<Result> {
 	const { request, turns } = await brief(tool, context);
 	const prior = previous?.request === request ? previous : undefined;
-	if (prior && prior.attempts >= MAX_REVIEWS) return { objection: prior };
 	const uncertain = (detail: string, reason?: string): Result => {
 		if (prior) return { objection: { ...prior, attempts: prior.attempts + 1 }, uncertainty: reason || detail };
 		candidate.verification.checks.push({ kind: "visual", status: "unknown", detail });

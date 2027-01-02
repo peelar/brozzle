@@ -92,7 +92,7 @@ for (const connected of [false, true])
 			await run("return 1", true, "main", id);
 			assert.match(
 				await run(
-					'await cad.newDesign("Sample");await cad.command("solid.box",{length:20,width:20,height:5});return await designs.save("Sample","First version","one-off",{targets:{x:30}})',
+					'await cad.newDesign("Sample");await cad.command("solid.box",{length:20,width:20,height:5});return await designs.save("Sample","First version","one-off",{targets:{x:30,stated:["x"]}})',
 					true,
 					"trial",
 				),

@@ -230,7 +230,9 @@ export function verifySlice(
 	supports: boolean,
 ) {
 	const targets = verification?.targets;
-	if (targets?.support_free && supports)
+	// A version saved without meeting one of these can still be sliced. What it lacks goes on the approval card.
+	const isKnown = (...kinds: string[]) => !!verification?.checks.some((check) => check.unmet && kinds.includes(check.kind));
+	if (targets?.support_free && supports && !isKnown("overhang", "floating"))
 		throw new Refused("The slicer placed supports on a support-free part. Turn the part or reshape the overhang and slice again.");
 	const nozzle = Number(config.get("nozzle_diameter"));
 	const filament = config.get("filament_type")?.split(";")[0];
@@ -240,6 +242,6 @@ export function verifySlice(
 		: [];
 	const toolpaths = targets?.toolpaths?.length ? checkToolpaths(gcode, stl, presets, presets.place, config, targets.toolpaths) : [];
 	const failed = [...mechanics, ...toolpaths].filter((check) => check.status !== "pass");
-	if (failed.length) throw new Refused(failed.map((check) => check.detail).join(" "));
-	return toolpaths;
+	if (failed.some(({ kind }) => !isKnown(kind))) throw new Refused(failed.map((check) => check.detail).join(" "));
+	return { toolpaths: toolpaths.filter((check) => check.status === "pass"), failed };
 }

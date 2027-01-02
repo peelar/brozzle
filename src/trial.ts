@@ -23,7 +23,9 @@ export async function checkTrial(report: Verification, stl: Uint8Array, multiPla
 		checks.push({
 			kind: "toolpath",
 			status: "unknown",
-			detail: multiPlate ? "Check toolpaths on a single plate at a time." : "Correct the design before checking the layers.",
+			detail: multiPlate
+				? "Check toolpaths on a single plate at a time."
+				: "The layers weren’t checked, because the design doesn’t meet another requirement yet.",
 		});
 		return;
 	}

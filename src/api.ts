@@ -466,6 +466,8 @@ export type DesignTargets = MotionTargets &
 		z?: number;
 		holes?: { body: string; x: number; y: number; diameter: number }[];
 		tolerance?: number;
+		/** The targets the person gave, by field or by the name of an item. The rest are the agent's own. Missing on old versions. */
+		stated?: string[];
 	};
 
 export type Verification = {
@@ -492,6 +494,8 @@ export type Verification = {
 			| "match";
 		status: "pass" | "warning" | "unknown";
 		detail: string;
+		/** It was asked for, and the version was saved without it after several tries. */
+		unmet?: true;
 		body?: string;
 		face?: number;
 		point?: [number, number, number];

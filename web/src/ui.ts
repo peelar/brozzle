@@ -2,8 +2,9 @@ import { Effect } from "effect";
 import { Mount, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
-import type { ColorCost, DesignVersion, PrintCode, SpoolUse } from "../../src/api.ts";
+import type { ColorCost, DesignVersion, PrintCode, SpoolUse, Verification } from "../../src/api.ts";
 import { colorName, PLAIN } from "../../src/colors.ts";
+import { wordedCheck } from "../../src/design-name.ts";
 
 export const DeveloperMode = <M>(h: Html.H<M>) =>
 	h.a
@@ -193,6 +194,20 @@ export const Warnings = <M>(h: Html.H<M>, warnings: readonly string[] = [], igno
 			.children(
 				h.summary.class("text-button").children(Icon(h, "alert"), `Warnings (${all.length})`),
 				h.ul(all.map((warning) => h.li.key(warning).children(warning))),
+			)
+	);
+};
+
+/** The checks a version was saved without passing. Always open, since the version looks finished. */
+export const NotMet = <M>(h: Html.H<M>, report: Verification | undefined) => {
+	const lacking = report?.checks.filter(({ unmet }) => unmet) ?? [];
+	return (
+		lacking.length > 0 &&
+		h.div
+			.class("not-met")
+			.children(
+				h.p.children(Icon(h, "alert"), h.strong("Saved, but it doesn’t pass every check")),
+				h.ul(lacking.map(({ detail }) => h.li.key(detail).children(wordedCheck(detail)))),
 			)
 	);
 };

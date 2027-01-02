@@ -12,3 +12,31 @@
 	line-height: 1.4;
 	overflow-wrap: anywhere;
 }
+.not-met {
+	display: grid;
+	gap: 4px;
+	font-size: 15px;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+.not-met p {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+}
+.not-met .icon {
+	flex: none;
+	color: var(--red);
+}
+.not-met ul {
+	display: grid;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.chat-design > .not-met {
+	padding: 10px 12px;
+	border-top: 1px solid var(--line);
+}

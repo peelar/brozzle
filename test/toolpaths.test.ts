@@ -101,6 +101,23 @@ describe("the actual Bambu toolpaths", { skip: !hasSlicer() && "the slicer isn't
 		);
 	});
 
+	it("slices a version saved without meeting a requirement, and warns of it", async () => {
+		const lacking = (kind: "toolpath" | "overhang", detail: string, targets: Verification["targets"]): Verification => ({
+			engine: "SolidCraft",
+			checks: [{ kind, status: kind === "toolpath" ? "unknown" : "warning", detail, unmet: true }],
+			targets,
+		});
+		const root = await slice(block, "block", { ...job, verification: lacking("toolpath", "Too few walls.", { toolpaths: [{ ...walls, lines: 3 }] }) });
+		assert.match(root.facts.warnings!.join(), /Clip root.*2 continuous wall lines/);
+		const supports: SliceJob = { ...job, rotation: [0, 20, 0], settings: { enable_support: "1" } };
+		await slice(block, "block", { ...supports, verification: lacking("overhang", "2 faces beyond 45°.", { support_free: true }) });
+		// Another requirement than the known one still stops it.
+		await assert.rejects(
+			slice(block, "block", { ...job, verification: lacking("overhang", "2 faces beyond 45°.", { toolpaths: [{ ...walls, lines: 3 }] }) }),
+			/Clip root/,
+		);
+	});
+
 	it("refuses too few walls and an uncheckable wall axis", async () => {
 		await assert.rejects(slice(block, "block", { ...job, verification: verification([{ ...walls, lines: 3 }]) }), /Clip root.*2 continuous wall lines.*3/);
 		await assert.rejects(slice(block, "block", { ...job, rotation: [0, 90, 0], verification: verification([walls]) }), /Clip root.*flat/);

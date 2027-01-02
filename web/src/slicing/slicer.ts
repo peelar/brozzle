@@ -65,13 +65,16 @@ export async function slice(
 		worker.terminate();
 		const targets = verification?.targets;
 		const checked = targets?.toolpaths?.length || targets?.mechanics?.length || targets?.support_free;
+		const own = (info?.warnings ?? []).flatMap(({ msg }) => (msg ? [msg] : []));
 		const total = /^; total layer number: (\d+)/m.exec(new TextDecoder().decode(plate.gcode.subarray(0, 4096)));
+		// The check takes the G-code with it, so nothing reads it after this.
+		const { gcode, warnings } = checked ? await verify(plate.gcode, stl, settings.profile, verification!, signal) : { gcode: plate.gcode, warnings: [] };
 		return {
 			minutes: Math.max(1, Math.round(Number(info?.prediction) / 60)),
 			grams,
 			layers: Number(total?.[1] ?? 0),
-			gcode: checked ? await verify(plate.gcode, stl, settings.profile, verification!, signal) : plate.gcode,
-			warnings: (info?.warnings ?? []).flatMap(({ msg }) => (msg ? [msg] : [])),
+			gcode,
+			warnings: [...warnings, ...own],
 		};
 	} finally {
 		signal.removeEventListener("abort", stop);
@@ -80,15 +83,21 @@ export async function slice(
 }
 
 // Only load the checks when the design has requirements. Keep large G-code off the UI thread.
-async function verify(gcode: Sliced["gcode"], stl: Uint8Array, profile: string, verification: Verification, signal: AbortSignal): Promise<Sliced["gcode"]> {
+async function verify(
+	gcode: Sliced["gcode"],
+	stl: Uint8Array,
+	profile: string,
+	verification: Verification,
+	signal: AbortSignal,
+): Promise<Pick<Sliced, "gcode" | "warnings">> {
 	signal.throwIfAborted();
 	const worker = new Worker(new URL("./verify-worker.ts", import.meta.url), { type: "module" });
 	try {
 		return await new Promise((resolve, reject) => {
 			signal.addEventListener("abort", () => reject(signal.reason));
 			worker.onerror = ({ message }) => reject(new Error(message));
-			worker.onmessage = ({ data }: MessageEvent<{ gcode?: Sliced["gcode"]; error?: string }>) =>
-				data.gcode ? resolve(data.gcode) : reject(new Error(data.error));
+			worker.onmessage = ({ data }: MessageEvent<{ gcode?: Sliced["gcode"]; warnings?: string[]; error?: string }>) =>
+				data.gcode ? resolve({ gcode: data.gcode, warnings: data.warnings ?? [] }) : reject(new Error(data.error));
 			worker.postMessage({ gcode, stl, profile, verification }, [gcode.buffer]);
 		});
 	} finally {

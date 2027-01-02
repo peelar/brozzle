@@ -15,7 +15,7 @@ import { projectLink } from "./project-editor.ts";
 import type { Parts } from "./parts-view.ts";
 import { type Look, lookOf, sceneFacts, SceneView, whereIn } from "./scene.ts";
 import { AppRoute, type Result, wire } from "./studio.ts";
-import { DesignPicture, Icon, IconButton, size, Warnings, resizedNote } from "./ui.ts";
+import { DesignPicture, Icon, IconButton, NotMet, size, Warnings, resizedNote } from "./ui.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
 
 type Saved = NonNullable<Result["saved"]>;
@@ -426,6 +426,7 @@ export const designCard = <M>(
 								: AppRoute.Design.href({ params: { id: saved!.design }, search: { v: saved!.version, chat } }),
 						)
 						.children(isLarge ? Icon(h, "designs") : DesignPicture(h, still), words, Icon(h, "next")),
+			!live && !isDeleted && NotMet(h, version?.verification),
 			since &&
 				since.gone.length > 0 &&
 				h.p.class("chat-design-gone meta").children(

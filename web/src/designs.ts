@@ -28,7 +28,7 @@ import { isLocal } from "./store.ts";
 import { AppRoute, availablePrinters, Message, Navigation, type Setup, StudioDef, type StudioModel, wire } from "./studio.ts";
 import { crumbs, homeOf, PageHeader, Way, wayBack } from "./trail.ts";
 import { VersionSteps, versionOf } from "./versions.ts";
-import { Actions, Blank, date, Failed, Icon, IconButton, IconLink, Picture, PlateStrip, resizedNote, size, Warnings } from "./ui.ts";
+import { Actions, Blank, date, Failed, Icon, IconButton, IconLink, NotMet, Picture, PlateStrip, resizedNote, size, Warnings } from "./ui.ts";
 
 const KIND = { "one-off": "One-off", ongoing: "Ongoing" } as const;
 
@@ -590,6 +590,7 @@ const DesignPage = Html.component({
 							.attrs({ href: version.source, download: "", "aria-label": "Download source" })
 							.children(Icon(h, "code"), "Source"),
 					),
+					NotMet(h, part.verification),
 					!plate &&
 						design.versions.length > 1 &&
 						Impact(h, {

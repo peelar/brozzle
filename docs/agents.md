@@ -33,10 +33,14 @@ await cad.batch([
 const volume = (await cad.measure()).total.volume_mm3
 if (Math.abs(volume - 1000) > 0.01) throw Error("Check dimensions")
 await cad.screenshot({view:"iso"})
-return {volume, saved:await designs.save("Sample", "Parametric block", "one-off", {targets:{x:20,y:10,z:5}})}
+return {volume, saved:await designs.save("Sample", "Parametric block", "one-off", {targets:{x:20,y:10,z:5,stated:["x","y","z"]}})}
 ```
 
-Give `designs.save` the dimensions the user asked for in millimetres. Use `holes` for circular mounting patterns, `spaces` for boxes that must stay clear and `motions` for a hinge or slide. Motion samples the travel from the modeled pose against named bodies. A failed requirement leaves the draft open. Correct it and retry in the same document. Later saves inherit the requirements. Only when the user changes them, supply the complete revised `targets` and explain the change in `changed_requirement`.
+Give `designs.save` the dimensions the user asked for in millimetres. Use `holes` for circular mounting patterns, `spaces` for boxes that must stay clear and `motions` for a hinge or slide. Motion samples the travel from the modeled pose against named bodies. In `stated`, name the targets the user gave, by field or by the name of an item, and leave out those the client chose or calculated. Use `[]` if it chose them all.
+
+A failed requirement leaves the draft open. Correct it and retry in the same document. The fourth try is saved even if something still fails. The result then lists it under `not_met`, and the version and its print approval show it to the user.
+
+Later saves inherit the requirements. A client can correct its own targets with any save. Only when the user changes a stated one, supply the complete revised `targets` and explain the change in `changed_requirement`.
 
 Use `lengths` for critical parameters and `matches` to follow a size in another design. For example, `{matches:[{name:"slot",design:"clip",parameter:"width",offset:0.4}]}` keeps the slot 0.4 mm wider than the clip. To keep a mounting clip intact, open its design, leave the clip in place and save the accessory as a new design with `{matches:[{body:"Clip",design:"mount",source_body:"Clip"}]}`. Both meshes must match in the same position. When the main version changes, read the related checks again. Balance, unsupported starts and corner lift are estimates for the modeled orientation. A test print can confirm the fit.
 

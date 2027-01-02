@@ -181,13 +181,20 @@ function processOf(mode: Mode, printer: string): string {
 	);
 }
 
-function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, verification: Verification | undefined, turned: boolean) {
+function preflight(
+	gcode: Buffer,
+	config: Map<string, string>,
+	info: SliceInfo,
+	verification: Verification | undefined,
+	failed: Verification["checks"],
+	turned: boolean,
+) {
 	const warnings = new Set<string>();
 	// The CAD overhang check measured the saved orientation. A turned part has only the slicer's evidence.
 	const checks =
 		verification?.checks.filter(
 			(check) =>
-				check.status === "warning" &&
+				(check.status === "warning" || check.unmet) &&
 				!(check.kind === "mechanics" && verification.targets?.mechanics?.length) &&
 				!(check.kind === "toolpath" && verification.targets?.toolpaths?.length) &&
 				!(turned && ["overhang", "warping", "floating", "stability"].includes(check.kind)),
@@ -218,7 +225,7 @@ function preflight(gcode: Buffer, config: Map<string, string>, info: SliceInfo, 
 		warping: "The corners may lift.",
 		floating: "Check the first layers.",
 	};
-	for (const { kind, detail } of checks) if (kind !== "overhang") warnings.add(`${advice[kind]} ${detail}`);
+	for (const { kind, detail } of [...checks, ...failed]) if (kind !== "overhang") warnings.add(`${advice[kind]} ${detail}`);
 	// This flow never requests a timelapse.
 	for (const { msg } of info.warnings) if (msg && msg !== "not_support_traditional_timelapse") warnings.add(msg);
 	return [...warnings];
@@ -348,8 +355,8 @@ export async function slice(stl: Uint8Array, name: string, job: SliceJob, onProg
 		...(turned && { rotation: job.rotation }),
 	};
 	if (facts.model !== machine.model || facts.nozzle !== machine.nozzle || !facts.filamentType) throw new Error("The slicer made a file for another printer");
-	const toolpaths = verifySlice(bytes, stl, { ...presets, place: placement }, job.verification, config, bytes.includes("\n; FEATURE: Support"));
-	const warnings = preflight(bytes, config, info, job.verification, turned);
+	const { toolpaths, failed } = verifySlice(bytes, stl, { ...presets, place: placement }, job.verification, config, bytes.includes("\n; FEATURE: Support"));
+	const warnings = preflight(bytes, config, info, job.verification, failed, turned);
 	if (warnings.length) facts.warnings = warnings;
 	return { file: printFile(gcode, info, facts, name), facts, process, ...(toolpaths.length && { toolpaths }) };
 }

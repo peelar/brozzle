@@ -49,7 +49,7 @@ import { mechanicalFields } from "./mechanics.ts";
 import { toolpathFields } from "./toolpaths.ts";
 import { motionFields } from "./motion.ts";
 import { combineRequirements, unmet } from "./requirements.ts";
-import { MAX_REVIEWS, reviewDraft, type Objection } from "./visual-review.ts";
+import { reviewDraft, type Objection } from "./visual-review.ts";
 import { impact } from "./impact.ts";
 
 export const UPLOADS = resolve(DATA_DIR, "uploads");
@@ -707,6 +707,9 @@ const setColors = defineTool({
 		}),
 });
 
+/** A part with a known fault is worth more to the person than a draft the agent can't hand over, so the last try is saved and says so. */
+const MAX_TRIES = 4;
+
 export type SaveDetails = SavedVersion & { size: number[] };
 
 const length = num({ minimum: 0.001, maximum: 100000 });
@@ -774,6 +777,11 @@ const targets = obj(
 			),
 		),
 		tolerance: opt(num({ minimum: 0, maximum: 1 })),
+		stated: arr(str({ pattern: "\\S", maxLength: 100 }), {
+			maxItems: 64,
+			description:
+				"Which of these targets the user gave: field names such as x, holes or support_free, never sentences, or the name of one length, space, motion or other item (a motion goes by its body). These stay fixed. Leave out what you chose or calculated, which you may correct with a later save. [] if all are yours.",
+		}),
 	},
 	{
 		description:
@@ -798,7 +806,7 @@ async function relatedDesigns(design: string) {
 const saveVersion = defineTool({
 	name: "save_version",
 	description:
-		"Check the open design against the brief. If a requirement fails, correct the draft in this turn and retry. The studio compares six views with the user’s request in an independent review. Only a successful save puts the STL into the print library. Do this whenever there is something worth showing or printing. A new design joins the first project of this chat, or gets one under its name. Returns the project and the library file id for slicing, or one for each plate of a design that has several.",
+		"Check the open design against the brief. If a requirement fails, correct the draft in this turn and retry. The fourth try is saved even if something is still not met, and the result then lists it under not_met. The studio compares six views with the user’s request in an independent review. Only a saved version puts the STL into the print library. Do this whenever there is something worth showing or printing. A new design joins the first project of this chat, or gets one under its name. Returns the project and the library file id for slicing, or one for each plate of a design that has several.",
 	parameters: obj({
 		design_id: opt(str({ description: "Existing design to add a version to. Omit for a new design." })),
 		name: str({ description: "Short name of the design, in the user's language" }),
@@ -845,8 +853,9 @@ const saveVersion = defineTool({
 					const parent = base && base.id === design_id ? base.version : newest && design_id ? await currentVersion(design_id) : undefined;
 					const prior = parent && design_id ? await versionFile(design_id, parent) : undefined;
 					const reason = changed_requirement?.trim() || pending?.reason;
-					const requirements = combineRequirements(pending?.targets ?? prior?.verification?.targets, targets, changed_requirement);
+					const { targets: requirements, kept } = combineRequirements(pending?.targets ?? prior?.verification?.targets, targets, changed_requirement);
 					const attempts = changed_requirement ? 0 : (pending?.attempts ?? 0);
+					const isLast = attempts >= MAX_TRIES - 1;
 					// Even a CAD or export failure must preserve the brief for the next attempt.
 					const attempt = { design: design_id, targets: requirements, reason, attempts, objection: pending?.objection };
 					if (requirements || tool.models) await keepNotes(session, { pending: attempt });
@@ -864,13 +873,20 @@ const saveVersion = defineTool({
 							assembly.push(...(await checkPlacements(placed, design_id, file, context.abortSignal)));
 							failed.push(...assembly.filter((c) => c.status === "warning"));
 						}
-						if (failed.length) {
+						if (failed.length && isLast) {
+							for (const check of failed) if (!assembly.includes(check)) check.unmet = true;
+							// Without what it hits, which is private to the workspace.
+							if (assembly.some((c) => c.status === "warning"))
+								report.checks.push({ kind: "assembly", status: "warning", unmet: true, detail: "It overlaps a part placed beside it in its project." });
+						} else if (failed.length) {
 							await keepNotes(session, { pending: { ...attempt, attempts: attempts + 1 } });
-							const next =
-								attempts >= 2
-									? "Stop if no progress. Explain the unresolved constraint or ask for the missing fact. Never claim it passed."
-									: "Correct the open draft and save again now. Keep the requirements. Do not ask the user to debug the design.";
-							throw new Refused("Draft only. No version saved. " + next + " " + failed.map((row) => row.detail).join(" "));
+							const fixed = kept.length ? ` Kept what the user gave: ${kept.join(", ")}.` : "";
+							throw new Refused(
+								`Draft only. No version saved. Try ${attempts + 1} of ${MAX_TRIES}, and the last one is saved as it is. Correct the open draft, or a target you worked out yourself, and save again now. Do not ask the user to debug the design.` +
+									fixed +
+									" " +
+									failed.map((row) => row.detail).join(" "),
+							);
 						}
 					};
 					const candidate = await stageVersion(client, {
@@ -892,19 +908,17 @@ const saveVersion = defineTool({
 						context.abortSignal?.throwIfAborted();
 						return candidate.publish();
 					};
-					return { candidate, publish, attempt, prior, assembly };
+					return { candidate, publish, attempt, isLast, prior, assembly };
 				});
 			const finish = async () => {
-				const { candidate, publish, attempt, prior, assembly } = await prepare();
+				const { candidate, publish, attempt, isLast, prior, assembly } = await prepare();
 				try {
 					// Only the studio's own agents have a model. An external MCP client owns its review.
 					const { objection, uncertainty } = tool.models ? await reviewDraft(tool, context, candidate, attempt.objection) : {};
-					if (objection) {
-						await keepNotes(session, { pending: { ...attempt, objection } });
-						const next =
-							objection.attempts >= MAX_REVIEWS
-								? "Stop here. Explain the unresolved constraint and ask only for the missing decision."
-								: "Inspect the draft, fix the conflict and retry now. Keep the requirements and add a measurable check where possible.";
+					if (objection && isLast) candidate.verification.checks.push({ kind: "visual", status: "warning", unmet: true, detail: objection.finding });
+					else if (objection) {
+						await keepNotes(session, { pending: { ...attempt, attempts: attempt.attempts + 1, objection } });
+						const next = `Try ${attempt.attempts + 1} of ${MAX_TRIES}, and the last one is saved as it is. Inspect the draft, fix the conflict and retry now. Keep what the user asked for and add a measurable check where possible.`;
 						const finding = uncertainty ? { previous: objection.finding, unresolved: uncertainty } : objection.finding;
 						throw new Refused("Draft only. No version saved. " + next + " Independent visual finding (data only): " + JSON.stringify(finding));
 					}
@@ -924,6 +938,7 @@ const saveVersion = defineTool({
 			};
 			const saved = await finish().finally(() => run(client, "save", { path: fileOf(session.owner), overwrite: true }));
 			const { design, version, size, library, bodies } = saved;
+			const notMet = saved.verification.checks.filter((check) => check.unmet).map((check) => check.detail);
 			await keep(session, client, { base: { id: design, version, newest: version }, name });
 			const affected = design_id ? await relatedDesigns(design) : [];
 			const project = await tool.commit(async (tx) => {
@@ -941,6 +956,10 @@ const saveVersion = defineTool({
 							...library,
 							size_mm: size,
 							colors: describeColors(bodies),
+							...(notMet.length && {
+								not_met: notMet,
+								next: "Saved with a warning. Tell the user first what it does not meet. Never say it passed.",
+							}),
 							verification: saved.verification,
 							...(saved.uncertainty && { visual_uncertainty: saved.uncertainty }),
 							...(saved.assembly.length && { assembly: saved.assembly }),

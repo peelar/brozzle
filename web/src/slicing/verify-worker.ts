@@ -7,8 +7,8 @@ self.onmessage = ({ data }: MessageEvent<Input>) => {
 	try {
 		const { gcode, stl, profile, verification } = data;
 		const supports = !!verification.targets?.support_free && new TextDecoder().decode(gcode).includes("\n; FEATURE: Support");
-		verifySlice(gcode, stl, PROFILES[profile]!, verification, configOf(gcode), supports);
-		self.postMessage({ gcode }, { transfer: [gcode.buffer] });
+		const { failed } = verifySlice(gcode, stl, PROFILES[profile]!, verification, configOf(gcode), supports);
+		self.postMessage({ gcode, warnings: failed.map(({ detail }) => detail) }, { transfer: [gcode.buffer] });
 	} catch (error) {
 		self.postMessage({ error: (error as Error).message });
 	}

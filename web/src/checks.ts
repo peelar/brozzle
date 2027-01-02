@@ -50,19 +50,25 @@ export const Checks = Html.component({
 			paint,
 			version,
 		} = h.props;
-		const warnings = checks.filter((c) => c.status === "warning").length;
-		const unknown = checks.filter((c) => c.status === "unknown").length;
-		const summary = [warnings && warnings + " to review", unknown && unknown + " uncertain"].filter(Boolean).join(" · ") || checks.length + " checked";
+		const notMet = checks.filter((c) => c.unmet).length;
+		const warnings = checks.filter((c) => c.status === "warning" && !c.unmet).length;
+		const unknown = checks.filter((c) => c.status === "unknown" && !c.unmet).length;
+		const summary =
+			[notMet && notMet + " not met", warnings && warnings + " to review", unknown && unknown + " uncertain"].filter(Boolean).join(" · ") ||
+			checks.length + " checked";
 		return h.details
 			.class("geometry-checks") // Leave the open state to the browser so it survives re-renders.
 			.children(
 				h.summary.children("Design checks", h.span.class("meta").children(`v${version} · ${summary}`)),
-				checks.map(({ kind, detail, status, point, body }, index) =>
+				checks.map(({ kind, detail, status, unmet, point, body }, index) =>
 					h.div
 						.key(String(index))
 						.class("finding")
 						.children(
-							h.div.children(h.strong(titles[kind]), h.span.class("check-label", "check-" + status).children(labels[status])),
+							h.div.children(
+								h.strong(titles[kind]),
+								h.span.class("check-label", "check-" + (unmet ? "warning" : status)).children(unmet ? "Not met" : labels[status]),
+							),
 							h.p(wordedCheck(detail)),
 							point &&
 								status !== "pass" &&
