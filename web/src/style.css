@@ -472,7 +472,6 @@ code {
 	min-height: 44px;
 }
 .wordmark img {
-	width: 132px;
 	height: auto;
 }
 .side nav > ul {
@@ -3142,17 +3141,21 @@ button.design-version[aria-expanded="true"] {
 		padding: 0 14px 22px;
 		border-right: 1px solid var(--line);
 	}
+	.chat .bar:has(.wordmark) {
+		min-height: 0;
+		padding: 0;
+		border: 0;
+	}
 	.chat .wordmark {
 		display: none;
 	}
 	.rail .wordmark {
 		justify-content: center;
 		min-height: 76px;
-		margin-bottom: 38px;
 		padding: 0;
 	}
 	.rail .wordmark img {
-		width: 192px;
+		width: 144px;
 	}
 	.notice + .menu-place + .page .bar {
 		padding-top: 14px;
@@ -5282,7 +5285,7 @@ a.job-link:hover {
 		padding-inline: 0;
 	}
 	.viewer-bar .wordmark img {
-		width: min(28vw, 114px);
+		width: min(21vw, 86px);
 	}
 	.viewer-bar :is(.saved, .get-app) {
 		padding-inline: 6px;

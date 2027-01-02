@@ -88,6 +88,11 @@ nav .text-button {
 .text-button {
 	gap: 7px;
 }
+.logo {
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+}
 .logo img {
 	display: block;
 	max-width: 100%;
@@ -820,7 +825,7 @@ code {
 		height: 76px;
 	}
 	.logo {
-		width: min(40vw, 165px);
+		width: min(30vw, 124px);
 	}
 	nav {
 		gap: 8px;

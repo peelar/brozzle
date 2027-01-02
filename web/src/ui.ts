@@ -36,7 +36,7 @@ export const Wordmark = <M>(h: Html.H<M>, href: string, label = "Brozzle") =>
 	h.a
 		.class("wordmark")
 		.attrs({ href, "aria-label": label })
-		.children(h.img.attrs({ src: wordmark, alt: "", width: "132", height: "44" }));
+		.children(h.img.attrs({ src: wordmark, alt: "", width: "99", height: "33" }));
 
 type Glyph = { readonly stroke: string; readonly tint?: string; readonly fill?: string };
 

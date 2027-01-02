@@ -44,6 +44,11 @@ nav,
 header {
 	justify-content: space-between;
 }
+header .wordmark {
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+}
 header .wordmark img {
 	display: block;
 }

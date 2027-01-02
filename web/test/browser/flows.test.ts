@@ -1500,6 +1500,8 @@ for (const [label, viewport, mobile] of [
 			await logo.locator("img").evaluate((img: HTMLImageElement) => img.decode());
 			await logo.click();
 			await page.waitForURL(url + "/");
+			await box.waitFor();
+			if (!mobile) assert.equal(await page.locator(".chat .bar").isVisible(), false);
 			await page.getByRole("dialog", { name: "Menu" }).waitFor({ state: "detached" });
 		});
 
