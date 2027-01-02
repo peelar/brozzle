@@ -1,23 +1,21 @@
-import { PrinterControl } from "./printer-control.ts";
 import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import { Button, Progress, ToggleGroup } from "effect/ui/kit";
-import type { Alert, BoardItem, Design, Print, Printer } from "../../src/api.ts";
+import type { Alert, Board, BoardItem, Design, Print, Printer } from "../../src/api.ts";
 import { refOf, subjectOf } from "../../src/design-name.ts";
 import { printerCapabilities } from "../../src/capabilities.ts";
 import { LiveCamera } from "./camera.ts";
 import { outcomeCard, outcomeLabels, recordOutcomeCard } from "./outcome.ts";
 import { gcodeLink, printPage, slicedFacts, slicedFile } from "./print-page.ts";
-import { needsAttention, printName, printPicture, printerStatus, statusLabel } from "./printing.ts";
+import { needsAttention, printName, printPicture, printerStatus } from "./printing.ts";
 import { AppRoute, type Column, Message, StudioDef, type StudioModel } from "./studio.ts";
 import { crumbs, PageHeader, wayBack } from "./trail.ts";
-import { Actions, Blank, date, duration, Failed, Icon, IconButton, Picture, PrintNote, plannedPause, weight } from "./ui.ts";
+import { Actions, Blank, date, duration, Failed, Icon, IconButton, IconLink, Picture, PrintNote, plannedPause, weight } from "./ui.ts";
 
 type H = Html.H<typeof Message.Type>;
 
 const COLUMNS = [
 	{ value: "planned", label: "Queue", blank: "Nobody’s in line." },
-	{ value: "printing", label: "Printing", blank: "The printer is having a break." },
 	{ value: "done", label: "Done", blank: "Nothing has come off the plate yet." },
 ] as const;
 
@@ -57,15 +55,21 @@ function finishedJobs(model: StudioModel) {
 	return finished;
 }
 
-const sticker = (h: H, { halted, state }: BoardItem) =>
+const printState = (h: H, { halted, state }: BoardItem) =>
 	halted
 		? h.span
-				.class("sticker")
+				.class("print-state")
 				.attr("data-state", halted === "error" ? "failed" : "held")
 				.children(halted === "error" ? "Error" : "Paused")
-		: h.span.class("sticker").attr("data-state", state).children(STATE[state]);
+		: h.span.class("print-state").attr("data-state", state).children(STATE[state]);
 
-const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly Design[], job?: string, older = false) => {
+const printItem = (
+	h: H,
+	item: BoardItem,
+	model: StudioModel,
+	designs: readonly Design[],
+	{ job, older = false, reviewPrimary = false }: { job?: string | undefined; older?: boolean; reviewPrimary?: boolean } = {},
+) => {
 	const print = job ? model.prints[job] : undefined;
 	const outcome = job && print ? feedback(h, model, job, print) : hasRecord(item) && recordOutcomeCard(h, item);
 	const savedOutcome = print ? print.finished?.outcome : item.record?.outcome;
@@ -73,7 +77,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 	const reviewing = model.queueAction?.kind === "review" && model.queueAction.queueItemId === queueItemId;
 	const name = printName(item, designs);
 	const heading = title(h, name, item.design, isEnded(item) || item.fileId !== undefined ? item.id : undefined);
-	const status = sticker(h, item);
+	const status = printState(h, item);
 	const row = (older ? h.div : h.li)
 		.key(item.id)
 		.class("item")
@@ -82,12 +86,12 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 			h.div.class("item-text").children(
 				!older && heading,
 				h.p.class("meta").children(
-					!older && status,
+					!older && (item.state !== "printing" || item.halted) && status,
 					item.printer && h.span(item.printer),
 					// A paused print's time doesn't run, as on the printer panel.
 					item.minutes !== null && !item.halted && h.span(item.state === "printing" ? `${duration(item.minutes)} left` : duration(item.minutes)),
-					item.grams !== null && h.span(weight(item.grams)),
-					item.filament && h.span(item.filament),
+					(item.grams !== null || item.filament) &&
+						h.span.class("print-material").children(item.grams !== null && h.span(weight(item.grams)), item.filament && h.span(item.filament)),
 					print?.local && h.span(`${print.local.nozzle} mm nozzle`),
 					print?.local?.mode && h.span(print.local.mode),
 					!older && isEnded(item) && h.span(date(item.at)),
@@ -123,7 +127,7 @@ const printItem = (h: H, item: BoardItem, model: StudioModel, designs: readonly 
 						props: { disabled: model.queueAction !== null },
 						onPress: Message.RequestedQueueAction({ action: { kind: "review", queueItemId } }),
 					})
-						.class("text-button review-print")
+						.class("button review-print", reviewPrimary && "primary")
 						.children(reviewing ? "Opening…" : "Review print"),
 				item.state === "printing" &&
 					Progress(h, {
@@ -188,61 +192,49 @@ const pastPrints = StudioDef.fragment((h, model: StudioModel) => {
 	);
 });
 
-/** One word for what a printer does, and the sticker colour of the board's prints that matches it. Red for those that turn the menu's dot. */
-const doing = (printer: Printer): [string, string?] => {
-	const { state, job } = printer;
-	if (needsAttention(printer)) return [state === "offline" ? "Offline" : state === "busy" ? "Error" : "Can't print", "failed"];
-	if (job?.paused) return ["Paused", "held"];
-	return state === "busy" ? ["Printing", "printing"] : ["Idle"];
-};
+function doing(printer: Printer) {
+	if (needsAttention(printer)) return printer.state === "offline" ? "Offline" : printer.state === "busy" ? "Error" : "Can't print";
+	if (printer.job?.paused) return "Paused";
+	return printer.state === "busy" ? "Printing" : "Ready";
+}
 
-/** What the menu's dot is made of: the way to the printers, then each of them. */
-const printers = (h: H, { connection }: StudioModel) => {
+const printers = (h: H, { connection }: StudioModel, board: Board | null) => {
 	const status = printerStatus(connection);
 	if (!connection || !status) return undefined;
 	return h.section
 		.class("printer-panel")
 		.attrs({ "aria-label": "Printers", "data-state": status })
 		.children(
-			h.header.children(
-				status !== "connected" &&
-					h.span
-						.class("printer-status")
-						.attrs({ "data-state": status, "aria-hidden": "true" })
-						.children(status === "attention" && "!"),
-				h.strong(statusLabel[status]),
-				status === "attention" && h.a.class("button").attr("href", AppRoute.Printer.href()).children(Icon(h, "settings"), "Fix in Settings"),
-			),
-			// The studio's own printers each say what is wrong with them, as in Settings.
+			IconLink(h, { icon: "settings", label: status === "attention" ? "Fix in Settings" : "Printer settings", href: AppRoute.Printer.href() }),
 			connection.problem && !connection.printers.length && h.p.class("printer-problem").children(connection.problem),
-			connection.printers.length > 0 &&
-				h.ul.class("printers").children(
-					connection.printers.map((printer) => {
-						const [word, look] = doing(printer);
-						const { job } = printer;
-						return h.li.key(String(printer.id)).children(
-							h.strong(printer.name),
-							printer.model && printer.model !== printer.name && h.span.class("meta").children(printer.model),
-							h.span.class("sticker").attr("data-state", look).children(word),
-							printer.state === "ready" && PrinterControl(h, { key: `test-${printer.id}`, props: { printerId: printer.id } }),
-							printer.problem
-								? h.p.class("printer-problem").children(printer.problem)
-								: job &&
-										Progress(h, {
-											key: `printer-${printer.id}`,
-											props: { value: job.progress },
-											view: (bar) =>
-												bar
-													.root(h.div.class("progress inline").attr("aria-label", `${printer.name} progress`))
-													.children(
-														bar.track(h.div.class("track")).children(bar.indicator(h.div.class("fill"))),
-														bar.value(h.span),
-														job.minutesLeft !== null && !job.paused && h.span.class("meta").children(`${duration(job.minutesLeft)} left`),
-													),
-										}),
-						);
-					}),
-				),
+			h.ul.children(
+				connection.printers.map((printer) => {
+					const { name, model, job, nozzle, amsSpools } = printer;
+					// The live row already shows time and progress once the job reaches the board.
+					const summary = !printer.problem && !board?.printing.some((item) => item.printerId === printer.id) && job;
+					const facts = [
+						model && model !== name && model,
+						nozzle && `${nozzle} mm nozzle`,
+						amsSpools && `${amsSpools} AMS spool${amsSpools === 1 ? "" : "s"}`,
+					].filter(Boolean);
+					return h.li.key(String(printer.id)).children(
+						h.img.attrs({ src: model === "P1S" ? "/p1s.svg" : "/printer.svg", alt: "", width: "88", height: "88" }),
+						h.div.children(
+							h.h2.children(h.strong(name)),
+							h.p
+								.class("machine-state")
+								.attr("data-state", needsAttention(printer) ? "failed" : job?.paused ? "held" : printer.state)
+								.children(
+									h.span(doing(printer)),
+									summary && summary.progress !== null && h.span(`${summary.progress}%`),
+									summary && !summary.paused && summary.minutesLeft !== null && h.span(`${duration(summary.minutesLeft)} left`),
+								),
+							facts.length > 0 && h.p.class("meta").children(facts.join(" · ")),
+							printer.problem && h.p.class("printer-problem").children(printer.problem),
+						),
+					);
+				}),
+			),
 		);
 };
 
@@ -264,7 +256,7 @@ const alertCard = (h: H, alert: Alert, { alertBusy }: StudioModel) => {
 			h.header(
 				h.h2.class("tag").children(SAW[alert.problem]),
 				h.span
-					.class("sticker")
+					.class("print-state")
 					.attr("role", "status")
 					.children(isOpen ? "Print watcher" : "Paused"),
 			),
@@ -307,7 +299,11 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 				model.alertError && h.p.class("problem").attr("role", "alert").children(model.alertError),
 				model.alerts.map((alert) => alertCard(h, alert, model)),
 			),
-		printers(h, model),
+		printers(
+			h,
+			model,
+			AsyncResult.getOrElse(h.queries.board, () => null),
+		),
 		printerCapabilities(model.connection?.step).setup
 			? h.figure.class("empty-library").children(
 					h.div
@@ -330,13 +326,19 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 					onSuccess: ({ value: board }) => {
 						const designs = AsyncResult.getOrElse(h.queries.designs, () => []);
 						const finished = finishedJobs(model);
+						const reviewPrimary = !model.alerts.some((alert) => alert.state === "open") && !board.printing.some((item) => item.halted === "planned");
 						const items: Record<Column, ReturnType<typeof printItem>[]> = {
-							planned: board.planned.map((item) => printItem(h, item, model, designs)),
-							printing: board.printing.map((item) => printItem(h, item, model, designs)),
-							done: board.done.map((item, index) => printItem(h, item, model, designs, finished.get(item.id), index > 0)),
+							planned: board.planned.map((item) => printItem(h, item, model, designs, { reviewPrimary })),
+							done: board.done.map((item, index) => printItem(h, item, model, designs, { job: finished.get(item.id), older: index > 0 })),
 						};
-						const shown = model.column ?? "planned";
+						const shown = model.column === "done" ? "done" : "planned";
 						return h.div.class("board").children(
+							board.printing.length > 0 &&
+								h.section
+									.class("column running")
+									.attr("aria-label", "Printing")
+									.children(h.h2("In progress"), h.ul.children(board.printing.map((item) => printItem(h, item, model, designs)))),
+
 							ToggleGroup(h, {
 								props: { value: [shown], items: COLUMNS.map(({ value }) => ({ value })) },
 								onEmit: ({ value: [value] }) => {
@@ -345,20 +347,20 @@ export const printsView = StudioDef.fragment((h, model: StudioModel) =>
 								},
 								view: (group) =>
 									group
-										.root(h.div.class("column-picker").attr("aria-label", "Column"))
+										.root(h.div.class("column-picker").attr("aria-label", "Prints"))
 										.children(
 											COLUMNS.map(({ value, label }) =>
-												group.item({ element: h.button.key(value), value }).children(h.span.class("stencil").children(String(items[value].length)), label),
+												group.item({ element: h.button.key(value), value }).children(label, h.span(String(items[value].length))),
 											),
 										),
 							}),
 							COLUMNS.map(({ value, label, blank }) =>
 								h.section
 									.key(value)
-									.class("column", value === shown && "shown")
+									.class("column", value, value === shown && "shown")
 									.attr("aria-label", label)
 									.children(
-										h.h2.class("stencil").children(label, h.span(String(items[value].length))),
+										h.h2.children(label, h.span(String(items[value].length))),
 										items[value].length > 0 ? h.ul.children(items[value]) : h.p.class("column-blank").children(blank),
 									),
 							),
@@ -410,7 +412,7 @@ export const printRecordView = StudioDef.fragment((h, model: StudioModel, id: st
 					photo,
 					gcode: file?.gcode,
 					state: item.state,
-					status: sticker(h, item),
+					status: printState(h, item),
 					news: [
 						item.state === "printing" &&
 							Progress(h, {

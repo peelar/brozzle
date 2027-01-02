@@ -87,7 +87,10 @@ describe("the studio's own printers", () => {
 	it("shows the printers on the page without their address, serial number or access code", async () => {
 		await start();
 		const connection = await until(({ step }) => step === "ready");
-		assert.deepEqual({ ...connection, slicer: null }, { step: "ready", printers: [{ id: 1, name: "Garage", model: "P1S", state: "ready" }], slicer: null });
+		assert.deepEqual(
+			{ ...connection, slicer: null },
+			{ step: "ready", printers: [{ id: 1, name: "Garage", model: "P1S", state: "ready", nozzle: "0.4", amsSpools: 2 }], slicer: null },
+		);
 		await printer.say({ fun: "20000000" });
 		assert.match((await until(({ printers }) => printers[0]?.problem !== undefined)).printers[0]!.problem!, /Developer Mode/);
 		await printer.say({ fun: "0", gcode_state: "RUNNING", mc_percent: 40, mc_remaining_time: 25 });
@@ -97,6 +100,8 @@ describe("the studio's own printers", () => {
 			name: "Garage",
 			model: "P1S",
 			state: "busy",
+			nozzle: "0.4",
+			amsSpools: 2,
 			job: { name: null, paused: false, progress: 40, minutesLeft: 25 },
 		});
 		await printer.say({ gcode_state: "PAUSE", print_error: 50348044 });

@@ -4,6 +4,7 @@ import { isIPv4 } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Connection, Printer } from "./api.ts";
+import { EXTERNAL } from "./colors.ts";
 import { DATA_DIR } from "./auth.ts";
 import { type Address, type Answer, type Command, type ControlResult, PrinterLink, readSerial, type StartCommand, type Status, type Trouble } from "./lan.ts";
 
@@ -158,14 +159,19 @@ const BAMBUDDY_RETIRED =
 	"Brozzle no longer prints through Bambuddy. Connect your printer to Brozzle directly over your local network, with its IP address and access code. Your designs, chats and print history stay.";
 
 export function ownConnection(slicer: boolean): Connection {
-	const printers = ownPrinters().map(({ id, name, model, state, job, problem }): Printer => ({
-		id,
-		name,
-		model,
-		state,
-		...(job ? { job } : {}),
-		...(problem ? { problem } : {}),
-	}));
+	const printers = ownPrinters().map(({ id, name, model, state, job, problem, status }): Printer => {
+		const amsSpools = status?.trays.filter(({ id }) => id !== EXTERNAL).length;
+		return {
+			...(status?.nozzle && { nozzle: status.nozzle }),
+			...(amsSpools ? { amsSpools } : {}),
+			id,
+			name,
+			model,
+			state,
+			...(job ? { job } : {}),
+			...(problem ? { problem } : {}),
+		};
+	});
 	if (!printers.length) return { step: "unconfigured", ...(existsSync(BAMBUDDY) && { problem: BAMBUDDY_RETIRED }), printers, slicer };
 	const isReachable = printers.some(({ state }) => state !== "offline");
 	return {

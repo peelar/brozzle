@@ -354,7 +354,7 @@ export const poster = StudioDef.fragment((h, model: StudioModel, designs: readon
 		h.a
 			.key(thing.key)
 			.attrs({ href: thing.href, title: thing.name, "data-kind": thing.kind })
-			.on("click", () => (thing.isRunning ? Message.ToggledColumn({ column: "printing" }) : undefined));
+			.on("click", () => (thing.isRunning ? Message.ToggledColumn({ column: "planned" }) : undefined));
 	const status = (text: string) => h.span.class("poster-state").children(text);
 	const mark = h.h2.class("poster-mark").attr("id", "bench-title").children("On the bench");
 	const progress = lead?.progress;

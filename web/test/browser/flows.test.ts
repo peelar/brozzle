@@ -2415,7 +2415,6 @@ for (const [label, viewport, mobile] of [
 			await shot("approval-pause");
 
 			await page.goto(`${url}/prints`);
-			if (mobile) await page.locator(".column-picker button", { hasText: "Printing" }).click();
 			const item = page.getByRole("region", { name: "Printing", exact: true }).locator(".item", { hasText: "Shelf bracket" });
 			const scheduled = item.getByText(new RegExp(`^Pauses at layer 61 ${at}: Put the magnets in$`));
 			await scheduled.waitFor();
@@ -2427,7 +2426,6 @@ for (const [label, viewport, mobile] of [
 
 			await fake("pauses?waiting");
 			await page.reload();
-			if (mobile) await page.locator(".column-picker button", { hasText: "Printing" }).click();
 			const waiting = item.getByText("Paused as planned. Put the magnets in, then Resume");
 			await waiting.waitFor();
 			await page.waitForTimeout(600);

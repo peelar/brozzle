@@ -758,11 +758,11 @@ for (const [label, viewport, mobile] of [
 			const job = { name: "hook-v1", paused: false, progress: 62, minutesLeft: 107 };
 			await page.goto(`${url}/prints`);
 			const dot = page.getByRole("navigation", { name: "Views" }).locator(".printer-status");
-			const says = async (label: string, state: string, shown: string, name: string) => {
-				await printers().getByText(label, { exact: true }).waitFor();
+			const says = async (state: string, shown: string, name: string) => {
+				assert.equal(await printers().getByText("Printer connected").count(), 0);
 				await printers().locator("li", { hasText: "Workshop" }).getByText(shown, { exact: true }).waitFor();
 				assert.equal(await printers().getByRole("link", { name: "Fix in Settings" }).count(), state === "attention" ? 1 : 0);
-				assert.equal(await printers().locator(".printer-status").count(), state === "connected" ? 0 : 1);
+				assert.equal(await printers().getAttribute("data-state"), state);
 				if (mobile) {
 					await page.getByRole("button", { name: state === "printing" ? "Menu, a print is running" : "Menu", exact: true }).waitFor();
 				} else {
@@ -771,23 +771,33 @@ for (const [label, viewport, mobile] of [
 				}
 				await shot(name);
 			};
-			await says("Printer connected", "connected", "Idle", "printing-idle");
+			await says("connected", "Ready", "printing-idle");
 			// A printer named after its model shows the model once.
-			await connection({ ...ready, printers: [{ ...WORKSHOP, name: "P1S" }] });
+			await connection({ ...ready, printers: [{ ...WORKSHOP, name: "P1S", nozzle: "0.4", amsSpools: 2 }] });
+			await printers().getByText("0.4 mm nozzle · 2 AMS spools").waitFor();
+			await printers().locator('img[src="/p1s.svg"]').waitFor();
 			await printers().locator("li strong", { hasText: "P1S" }).waitFor();
 			assert.equal(await printers().locator("li").getByText("P1S", { exact: true }).count(), 1);
+			await connection({ ...ready, printers: [{ ...WORKSHOP, model: null }] });
+			await printers().locator('img[src="/printer.svg"]').waitFor();
+			assert.equal(
+				await printers()
+					.getByText(/AMS spool/)
+					.count(),
+				0,
+			);
 			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy", job }] });
 			await printers().getByText("1 h 47 min left").waitFor();
-			await says("Print in progress", "printing", "Printing", "printing-busy");
+			await says("printing", "Printing", "printing-busy");
 			await connection({ ...ready, printers: [{ ...WORKSHOP, state: "busy", job: { ...job, paused: true } }] });
 			// The page hears of the pause after the fake answers, so count the time left once it shows Paused.
-			await says("Printer connected", "connected", "Paused", "printing-paused");
+			await says("connected", "Paused", "printing-paused");
 			assert.equal(await printers().getByText("left").count(), 0);
 			const stopped = { ...WORKSHOP, state: "busy", job: { ...job, paused: true }, problem: "It paused the print with an error. See its screen." };
 			await connection({ ...ready, printers: [stopped, { ...WORKSHOP, id: 2, name: "Garage", state: "offline" }] });
 			await printers().getByText("See its screen.", { exact: false }).waitFor();
 			await printers().locator("li", { hasText: "Garage" }).getByText("Offline").waitFor();
-			await says("Printer needs attention", "attention", "Error", "printing-error");
+			await says("attention", "Error", "printing-error");
 			await printers().getByRole("link", { name: "Fix in Settings" }).click();
 			await page.waitForURL("**/printer");
 		});
@@ -891,7 +901,7 @@ for (const [label, viewport, mobile] of [
 			await shot("connections-own");
 		});
 
-		it("tests printer control only on request, in Settings and Printing", async () => {
+		it("tests printer control only on request in Settings", async () => {
 			await connection(ready);
 			await page.route("**/api/notifications", (route) => route.fulfill({ json: { watching: false, connected: true } }));
 			const sent: unknown[] = [];
@@ -913,6 +923,7 @@ for (const [label, viewport, mobile] of [
 			assert.deepEqual(sent, [{ printerId: 1 }]);
 			await shot("control-accepted");
 			await page.goto(url + "/prints");
+			await printers().getByRole("link", { name: "Printer settings" }).click();
 			await toggle.click();
 			for (const [outcome, text] of [
 				["blocked", "Control blocked"],

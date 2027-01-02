@@ -145,7 +145,7 @@ export type QueueAction =
 	/** Queues the file of a print in the history again, and opens its approval card. */
 	| { kind: "reprint"; record: number };
 
-export type Column = "planned" | "printing" | "done";
+export type Column = "planned" | "done";
 
 /** What the person opened from the + menu of the message box. */
 export type ChatTool = { kind: "measure"; photo: boolean } | { kind: "markup"; design: string };

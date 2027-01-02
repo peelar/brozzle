@@ -109,6 +109,9 @@ export type Printer = {
 	name: string;
 	model: string | null;
 	state: "ready" | "busy" | "offline";
+	/** Reported nozzle diameter in mm and number of loaded AMS spools, when known. */
+	nozzle?: string;
+	amsSpools?: number;
 	/** The print a busy printer is on, as far as it says. `name` is its file or job name, when the printer gives one. */
 	job?: { name: string | null; paused: boolean; progress: number | null; minutesLeft: number | null };
 	/** Why it can't print, in a sentence to show. */
